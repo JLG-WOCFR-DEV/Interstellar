@@ -46,9 +46,9 @@ vec3 background(vec3 dir, float rMin){
   float lat = asin(clamp(dir.y, -1.0, 1.0));
   vec2 uv = vec2(lon/(2.0*PI), 0.5 - lat/PI);
   float lod = pole * 4.2;
-  if(rMin < 1.65) lod = max(lod, smoothstep(1.65, 1.502, rMin)*1.55);
+  if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   vec3 cat = textureLod(uSky, uv, lod).rgb;
-  cat *= 1.0 - 0.58*smoothstep(2.05, 1.505, rMin);
+  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain * 1.0;
 }
 float diskNoise(float r, vec2 xz, float lod){
@@ -115,7 +115,7 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
   float pix = pixAng();
   float lod = pole * 4.2;
   lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
-  if(rMin < 1.65) lod = max(lod, smoothstep(1.65, 1.502, rMin)*1.55);
+  if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   lod = min(lod, 8.0);
   vec3 cat = textureLod(uSky, uv, lod).rgb;
   float t = clamp(foot / 0.052, 0.0, 1.0);
@@ -123,7 +123,7 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
     vec3 meanC = textureLod(uSky, uv, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  cat *= 1.0 - 0.58*smoothstep(2.05, 1.505, rMin);
+  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain;
 }
 float diskIn(){
@@ -154,7 +154,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float din = diskIn();
   float R = diskR(pos);
   if(R < din || R > DISK_OUT) return o;
-  float env = smoothstep(din, din+0.06, R)*pow(smoothstep(DISK_OUT, DISK_OUT*0.52, R), 1.35);
+  float env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if(env < 0.001) return o;
   float lod = 0.0;
   if(kerrOn() > 0.5){
@@ -185,7 +185,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float temp = pow(max(F/NT_PEAK, 0.0), 0.38);
   vec3 c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
   if(g > 1.08) c = mix(c, vec3(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35);
-  if(g < 0.90) c = mix(c, vec3(0.32, 0.04, 0.008), smoothstep(0.90, 0.24, g)*0.90);
+  if(g < 0.90) c = mix(c, vec3(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90);
   float beam = pow(g, 3.15);
   beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
   float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
@@ -234,7 +234,7 @@ float kerrBLR(vec3 p, float a){
 }
 void kerrNull(vec3 x, float a, out float f, out vec3 k){
   float a2 = a*a, r = kerrBLR(x, a), r2 = r*r, ra = r2 + a2;
-  k = vec3((r*x.x + a*x.z)/ra, x.y/max(r, 1e-8), (r*x.z - a*x.x)/ra);
+  k = vec3((r*x.x - a*x.z)/ra, x.y/max(r, 1e-8), (r*x.z + a*x.x)/ra);
   f = r2*(r)/(max(r2*r2 + a2*x.y*x.y, 1e-12));
 }
 void kerrFlow(vec3 x, vec3 p, float pt, float a, out vec3 dx, out vec3 dp){
@@ -246,7 +246,7 @@ void kerrFlow(vec3 x, vec3 p, float pt, float a, out vec3 dx, out vec3 dp){
   float r2 = max(0.5*(D + S), 1e-10);
   float r = sqrt(r2);
   float ra = r2 + a2;
-  vec3 k = vec3((r*x.x + a*x.z)/ra, x.y/max(r, 1e-8), (r*x.z - a*x.x)/ra);
+  vec3 k = vec3((r*x.x - a*x.z)/ra, x.y/max(r, 1e-8), (r*x.z + a*x.x)/ra);
   float den = max(r2*r2 + a2*x.y*x.y, 1e-12);
   float f = r2*r / den;
   float Qv = -pt + dot(k, p);
@@ -259,11 +259,11 @@ void kerrFlow(vec3 x, vec3 p, float pt, float a, out vec3 dx, out vec3 dp){
   float invra = 1.0 / max(ra, 1e-12);
   float invra2 = invra*invra;
   float invr2 = 1.0 / max(r2, 1e-12);
-  float nx = r*x.x + a*x.z;
-  float nz = r*x.z - a*x.x;
-  vec3 dkx = (dr*x.x + vec3(r, 0.0, a))*invra - nx*(2.0*r*invra2)*dr;
+  float nx = r*x.x - a*x.z;
+  float nz = r*x.z + a*x.x;
+  vec3 dkx = (dr*x.x + vec3(r, 0.0, -a))*invra - nx*(2.0*r*invra2)*dr;
   vec3 dky = (vec3(0.0, r, 0.0) - x.y*dr)*invr2;
-  vec3 dkz = (dr*x.z + vec3(-a, 0.0, r))*invra - nz*(2.0*r*invra2)*dr;
+  vec3 dkz = (dr*x.z + vec3(a, 0.0, r))*invra - nz*(2.0*r*invra2)*dr;
   vec3 pdk = vec3(
     dkx.x*p.x + dky.x*p.y + dkz.x*p.z,
     dkx.y*p.x + dky.y*p.y + dkz.y*p.z,
@@ -285,6 +285,21 @@ void kerrRK4(inout vec3 x, inout vec3 p, float pt, float a, float h){
   x += (h/6.0)*(d1x+2.0*d2x+2.0*d3x+d4x);
   p += (h/6.0)*(d1p+2.0*d2p+2.0*d3p+d4p);
 }
+// Embedded Cash-Karp 5(4), with no projection that could alter Lz.
+float kerrTrial(vec3 x, vec3 p, float pt, float a, float h, out vec3 xn, out vec3 pn){
+  vec3 k1x,k1p,k2x,k2p,k3x,k3p,k4x,k4p,k5x,k5p,k6x,k6p;
+  kerrFlow(x,p,pt,a,k1x,k1p);
+  kerrFlow(x+h*0.2*k1x,p+h*0.2*k1p,pt,a,k2x,k2p);
+  kerrFlow(x+h*(3.0/40.0*k1x+9.0/40.0*k2x),p+h*(3.0/40.0*k1p+9.0/40.0*k2p),pt,a,k3x,k3p);
+  kerrFlow(x+h*(0.3*k1x-0.9*k2x+1.2*k3x),p+h*(0.3*k1p-0.9*k2p+1.2*k3p),pt,a,k4x,k4p);
+  kerrFlow(x+h*(-11.0/54.0*k1x+2.5*k2x-70.0/27.0*k3x+35.0/27.0*k4x),p+h*(-11.0/54.0*k1p+2.5*k2p-70.0/27.0*k3p+35.0/27.0*k4p),pt,a,k5x,k5p);
+  kerrFlow(x+h*(1631.0/55296.0*k1x+175.0/512.0*k2x+575.0/13824.0*k3x+44275.0/110592.0*k4x+253.0/4096.0*k5x),p+h*(1631.0/55296.0*k1p+175.0/512.0*k2p+575.0/13824.0*k3p+44275.0/110592.0*k4p+253.0/4096.0*k5p),pt,a,k6x,k6p);
+  xn = x+h*(37.0/378.0*k1x+250.0/621.0*k3x+125.0/594.0*k4x+512.0/1771.0*k6x);
+  pn = p+h*(37.0/378.0*k1p+250.0/621.0*k3p+125.0/594.0*k4p+512.0/1771.0*k6p);
+  vec3 ex = h*((37.0/378.0-2825.0/27648.0)*k1x+(250.0/621.0-18575.0/48384.0)*k3x+(125.0/594.0-13525.0/55296.0)*k4x-277.0/14336.0*k5x+(512.0/1771.0-0.25)*k6x);
+  vec3 ep = h*((37.0/378.0-2825.0/27648.0)*k1p+(250.0/621.0-18575.0/48384.0)*k3p+(125.0/594.0-13525.0/55296.0)*k4p-277.0/14336.0*k5p+(512.0/1771.0-0.25)*k6p);
+  return max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0));
+}
 void kerrFixNull(vec3 x, inout vec3 p, float pt, float a){
   float f; vec3 k; kerrNull(x, a, f, k);
   float plen = length(p);
@@ -292,8 +307,8 @@ void kerrFixNull(vec3 x, inout vec3 p, float pt, float a){
   vec3 nh = p / plen;
   float kn = dot(k, nh);
   float A = 1.0 - f*kn*kn;
-  float B = -2.0*f*kn;
-  float C = -f - pt*pt;
+  float B = 2.0*f*pt*kn;
+  float C = -(1.0+f)*pt*pt;
   float s = plen;
   if(abs(A) < 1e-7){
     if(abs(B) > 1e-8) s = -C / B;
@@ -383,44 +398,40 @@ void orbitRK4(inout float u, inout float w, float dphi){
   w += ds.y;
 }
 
-vec3 boostCartesian(vec3 n, vec3 v){
-  float v2 = clamp(dot(v, v), 0.0, 0.999);
-  if(v2 < 1e-8) return n;
-  float gamma = inversesqrt(1.0 - v2);
-  float vd = dot(v, n);
-  return normalize(n + v*(gamma*gamma/(gamma+1.0)*vd + gamma));
+// Four-vectors use xyz for space and w for time; signature (-,+,+,+).
+float metricDot(vec4 v, vec4 w, float f, vec3 k){
+  return dot(v.xyz,w.xyz)-v.w*w.w+f*(v.w+dot(k,v.xyz))*(w.w+dot(k,w.xyz));
 }
-vec3 zamoVel(vec3 pos){
-  float a = uPhys.w * 0.5;
-  if(abs(a) < 1e-6) return vec3(0.0);
-  float r = kerrBLR(pos, a);
-  float rho = length(pos.xz);
-  float st2 = clamp((rho*rho)/max(r*r, 1e-8), 0.0, 1.0);
-  float Delta = max(r*r - r + a*a, 1e-8);
-  float ra2 = r*r + a*a;
-  float A = ra2*ra2 - Delta*a*a*st2;
-  float omega = (a * r) / max(A, 1e-8);
-  vec3 ePh = rho > 1e-4 ? vec3(-pos.z, 0.0, pos.x)/rho : vec3(0.0, 0.0, 1.0);
-  return ePh * clamp(omega * rho, -0.35, 0.35);
-}
-vec3 launchVel(vec3 nCam){
-  vec3 vel = normalize(uCamRot * nCam);
-  if(dot(uBeta.xyz, uBeta.xyz) > 1e-5){
-    vec3 er, eTh, ePh;
-    staticTetrad(uCamPos, er, eTh, ePh);
-    vec3 nObs = normalize(vec3(dot(vel, er), dot(vel, eTh), dot(vel, ePh)));
-    float b2 = clamp(dot(uBeta.xyz, uBeta.xyz), 0.0, 0.999);
-    float gamma = inversesqrt(1.0 - b2);
-    float bd = dot(uBeta.xyz, nObs);
-    vec3 kSs = nObs + uBeta.xyz*(gamma*gamma/(gamma+1.0)*bd + gamma);
-    vel = normalize(er*kSs.x + eTh*kSs.y + ePh*kSs.z);
-  } else if(kerrOn() > 0.5){
-    vel = boostCartesian(vel, zamoVel(uCamPos));
-  }
-  return vel;
+vec4 launchPhoton(vec3 nCam){
+  float a = kerrOn() > 0.5 ? uPhys.w*0.5 : 0.0;
+  float f; vec3 k; kerrNull(uCamPos, a, f, k);
+  vec3 psi = vec3(uCamPos.z, 0.0, -uCamPos.x);
+  float kp = dot(k,psi);
+  float omega = -f*kp/max(dot(psi,psi)+f*kp*kp,1e-12);
+  vec4 obs = vec4(omega*psi,1.0);
+  obs *= inversesqrt(max(-metricDot(obs,obs,f,k),1e-10));
+  vec3 er, et, ep; staticTetrad(uCamPos, er, et, ep);
+  vec4 br = vec4(er,0.0); br += obs*metricDot(br,obs,f,k);
+  br *= inversesqrt(max(metricDot(br,br,f,k),1e-10));
+  vec4 bt = vec4(et,0.0); bt += obs*metricDot(bt,obs,f,k);
+  bt -= br*metricDot(bt,br,f,k);
+  bt *= inversesqrt(max(metricDot(bt,bt,f,k),1e-10));
+  vec4 bp = vec4(ep,0.0); bp += obs*metricDot(bp,obs,f,k);
+  bp -= br*metricDot(bp,br,f,k); bp -= bt*metricDot(bp,bt,f,k);
+  bp *= inversesqrt(max(metricDot(bp,bp,f,k),1e-10));
+  vec3 world = normalize(uCamRot*nCam);
+  vec3 n = vec3(dot(world,er),dot(world,et),dot(world,ep));
+  float gamma = inversesqrt(1.0-clamp(dot(uBeta.xyz,uBeta.xyz),0.0,0.999));
+  float bn = dot(uBeta.xyz,n);
+  vec3 b = n + uBeta.xyz*(gamma*gamma/(gamma+1.0)*bn-gamma);
+  // Past-directed photon, unit energy measured by the moving camera.
+  vec4 v = -gamma*(1.0-bn)*obs + b.x*br + b.y*bt + b.z*bp;
+  float kl = v.w + dot(k,v.xyz);
+  return vec4(v.xyz + f*kl*k, -v.w + f*kl);
 }
 
-vec3 traceKerrSky(vec3 pos, vec3 vel, float E, float Lz, float dither0){
+struct TraceResult { vec3 color; vec3 x; vec3 p; vec4 stats; };
+TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   vec3 col = vec3(0.0);
   float T = 1.0;
   bool captured = false;
@@ -429,48 +440,49 @@ vec3 traceKerrSky(vec3 pos, vec3 vel, float E, float Lz, float dither0){
   float rp = rHorizon(astar);
   float rph = rPhoton(astar);
   vec3 x = pos;
-  vec3 p = vel;
-  float pt = -1.0;
+  vec3 p = photon.xyz;
+  float pt = photon.w;
+  float E = pt;
+  float Lz = -cross(pos,p).y;
+  vec3 vel = kerrVel(pos,p,pt,a);
   float rMin = kerrBLR(x, a);
   float camR = length(pos);
-  float phScale = clamp(camR/12.0, 0.20, 1.0);
   float thick = clamp(0.0030*camR, 0.018, 0.040);
   int nHit = 0;
   bool escaped = false;
-  const int KSTEPS = 380;
-  // Keep extra precision near the hole, but let the quality preset lower the
-  // far-field budget. The former 210-step floor made low/medium ineffective.
-  float stepBudget = max(uSteps, mix(360.0, 160.0, clamp(camR/17.0, 0.0, 1.0)));
-  if(camR < 9.0) stepBudget = 380.0;
+  const int KSTEPS = 640;
+  float stepBudget = min(640.0,max(96.0,uSteps*2.0));
+  float tolerance = 0.00002*pow(130.0/max(uSteps,48.0),2.0);
+  float nextH = 0.25;
+  float attempts = 0.0, accepted = 0.0;
+  bool invalid = false;
   for(int i=0;i<KSTEPS;i++){
-    if(float(i) > stepBudget) break;
+    if(float(i) >= stepBudget) break;
+    attempts = float(i+1);
     float r = kerrBLR(x, a);
-    if(r < rp + 0.010){ captured = true; break; }
-    if(r > 80.0 && dot(x, p) > 0.0 && i > 6){ escaped = true; break; }
+    if(r < rp + 0.008){ captured = true; break; }
     rMin = min(rMin, r);
     vec3 dxp = kerrVel(x, p, pt, a);
+    if(r > 80.0 && dot(x,dxp) > 0.0){ escaped = true; break; }
     float speed = max(length(dxp), 0.15);
-    float h = clamp(0.17 * r / speed, 0.002, 0.12);
-    if(r < rph*2.3 && r > rp){
-      float w = clamp((r - rp) / max(rph*1.35, 0.2), 0.0, 1.0);
-      h = min(h, mix(0.0034, 0.016, w) * phScale);
-    }
-    float dAng = length(cross(x, dxp)) / max(dot(x,x), 0.4);
-    h = min(h, 0.10 / max(dAng, 1e-5));
+    float h = min(nextH,0.22*r/speed);
+    if(r < 4.0) h = min(h,0.10*r/speed);
+    if(dot(x,dxp)<0.0) h = min(h,0.45*max(r-rp,0.004)/speed);
     if(x.y*dxp.y < 0.0){
       float hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
-      if(hCross < h*1.25) h = clamp(hCross*1.02, 0.0008, h);
+      if(hCross < h*1.25) h = min(h,max(hCross*1.02,0.00001));
     }
-    if(r < rph*2.3 && r > rp) h *= 0.78 + 0.44 * fract(dither0 + float(i)*0.6180339887);
-    h = clamp(h, 0.0009, 0.12);
-    vec3 x1 = x, p1 = p;
-    kerrRK4(x1, p1, pt, a, h);
-    if(!(x1.x==x1.x)) break;
-    kerrFixNull(x1, p1, pt, a);
+    if(h < 1e-7){ invalid = true; break; }
+    vec3 x1,p1;
+    float error = kerrTrial(x,p,pt,a,h,x1,p1)/tolerance;
+    if(any(isnan(x1)) || any(isinf(x1)) || any(isnan(p1)) || any(isinf(p1))){ invalid = true; break; }
+    nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
+    if(error > 1.0) continue;
+    accepted += 1.0;
     bool crossed = x.y*x1.y <= 0.0;
     float fade = (nHit == 0) ? 1.0 : (nHit == 1 ? 0.28 : 0.13);
-    hitKerrDisk(col, T, x, x1, dxp, h, E, Lz, fade, thick);
-    if(uBeta.w > 0.5 && r > rp+0.08){
+    if(emission) hitKerrDisk(col, T, x, x1, dxp, h, E, Lz, fade, thick);
+    if(emission && uBeta.w > 0.5 && r > rp+0.08){
       float rho = length(x1.xz);
       float spine = exp(-rho*rho / max(0.05 + 0.014*abs(x1.y), 0.02));
       float along = smoothstep(0.50, 1.9, abs(x1.y)) * exp(-0.065*abs(x1.y));
@@ -486,7 +498,7 @@ vec3 traceKerrSky(vec3 pos, vec3 vel, float E, float Lz, float dither0){
     T *= mix(1.0, 0.28, limb);
   }
   vel = normalize(kerrVel(x, p, pt, a));
-  {
+  if(captured || escaped || T < 0.012){
     float k = mix(68.0, 110.0, clamp(length(uCamPos)/14.0, 0.0, 1.0));
     float s0 = 1.0 / k;
     float s = max(s0, coneWidth()*0.45);
@@ -495,14 +507,17 @@ vec3 traceKerrSky(vec3 pos, vec3 vel, float E, float Lz, float dither0){
     float pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
     col += T * vec3(1.00, 0.68, 0.22) * pr * 1.12;
   }
-  if(!captured && T > 0.008){
+  if(escaped && T > 0.008){
     vec3 D = normalize(vel);
-    float rEnd = kerrBLR(x, a);
-    bool stuck = !escaped && rMin < rph*1.85 && rEnd < 8.0;
-    float foot = stuck ? 0.06 : skyFoot(D, rMin);
+    float foot = skyFoot(D, rMin);
     col += T * backgroundFoot(D, rMin, foot);
   }
-  return col;
+  // A budget-exhausted ray stays black: it is never treated as a sky sample.
+  float f; vec3 k; kerrNull(x,a,f,k);
+  float Q = -pt+dot(k,p);
+  float H = (dot(p,p)-pt*pt-f*Q*Q)/max(dot(p,p)+pt*pt+f*Q*Q,1e-12);
+  float status = invalid ? 4.0 : (captured ? 1.0 : (escaped ? 2.0 : (T<0.012 ? 3.0 : 0.0)));
+  return TraceResult(col,x,p,vec4(status,attempts,accepted,H));
 }
 
 void main(){
@@ -511,9 +526,10 @@ void main(){
 
   vec3 pos = uCamPos;
   vec3 nCam = normalize(vec3(uv, -uFocal));
-  vec3 vel = launchVel(nCam);
-  float E = 1.0;
-  float Lz = pos.z*vel.x - pos.x*vel.z;
+  vec4 photon = launchPhoton(nCam);
+  vec3 vel = kerrVel(pos,photon.xyz,photon.w,kerrOn()>0.5 ? uPhys.w*0.5 : 0.0);
+  float E = photon.w;
+  float Lz = -cross(pos,photon.xyz).y;
 
   vec3 col = vec3(0.0);
   float T = 1.0;
@@ -532,23 +548,19 @@ void main(){
       }
     }
   } else if(kerrOn() > 0.5){
-    if(L < 2.0e-4){
-      if(dot(pos, vel) < 0.0) captured = true;
-      if(!captured && T > 0.008) col += T * background(normalize(vel), rMin);
-    } else {
+    {
       float dither0 = fract(dot(vUv*uRes + uJitter*37.0, vec2(0.06711, 0.005837)));
       if(uBundles > 0.5){
         float px = 2.0 / max(uRes.y, 8.0);
         vec3 acc = vec3(0.0);
         for(int k=0;k<4;k++){
           vec2 o = vec2((k==1||k==3) ? 0.25 : -0.25, (k>=2) ? 0.25 : -0.25);
-          vec3 vk = launchVel(normalize(vec3(uv + o*px, -uFocal)));
-          float Lk = pos.z*vk.x - pos.x*vk.z;
-          acc += traceKerrSky(pos, vk, E, Lk, fract(dither0 + float(k)*0.37));
+          vec4 pk = launchPhoton(normalize(vec3(uv + o*px, -uFocal)));
+          acc += traceKerrSky(pos, pk, fract(dither0 + float(k)*0.37),true).color;
         }
         col = acc * 0.25;
       } else {
-        col = traceKerrSky(pos, vel, E, Lz, dither0);
+        col = traceKerrSky(pos, photon, dither0,true).color;
       }
     }
     fragColor = vec4(col, 1.0);

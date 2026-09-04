@@ -142,10 +142,17 @@ la prend en charge.
 
 ### Intégration des géodésiques
 
-Les trajectoires sont intégrées numériquement avec une méthode de Runge–Kutta
-d'ordre 4, ou RK4. Kerr est sensiblement plus coûteux que Schwarzschild : les
-équations sont plus complexes et plusieurs évaluations du flot sont nécessaires
-à chaque pas et pour chaque pixel.
+Schwarzschild utilise une intégration angulaire RK4 compacte, adaptée à sa
+symétrie sphérique. Kerr utilise une méthode de Cash–Karp 5(4) embarquée : le
+GPU compare deux ordres d'intégration, accepte ou rejette le pas, puis ajuste sa
+taille. Les rayons capturés, échappés, absorbés ou restés sans budget sont
+distingués ; un rayon inachevé ne prélève jamais une direction arbitraire dans
+le ciel.
+
+Kerr est sensiblement plus coûteux que Schwarzschild : ses équations sont plus
+complexes et plusieurs évaluations du flot sont nécessaires à chaque tentative
+et pour chaque pixel. Le RK4 de référence reste disponible dans les outils de
+validation CPU afin de contrôler la convergence de cette intégration.
 
 Le nombre de pas et la résolution interne changent selon le preset de qualité.
 Le mode automatique adapte également ces paramètres au débit d'images mesuré.
@@ -178,6 +185,18 @@ npm run embed
 npm run check
 npm run lint
 ```
+
+Les tests numériques et temporels sans dépendance supplémentaire se lancent
+avec :
+
+```bash
+npm test
+```
+
+Deux harnais facultatifs (`tools/test-gpu-physics.js` et
+`tools/browser-check.js`) utilisent Playwright pour compiler les shaders et
+exercer les deux API dans Chromium. Ils ne font pas partie du test par défaut
+car Playwright est une dépendance de développement volumineuse.
 
 ## Limites du modèle
 

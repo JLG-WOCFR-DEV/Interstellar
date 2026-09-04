@@ -8,6 +8,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const vm = require('vm');
 
 const root = path.resolve(__dirname, '..');
 const htmlPath = path.join(root, 'index.html');
@@ -86,6 +87,26 @@ function grabConst(name){
 
 const shaderList = require('./shaders.json');
 {
+  let count = 0;
+  for(const s of shaderList){
+    const src = fs.readFileSync(path.join(root, s.file), 'utf8');
+    const constants = {};
+    for(const c of src.matchAll(/const\s+(?:float\s+)?(\w+)\s*=\s*([\d.]+);/g)) constants[c[1]] = +c[2];
+    for(const call of src.matchAll(/smoothstep\(\s*([^,()]+),\s*([^,()]+),/g)){
+      const evaluate = text => {
+        if(!/^[\w.\s+*/-]+$/.test(text)) return NaN;
+        try { return vm.runInNewContext(text, constants, { timeout: 20 }); } catch { return NaN; }
+      };
+      const a = evaluate(call[1]), b = evaluate(call[2]);
+      if(Number.isFinite(a) && Number.isFinite(b)){
+        count++;
+        if(a >= b) fail(s.file + ': undefined smoothstep edges ' + call[1] + ', ' + call[2]);
+      }
+    }
+  }
+  ok('ordered constant smoothstep bounds (' + count + ')');
+}
+{
   const r = run(process.execPath, ['--check', path.join(__dirname, 'embed-shaders.js')]);
   if(r.status !== 0) fail('embed-shaders.js: ' + (r.stderr || 'syntax error').trim());
   else ok('tools/embed-shaders.js syntax');
@@ -145,7 +166,7 @@ const shaderList = require('./shaders.json');
 {
   const glsl = fs.readFileSync(path.join(root, 'shaders/glsl/scene.glsl'), 'utf8');
   const wgsl = fs.readFileSync(path.join(root, 'shaders/wgsl/scene.wgsl'), 'utf8');
-  const gFns = new Set([...glsl.matchAll(/^(?:void|float|vec[234]|mat[234]|bool|int|uint|Disk)\s+(\w+)\s*\(/gm)].map(x => x[1]));
+  const gFns = new Set([...glsl.matchAll(/^(?:void|float|vec[234]|mat[234]|bool|int|uint|Disk|TraceResult)\s+(\w+)\s*\(/gm)].map(x => x[1]));
   const wFns = new Set([...wgsl.matchAll(/^fn\s+(\w+)\s*\(/gm)].map(x => x[1]));
   gFns.delete('main');
   const onlyG = [...gFns].filter(n => !wFns.has(n)).sort();
