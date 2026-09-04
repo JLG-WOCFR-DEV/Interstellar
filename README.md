@@ -1,0 +1,196 @@
+# Gargantua
+
+Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
+la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
+Kerr.
+
+L'application tient dans une page web autonome, sans framework ni étape de
+compilation obligatoire. Le rendu fonctionne avec WebGL2 par défaut et propose
+également un chemin WebGPU.
+
+## Lancer l'application
+
+Depuis la racine du projet :
+
+```bash
+python3 -m http.server 4173 --bind 127.0.0.1
+```
+
+Puis ouvrir :
+
+- [vue standard](http://127.0.0.1:4173/)
+- [Kerr en qualité moyenne](http://127.0.0.1:4173/?metric=kerr&quality=medium)
+- [tour cinématique autour de Kerr](http://127.0.0.1:4173/?metric=kerr&quality=medium&cam=cinematic&nointro=1)
+- [rendu WebGPU](http://127.0.0.1:4173/?api=webgpu)
+
+## Ce que montre l'image
+
+Pour chaque pixel, le GPU lance un rayon lumineux depuis la caméra et remonte
+sa trajectoire. Le rayon peut finir par :
+
+- atteindre le ciel étoilé ;
+- traverser le disque d'accrétion ;
+- tomber sous l'horizon du trou noir.
+
+Cette méthode explique pourquoi le disque semble aussi visible au-dessus et en
+dessous du trou noir : il ne s'agit pas de plusieurs disques. Ce sont des images
+du même disque, produites par des rayons qui ont contourné le trou noir avant
+d'arriver jusqu'à la caméra.
+
+La région centrale reste noire lorsque les rayons franchissent l'horizon et ne
+peuvent plus rejoindre le ciel ou le disque.
+
+## La science, sans les équations
+
+### Schwarzschild
+
+La métrique de Schwarzschild décrit un trou noir immobile, sans charge et
+parfaitement symétrique. La lumière est déviée par la courbure de l'espace-temps.
+À proximité de l'orbite des photons, elle peut effectuer une partie de tour — ou
+plusieurs tours — avant de s'échapper.
+
+### Kerr
+
+La métrique de Kerr décrit un trou noir en rotation. Sa rotation entraîne
+l'espace-temps avec elle : c'est le *frame dragging*, ou entraînement des
+référentiels.
+
+La rotation modifie notamment :
+
+- la forme des trajectoires lumineuses ;
+- la position de l'horizon ;
+- l'orbite des photons ;
+- l'ISCO, la dernière orbite circulaire stable de la matière.
+
+Pour une orbite dans le sens de rotation du trou noir, l'ISCO peut se rapprocher
+de l'horizon. Le disque peut donc rester stable plus profondément dans le puits
+gravitationnel qu'autour d'un trou noir sans rotation.
+
+Le paramètre `a★` règle la rotation. Il est limité à `0,998` afin d'éviter le cas
+extrême idéal et ses difficultés numériques.
+
+### Disque, Doppler et décalage gravitationnel
+
+Le disque mince utilise un profil d'émission inspiré du modèle relativiste de
+Page–Thorne. La matière qui se rapproche de l'observateur paraît plus lumineuse
+et plus bleue ; celle qui s'éloigne paraît plus rouge et plus sombre. À cela
+s'ajoute le décalage gravitationnel vers le rouge, qui augmente près de
+l'horizon.
+
+L'asymétrie lumineuse visible dans l'image vient donc à la fois du mouvement de
+la matière et de la gravité.
+
+### Unités
+
+Le calcul utilise les unités géométriques `G = c = 1`. Le rayon de Schwarzschild
+vaut `Rs = 1`, ce qui donne une masse géométrique `M = 0,5`. Les distances
+affichées sont exprimées en rayons de Schwarzschild plutôt qu'en kilomètres.
+
+## Modes de caméra
+
+- **Orbitale** : rotation manuelle autour du trou noir.
+- **Tour cinématique** : orbite automatique de 48 secondes, avec variations
+  douces de hauteur et de distance. Un clic, un glissement ou la molette rend
+  immédiatement le contrôle manuel.
+- **Libre** : déplacement direct avec le clavier et orientation à la souris.
+- **Géodésique** : déplacement d'un observateur suivant une trajectoire orbitale
+  calculée dans la métrique sélectionnée.
+
+Le tour cinématique est une trajectoire artistique. Il ne représente pas une
+chute libre ou l'orbite physique d'un observateur.
+
+## Contrôles
+
+- glisser : faire tourner la caméra ;
+- molette : zoomer ;
+- `F` : caméra libre ;
+- `G` : caméra géodésique ;
+- `K` : basculer entre Schwarzschild et Kerr ;
+- `B` : comparaison côte à côte ;
+- `I` : preset Gargantua ;
+- `R` : réinitialiser la vue ;
+- `S` : enregistrer une capture ;
+- `L` : copier un lien vers la vue ;
+- `O` : ouvrir les options.
+
+## Stack technique
+
+### Application
+
+- HTML et CSS natifs ;
+- JavaScript sans framework ;
+- aucune dépendance nécessaire dans le navigateur ;
+- réglages conservés dans `localStorage` et partageables par paramètres d'URL.
+
+### Rendu GPU
+
+Deux implémentations parallèles sont maintenues :
+
+- WebGL2 avec des shaders GLSL ES 3.0 ;
+- WebGPU avec des shaders WGSL.
+
+Le pipeline comprend plusieurs passes :
+
+1. lancer et intégrer les rayons lumineux ;
+2. accumuler temporellement les échantillons ;
+3. extraire les zones brillantes ;
+4. calculer les flous et le bloom ;
+5. appliquer exposition, vignettage, aberration chromatique et composition HDR.
+
+La scène intermédiaire utilise une texture flottante `RGBA16F` lorsque le GPU
+la prend en charge.
+
+### Intégration des géodésiques
+
+Les trajectoires sont intégrées numériquement avec une méthode de Runge–Kutta
+d'ordre 4, ou RK4. Kerr est sensiblement plus coûteux que Schwarzschild : les
+équations sont plus complexes et plusieurs évaluations du flot sont nécessaires
+à chaque pas et pour chaque pixel.
+
+Le nombre de pas et la résolution interne changent selon le preset de qualité.
+Le mode automatique adapte également ces paramètres au débit d'images mesuré.
+
+### Ciel étoilé
+
+Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
+position, une magnitude et un indice de couleur. Au démarrage, le navigateur
+transforme ces données en texture céleste et y ajoute un fond procédural pour la
+Voie lactée.
+
+## Organisation du projet
+
+```text
+index.html             application autonome et shaders embarqués
+stars.js               catalogue stellaire compressé
+shaders/glsl/          sources WebGL2
+shaders/wgsl/          sources WebGPU
+tools/embed-shaders.js synchronisation des shaders avec index.html
+tools/check.js         contrôles statiques et compilation GLSL
+tools/lint-js.js       règles JavaScript du projet
+tools/build-stars.js   génération du catalogue stellaire
+```
+
+Après une modification dans `shaders/`, il faut réintégrer les sources dans la
+page autonome :
+
+```bash
+npm run embed
+npm run check
+npm run lint
+```
+
+## Limites du modèle
+
+Gargantua cherche un équilibre entre plausibilité relativiste, lisibilité et
+rendu interactif. Ce n'est pas une simulation astrophysique complète :
+
+- le disque est un modèle mince et idéalisé ;
+- la dynamique du plasma et des champs magnétiques n'est pas calculée ;
+- le transfert radiatif est simplifié ;
+- les jets sont une représentation visuelle, pas une simulation
+  magnétohydrodynamique ;
+- les trajectoires sont des approximations numériques dont la précision dépend
+  du nombre de pas choisi.
+
+Le résultat permet néanmoins d'explorer les principaux effets visuels de la
+relativité générale en temps réel dans un navigateur.

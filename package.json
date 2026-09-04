@@ -1,0 +1,12 @@
+{
+  "name": "gargantua",
+  "private": true,
+  "description": "Gargantua — Interstellar visualizer (drop-in index.html, no bundler)",
+  "scripts": {
+    "check": "node tools/check.js",
+    "lint": "node tools/lint-js.js",
+    "embed": "node tools/embed-shaders.js",
+    "extract": "node tools/embed-shaders.js --extract",
+    "stars": "node tools/build-stars.js"
+  }
+}
