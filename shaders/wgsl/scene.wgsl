@@ -149,7 +149,7 @@ fn diskR(p: vec3f) -> f32 {
   return sqrt(max(r2, 1e-8));
 }
 fn ptLogTerm(x: f32, x0: f32, astar: f32, xi: f32, xj: f32, xk: f32) -> f32 {
-  if (abs(xi) < 1e-3) { return 0.0; }
+  if (abs(xi) < 1e-8) { return 0.0; }
   let den = xi * (xi - xj) * (xi - xk);
   if (abs(den) < 1e-10) { return 0.0; }
   let num = (x - xi) / (x0 - xi);
@@ -160,7 +160,7 @@ fn ntFlux(R: f32, rIn: f32) -> f32 {
   if (R <= rIn) { return 0.0; }
   var astar = 0.0;
   if (kerrOn() > 0.5) { astar = u.jitter_pad.w; }
-  if (astar < 1e-4) {
+  if (astar == 0.0) {
     let sR = sqrt(R);
     let s3 = 1.73205080757;
     let s32 = 1.22474487139;
@@ -169,15 +169,18 @@ fn ntFlux(R: f32, rIn: f32) -> f32 {
   }
   let x = sqrt(R / 0.5); let x0 = sqrt(rIn / 0.5);
   let th = acos(clamp(astar, -1.0, 1.0)) / 3.0;
-  let x1 = 2.0 * cos(th - PI / 3.0);
-  let x2 = 2.0 * cos(th + PI / 3.0);
-  let x3 = -2.0 * cos(th);
+  var x1 = 2.0 * cos(th - PI / 3.0);
+  var x3 = -2.0 * cos(th);
+  // Refine transcendental roots: WGSL backends can approximate acos/cos.
+  x1 -= (x1*x1*x1 - 3.0*x1 + 2.0*astar)/(3.0*x1*x1 - 3.0);
+  x3 -= (x3*x3*x3 - 3.0*x3 + 2.0*astar)/(3.0*x3*x3 - 3.0);
+  let x2 = -2.0 * astar / (x1 * x3);
   let brace = x - x0 - 1.5 * astar * log(x / x0)
     - ptLogTerm(x, x0, astar, x1, x2, x3)
     - ptLogTerm(x, x0, astar, x2, x1, x3)
     - ptLogTerm(x, x0, astar, x3, x1, x2);
-  let pref = (1.0 + astar / (x * x * x)) / sqrt(max(1.0 - 3.0 / (x * x) + 2.0 * astar / (x * x * x), 1e-12)) / x;
-  return max(pref * brace / (x * x * x * x), 0.0);
+  // Surface flux from Page–Thorne (15n), normalized to F ~ R^-3 for Rs=1.
+  return max(8.0 * brace / (x*x*x*x * (x*x*x - 3.0*x + 2.0*astar)), 0.0);
 }
 fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let din = diskIn();
@@ -233,23 +236,26 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   }
   return vec4f(emis, dens);
 }
+// Clip the segment to the slab in parameter space, including parallel rays.
+fn slabInterval(y0: f32, y1: f32, thick: f32) -> vec2f {
+  if (y0 == y1) { return select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), abs(y0) <= thick); }
+  let t0 = (-thick-y0)/(y1-y0); let t1 = (thick-y0)/(y1-y0);
+  return clamp(vec2f(min(t0,t1), max(t0,t1)), vec2f(0.0), vec2f(1.0));
+}
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
-  let ymin = min(y0, y1); let ymax = max(y0, y1);
   var s = -1.0;
+  var path = 0.030;
   if (thick < 1e-4) {
-    if (y0*y1 > 0.0) { return vec4f(col, T); }
-    let dy = y0 - y1;
-    if (abs(dy) < 1e-7) { return vec4f(col, T); }
-    s = y0 / dy;
+    // Count a shared endpoint on arrival only, never on departure.
+    if (!((y0 > 0.0 && y1 <= 0.0) || (y0 < 0.0 && y1 >= 0.0))) { return vec4f(col, T); }
+    s = y0 / (y0-y1);
   } else {
-    if (ymax < -thick || ymin > thick) { return vec4f(col, T); }
-    if (y0*y1 > 0.0) { s = 0.5; }
-    else {
-      let dy = y0 - y1;
-      if (abs(dy) < 1e-7) { return vec4f(col, T); }
-      s = y0 / dy;
-    }
+    let span = slabInterval(y0, y1, thick);
+    if (span.y <= span.x) { return vec4f(col, T); }
+    s = 0.5*(span.x+span.y);
+    if (y0 != y1 && y0*y1 <= 0.0) { s = y0/(y0-y1); }
+    path = length(b-a)*(span.y-span.x);
   }
   if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
   var p = mix(a, b, s);
@@ -257,12 +263,7 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   let d = diskAt(p, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
-  if (thick > 1e-4) {
-    let dy = abs(y1-y0);
-    let overlap = min(ymax, thick) - max(ymin, -thick);
-    let path = length(b-a) * overlap / max(dy, 1e-5);
-    tau *= clamp(path/0.030, 0.25, 1.8);
-  }
+  tau *= path/0.030;
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
@@ -369,11 +370,11 @@ fn kerrFixNull(x: vec3f, p: vec3f, pt: f32, a: f32) -> vec3f {
 }
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
-  let ymin = min(y0, y1); let ymax = max(y0, y1);
-  if (ymax < -thick || ymin > thick) { return vec4f(col, T); }
+  let span = slabInterval(y0, y1, thick);
+  if (span.y <= span.x) { return vec4f(col, T); }
   var s = -1.0;
-  if (y0*y1 > 0.0) {
-    s = 0.5;
+  if (y0*y1 >= 0.0) {
+    s = 0.5*(span.x+span.y);
   } else {
     let dy = da.y * h;
     let A = y1 - y0 - dy;
@@ -381,7 +382,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
     let C = y0;
     if (abs(A) < 1e-7) {
       let den = y0 - y1;
-      if (abs(den) < 1e-7) { return vec4f(col, T); }
+      if (den == 0.0) { return vec4f(col, T); }
       s = y0 / den;
     } else {
       let disc = Blin*Blin - 4.0*A*C;
@@ -397,7 +398,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
       }
       if (s < 0.0) {
         let den = y0 - y1;
-        if (abs(den) < 1e-7) { return vec4f(col, T); }
+        if (den == 0.0) { return vec4f(col, T); }
         s = y0 / den;
       }
     }
@@ -409,10 +410,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   if (d.w < 0.0002) { return vec4f(col, T); }
   let nearFade = smoothstep(0.9, 2.8, length(hp - u.camPos_focal.xyz));
   if (nearFade < 0.02) { return vec4f(col, T); }
-  let dy = abs(y1 - y0);
-  let overlap = min(ymax, thick) - max(ymin, -thick);
-  var path = length(b-a) * overlap / max(dy, 1e-5);
-  path = clamp(path, 0.002, 0.06);
+  let path = length(b-a)*(span.y-span.x);
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
 }
@@ -533,7 +531,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if (error > 1.0) { continue; }
     accepted += 1.0;
-    let crossed = x.y*st.x.y <= 0.0;
+    let crossed = (x.y > 0.0 && st.x.y <= 0.0) || (x.y < 0.0 && st.x.y >= 0.0);
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
@@ -706,7 +704,7 @@ fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, do
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
   let sy = abs(normalize(dir).y);
   let path = 0.040 / max(sy, 1e-4);
-  tau *= clamp(path / 0.030, 0.25, 1.8);
+  tau *= path / 0.030;
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));

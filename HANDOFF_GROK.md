@@ -1,142 +1,67 @@
-# Reprise d'Interstellar par Grok
+# Reprise d'Interstellar après Grok
 
-Passation demandée par l'utilisateur le 5 septembre 2026, pendant une tranche
-d'amélioration. Cette tranche est conservée comme travail en cours. Commencer
-par stabiliser et mesurer les modifications présentes, puis suivre [ROADMAP.md](ROADMAP.md).
+État du 5 septembre 2026. Lire ensuite [ROADMAP.md](ROADMAP.md) pour les
+résultats historiques, les limites et les prochaines étapes.
 
-## Dépôt et branche
+## Dépôt et état réel
 
-- GitHub privé : <https://github.com/JLG-WOCFR-DEV/Interstellar>.
-- Branche de reprise : `handoff/grok`.
-- Point de comparaison livré : `main`, commit `1f0f12a34424732beed867773cf2b31b30ca6ece`.
-- Version de travail : `v51-dev`, affichée dans la ligne API du menu.
-- Dossier local : `/home/legoussejerome/dev/clones/singularity`.
+- Dépôt : <https://github.com/JLG-WOCFR-DEV/Interstellar>.
+- Branche de travail : `handoff/grok` ; version affichée : `v51-dev`.
+- Dernier commit de Grok au début de la reprise : `8b9e9d6`.
+- `main` / `origin/main` : `441ada4` au début de la reprise ; les travaux
+  suivants restent sur `handoff/grok`.
+- Ancienne référence visuelle v50 : `1f0f12a` (ce n'est plus la tête de `main`).
 
-Le commit de passation contient le code expérimental et la documentation.
-Son existence ne signifie pas que cette version est prête à fusionner dans `main`.
-Ne pas perdre les modifications en revenant au point de comparaison.
+Grok avait commité P0–P3 et le profil de disque P4. Son dernier travail local
+retirait le bornage de l'opacité Schwarzschild et ajoutait des tests CPU, sans
+réintégrer les shaders dans `index.html`. P4 était coché trop largement :
+le chemin Kerr, les rayons parallèles et les extrémités partagées n'étaient pas
+couverts. P5 (deux vues complètes et repères) reste à développer.
 
-Sur une autre machine, après accès au dépôt privé :
+## Corrections de reprise
 
-```bash
-git clone --branch handoff/grok https://github.com/JLG-WOCFR-DEV/Interstellar.git
-cd Interstellar
-git diff main...HEAD -- shaders tools index.html
-```
+- Flux de surface Page–Thorne : préfacteur corrigé, limite continue vers le
+  spin nul, décroissance `R^-3`, petite racine calculée sans soustraction
+  trigonométrique instable. Une intégrale CPU indépendante contrôle la formule.
+- Raffinement des racines dans GLSL/WGSL : les approximations trigonométriques
+  WebGPU produisaient une erreur mesurable près de l'ISCO.
+- Opacité proportionnelle à la longueur réellement traversée, sans minimum ou
+  maximum par segment, dans `hitPlane`, `hitKerrDisk` et les impacts par tables.
+- Intersection avec la dalle correcte pour les segments parallèles ou presque
+  parallèles ; les contacts sans pénétration n'ajoutent pas d'opacité.
+- Disque mince : une extrémité partagée compte à l'arrivée seulement. Kerr :
+  les segments coplanaires ne sont plus comptés comme des images successives.
+- Shaders réintégrés dans la page autonome ; tests GPU du disque ajoutés à
+  `npm run test:gpu`. Le test navigateur couvre aussi spin nul, haut spin,
+  style Physique, vues équatoriales et entrée/sortie du tour cinématique.
 
-Selon les branches locales créées par le clone, utiliser `origin/main...HEAD`
-pour la comparaison. Sur cette machine, la branche de reprise est déjà active.
+Les tests uniformes démontrent la stabilité de l'opacité, pas la convergence
+exacte d'un disque texturé. La température, les couleurs, le beaming et
+l'épaisseur restent partiellement approximatifs ; les tâches P4 restantes
+sont explicitement ouvertes dans la roadmap.
 
-## Intention du produit et contraintes
+## Contraintes à conserver
 
-L'application montre les trajectoires lumineuses autour d'un trou noir de
-Schwarzschild (sans rotation) ou de Kerr (en rotation). L'utilisateur cherche
-une image cinématographique agréable, un mode de caméra automatique et une
-meilleure fluidité, particulièrement en Kerr, tout en souhaitant comprendre
-la physique et le stack.
+Application autonome HTML/CSS/JavaScript, sans framework ni bundler.
+`stars.js` fournit le catalogue stellaire ; les tables Schwarzschild sont
+générées au démarrage. WebGL2 par défaut, WebGPU avec `?api=webgpu`.
+Réglages persistants dans `localStorage` et paramètres d'URL.
 
-L'application est autonome : HTML/CSS/JavaScript natifs, sans framework ni
-bundler requis. Les étoiles sont dans `stars.js`. Le rendu se fait en WebGL2
-par défaut, WebGPU avec `?api=webgpu`. Les réglages utilisent `localStorage`
-et des paramètres d'URL.
+- Unités : `G=c=1`, `Rs=2M=1`, `M=0.5`, `a=a★/2`.
+- Spin autour de `+Y`, disque dans `y=0`, photons tracés vers le passé.
+- Ne pas modifier isolément les signes de `pt`, `Lz`, Kerr-Schild ou Doppler.
+- Modifier les sources dans `shaders/`, puis lancer `npm run embed`.
+- Préserver les deux API, les caméras et la distribution autonome.
+- Style Cinéma/Physique, format 2,39:1 et tour cinématique sont trois réglages
+  différents. `?table=0` sélectionne l'intégrateur Schwarzschild de référence.
 
-- Unités : `G=c=1`, `Rs=2M=1`, donc `M=0.5` ; `a=a★/2`.
-- Convention du code : spin autour de `+Y`, plan du disque `y=0`.
-- Les photons sont tracés vers le passé depuis l'observateur ; ne pas changer
-  isolément les signes de `pt`, de `Lz`, du champ Kerr-Schild ou de Doppler.
-- Modifier les shaders dans `shaders/glsl/` et `shaders/wgsl/`, puis exécuter
-  `npm run embed`. `index.html` doit contenir exactement ces mêmes sources.
-- Conserver la parité des deux API et les modes de caméra existants.
-- La comparaison actuelle juxtapose les moitiés de deux métriques ; elle ne
-  montre pas encore deux vues complètes comparables.
-- Le disque et l'anneau lumineux contiennent des choix esthétiques. Les images
-  actuelles ne sont pas des sorties d'un transfert radiatif complet.
+Le cas Kerr 12 historique est classé par potentiel radial uniquement lorsque
+l'émission est désactivée. Le rendu émissif continue d'intégrer le trajet.
+Un budget épuisé ne doit jamais être transformé arbitrairement en capture ou
+échappement. Statuts : 0 non résolu, 1 capturé, 2 échappé, 3 absorbé, 4 invalide.
+Le cas haut spin près reste coûteux et limité par le budget de l'intégrateur.
 
-## Ce qui a été commencé depuis `1f0f12a`
-
-| Fichier | Modification en cours | Vérification restante |
-| --- | --- | --- |
-| `shaders/glsl/scene.glsl`, `shaders/wgsl/scene.wgsl` | Réutilisation de la première dérivée de Kerr dans Cash–Karp ; une évaluation du flot en moins par tentative | Mesurer le gain réel, pas seulement le nombre d'appels |
-| mêmes shaders | Tolérance Kerr passée de `2e-5` à `2e-7`, multipliée par `(130/steps)²` | Conservée : elle tient le seuil de `0,003 rad` à spin nul |
-| mêmes shaders | `kerrCarterQ` / `kerrDoomed` : capture par potentiel radial si l'émission est désactivée | Ne pas l'appliquer au rendu émissif ; les rayons proches de la courbe critique restent intégrés |
-| mêmes shaders | Nouveau `orbitTrial` Cash–Karp angulaire et `traceSchwarzschildSky` avec statuts et localisation de l'échappement à `r=80` | Transfert du disque, comparaison visuelle hardware et coût |
-| `tools/physics-reference.js` | `trace()` classe les captures nettes par `doomed()` ; arrête si `\|H\|>1e-3` | Convergence des échappements près de la courbe critique, constante de Carter indépendante |
-| `tools/test-gpu-physics.js` | 49 cas, trajectoires CPU complètes, les deux API | Passant le 5 septembre 2026 |
-| `tools/benchmark.js` | `readPixels` pour l'achèvement WebGL2 ; vues fixes, 31 images | WebGL2 GTX 1070 mesuré ; WebGPU plein écran toujours inutilisable ici |
-| `index.html`, `package.json` | Shaders synchronisés, label `v51-dev`, commandes de test GPU/navigateur/benchmark | WebGL2 navigateur passant ; WebGPU plein écran instable sur cette machine |
-
-Le nouveau traitement Schwarzschild évite de prélever le ciel lorsqu'une
-trajectoire a seulement épuisé son budget. L'intégration utilise les grands pas
-loin du disque et des segments courts dans sa couche émissive. L'impact visuel
-de ce découpage reste à vérifier.
-
-## Cas 12 — diagnostic et correction (5 septembre 2026)
-
-Paramètres (index commençant à zéro) :
-
-```text
-spin a★ = 0.998   (a = 0.499)
-position = [0, 1, 8]
-beta = [0, 0, 0]
-direction = normalize([0.4, -0.08, -1])
-steps = 130
-émission du disque désactivée dans le test
-```
-
-Ce n'était pas un simple resserrement de tolérance. Le rayon est une capture
-proche de la courbe critique : ~4,7 tours, `r` qui descend lentement vers
-l'orbite des photons prograde (`r_ph≈0,537`, `r_+≈0,532`). Le budget GPU est
-`min(640, max(96, 2×steps)) = 260`. Cash–Karp double, même illimité, n'atteint
-`r < r_+ + 0,008` que vers 2400 pas, avec `H≈0,04`. Le RK4 CPU de `trace()`
-déclarait la capture après ~9000 pas, aussi avec `H` détruit. Ce n'était pas un
-oracle utilisable.
-
-Le potentiel radial de Kerr `R(r)` (à partir de `E=pt`, `Lz` et la constante de
-Carter) n'a pas de racine entre l'horizon et `r` initial, et `dr<0` : la capture
-est réelle. GPU (`kerrDoomed`, seulement si `emission=false`) et CPU (`doomed()`)
-classent donc le cas au lancement. Les rayons dont `min R` est trop proche de
-zéro (`|min R|≤0,02`) restent intégrés : c'est la politique pour le voisinage
-de la courbe critique, pas une conversion de budget épuisé.
-
-Les shaders Kerr renvoient `TraceResult.stats = (statut, tentatives, acceptées,
-résidu nul normalisé)`. Les statuts sont `0` non résolu, `1` capturé, `2` échappé,
-`3` absorbé, `4` invalide. Pour Schwarzschild, la quatrième composante est la
-dérive de l'invariant orbital, pas le même résidu que Kerr.
-
-Dans les sorties du harnais, les indices `[28..31]` contiennent les statistiques
-Kerr, `[40..43]` celles de Schwarzschild. Les tableaux sont lus en flottants
-32 bits sur le GPU et comparés aux doubles du CPU.
-
-## Résultats acquis et limites
-
-| Contrôle | Dernier résultat |
-| --- | --- |
-| `npm test` | Passant, y compris classement radial et capture haut spin sans crawl d'horizon |
-| `npm run check` | Passant : JS, HTML, synchronisation shaders, compilation GLSL, parité des fonctions |
-| `npm run lint` | Passant |
-| `git diff --check` | Passant |
-| Ancien test GPU du commit livré | 42 cas passants sur les deux API ; il vérifiait surtout lancement, courts segments et capture à spin nul |
-| Test GPU complet, 49 cas | Passant WebGL2 et WebGPU ; angles `< 0,003 rad`, dérive `Lz < 3e-4` |
-| Test navigateur WebGL2 | Passant, moteur logiciel ANGLE, 224×126, Schwarzschild et Kerr `a★=0,6` |
-| Test navigateur WebGPU | Perte de device après 1 échantillon ; **identique sur `1f0f12a`** |
-| Test visuel de `v51-dev` | GTX 1070 WebGL2, 960×540 ; RMSE 3–8 / 255 vs `1f0f12a` ; disque et cinéma cohérents |
-| Benchmark WebGL2 GTX 1070 | Mesuré ; Kerr loin 3,0 → 4,1 ms médiane ; haut spin près ~9 ms inchangé |
-
-Observation ayant motivé le resserrement de la tolérance : pour le paramètre
-d'impact `b=2.599 Rs`, caméra à `r=17 Rs`, `steps=80`, Kerr à spin nul et le
-nouveau Schwarzschild différaient de `0.015603 rad` (environ `0.894°`) sur la
-direction de sortie. Un RK4 CPU angulaire fin plaçait l'essentiel de cet écart
-côté Kerr. Avec la tolérance resserrée, la grille intermédiaire de spin nul
-respectait le seuil de `0.003 rad`. Cela ne certifie pas tout Kerr : le test
-des trajectoires complètes introduit ensuite a révélé le cas haut spin ci-dessus.
-
-La référence CPU complète est elle aussi récente : diviser son pas par deux
-et contrôler ses invariants avant d'en faire un oracle absolu. Le seuil angulaire
-doit ensuite être traduit en pixels au FOV et à la résolution utilisés.
-
-## Commandes de reprise
-
-Sans dépendance de développement supplémentaire :
+## Validation
 
 ```bash
 npm run embed
@@ -146,67 +71,56 @@ npm run lint
 git diff --check
 ```
 
-Pour les tests navigateur, installer/rendre disponible Playwright dans
-l'environnement de développement et un Chromium compatible. Il n'est pas
-nécessaire au fonctionnement de l'application. Sur **cette machine** il est déjà
-disponible à l'emplacement suivant :
+Tests GPU et navigateur sur cette machine :
 
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
 export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
-API=webgl2 npm run test:gpu
-API=webgpu npm run test:gpu
-npm run test:browser
+npm run test:gpu
+WIDTH=640 HEIGHT=360 npm run test:browser
+npm run test:table
 ```
 
-Ces tests lancent un Chromium isolé et un serveur HTTP sur un port local
-éphémère. Dans le bac à sable Codex, l'ouverture du port et l'accès GPU demandent
-l'exécution autorisée hors sandbox. Ne pas conclure à un défaut de l'application
-si le serveur échoue avec `listen EPERM`.
+Les commandes GPU exécutent les API successivement. `API=webgl2` ou
+`API=webgpu` en sélectionne une. `test:table` utilise un readback WebGL2.
+Les outils Playwright sont des dépendances de développement externes,
+sans effet sur les fichiers distribués. Les serveurs utilisent des ports locaux
+éphémères. Ne pas lancer plusieurs benchmarks simultanément.
 
-Les scripts acceptent `GPU_ARGS`. Sans `--use-gl=angle --use-angle=gl`,
-Chromium headless retombe sur SwiftShader. Avec ces drapeaux, le harnais
-lit `ANGLE (NVIDIA GeForce GTX 1070)` et `software: false`. `gl.finish()`
-seul ne suffit pas : le benchmark force l'achèvement GPU par `readPixels`.
+Validation numérique de reprise : 52 trajectoires et 127 cas de disque par
+API. Erreur angulaire de sortie `< 0,003 rad`, aucune trajectoire inattendue
+non résolue dans la grille sans émission. Flux GPU contrôlé à `0,1 %` avec
+plancher absolu `1e-9`, transfert uniforme à `3e-5` en intensité/transmission.
 
-Benchmark WebGL2, **un processus à la fois** :
+Comparaison d'images WebGL2 640×360, 24 échantillons : RMSE table/numérique
+`2,04 / 255` (loin), `0,40` (près), `0,56` (Physique), `0,42` (contrôle Kerr).
+Rapports et captures de reprise : `/tmp/interstellar-resume-*` ; ces fichiers
+locaux ne sont pas distribués par Git.
+
+Les anciennes notes signalaient une perte de device WebGPU après une image.
+Elle n'est pas reproduite : les six vues et le tour cinématique passent à
+640×360, scène 448×252. WebGL2 utilise la GTX 1070 ; WebGPU utilise **SwiftShader**
+(logiciel) et demande jusqu'à plusieurs dizaines de secondes à haut spin.
+Le test navigateur identifie maintenant cet adaptateur. Le drapeau
+`software: false` historique concernait WebGL2 et ne certifiait pas WebGPU.
+
+Benchmarks WebGL2 avant/après exécutés séparément : Kerr loin `6,6 → 6,0 ms`,
+près `12,0 → 12,3 ms`, haut spin près `10,6 → 10,7 ms` (médianes).
+Les p95 sont très dispersés (`15–25 ms`) ; aucune accélération n'est revendiquée.
+
+Pour mesurer des latences synchrones, et non des FPS interactifs :
 
 ```bash
-API=webgl2 BASELINE=1f0f12a34424732beed867773cf2b31b30ca6ece REPORT=/tmp/interstellar-before-gl.json npm run benchmark
-API=webgl2 REPORT=/tmp/interstellar-after-gl.json npm run benchmark
+API=webgl2 BASELINE=8b9e9d6 REPORT=/tmp/interstellar-resume-before.json npm run benchmark
+API=webgl2 REPORT=/tmp/interstellar-resume-after.json npm run benchmark
 ```
 
-Le harnais utilise une fenêtre 640×360, qualité moyenne, scène 448×252 à DPR 1,
-130 pas demandés, temps figé, bloom actif, jets/faisceaux désactivés. Il mesure
-31 images après 8 images de chauffe, attend `gl.finish()` ou
-`queue.onSubmittedWorkDone()` et calcule médiane/p95 du temps complet.
-Ce sont des latences synchrones, pas une mesure des FPS interactifs.
-
-`OUTPUT_DIR=/tmp/interstellar-captures` ajoute des PNG facultatifs. La tentative
-précédente a produit cinq captures WebGL2 de référence dans
-`/tmp/interstellar-before/`, puis s'est terminée par un timeout WebGPU avant
-l'écriture du rapport complet. Le processus de test est terminé. Ces fichiers
-temporaires ne sont pas transmis via Git et ne sont pas des preuves du WIP.
-
-Pour voir l'application, choisir un port local libre et servir ce dossier :
+Si Git utilise un chemin périmé vers `gh`, le binaire courant reste connecté.
+On peut utiliser ponctuellement son gestionnaire sans modifier la configuration
+globale ni afficher de secret :
 
 ```bash
-python3 -m http.server 4174 --bind 127.0.0.1
+git -c credential.https://github.com.helper= \
+  -c 'credential.https://github.com.helper=!gh auth git-credential' fetch origin
 ```
-
-Puis ouvrir `http://127.0.0.1:4174/?metric=kerr&quality=medium&nointro=1`.
-Le port 4173 était utilisé par le projet Ocean dans la session précédente :
-vérifier les processus avant de réutiliser un port, sans arrêter cet autre projet.
-
-## Ordre recommandé pour la suite
-
-1. P4 restant : indépendance au découpage des pas du disque.
-2. P5 comparaison deux vues / repères.
-3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
-
-## Message prêt à transmettre à Grok
-
-> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3, P1, P4
-> flux Page–Thorne. Physique : T∝F^{1/4}g. Cinéma a★=0 inchangé. Ensuite
-> indépendance au pas du disque ou P5. WebGPU plein écran instable ici.

@@ -1,8 +1,8 @@
-# Interstellar — roadmap de reprise pour Grok
+# Interstellar — roadmap et état de reprise
 
 État au 5 septembre 2026. Lire d'abord [HANDOFF_GROK.md](HANDOFF_GROK.md) :
-il décrit la branche, les changements en cours, les commandes et le premier
-échec à reproduire. Cette roadmap corrige les statuts trop larges de la version
+il décrit la branche, les corrections de reprise et les commandes de validation.
+Cette roadmap corrige les statuts trop larges de la version
 précédente : tests CPU, exécution GPU et validation physique complète ne
 constituent pas le même niveau de preuve.
 
@@ -16,12 +16,46 @@ Ce ne sont pas des estimations en heures ou en tokens.
 
 | Priorité | Lot | Résultat attendu | Effort IA | État réel |
 | --- | --- | --- | --- | --- |
-| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
+| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Livré ; `main` et `origin/main` sont à `441ada4` au début de cette reprise |
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Livré : grille Kerr, ODE sphérique, stats de tracé sur les vues de benchmark |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Livré : lookup GPU, erreur d'image et benchmark GTX 1070 |
-| P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Page–Thorne selon a★ ; Physique T∝F^{1/4}g |
+| P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Profil et opacité corrigés après Grok ; référence indépendante et tests GPU ajoutés ; transfert spectral encore approximatif |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
+
+## Reprise après Grok — 5 septembre 2026
+
+Point de départ : `handoff/grok` à `8b9e9d6`. P0–P3 étaient commités ; P4
+contenait encore des modifications locales d'opacité et des tests CPU. Les
+shaders embarqués n'avaient pas été synchronisés. La case P4 cochée localement
+ne couvrait ni Kerr ni les rayons parallèles ni les extrémités partagées.
+
+Corrections de cette reprise :
+
+- Flux de surface Page–Thorne corrigé : limite continue vers Schwarzschild et
+  décroissance `R^-3`, contrôlées par intégration indépendante de
+  `(E−ΩL) dL/dr`. Les anciens tests comparaient le cas spin nul à lui-même.
+- Raffinement des racines du polynôme dans les deux shaders : le nouveau test
+  a détecté une erreur de flux WebGPU de 0,44 % près de l'ISCO à haut spin.
+- Longueur traversée calculée par intersection du segment avec la dalle, sans
+  bornage par pas, pour Schwarzschild **et** Kerr. Les rayons parallèles et
+  presque parallèles contribuent ; une simple tangence n'ajoute pas d'opacité.
+- Un passage du disque mince à une extrémité partagée est compté à l'arrivée.
+  Les segments coplanaires n'incrémentent plus le compteur d'images Kerr.
+- `npm run test:gpu` exécute 52 trajectoires puis 127 cas de flux/transfert sur
+  chaque API. Le flux CPU est vérifié contre une intégrale indépendante ; le
+  transfert GPU utilise un milieu uniforme et la loi de Beer analytique.
+
+Les tests ne démontrent pas une indépendance exacte du rendu d'un disque
+texturé vis-à-vis du pas : la quadrature spatiale, l'épaisseur et les choix
+cinématographiques restent des approximations. P5 n'a pas été commencé.
+
+Revue navigateur actuelle : six vues (deux métriques, styles, spin nul/haut,
+équateur) et tour cinématique passent à 640×360. WebGL2 utilise la GTX 1070 ;
+WebGPU utilise SwiftShader (logiciel), sans perte de device reproduite. Les
+constats de perte de device plus bas sont historiques ; WebGPU matériel
+reste à valider. Les latences WebGL2 de reprise sont dispersées, sans gain
+de performance établi (voir la passation).
 
 ## Déjà livré : référence `1f0f12a`
 
@@ -62,7 +96,8 @@ Acceptation :
 - [x] Test GPU complet passant dans chacune des deux API, avec erreurs bornées.
 - [x] Tests CPU, shaders embarqués, compilation, lint et test navigateur WebGL2 passants.
 - [x] Revue visuelle des deux métriques, spin nul, haut spin et caméra cinématique.
-- [x] Fusion locale vers `main` (`29177ac`). `origin/main` n'a pas été poussé.
+- [x] Fusion P0 initiale vers `main` (`29177ac`), puis publication jusqu'à
+  `441ada4`. Les développements suivants sont sur `handoff/grok`.
 
 Le 5 septembre 2026, le cas 12 (Kerr `a★=0.998`, `[0,1,8]`, `steps=130`) a été
 reproduit : le GPU épuisait 260 tentatives à `r≈0,58` (statut 0), tandis que le
@@ -204,19 +239,32 @@ trajectoires demandent une autre méthode.
 
 - [x] Remplacer le redimensionnement du profil Schwarzschild par un profil mince
   relativiste dépendant du spin, avec limite `a★=0` testée.
-- [x] Relier température, décalage spectral et intensité de façon cohérente.
+- [ ] Achever la cohérence spectrale : température et beaming sont présents,
+  mais `bbColor`, les bornes de fréquence et l'intensité restent approximatifs.
 - [x] Documenter opacité, épaisseur, normalisation et approximations de couleur.
-- [ ] Vérifier l'indépendance par rapport au découpage des pas : pas de double
-  comptage au passage du plan ni de bandes dues à l'échantillonnage.
+- [x] Vérifier l'opacité en milieu uniforme par rapport au découpage des pas,
+  y compris rayons parallèles, contacts et extrémités partagées, sur CPU/GPU.
+- [ ] Quantifier la convergence du rendu texturé complet avec le pas, notamment
+  Kerr haut spin ; les tests uniformes n'éliminent pas toute erreur de quadrature.
 - [x] Conserver les jets comme option visuelle explicitement idéalisée.
 
 Flux Page–Thorne 1974 (eq. 15n) en `tools/disk-profile.js` et `ntFlux`. `a★=0`
 reproduit le profil Schwarzschild existant (pic `NT_PEAK` à `R≈4,78`). Le pic
 se rapproche de l'ISCO et s'élève avec le spin. En Physique : `T ∝ F^{1/4} g`
-et `I ∝ g^3`, sans compression cinéma. En Cinéma : mapping inchangé, seul `F(R,a★)`
-change. Opacité : `dens` × dalle `0,040` (`hitPlane` / hits table). Couleur :
-`bbColor` n'est pas un spectre de corps noir complet. Les jets restent un
-interrupteur visuel, pas un modèle MHD.
+et un facteur de beaming `g^3`, avec bornes numériques et mapping d'intensité
+encore approximatifs. En Cinéma : mapping conservé, profil `F(R,a★)` corrigé.
+Opacité : longueur parcourue sans bornage par segment (Beer : `tau ∝ path`).
+Schwarzschild utilise une dalle `±0,020` et la normalisation `path/0,030` ;
+Kerr conserve son épaisseur `±clamp(0,003 r_cam, 0,018, 0,040)`, sa
+normalisation `path/0,028` et son atténuation près de la caméra. Les coefficients
+de densité diffèrent aussi : ce ne sont pas deux transferts identiques à spin nul.
+Un disque mince (`thick=0`) compte un seul croisement, même à une extrémité.
+Les jets restent un interrupteur visuel, pas un modèle MHD ; `bbColor` n'est
+pas un spectre de corps noir complet.
+
+Revalidation des images 640×360, 24 échantillons, WebGL2 matériel : RMSE table
+vs numérique `2,04 / 255` (loin), `0,40` (près), `0,56` (Physique), contrôle
+Kerr `0,42`. Les anciennes mesures P3 ci-dessus précèdent les corrections P4.
 
 ## P5 — Comparaison et lecture de l'image
 

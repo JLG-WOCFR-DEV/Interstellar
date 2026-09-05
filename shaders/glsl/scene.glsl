@@ -152,7 +152,7 @@ float diskR(vec3 p){
   return sqrt(max(r2, 1e-8));
 }
 float ptLogTerm(float x, float x0, float astar, float xi, float xj, float xk){
-  if(abs(xi) < 1e-3) return 0.0;
+  if(abs(xi) < 1e-8) return 0.0;
   float den = xi * (xi - xj) * (xi - xk);
   if(abs(den) < 1e-10) return 0.0;
   float num = (x - xi) / (x0 - xi);
@@ -162,7 +162,7 @@ float ptLogTerm(float x, float x0, float astar, float xi, float xj, float xk){
 float ntFlux(float R, float rIn){
   if(R <= rIn) return 0.0;
   float astar = (kerrOn() > 0.5) ? uPhys.w : 0.0;
-  if(astar < 1e-4){
+  if(astar == 0.0){
     float sR = sqrt(R);
     float s3 = 1.73205080757;
     float s32 = 1.22474487139;
@@ -172,14 +172,17 @@ float ntFlux(float R, float rIn){
   float x = sqrt(R / 0.5), x0 = sqrt(rIn / 0.5);
   float th = acos(clamp(astar, -1.0, 1.0)) / 3.0;
   float x1 = 2.0 * cos(th - PI / 3.0);
-  float x2 = 2.0 * cos(th + PI / 3.0);
   float x3 = -2.0 * cos(th);
+  // Refine transcendental roots: WGSL backends can approximate acos/cos.
+  x1 -= (x1*x1*x1 - 3.0*x1 + 2.0*astar)/(3.0*x1*x1 - 3.0);
+  x3 -= (x3*x3*x3 - 3.0*x3 + 2.0*astar)/(3.0*x3*x3 - 3.0);
+  float x2 = -2.0 * astar / (x1 * x3);
   float brace = x - x0 - 1.5 * astar * log(x / x0)
     - ptLogTerm(x, x0, astar, x1, x2, x3)
     - ptLogTerm(x, x0, astar, x2, x1, x3)
     - ptLogTerm(x, x0, astar, x3, x1, x2);
-  float pref = (1.0 + astar / (x * x * x)) / sqrt(max(1.0 - 3.0 / (x * x) + 2.0 * astar / (x * x * x), 1e-12)) / x;
-  return max(pref * brace / (x * x * x * x), 0.0);
+  // Surface flux from Page–Thorne (15n), normalized to F ~ R^-3 for Rs=1.
+  return max(8.0 * brace / (x*x*x*x * (x*x*x - 3.0*x + 2.0*astar)), 0.0);
 }
 
 struct Disk { vec3 emis; float dens; };
@@ -239,23 +242,26 @@ Disk diskAt(vec3 pos, float E, float Lz){
   return o;
 }
 
+// Clip the segment to the slab in parameter space, including parallel rays.
+vec2 slabInterval(float y0, float y1, float thick){
+  if(y0 == y1) return abs(y0) <= thick ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
+  float t0 = (-thick-y0)/(y1-y0), t1 = (thick-y0)/(y1-y0);
+  return clamp(vec2(min(t0,t1), max(t0,t1)), 0.0, 1.0);
+}
 void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, float phi, float thick){
   float y0 = a.y, y1 = b.y;
-  float ymin = min(y0, y1), ymax = max(y0, y1);
   float s = -1.0;
+  float path = 0.030;
   if(thick < 1e-4){
-    if(y0*y1 > 0.0) return;
-    float dy = y0 - y1;
-    if(abs(dy) < 1e-7) return;
-    s = y0 / dy;
+    // Count a shared endpoint on arrival only, never on departure.
+    if(!((y0 > 0.0 && y1 <= 0.0) || (y0 < 0.0 && y1 >= 0.0))) return;
+    s = y0 / (y0-y1);
   } else {
-    if(ymax < -thick || ymin > thick) return;
-    if(y0*y1 > 0.0) s = 0.5;
-    else {
-      float dy = y0 - y1;
-      if(abs(dy) < 1e-7) return;
-      s = y0 / dy;
-    }
+    vec2 span = slabInterval(y0, y1, thick);
+    if(span.y <= span.x) return;
+    s = 0.5*(span.x+span.y);
+    if(y0 != y1 && y0*y1 <= 0.0) s = y0/(y0-y1);
+    path = length(b-a)*(span.y-span.x);
   }
   if(s < 0.0 || s > 1.0) return;
   vec3 p = mix(a, b, s);
@@ -263,12 +269,7 @@ void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, 
   Disk d = diskAt(p, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
-  if(thick > 1e-4){
-    float dy = abs(y1-y0);
-    float overlap = min(ymax, thick) - max(ymin, -thick);
-    float path = length(b-a) * overlap / max(dy, 1e-5);
-    tau *= clamp(path/0.030, 0.25, 1.8);
-  }
+  tau *= path/0.030;
   float wrap = 1.0;
   if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
@@ -372,11 +373,11 @@ void kerrFixNull(vec3 x, inout vec3 p, float pt, float a){
 }
 void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h, float E, float Lz, float fade, float thick){
   float y0 = a.y, y1 = b.y;
-  float ymin = min(y0, y1), ymax = max(y0, y1);
-  if(ymax < -thick || ymin > thick) return;
+  vec2 span = slabInterval(y0, y1, thick);
+  if(span.y <= span.x) return;
   float s = -1.0;
-  if(y0*y1 > 0.0){
-    s = 0.5;
+  if(y0*y1 >= 0.0){
+    s = 0.5*(span.x+span.y);
   } else {
     float dy = da.y * h;
     float A = y1 - y0 - dy;
@@ -384,7 +385,7 @@ void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h
     float C = y0;
     if(abs(A) < 1e-7){
       float den = y0 - y1;
-      if(abs(den) < 1e-7) return;
+      if(den == 0.0) return;
       s = y0 / den;
     } else {
       float disc = Blin*Blin - 4.0*A*C;
@@ -400,7 +401,7 @@ void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h
       }
       if(s < 0.0){
         float den = y0 - y1;
-        if(abs(den) < 1e-7) return;
+        if(den == 0.0) return;
         s = y0 / den;
       }
     }
@@ -412,10 +413,7 @@ void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h
   if(d.dens < 0.0002) return;
   float nearFade = smoothstep(0.9, 2.8, length(hp - uCamPos));
   if(nearFade < 0.02) return;
-  float dy = abs(y1 - y0);
-  float overlap = min(ymax, thick) - max(ymin, -thick);
-  float path = length(b-a) * overlap / max(dy, 1e-5);
-  path = clamp(path, 0.002, 0.06);
+  float path = length(b-a)*(span.y-span.x);
   float tau = d.dens * mix(0.50, 1.05, clamp(d.dens, 0.0, 1.0)) * (path/0.028) * nearFade;
   col += T * d.emis * (1.0 - exp(-tau)) * fade;
   T *= exp(-tau);
@@ -559,7 +557,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if(error > 1.0) continue;
     accepted += 1.0;
-    bool crossed = x.y*x1.y <= 0.0;
+    bool crossed = (x.y > 0.0 && x1.y <= 0.0) || (x.y < 0.0 && x1.y >= 0.0);
     float fade = 1.0;
     if(cinemaLook() > 0.5) fade = (nHit == 0) ? 1.0 : (nHit == 1 ? 0.28 : 0.13);
     if(emission) hitKerrDisk(col, T, x, x1, dxp, h, E, Lz, fade, thick);
@@ -713,7 +711,7 @@ void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, 
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
   float sy = abs(normalize(dir).y);
   float path = 0.040 / max(sy, 1e-4);
-  tau *= clamp(path / 0.030, 0.25, 1.8);
+  tau *= path / 0.030;
   float wrap = 1.0;
   if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;

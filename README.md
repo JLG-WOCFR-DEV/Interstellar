@@ -1,8 +1,10 @@
 # Gargantua
 
 Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
-[ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` (cas 12 classé,
-grille GPU verte). Le style d'image Cinéma / Physique est un réglage distinct
+[ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` : P0–P3 livrés,
+profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
+la comparaison complète P5 restent documentées dans la roadmap.
+Le style d'image Cinéma / Physique est un réglage distinct
 de la caméra « Tour cinématique » et du format 2,39:1.
 
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
@@ -148,9 +150,10 @@ la prend en charge.
 
 ### Intégration des géodésiques
 
-Sur la branche de reprise, Schwarzschild utilise une intégration angulaire
-Cash–Karp 5(4) en cours de validation, adaptée à sa symétrie sphérique. Le RK4
-angulaire de référence est conservé. Kerr utilise aussi Cash–Karp 5(4) : le
+Schwarzschild utilise des tables de déviation et d'intersection disque,
+avec repli sur une intégration angulaire Cash–Karp 5(4), adaptée à sa symétrie
+sphérique. `?table=0` force ce repli ; le RK4 angulaire de référence est
+conservé. Kerr utilise aussi Cash–Karp 5(4) : le
 GPU compare deux ordres d'intégration, accepte ou rejette le pas, puis ajuste sa
 taille. Les rayons capturés, échappés, absorbés ou restés sans budget sont
 distingués ; un rayon inachevé ne prélève jamais une direction arbitraire dans
@@ -202,8 +205,11 @@ npm test
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
-temps de calcul. Elles ne font pas partie de `npm test`. L'installation locale
-et les échecs connus sont documentés dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
+temps de calcul. Le test GPU comprend 52 trajectoires et 127 cas de flux et
+d'opacité par API. Le test navigateur couvre aussi le style Physique, les
+vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
+`npm test`. L'installation locale et les limites connues sont documentées
+dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
 
 Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le
 renforcement des images secondaires et la compression de beaming. Il ne

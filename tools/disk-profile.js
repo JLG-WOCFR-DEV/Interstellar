@@ -20,14 +20,14 @@ function pageThorneFlux(R, astar){
   astar = Math.max(0, Math.min(0.998, astar));
   const rIn = iscoR(astar);
   if(R <= rIn) return 0;
-  if(astar < 1e-5) return schwarzschildFlux(R);
+  if(astar === 0) return schwarzschildFlux(R);
   const x = Math.sqrt(R / M), x0 = Math.sqrt(rIn / M);
   const th = Math.acos(Math.max(-1, Math.min(1, astar))) / 3;
   const x1 = 2 * Math.cos(th - Math.PI / 3);
-  const x2 = 2 * Math.cos(th + Math.PI / 3);
   const x3 = -2 * Math.cos(th);
+  const x2 = -2 * astar / (x1 * x3);
   const term = (xi, xj, xk) => {
-    if(Math.abs(xi) < 1e-3) return 0;
+    if(Math.abs(xi) < 1e-8) return 0;
     const den = xi * (xi - xj) * (xi - xk);
     if(Math.abs(den) < 1e-10) return 0;
     const num = (x - xi) / (x0 - xi);
@@ -35,8 +35,9 @@ function pageThorneFlux(R, astar){
     return 3 * (xi - astar) * (xi - astar) / den * Math.log(num);
   };
   const brace = x - x0 - 1.5 * astar * Math.log(x / x0) - term(x1, x2, x3) - term(x2, x1, x3) - term(x3, x1, x2);
-  const pref = (1 + astar / (x * x * x)) / Math.sqrt(Math.max(1 - 3 / (x * x) + 2 * astar / (x * x * x), 1e-12)) / x;
-  return Math.max(pref * brace / (x * x * x * x), 0);
+  // Page–Thorne (15n) gives f; the surface flux has one more factor 1/r.
+  // M^-3 retains the existing Schwarzschild normalization (F ~ R^-3).
+  return Math.max(brace / (M ** 3 * x ** 4 * (x ** 3 - 3 * x + 2 * astar)), 0);
 }
 function peakFlux(astar, n = 256){
   const r0 = iscoR(astar) * 1.001, r1 = 9;
@@ -48,4 +49,22 @@ function peakFlux(astar, n = 256){
   return peak;
 }
 
-module.exports = { M, iscoR, schwarzschildFlux, pageThorneFlux, peakFlux };
+function slabStep(T, col, y0, y1, len, dens, emis, thick){
+  let path = 0.030;
+  if(thick < 1e-4){
+    // Half-open segments: a crossing at a shared endpoint belongs to its arrival.
+    if(!((y0 > 0 && y1 <= 0) || (y0 < 0 && y1 >= 0))) return { T, col };
+  } else if(y0 === y1){
+    if(Math.abs(y0) > thick) return { T, col };
+    path = len;
+  } else {
+    const a = (-thick - y0) / (y1 - y0), b = (thick - y0) / (y1 - y0);
+    path = len * Math.max(0, Math.min(1, Math.max(a, b)) - Math.max(0, Math.min(a, b)));
+  }
+  const tau = dens * (0.55 + 0.6 * Math.max(0, Math.min(dens, 1))) * path / 0.030;
+  col += T * emis * (1 - Math.exp(-tau));
+  T *= Math.exp(-tau);
+  return { T, col };
+}
+
+module.exports = { M, iscoR, schwarzschildFlux, pageThorneFlux, peakFlux, slabStep };
