@@ -19,7 +19,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
-| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | À faire après référence fiable |
+| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Tables JS Bruneton ; pas encore branchées au GPU |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
 
@@ -148,15 +148,23 @@ et les changements de comportement des liens existants.
 
 ## P3 — Accélération Schwarzschild par tables
 
-- [ ] Concevoir une paramétrisation qui résout la région critique et les rayons
+- [x] Concevoir une paramétrisation qui résout la région critique et les rayons
   entrants/sortants ; vérifier les références Bruneton avant d'adopter une table.
-- [ ] Générer les tables de façon déterministe ; documenter précision et taille.
+- [x] Générer les tables de façon déterministe ; documenter précision et taille.
 - [ ] Calculer déviation et intersections disque par consultation dans les deux API.
 - [ ] Garder l'intégrateur numérique sélectionnable comme référence et repli.
 - [ ] Mesurer erreur angulaire, intersections disque et erreur d'image, y compris
   aux frontières et près de la courbe critique.
 - [ ] Publier un benchmark comparatif sur le même matériel ; conserver l'autonomie
   de distribution ou documenter tout nouvel asset indispensable.
+
+Paramétrisation Bruneton (arXiv:2010.08735), unités `Rs=1` : `e² = u̇² + u²(1-u)`,
+`μ=4/27`. Tables `D(e,u)` et `U(e,φ)` dans `tools/schwarzschild-table.js`,
+générées en JS (aucun asset externe). 256×256 / 64×32. Capture/échappement
+alignés sur l'oracle CPU. `D(e, 1/17)` vs RK4 à `< 5e-5` rad pour `b≥2,7`.
+La reconstruction 3D de la direction de ciel n'est pas encore au seuil
+`0,003 rad` près de la courbe critique : l'intégrateur numérique reste le
+chemin de production. Ne pas brancher le GPU tant que ce seuil n'est pas tenu.
 
 Ne pas transposer directement une table sphérique à Kerr : sa symétrie et ses
 trajectoires demandent une autre méthode.

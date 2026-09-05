@@ -5,7 +5,7 @@
   "scripts": {
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
-    "test": "node tools/test-temporal.js && node tools/test-physics.js",
+    "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-schwarzschild-table.js",
     "test:gpu": "node tools/test-gpu-physics.js",
     "test:browser": "node tools/browser-check.js",
     "benchmark": "node tools/benchmark.js",
