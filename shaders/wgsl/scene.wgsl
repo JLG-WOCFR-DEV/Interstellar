@@ -452,23 +452,21 @@ fn launchPhoton(nCam: vec3f, camRot: mat3x3f, pos: vec3f, beta: vec3f) -> vec4f 
   let kl = v.w + dot(k,v.xyz);
   return vec4f(v.xyz + f*kl*k, -v.w + f*kl);
 }
-// Carter Q; axis is +Y so cosθ = y/r. Used to classify capture without a
-// near-horizon crawl that the Cash-Karp budget cannot finish at high spin.
+// Carter Q in Cartesian oblate coordinates. Expanding p_theta^2 +
+// Lz^2*cot(theta)^2 removes the polar division and finite-difference error.
 fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
-  let d = kerrFlow(x, p, pt, a);
-  let r = kerrBLR(x, a);
-  let eps = 0.002;
-  let r2 = kerrBLR(x + eps*d.dx, a);
-  let cosTh = clamp(x.y / max(r, 1e-8), -1.0, 1.0);
-  let sin2 = max(1.0 - cosTh*cosTh, 1e-12);
-  let cos2 = clamp((x.y + eps*d.dx.y) / max(r2, 1e-8), -1.0, 1.0);
-  let dTh = -(cos2 - cosTh) / eps / max(sqrt(sin2), 1e-6);
-  let pth = (r*r + a*a*cosTh*cosTh) * dTh;
-  return pth*pth + cosTh*cosTh * (-a*a*E*E + Lz*Lz/sin2);
+  let r = kerrBLR(x,a); let ra = sqrt(r*r+a*a); let c = x.y/r;
+  let polar = (ra*c)*p.xz - (r/ra)*p.y*x.xz;
+  return dot(polar,polar) - a*a*E*E*c*c;
+}
+// Differentiate the implicit BL radius along the spatial ray velocity.
+fn kerrRadialRate(x: vec3f, dx: vec3f, a: f32) -> f32 {
+  let r = kerrBLR(x,a); let r2 = r*r;
+  return (r2*dot(x,dx) + a*a*x.y*dx.y) / max(r*(2.0*r2-dot(x,x)+a*a),1e-12);
 }
 fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
   if (r <= rp*1.002) { return true; }
-  let dr = (kerrBLR(x + 0.002*dx, a) - r) / 0.002;
+  let dr = kerrRadialRate(x,dx,a);
   if (dr >= -1e-4) { return false; }
   let K = Q + (Lz - a*E)*(Lz - a*E);
   var minR = 1e30;
@@ -519,7 +517,9 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let speed = max(length(dxp), 0.15);
     var h = min(nextH,0.22*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
-    if (dot(x,dxp)<0.0) { h = min(h,0.45*max(r-rp,0.004)/speed); }
+    // Horizon distance is radial; azimuthal winding must not shrink this bound.
+    let dr = kerrRadialRate(x,dxp,a);
+    if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     if (emission && x.y*dxp.y < 0.0) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
@@ -527,7 +527,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (h < 1e-7) { invalid = true; break; }
     let st = kerrTrial(x,p,pt,a,h,first);
     let error = st.error/tolerance;
-    if (!all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
+    if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if (error > 1.0) { continue; }
     accepted += 1.0;
@@ -548,13 +548,24 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
   }
+  // Finish the last accepted step even when the attempt budget just ran out.
+  // Freeze physical termination before applying any artistic attenuation.
+  let absorbed = Tr < 0.012;
+  let vel = normalize(kerrVel(x, p, pt, a));
+  let finalR = kerrBLR(x,a);
+  rMin = min(rMin, finalR);
+  if (!invalid && !captured && !escaped && !absorbed) {
+    if (finalR < rp + 0.008) { captured = true; }
+    else if (finalR > 80.0 && dot(x,vel) > 0.0) { escaped = true; }
+  }
   if (cinemaLook() > 0.5 && !captured) {
     let w = max(coneWidth()*1.7, 0.005);
     let limb = 1.0 - smoothstep(rp + 0.35*w, rph + max(0.045, 3.5*w), rMin);
     Tr *= mix(1.0, 0.28, limb);
   }
-  var vel = normalize(kerrVel(x, p, pt, a));
-  if (cinemaLook() > 0.5 && (captured || escaped || Tr < 0.012)) {
+  // Captures share an endpoint near the horizon: rMin cannot locate an image
+  // ring there. At high spin rph approaches rp and would paint the whole shadow.
+  if (cinemaLook() > 0.5 && !invalid && !captured && (escaped || absorbed)) {
     let k = mix(68.0, 110.0, clamp(length(u.camPos_focal.xyz)/14.0, 0.0, 1.0));
     let s0 = 1.0 / k;
     let s = max(s0, coneWidth()*0.45);
@@ -576,7 +587,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   if (invalid) { status = 4.0; }
   else if (captured) { status = 1.0; }
   else if (escaped) { status = 2.0; }
-  else if (Tr<0.012) { status = 3.0; }
+  else if (absorbed) { status = 3.0; }
   return TraceResult(col,x,p,vec4f(status,attempts,accepted,H));
 }
 fn orbitDeriv(s: vec2f) -> vec2f {

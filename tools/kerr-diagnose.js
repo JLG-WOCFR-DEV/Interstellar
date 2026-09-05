@@ -42,7 +42,7 @@ function cpuComparison(a,b){
   return {commonCheckpoints:checkpoints.length,maxRelativePosition:pos,maxRelativeMomentum:momentum,
     skyAngle:a.skyDirection&&b.skyDirection?Math.acos(Math.max(-1,Math.min(1,P.dot(a.skyDirection,b.skyDirection)))):null};
 }
-(async()=>{
+async function main(){
   const o=F.options('stats');
   let cases=allCases.filter(c=>o.views.some(v=>v.name===c.view));
   if(process.env.CASE){const names=process.env.CASE.split(',');names.forEach(n=>assert(cases.some(c=>c.name===n),'unknown CASE for selected views: '+n));cases=cases.filter(c=>names.includes(c.name));}
@@ -98,4 +98,6 @@ function cpuComparison(a,b){
     }
     H.writeReport(report);
   }finally{await run.close();}
-})().catch(e=>{console.error(e);process.exitCode=1;});
+}
+if(require.main===module)main().catch(e=>{console.error(e);process.exitCode=1;});
+module.exports={seedFor,reference,cpuComparison};
