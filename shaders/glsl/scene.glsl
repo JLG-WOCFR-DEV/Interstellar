@@ -286,9 +286,8 @@ void kerrRK4(inout vec3 x, inout vec3 p, float pt, float a, float h){
   p += (h/6.0)*(d1p+2.0*d2p+2.0*d3p+d4p);
 }
 // Embedded Cash-Karp 5(4), with no projection that could alter Lz.
-float kerrTrial(vec3 x, vec3 p, float pt, float a, float h, out vec3 xn, out vec3 pn){
-  vec3 k1x,k1p,k2x,k2p,k3x,k3p,k4x,k4p,k5x,k5p,k6x,k6p;
-  kerrFlow(x,p,pt,a,k1x,k1p);
+float kerrTrial(vec3 x, vec3 p, float pt, float a, float h, vec3 k1x, vec3 k1p, out vec3 xn, out vec3 pn){
+  vec3 k2x,k2p,k3x,k3p,k4x,k4p,k5x,k5p,k6x,k6p;
   kerrFlow(x+h*0.2*k1x,p+h*0.2*k1p,pt,a,k2x,k2p);
   kerrFlow(x+h*(3.0/40.0*k1x+9.0/40.0*k2x),p+h*(3.0/40.0*k1p+9.0/40.0*k2p),pt,a,k3x,k3p);
   kerrFlow(x+h*(0.3*k1x-0.9*k2x+1.2*k3x),p+h*(0.3*k1p-0.9*k2p+1.2*k3p),pt,a,k4x,k4p);
@@ -430,6 +429,37 @@ vec4 launchPhoton(vec3 nCam){
   return vec4(v.xyz + f*kl*k, -v.w + f*kl);
 }
 
+// Carter Q; axis is +Y so cosθ = y/r. Used to classify capture without a
+// near-horizon crawl that the Cash-Karp budget cannot finish at high spin.
+float kerrCarterQ(vec3 x, vec3 p, float pt, float a, float E, float Lz){
+  vec3 dx, dp;
+  kerrFlow(x, p, pt, a, dx, dp);
+  float r = kerrBLR(x, a);
+  float eps = 0.002;
+  float r2 = kerrBLR(x + eps*dx, a);
+  float cosTh = clamp(x.y / max(r, 1e-8), -1.0, 1.0);
+  float sin2 = max(1.0 - cosTh*cosTh, 1e-12);
+  float cos2 = clamp((x.y + eps*dx.y) / max(r2, 1e-8), -1.0, 1.0);
+  float dTh = -(cos2 - cosTh) / eps / max(sqrt(sin2), 1e-6);
+  float pth = (r*r + a*a*cosTh*cosTh) * dTh;
+  return pth*pth + cosTh*cosTh * (-a*a*E*E + Lz*Lz/sin2);
+}
+bool kerrDoomed(float r, vec3 x, vec3 dx, float a, float E, float Lz, float Q, float rp){
+  if(r <= rp*1.002) return true;
+  float dr = (kerrBLR(x + 0.002*dx, a) - r) / 0.002;
+  if(dr >= -1e-4) return false;
+  float K = Q + (Lz - a*E)*(Lz - a*E);
+  float minR = 1e30;
+  for(int i=1;i<=64;i++){
+    float t = float(i) / 65.0;
+    float ri = mix(rp*1.002, r, t);
+    float Pterm = E*(ri*ri + a*a) - a*Lz;
+    float Delta = ri*ri - ri + a*a;
+    minR = min(minR, Pterm*Pterm - Delta*K);
+  }
+  return minR > 0.02;
+}
+
 struct TraceResult { vec3 color; vec3 x; vec3 p; vec4 stats; };
 TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   vec3 col = vec3(0.0);
@@ -452,29 +482,33 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   bool escaped = false;
   const int KSTEPS = 640;
   float stepBudget = min(640.0,max(96.0,uSteps*2.0));
-  float tolerance = 0.00002*pow(130.0/max(uSteps,48.0),2.0);
+  float tolerance = 0.0000002*pow(130.0/max(uSteps,48.0),2.0);
   float nextH = 0.25;
   float attempts = 0.0, accepted = 0.0;
   bool invalid = false;
+  // Sky-only traces do not need the plunge: the radial potential already
+  // decides capture. Keep integrating when emission is on, for the disk.
+  if(!emission && kerrDoomed(rMin, x, vel, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) captured = true;
   for(int i=0;i<KSTEPS;i++){
+    if(captured) break;
     if(float(i) >= stepBudget) break;
     attempts = float(i+1);
     float r = kerrBLR(x, a);
     if(r < rp + 0.008){ captured = true; break; }
     rMin = min(rMin, r);
-    vec3 dxp = kerrVel(x, p, pt, a);
+    vec3 dxp,dpp; kerrFlow(x,p,pt,a,dxp,dpp);
     if(r > 80.0 && dot(x,dxp) > 0.0){ escaped = true; break; }
     float speed = max(length(dxp), 0.15);
     float h = min(nextH,0.22*r/speed);
     if(r < 4.0) h = min(h,0.10*r/speed);
     if(dot(x,dxp)<0.0) h = min(h,0.45*max(r-rp,0.004)/speed);
-    if(x.y*dxp.y < 0.0){
+    if(emission && x.y*dxp.y < 0.0){
       float hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if(hCross < h*1.25) h = min(h,max(hCross*1.02,0.00001));
     }
     if(h < 1e-7){ invalid = true; break; }
     vec3 x1,p1;
-    float error = kerrTrial(x,p,pt,a,h,x1,p1)/tolerance;
+    float error = kerrTrial(x,p,pt,a,h,dxp,dpp,x1,p1)/tolerance;
     if(any(isnan(x1)) || any(isinf(x1)) || any(isnan(p1)) || any(isinf(p1))){ invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if(error > 1.0) continue;
@@ -520,6 +554,80 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   return TraceResult(col,x,p,vec4(status,attempts,accepted,H));
 }
 
+// Cash-Karp 5(4) on the spherical orbit equation; xyz = (u,w,error).
+vec3 orbitTrial(vec2 s, float h){
+  vec2 k1=orbitDeriv(s);
+  vec2 k2=orbitDeriv(s+h*0.2*k1);
+  vec2 k3=orbitDeriv(s+h*(3.0/40.0*k1+9.0/40.0*k2));
+  vec2 k4=orbitDeriv(s+h*(0.3*k1-0.9*k2+1.2*k3));
+  vec2 k5=orbitDeriv(s+h*(-11.0/54.0*k1+2.5*k2-70.0/27.0*k3+35.0/27.0*k4));
+  vec2 k6=orbitDeriv(s+h*(1631.0/55296.0*k1+175.0/512.0*k2+575.0/13824.0*k3+44275.0/110592.0*k4+253.0/4096.0*k5));
+  vec2 next=s+h*(37.0/378.0*k1+250.0/621.0*k3+125.0/594.0*k4+512.0/1771.0*k6);
+  vec2 error=h*((37.0/378.0-2825.0/27648.0)*k1+(250.0/621.0-18575.0/48384.0)*k3+(125.0/594.0-13525.0/55296.0)*k4-277.0/14336.0*k5+(512.0/1771.0-0.25)*k6);
+  return vec3(next,length(error)/max(length(s),1.0));
+}
+
+TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
+  vec3 vel=kerrVel(pos,photon.xyz,photon.w,0.0);
+  vec3 er=normalize(pos), angular=cross(pos,vel);
+  float L=length(angular), E=photon.w, Lz=-cross(pos,photon.xyz).y;
+  if(L < 2e-5){
+    bool inward=dot(pos,vel)<0.0;
+    return TraceResult(inward ? vec3(0.0) : background(normalize(vel),length(pos)),pos,photon.xyz,vec4(inward ? 1.0 : 2.0,0.0,0.0,0.0));
+  }
+  vec3 ep=normalize(cross(angular,pos));
+  vec2 s=vec2(1.0/length(pos),-dot(vel,er)/L);
+  float initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
+  float phi=0.0, nextH=0.058, rMin=length(pos), T=1.0;
+  float status=0.0, attempts=0.0, accepted=0.0;
+  float budget=min(640.0,max(96.0,uSteps*2.0));
+  float tolerance=2e-7*pow(130.0/max(uSteps,48.0),2.0);
+  vec3 col=vec3(0.0), point=pos;
+  for(int i=0;i<640;i++){
+    if(float(i)>=budget) break;
+    attempts=float(i+1);
+    if(s.x >= 1.0/1.008){ status=1.0; break; }
+    if(s.x <= 1.0/80.0 && s.y < 0.0){ status=2.0; break; }
+    float h=min(nextH,0.16);
+    // Resolve the emitting layer with short segments, not the whole orbit.
+    if(emission && s.x>1.0/10.0 && abs(point.y)*s.x<0.20) h=min(h,0.032);
+    vec3 trial=orbitTrial(s,h);
+    float error=trial.z/tolerance;
+    if(any(isnan(trial)) || any(isinf(trial))){ status=4.0; break; }
+    nextH=h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
+    if(error>1.0) continue;
+    // Land on the escape sphere. An overshoot of u=0 changes the sky angle.
+    if(trial.x<=1.0/80.0 && trial.y<0.0){
+      float escapeH=h*clamp((s.x-1.0/80.0)/max(s.x-trial.x,1e-12),0.0,1.0);
+      for(int j=0;j<3;j++){
+        trial=orbitTrial(s,escapeH);
+        escapeH=clamp(escapeH-(trial.x-1.0/80.0)/min(trial.y,-1e-8),0.0,h);
+      }
+      h=escapeH; trial=orbitTrial(s,h); status=2.0;
+    }
+    phi+=h; s=trial.xy; accepted+=1.0;
+    rMin=min(rMin,1.0/max(s.x,1e-8));
+    vec3 nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
+    if(emission) hitPlane(col,T,point,nextPoint,E,Lz,phi,0.020);
+    point=nextPoint;
+    if(T<0.012){ status=3.0; break; }
+    if(status==2.0) break;
+  }
+  vec3 rhat=er*cos(phi)+ep*sin(phi), phat=-er*sin(phi)+ep*cos(phi);
+  vel=L*(-s.y*rhat+s.x*phat);
+  vec3 p=L*s.x*phat+((-L*s.y-s.x*E)/max(1.0-s.x,1e-5))*rhat;
+  if(emission && status>0.0 && status<4.0){
+    float rph = 1.502;
+    if(rMin<rph+0.04 && rMin>rph*0.985){
+      float pr=exp(-pow((rMin-rph)*110.0,2.0));
+      col+=T*vec3(1.00,0.68,0.22)*pr*0.95;
+    }
+  }
+  if(status==2.0 && T>0.008) col+=T*background(normalize(vel),rMin);
+  float drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
+  return TraceResult(col,point,p,vec4(status,attempts,accepted,drift));
+}
+
 void main(){
   vec2 uv = (vUv*2.0-1.0) + uJitter;
   uv.x *= uRes.x/uRes.y;
@@ -533,11 +641,6 @@ void main(){
 
   vec3 col = vec3(0.0);
   float T = 1.0;
-  bool captured = false;
-  float rMin = length(pos);
-
-  vec3 Lvec = cross(pos, vel);
-  float L = length(Lvec);
 
   if(uPhys.x < 0.5){
     if(abs(vel.y) > 1e-6){
@@ -565,65 +668,11 @@ void main(){
     }
     fragColor = vec4(col, 1.0);
     return;
-  } else if(L < 2.0e-4){
-    if(dot(pos, vel) < 0.0) captured = true;
   } else {
-    vec3 er0 = pos / max(length(pos), 1e-8);
-    vec3 eph0 = normalize(cross(Lvec, pos));
-    float u = 1.0 / max(length(pos), 1e-8);
-    float rdot = dot(vel, er0);
-    float w = -rdot / L;
-    float phi = 0.0;
-    vec3 p0 = pos;
-    const int STEPS = 220;
-    for(int i=0;i<STEPS;i++){
-      if(float(i) > uSteps) break;
-      if(u > 0.992){ captured = true; break; }
-      float r = 1.0 / max(u, 1e-8);
-      rMin = min(rMin, r);
-      if(r > 70.0 && w < 0.0 && i > 6) break;
-      float dphi = 0.058;
-      float ps = abs(u - 0.6666667);
-      if(ps < 0.12) dphi = mix(0.016, 0.058, clamp(ps/0.12, 0.0, 1.0));
-      if(abs(p0.y)*u < 0.20) dphi = min(dphi, 0.032);
-      orbitRK4(u, w, dphi);
-      phi += dphi;
-      if(!(u == u) || !(w == w) || u <= 1e-7) break;
-      if(u > 0.992){
-        captured = true;
-        float cosp = cos(phi), sinp = sin(phi);
-        vec3 rhat = er0*cosp + eph0*sinp;
-        pos = rhat / max(u, 1e-8);
-        hitPlane(col, T, p0, pos, E, Lz, phi, 0.020);
-        break;
-      }
-      float cosp = cos(phi), sinp = sin(phi);
-      vec3 rhat = er0*cosp + eph0*sinp;
-      pos = rhat / max(u, 1e-8);
-      hitPlane(col, T, p0, pos, E, Lz, phi, 0.020);
-      if(T < 0.012) break;
-      p0 = pos;
-    }
-    {
-      float cosp = cos(phi), sinp = sin(phi);
-      vec3 rhat = er0*cosp + eph0*sinp;
-      vec3 phat = -er0*sinp + eph0*cosp;
-      float r = 1.0 / max(u, 1e-8);
-      vel = normalize(-r*r*w*rhat + r*phat);
-    }
+    fragColor=vec4(traceSchwarzschildSky(pos,photon,true).color,1.0);
+    return;
   }
 
-  {
-    float rph = 1.502;
-    if(rMin < rph+0.04 && rMin > rph*0.985){
-      float pr = exp(-pow((rMin - rph)*110.0, 2.0));
-      col += T * vec3(1.00, 0.68, 0.22) * pr * 0.95;
-    }
-  }
-
-  if(!captured && T > 0.008){
-    vec3 bg = background(normalize(vel), rMin);
-    col += T*bg;
-  }
+  if(T>0.008) col+=T*background(normalize(vel),length(pos));
   fragColor = vec4(col, 1.0);
 }

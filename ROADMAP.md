@@ -1,94 +1,164 @@
-# Interstellar — roadmap IA / effort
+# Interstellar — roadmap de reprise pour Grok
 
-Objectif : améliorer Schwarzschild et Kerr sur la stabilité, la fidélité physique,
-les performances et la compréhension des images. Exécution à partir du commit
-`aa244c7`, le 5 septembre 2026. Les deux chemins WebGL2 / WebGPU restent couverts.
+État au 5 septembre 2026. Lire d'abord [HANDOFF_GROK.md](HANDOFF_GROK.md) :
+il décrit la branche, les changements en cours, les commandes et le premier
+échec à reproduire. Cette roadmap corrige les statuts trop larges de la version
+précédente : tests CPU, exécution GPU et validation physique complète ne
+constituent pas le même niveau de preuve.
 
-L'effort IA est relatif : S = correction localisée ; M = plusieurs composants
-et tests ; L = algorithme et validation numérique ; XL = nouveau chemin de rendu.
-Ce ne sont ni des heures promises, ni des gains de FPS annoncés.
+Objectif : améliorer la fidélité et la fluidité de Schwarzschild et Kerr,
+en conservant l'application autonome et ses deux moteurs WebGL2/WebGPU.
+Le rendu cinématographique et la caméra automatique restent des usages importants.
 
-| Ordre | Lot | Impact | Effort IA | Dépendances | État |
-| --- | --- | --- | --- | --- | --- |
-| 1 | Accumulation temporelle, mouvement, portabilité des shaders | Image stable, comportement GPU défini | M | — | Terminé |
-| 2 | Repères d'observateur, lancement des photons, référence numérique | Cohérence physique et limite Kerr → Schwarzschild | L | 1 | Terminé |
-| 3 | Intégration adaptative Kerr, convergence, rayons inachevés | Précision contrôlée et budget utile | L | 2 | En validation |
-| 4 | Tables de trajectoires Schwarzschild, intégrateur de référence conservé | Accélération propre à la symétrie sphérique | XL | 2 | À faire |
-| 5 | Styles Cinéma / Physique, émission du disque et couleurs | Effets physiques distinguables des choix esthétiques | L | 2–4 | À faire |
-| 6 | Comparaison contrôlée, repères pédagogiques, benchmarks et documentation | Résultats vérifiables et compréhensibles | M | 1–5 | À faire |
+Effort IA relatif : S = correction locale ; M = plusieurs composants et tests ;
+L = algorithme avec validation numérique ; XL = nouveau chemin de rendu.
+Ce ne sont pas des estimations en heures ou en tokens.
 
-## Critères d'acceptation
+| Priorité | Lot | Résultat attendu | Effort IA | État réel |
+| --- | --- | --- | --- | --- |
+| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Cas 12 classé, grille GPU verte ; revue hardware et fusion encore ouvertes |
+| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Harnais présents, couverture et benchmark à compléter |
+| P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | À faire après P0/P1 |
+| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | À faire après référence fiable |
+| P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
+| P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
 
-### 1 — Stabilité et portabilité
+## Déjà livré : référence `1f0f12a`
 
-- [x] Poids temporels testés sur une séquence dont la moyenne est connue.
-- [x] Historique remis à zéro quand la caméra change ; durée d'historique bornée
-  pour le disque animé ; accumulation progressive quand le temps est figé.
-- [x] Échantillonnage décalé actif lorsque la caméra est stable.
-- [x] Réglages qui changent la radiance invalident l'historique.
-- [x] Aucun `smoothstep` avec bornes inversées ; contrôle anti-régression.
-- [x] Compilation et rendu effectif dans les deux API (Chromium, 5 septembre 2026).
+- [x] Poids d'accumulation corrigés ; durée de l'historique liée à l'animation.
+- [x] Historique invalidé au mouvement et aux changements de radiance.
+- [x] Bornes constantes `smoothstep` ordonnées et contrôle anti-régression.
+- [x] Lancement des photons dans un repère local orthonormé et conversion en
+  quantité de mouvement canonique.
+- [x] Intégrateur Kerr Cash–Karp adaptatif et statut des rayons.
+- [x] Tests CPU, contrôles statiques et lint passants.
 
-### 2 — Caméra et référence physique
+Ces acquis n'impliquent pas que les trajectoires complètes à haut spin ou près
+de la frontière de l'ombre sont validées par intégration jusqu'à l'horizon. Le
+cas 12 est une capture réelle, classée par le potentiel radial plutôt que par
+un crawl numérique qui détruit la contrainte nulle.
 
-- [x] Rayon initial nul dans la métrique, y compris près du trou noir et hors axe.
-- [x] Direction locale convertie en quantité de mouvement canonique ; énergie et
-  moment cinétique utilisés par le disque issus du même photon.
-- [x] Mouvement de l'observateur et décalage de fréquence cohérents.
-- [x] Tests numériques indépendants : rayon critique Schwarzschild,
-  conservation des invariants, limite Kerr à rotation nulle et convergence.
+## P0 — Fermer les travaux en cours avant une nouvelle fonctionnalité
 
-### 3 — Kerr adaptatif
+1. Reproduire le cas 12 de `tools/test-gpu-physics.js`, séparément en WebGL2 et
+   WebGPU. Spin `0.998`, position `[0,1,8]`, observateur immobile, direction
+   normalisée `[0.4,-0.08,-1]`, réglage `steps=130`. Le GPU renvoie le statut
+   `0` (non résolu), la référence CPU `1` (capture).
+2. Examiner pas rejetés, pas acceptés, rayon final, contrainte nulle et moment
+   cinétique. La tolérance Kerr a été resserrée de `2e-5` à `2e-7` dans le WIP ;
+   mesurer le compromis précision/budget, sans déclarer arbitrairement une capture.
+3. Vérifier le nouvel intégrateur Schwarzschild angulaire : capture, échappement
+   localisé à `r=80`, orbite circulaire des photons et budget épuisé. Les pas du
+   disque doivent conserver un transfert de lumière stable.
+4. Revoir les limites de détection d'événements : franchissement d'horizon au
+   dernier pas, directions quasi radiales, rayons sortants et non-finis.
+5. Inspecter les images et la caméra cinématique après les changements. Comparer
+   le disque à la version livrée, pas uniquement le ciel et l'ombre.
 
-- [x] Pas acceptés / rejetés suivant une estimation d'erreur, avec limites explicites.
-- [x] Précision qui couvre aussi les trajectoires rétrogrades et inclinées.
-- [x] Distinguer capture, échappement, absorption et budget épuisé.
-- [x] Aucun rayon inachevé présenté comme une direction céleste résolue.
-- [ ] Mesures du coût et de l'erreur sur vues lointaines, rapprochées et spins élevés.
+Acceptation :
 
-### 4 — Schwarzschild précalculé
+- [x] Cas 12 résolu ou traitement de qualité explicitement conçu et validé.
+- [x] Aucun rayon non résolu interprété comme du ciel ou une capture certaine.
+- [x] Test GPU complet passant dans chacune des deux API, avec erreurs bornées.
+- [x] Tests CPU, shaders embarqués, compilation, lint et test navigateur WebGL2 passants.
+- [ ] Revue visuelle des deux métriques, spin nul, haut spin et caméra cinématique.
+- [ ] Fusion vers `main` seulement après ces vérifications.
 
-- [ ] Tables générées de façon reproductible et chargées par les deux API.
-- [ ] Déviation et intersections disque calculées par consultation des tables.
-- [ ] Chemin numérique de référence sélectionnable pour comparaison.
-- [ ] Erreur contrôlée près de la courbe critique et aux frontières des tables.
-- [ ] Mesure comparative sur la même machine et les mêmes vues.
+Le 5 septembre 2026, le cas 12 (Kerr `a★=0.998`, `[0,1,8]`, `steps=130`) a été
+reproduit : le GPU épuisait 260 tentatives à `r≈0,58` (statut 0), tandis que le
+RK4 CPU déclarait une capture après ~9000 pas avec `H≈0,04`. Cash–Karp double
+atteint `rp+0,008` vers 2400 pas, trop tard pour le budget et après perte de
+contrainte. Le potentiel radial `R(r)` construit avec `E`, `Lz` et la constante
+de Carter n'a pas de racine entre l'horizon et le rayon courant : c'est une
+vraie capture. GPU et CPU classent maintenant ce cas dès le lancement lorsque
+l'émission du disque est désactivée. Le rendu avec émission continue
+d'intégrer le chemin. On n'a pas converti un budget épuisé en capture.
 
-### 5 — Cinéma / Physique
+Grille GPU, 49 cas, seuil angulaire `0,003 rad` :
 
-- [ ] Styles sélectionnables, persistés et présents dans les liens partageables.
-- [ ] En Physique : aucun anneau émissif ni amplification d'image secondaire ajoutés.
-- [ ] Profil de disque mince relativiste dépendant du spin, température et
-  décalage spectral cohérents ; limites du transfert radiatif explicites.
-- [ ] En Cinéma : esthétique chaude et effets optiques disponibles.
+| API | erreur rel. max | angle réf. max | Kerr `a=0` / Schwarzschild | dérive `Lz` |
+| --- | --- | --- | --- | --- |
+| WebGL2 | `2,1e-6` | `0,00289 rad` | `0,00245 rad` | `1,1e-5` |
+| WebGPU | `2,1e-6` | `0,00249 rad` | `0,00205 rad` | `1,1e-5` |
 
-### 6 — Comparaison, pédagogie, livraison
+Le test navigateur WebGL2 passe (ANGLE logiciel, 224×126, Schwarzschild et
+Kerr `a★=0,6`). WebGPU plein écran perd le device après un échantillon, y
+compris sur `1f0f12a` : ce n'est pas une régression de ce correctif. Le chemin
+compute WebGPU du harnais numérique passe. La revue visuelle hardware, le
+haut spin à l'écran et le benchmark avant/après restent ouverts.
 
-- [ ] Comparaison de vues complètes avec même cadrage, exposition et instant.
-- [ ] Test visuel et numérique Kerr a★ = 0 / Schwarzschild, hors artifices cinéma.
-- [ ] Repères activables distinguant horizon, région des photons et ISCO.
-- [ ] Rapport reproductible des performances et des limites observées.
-- [ ] README à jour, roadmap cochée uniquement sur preuves, vérifications finales.
+## P1 — Rendre les résultats mesurables
 
-## Références de travail
+- [ ] Confirmer la convergence de la référence CPU complète en divisant son pas
+  par deux, notamment près de l'horizon et de la courbe critique.
+- [ ] Étendre la grille aux trajectoires progrades, rétrogrades, inclinées et
+  quasi polaires ; observateurs proches et lointains, fixes et mobiles.
+- [ ] Comparer la direction céleste Kerr `a★=0` / Schwarzschild et une référence
+  indépendante. Mesurer en radians puis traduire en pixels au champ de vision choisi.
+- [ ] Contrôler capture/échappement et conservation de H, E et Lz ; ajouter une
+  vérification indépendante de la constante de Carter pour Kerr.
+- [ ] Mesurer coût médian et p95, tentatives/rejets et taux de rayons non résolus,
+  avec les mêmes vues, résolution, exposition et temps du disque.
+- [ ] Identifier navigateur, GPU réel ou moteur logiciel. Ne pas présenter un
+  délai de calcul synchrone comme des FPS interactifs.
+- [ ] Exécuter les benchmarks avant/après séparément et conserver un rapport
+  versionné avec commandes, paramètres et limites de la mesure.
 
-- [Bruneton, rendu temps réel Schwarzschild](https://ebruneton.github.io/black_hole_shader/)
-- [James et al., DNGR et Interstellar](https://arxiv.org/html/1502.03808v2)
-- [Page et Thorne, disque mince relativiste](https://ui.adsabs.harvard.edu/abs/1974ApJ...191..499P/abstract)
-- [AART, tracé analytique Kerr](https://arxiv.org/abs/2211.07469)
-- [GLSL ES 3.0](https://registry.khronos.org/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf)
+Le harnais `tools/benchmark.js` existe, mais la première exécution de référence
+n'a pas terminé WebGPU. Aucun gain de FPS n'est établi dans cette passation.
 
-## Journal de validation
+## P2 — Styles Cinéma / Physique
 
-- Départ : `npm run check` et `npm run lint` passent. Ces contrôles existants
-  n'établissent pas la justesse physique des trajectoires.
-- Audit initial : l'historique est pondéré à 6 % après stabilisation ; le lancement
-  Kerr ne satisfait pas généralement H = 0 avant le premier pas ; le budget Kerr
-  est fixé à 380 pas à courte distance. Aucun gain de performance mesuré à ce stade.
-- Livraison intermédiaire : `npm test`, `npm run check` et `npm run lint` passent ;
-  les chemins WebGL2 et WebGPU rendent Schwarzschild et Kerr dans Chromium sans
-  erreur console. Kerr a maintenant un lancement nul dans la métrique, un flot
-  Cash–Karp adaptatif borné à 640 tentatives et un marquage interne des statuts.
-- Mesure à compléter : comparer FPS et erreur d'image sur la même machine pour
-  les presets, les vues proches et les spins élevés avant d'attaquer les tables
-  Schwarzschild précalculées.
+- [ ] Réglage de style persistant, pris en compte dans les liens et les deux API.
+- [ ] En Physique, retirer anneau émissif artificiel, renforcement des images
+  secondaires, atténuations esthétiques et compression ad hoc du beaming.
+- [ ] En Cinéma, conserver l'apparence chaude et les effets optiques disponibles.
+- [ ] Ne pas présenter le style Physique comme une simulation complète du plasma.
+- [ ] Tester Schwarzschild / Kerr sans rotation sans artifices, aux mêmes réglages.
+
+La caméra « Tour cinématique » et le format cinéma `2,39:1` existent déjà ;
+ce nouveau style de rendu est un réglage différent. Éviter les paramètres ambigus
+et les changements de comportement des liens existants.
+
+## P3 — Accélération Schwarzschild par tables
+
+- [ ] Concevoir une paramétrisation qui résout la région critique et les rayons
+  entrants/sortants ; vérifier les références Bruneton avant d'adopter une table.
+- [ ] Générer les tables de façon déterministe ; documenter précision et taille.
+- [ ] Calculer déviation et intersections disque par consultation dans les deux API.
+- [ ] Garder l'intégrateur numérique sélectionnable comme référence et repli.
+- [ ] Mesurer erreur angulaire, intersections disque et erreur d'image, y compris
+  aux frontières et près de la courbe critique.
+- [ ] Publier un benchmark comparatif sur le même matériel ; conserver l'autonomie
+  de distribution ou documenter tout nouvel asset indispensable.
+
+Ne pas transposer directement une table sphérique à Kerr : sa symétrie et ses
+trajectoires demandent une autre méthode.
+
+## P4 — Disque et transfert radiatif
+
+- [ ] Remplacer le redimensionnement du profil Schwarzschild par un profil mince
+  relativiste dépendant du spin, avec limite `a★=0` testée.
+- [ ] Relier température, décalage spectral et intensité de façon cohérente.
+- [ ] Documenter opacité, épaisseur, normalisation et approximations de couleur.
+- [ ] Vérifier l'indépendance par rapport au découpage des pas : pas de double
+  comptage au passage du plan ni de bandes dues à l'échantillonnage.
+- [ ] Conserver les jets comme option visuelle explicitement idéalisée.
+
+## P5 — Comparaison et lecture de l'image
+
+- [ ] Deux vues complètes avec même cadrage, instant et exposition ; la séparation
+  actuelle affiche deux moitiés d'une vue et ne suffit pas à une comparaison physique.
+- [ ] Repères optionnels : horizon, région des orbites de photons, ISCO.
+- [ ] Expliquer que Kerr possède une famille d'orbites de photons ; éviter de
+  représenter toute sa région photonique par le seul rayon prograde équatorial.
+- [ ] Presets partageables et vulgarisation distinguant ce qui est physique,
+  approximatif et cinématographique.
+
+## Références
+
+- [Bruneton — rendu temps réel Schwarzschild](https://ebruneton.github.io/black_hole_shader/)
+- [James et al. — DNGR et Interstellar](https://arxiv.org/html/1502.03808v2)
+- [Page et Thorne — disque mince relativiste](https://ui.adsabs.harvard.edu/abs/1974ApJ...191..499P/abstract)
+- [AART — tracé analytique Kerr](https://arxiv.org/abs/2211.07469)
+- [GLSL ES 3.0 — spécification](https://registry.khronos.org/OpenGL/specs/es/3.0/GLSL_ES_Specification_3.00.pdf)

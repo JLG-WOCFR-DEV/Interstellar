@@ -1,5 +1,10 @@
 # Gargantua
 
+Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
+[ROADMAP.md](ROADMAP.md). La branche `handoff/grok` contient un travail en cours
+(`v51-dev`) dont un test numérique GPU échoue. `main` reste au commit livré
+`1f0f12a` lors de cette passation.
+
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
 Kerr.
@@ -142,8 +147,9 @@ la prend en charge.
 
 ### Intégration des géodésiques
 
-Schwarzschild utilise une intégration angulaire RK4 compacte, adaptée à sa
-symétrie sphérique. Kerr utilise une méthode de Cash–Karp 5(4) embarquée : le
+Sur la branche de reprise, Schwarzschild utilise une intégration angulaire
+Cash–Karp 5(4) en cours de validation, adaptée à sa symétrie sphérique. Le RK4
+angulaire de référence est conservé. Kerr utilise aussi Cash–Karp 5(4) : le
 GPU compare deux ordres d'intégration, accepte ou rejette le pas, puis ajuste sa
 taille. Les rayons capturés, échappés, absorbés ou restés sans budget sont
 distingués ; un rayon inachevé ne prélève jamais une direction arbitraire dans
@@ -193,10 +199,10 @@ avec :
 npm test
 ```
 
-Deux harnais facultatifs (`tools/test-gpu-physics.js` et
-`tools/browser-check.js`) utilisent Playwright pour compiler les shaders et
-exercer les deux API dans Chromium. Ils ne font pas partie du test par défaut
-car Playwright est une dépendance de développement volumineuse.
+Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
+utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
+temps de calcul. Elles ne font pas partie de `npm test`. L'installation locale
+et les échecs connus sont documentés dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
 
 ## Limites du modèle
 

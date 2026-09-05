@@ -282,8 +282,7 @@ fn kerrRK4(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32) -> KerrS {
   return o;
 }
 struct KerrTrial { x: vec3f, p: vec3f, error: f32 }
-fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32) -> KerrTrial {
-  let k1=kerrFlow(x,p,pt,a);
+fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTrial {
   let k2=kerrFlow(x+h*0.2*k1.dx,p+h*0.2*k1.dp,pt,a);
   let k3=kerrFlow(x+h*(3.0/40.0*k1.dx+9.0/40.0*k2.dx),p+h*(3.0/40.0*k1.dp+9.0/40.0*k2.dp),pt,a);
   let k4=kerrFlow(x+h*(0.3*k1.dx-0.9*k2.dx+1.2*k3.dx),p+h*(0.3*k1.dp-0.9*k2.dp+1.2*k3.dp),pt,a);
@@ -408,6 +407,35 @@ fn launchPhoton(nCam: vec3f, camRot: mat3x3f, pos: vec3f, beta: vec3f) -> vec4f 
   let kl = v.w + dot(k,v.xyz);
   return vec4f(v.xyz + f*kl*k, -v.w + f*kl);
 }
+// Carter Q; axis is +Y so cosθ = y/r. Used to classify capture without a
+// near-horizon crawl that the Cash-Karp budget cannot finish at high spin.
+fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
+  let d = kerrFlow(x, p, pt, a);
+  let r = kerrBLR(x, a);
+  let eps = 0.002;
+  let r2 = kerrBLR(x + eps*d.dx, a);
+  let cosTh = clamp(x.y / max(r, 1e-8), -1.0, 1.0);
+  let sin2 = max(1.0 - cosTh*cosTh, 1e-12);
+  let cos2 = clamp((x.y + eps*d.dx.y) / max(r2, 1e-8), -1.0, 1.0);
+  let dTh = -(cos2 - cosTh) / eps / max(sqrt(sin2), 1e-6);
+  let pth = (r*r + a*a*cosTh*cosTh) * dTh;
+  return pth*pth + cosTh*cosTh * (-a*a*E*E + Lz*Lz/sin2);
+}
+fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
+  if (r <= rp*1.002) { return true; }
+  let dr = (kerrBLR(x + 0.002*dx, a) - r) / 0.002;
+  if (dr >= -1e-4) { return false; }
+  let K = Q + (Lz - a*E)*(Lz - a*E);
+  var minR = 1e30;
+  for (var i = 1; i <= 64; i++) {
+    let t = f32(i) / 65.0;
+    let ri = mix(rp*1.002, r, t);
+    let Pterm = E*(ri*ri + a*a) - a*Lz;
+    let Delta = ri*ri - ri + a*a;
+    minR = min(minR, Pterm*Pterm - Delta*K);
+  }
+  return minR > 0.02;
+}
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
@@ -422,33 +450,37 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let pt = photon.w;
   let E = pt;
   let Lz = -cross(pos,p).y;
+  let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
   let camR = length(pos);
   let thick = clamp(0.0030*camR, 0.018, 0.040);
   var nHit = 0;
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
-  let tolerance = 0.00002*pow(130.0/max(steps,48.0),2.0);
+  let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
   var nextH = 0.25;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
+  if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) { captured = true; }
   for (var i = 0; i < 640; i++) {
+    if (captured) { break; }
     if (f32(i) >= stepBudget) { break; }
     attempts = f32(i+1);
     let r = kerrBLR(x, a);
     if (r < rp + 0.008) { captured = true; break; }
     rMin = min(rMin, r);
-    let dxp = kerrVel(x, p, pt, a);
+    let first = kerrFlow(x,p,pt,a);
+    let dxp = first.dx;
     if (r > 80.0 && dot(x,dxp) > 0.0) { escaped = true; break; }
     let speed = max(length(dxp), 0.15);
     var h = min(nextH,0.22*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     if (dot(x,dxp)<0.0) { h = min(h,0.45*max(r-rp,0.004)/speed); }
-    if (x.y*dxp.y < 0.0) {
+    if (emission && x.y*dxp.y < 0.0) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
     if (h < 1e-7) { invalid = true; break; }
-    let st = kerrTrial(x,p,pt,a,h);
+    let st = kerrTrial(x,p,pt,a,h,first);
     let error = st.error/tolerance;
     if (!all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
@@ -513,6 +545,83 @@ fn orbitRK4(u: f32, w: f32, dphi: f32) -> vec2f {
   let ds = (dphi/6.0)*(k1 + 2.0*k2 + 2.0*k3 + k4);
   return vec2f(u, w) + ds;
 }
+// Cash-Karp 5(4) on the spherical orbit equation; xyz = (u,w,error).
+fn orbitTrial(s: vec2f, h: f32) -> vec3f {
+  let k1=orbitDeriv(s);
+  let k2=orbitDeriv(s+h*0.2*k1);
+  let k3=orbitDeriv(s+h*(3.0/40.0*k1+9.0/40.0*k2));
+  let k4=orbitDeriv(s+h*(0.3*k1-0.9*k2+1.2*k3));
+  let k5=orbitDeriv(s+h*(-11.0/54.0*k1+2.5*k2-70.0/27.0*k3+35.0/27.0*k4));
+  let k6=orbitDeriv(s+h*(1631.0/55296.0*k1+175.0/512.0*k2+575.0/13824.0*k3+44275.0/110592.0*k4+253.0/4096.0*k5));
+  let next=s+h*(37.0/378.0*k1+250.0/621.0*k3+125.0/594.0*k4+512.0/1771.0*k6);
+  let error=h*((37.0/378.0-2825.0/27648.0)*k1+(250.0/621.0-18575.0/48384.0)*k3+(125.0/594.0-13525.0/55296.0)*k4-277.0/14336.0*k5+(512.0/1771.0-0.25)*k6);
+  return vec3f(next,length(error)/max(length(s),1.0));
+}
+
+fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, steps: f32, emission: bool) -> TraceResult {
+  var vel=kerrVel(pos,photon.xyz,photon.w,0.0);
+  let er=normalize(pos); let angular=cross(pos,vel);
+  let L=length(angular); let E=photon.w; let Lz=-cross(pos,photon.xyz).y;
+  if (L < 2e-5) {
+    let inward=dot(pos,vel)<0.0;
+    var color=vec3f(0.0);
+    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
+  }
+  let ep=normalize(cross(angular,pos));
+  var s=vec2f(1.0/length(pos),-dot(vel,er)/L);
+  let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
+  var phi=0.0; var nextH=0.058; var rMin=length(pos); var Tr=1.0;
+  var status=0.0; var attempts=0.0; var accepted=0.0;
+  let budget=min(640.0,max(96.0,steps*2.0));
+  let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
+  var col=vec3f(0.0); var point=pos;
+  for (var i=0; i<640; i++) {
+    if (f32(i)>=budget) { break; }
+    attempts=f32(i+1);
+    if (s.x >= 1.0/1.008) { status=1.0; break; }
+    if (s.x <= 1.0/80.0 && s.y < 0.0) { status=2.0; break; }
+    var h=min(nextH,0.16);
+    if (emission && s.x>1.0/10.0 && abs(point.y)*s.x<0.20) { h=min(h,0.032); }
+    var trial=orbitTrial(s,h);
+    let error=trial.z/tolerance;
+    if (!all(abs(trial)<vec3f(1e30))) { status=4.0; break; }
+    nextH=h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
+    if (error>1.0) { continue; }
+    if (trial.x<=1.0/80.0 && trial.y<0.0) {
+      var escapeH=h*clamp((s.x-1.0/80.0)/max(s.x-trial.x,1e-12),0.0,1.0);
+      for (var j=0; j<3; j++) {
+        trial=orbitTrial(s,escapeH);
+        escapeH=clamp(escapeH-(trial.x-1.0/80.0)/min(trial.y,-1e-8),0.0,h);
+      }
+      h=escapeH; trial=orbitTrial(s,h); status=2.0;
+    }
+    phi+=h; s=trial.xy; accepted+=1.0;
+    rMin=min(rMin,1.0/max(s.x,1e-8));
+    let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
+    if (emission) {
+      let acc=hitPlane(col,Tr,point,nextPoint,E,Lz,time,doppler,phi,0.020);
+      col=acc.xyz; Tr=acc.w;
+    }
+    point=nextPoint;
+    if (Tr<0.012) { status=3.0; break; }
+    if (status==2.0) { break; }
+  }
+  let rhat=er*cos(phi)+ep*sin(phi); let phat=-er*sin(phi)+ep*cos(phi);
+  vel=L*(-s.y*rhat+s.x*phat);
+  let p=L*s.x*phat+((-L*s.y-s.x*E)/max(1.0-s.x,1e-5))*rhat;
+  if (emission && status>0.0 && status<4.0) {
+    let rph = 1.502;
+    if (rMin<rph+0.04 && rMin>rph*0.985) {
+      let pr=exp(-pow((rMin-rph)*110.0,2.0));
+      col+=Tr*vec3f(1.00,0.68,0.22)*pr*0.95;
+    }
+  }
+  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
+  return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
+}
+
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
   gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
@@ -540,11 +649,6 @@ fn orbitRK4(u: f32, w: f32, dphi: f32) -> vec2f {
 
   var col = vec3f(0.0);
   var Tr = 1.0;
-  var captured = false;
-  var rMin = length(pos);
-
-  let Lvec = cross(pos, vel);
-  let L = length(Lvec);
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -573,62 +677,10 @@ fn orbitRK4(u: f32, w: f32, dphi: f32) -> vec2f {
       }
     }
     return vec4f(col, 1.0);
-  } else if (L < 2.0e-4) {
-    if (dot(pos, vel) < 0.0) { captured = true; }
   } else {
-    let er0 = pos / max(length(pos), 1e-8);
-    let eph0 = normalize(cross(Lvec, pos));
-    var uu = 1.0 / max(length(pos), 1e-8);
-    let rdot = dot(vel, er0);
-    var ww = -rdot / L;
-    var phi = 0.0;
-    var p0 = pos;
-    for (var i = 0; i < 220; i++) {
-      if (f32(i) > steps) { break; }
-      if (uu > 0.992) { captured = true; break; }
-      let r = 1.0 / max(uu, 1e-8);
-      rMin = min(rMin, r);
-      if (r > 70.0 && ww < 0.0 && i > 6) { break; }
-      var dphi = 0.058;
-      let ps = abs(uu - 0.6666667);
-      if (ps < 0.12) { dphi = mix(0.016, 0.058, clamp(ps/0.12, 0.0, 1.0)); }
-      if (abs(p0.y)*uu < 0.20) { dphi = min(dphi, 0.032); }
-      let nw = orbitRK4(uu, ww, dphi);
-      uu = nw.x; ww = nw.y;
-      phi = phi + dphi;
-      if (uu <= 1e-7) { break; }
-      let cosp = cos(phi); let sinp = sin(phi);
-      let rhat = er0*cosp + eph0*sinp;
-      pos = rhat / max(uu, 1e-8);
-      if (uu > 0.992) {
-        captured = true;
-        let accC = hitPlane(col, Tr, p0, pos, E, Lz, time, doppler, phi, 0.020);
-        col = accC.xyz; Tr = accC.w;
-        break;
-      }
-      let acc = hitPlane(col, Tr, p0, pos, E, Lz, time, doppler, phi, 0.020);
-      col = acc.xyz; Tr = acc.w;
-      if (Tr < 0.012) { break; }
-      p0 = pos;
-    }
-    let cosp = cos(phi); let sinp = sin(phi);
-    let rhat = er0*cosp + eph0*sinp;
-    let phat = -er0*sinp + eph0*cosp;
-    let r = 1.0 / max(uu, 1e-8);
-    vel = normalize(-r*r*ww*rhat + r*phat);
+    return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
   }
 
-  {
-    let rph = 1.502;
-    if (rMin < rph+0.04 && rMin > rph*0.985) {
-      let pr = exp(-pow((rMin - rph)*110.0, 2.0));
-      col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
-    }
-  }
-
-  if (!captured && Tr > 0.008) {
-    let bg = background(normalize(vel), skyGain, rMin);
-    col += Tr*bg;
-  }
+  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
   return vec4f(col, 1.0);
 }

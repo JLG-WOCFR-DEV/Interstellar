@@ -5,13 +5,16 @@ const { chromium }=require('playwright');
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http');
 const assert=require('node:assert/strict'), P=require('./physics-reference');
 const root=path.join(__dirname,'..');
+const referenceCache=new Map();
+const reports=[];
 const cases=[];
 for(const spin of [0,0.6,0.998]) for(const x of [[0,1,8],[2,0.4,1],[0.01,4,0.01]])
   for(const beta of [[0,0,0],[0.1,0.2,0.3]]) cases.push({spin,x,beta,n:P.norm([0.4,-0.08,-1])});
-for(const impact of [2.2,2.5,2.58,2.62,2.7,3,4,7]) for(const steps of [80,130,260]){
+for(const impact of [2.2,2.5,2.58,2.597,2.599,2.62,2.7,3,4,7]) for(const steps of [80,130,260]){
   const alpha=Math.asin(impact*Math.sqrt(1-1/17)/17);
   cases.push({spin:0,x:[0,0,17],beta:[0,0,0],n:[Math.sin(alpha),0,-Math.cos(alpha)],impact,steps});
 }
+cases.push({spin:0,x:[0,0,1.5],beta:[0,0,0],n:[1,0,0],steps:48,circular:true});
 
 (async()=>{
   const server=http.createServer((req,res)=>res.end('<!doctype html><title>Interstellar shader validation</title>'));
@@ -26,7 +29,7 @@ for(const impact of [2.2,2.5,2.58,2.62,2.7,3,4,7]) for(const steps of [80,130,26
       const src=fs.readFileSync(path.join(root,'shaders/'+(api==='webgl2'?'glsl/scene.glsl':'wgsl/scene.wgsl')),'utf8');
       const values=await page.evaluate(async({api,src,cases})=>{
         if(api==='webgl2'){
-          const canvas=document.createElement('canvas'); canvas.width=8; canvas.height=1;
+          const canvas=document.createElement('canvas'); canvas.width=12; canvas.height=1;
           const gl=canvas.getContext('webgl2');
           if(!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('float WebGL2 unavailable');
           const compile=(type,code)=>{const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);
@@ -41,28 +44,30 @@ void main(){
  vec3 x=uCamPos, q=p.xyz;
  for(int i=0;i<100;i++) kerrRK4(x,q,p.w,uPhys.w*0.5,0.01);
  TraceResult ray=traceKerrSky(uCamPos,p,0.0,false);
+ TraceResult sch=traceSchwarzschildSky(uCamPos,p,false);
  int mode=int(gl_FragCoord.x);
- fragColor=mode==0?p:(mode==1?vec4(dx,0):mode==2?vec4(dp,0):mode==3?vec4(x,0):mode==4?vec4(q,0):mode==5?vec4(ray.x,0):mode==6?vec4(ray.p,0):ray.stats);
+ fragColor=mode==0?p:(mode==1?vec4(dx,0):mode==2?vec4(dp,0):mode==3?vec4(x,0):mode==4?vec4(q,0):mode==5?vec4(ray.x,0):mode==6?vec4(ray.p,0):mode==7?ray.stats:mode==8?vec4(sch.x,0):mode==9?vec4(sch.p,0):mode==10?sch.stats:vec4(sch.color,1));
 }`));
           gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
           gl.useProgram(p);
-          const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,8,1,0,gl.RGBA,gl.FLOAT,null);
+          const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,12,1,0,gl.RGBA,gl.FLOAT,null);
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
           const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
           if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('float framebuffer');
           const loc=name=>gl.getUniformLocation(p,name);
           const sky=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sky);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([0,0,0,255]));
+          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
           gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
           gl.uniform1i(loc('uSky'),0);
+          gl.uniform1f(loc('uSkyGain'),1);gl.uniform2f(loc('uRes'),640,360);gl.uniform1f(loc('uFocal'),2.35);
           gl.uniformMatrix3fv(loc('uCamRot'),false,[1,0,0,0,1,0,0,0,1]);
-          gl.viewport(0,0,8,1);
+          gl.viewport(0,0,12,1);
           const all=[];
           for(const c of cases){
             gl.uniform3fv(loc('uCamPos'),c.x);gl.uniform3fv(loc('testDirection'),c.n);
             gl.uniform4fv(loc('uBeta'),[...c.beta,0]);gl.uniform4f(loc('uPhys'),1,1,1,c.spin);
             gl.uniform1f(loc('uSteps'),c.steps||130);
-            gl.drawArrays(gl.TRIANGLES,0,3);const out=new Float32Array(32);gl.readPixels(0,0,8,1,gl.RGBA,gl.FLOAT,out);all.push(Array.from(out));
+            gl.drawArrays(gl.TRIANGLES,0,3);const out=new Float32Array(48);gl.readPixels(0,0,12,1,gl.RGBA,gl.FLOAT,out);all.push(Array.from(out));
           }
           if(gl.getError()!==gl.NO_ERROR)throw new Error('WebGL numerical readback');
           gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -80,25 +85,28 @@ void main(){
  output[0]=p;output[1]=vec4f(d.dx,0);output[2]=vec4f(d.dp,0);output[3]=vec4f(x,0);output[4]=vec4f(q,0);
  let ray=traceKerrSky(u.camPos_focal.xyz,p,0.0,0.0,0.0,u.res_time_steps.w,0.0,false);
  output[5]=vec4f(ray.x,0);output[6]=vec4f(ray.p,0);output[7]=ray.stats;
+ let sch=traceSchwarzschildSky(u.camPos_focal.xyz,p,0.0,0.0,u.res_time_steps.w,false);
+ output[8]=vec4f(sch.x,0);output[9]=vec4f(sch.p,0);output[10]=sch.stats;output[11]=vec4f(sch.color,1);
 }`});
         const compilation=await shader.getCompilationInfo();
         if(compilation.messages.some(m=>m.type==='error'))throw new Error(compilation.messages.map(m=>m.message).join('\n'));
         const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module:shader,entryPoint:'test'}});
         const ub=device.createBuffer({size:128,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
-        const out=device.createBuffer({size:128,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
-        const read=device.createBuffer({size:128,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
-        const sky=device.createTexture({size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING});
+        const out=device.createBuffer({size:192,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+        const read=device.createBuffer({size:192,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
+        const sky=device.createTexture({size:[1,1],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+        device.queue.writeTexture({texture:sky},new Uint8Array([255,255,255,255]),{bytesPerRow:4},{width:1,height:1});
         const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:device.createSampler()},{binding:3,resource:{buffer:out}}]});
         const all=[];
         for(const c of cases){
-          const data=new Float32Array(32);data[3]=c.steps||130;data.set(c.x,4);data.set(c.n,8);data[22]=1;data[23]=c.spin;data.set(c.beta,24);
+          const data=new Float32Array(32);data[0]=640;data[1]=360;data[3]=c.steps||130;data.set(c.x,4);data[7]=2.35;data.set(c.n,8);data[11]=1;data[22]=1;data[23]=c.spin;data.set(c.beta,24);
           device.queue.writeBuffer(ub,0,data);
-          const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(1);pass.end();enc.copyBufferToBuffer(out,0,read,0,128);device.queue.submit([enc.finish()]);
+          const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(1);pass.end();enc.copyBufferToBuffer(out,0,read,0,192);device.queue.submit([enc.finish()]);
           await read.mapAsync(GPUMapMode.READ);all.push(Array.from(new Float32Array(read.getMappedRange())));read.unmap();
         }
         device.destroy();return all;
       },{api,src,cases});
-      let maxError=0,maxH=0;
+      let maxError=0,maxH=0,maxReferenceAngle=0,maxSphericalAngle=0,maxAngularMomentumDrift=0;
       const tracing=[];
       values.forEach((out,i)=>{
         const c=cases[i],a=c.spin/2,ray=P.launch(c.x,c.n,a,c.beta),d=P.derivative(ray,a);
@@ -110,14 +118,46 @@ void main(){
         });
         const H=Math.abs(P.hamiltonian(c.x,out.slice(0,3),out[3],a));maxH=Math.max(maxH,H);
         assert(H<2e-5,api+' initial null constraint');
+        if(!c.circular){
+          const key=JSON.stringify([c.spin,c.x,c.n,c.beta]);
+          if(!referenceCache.has(key)) referenceCache.set(key,P.trace(ray,a));
+          const ref=referenceCache.get(key);
+          assert.equal(out[28],ref.status,api+' Kerr reference terminal status, case '+i);
+          const drift=Math.abs(-P.cross(out.slice(20,23),out.slice(24,27))[1]-ray.Lz)/Math.max(1,Math.abs(ray.Lz));
+          maxAngularMomentumDrift=Math.max(maxAngularMomentumDrift,drift);
+          assert(drift<3e-4,api+' Kerr angular momentum drift, case '+i+': '+drift);
+          if(ref.status===2){
+            const refDir=P.norm(P.derivative(ref,a).x);
+            const actualDir=P.norm(P.derivative({x:out.slice(20,23),p:out.slice(24,27),pt:ray.pt},a).x);
+            const angle=Math.acos(Math.min(1,P.dot(refDir,actualDir)));
+            maxReferenceAngle=Math.max(maxReferenceAngle,angle);
+            assert(angle<0.003,api+' Kerr CPU reference escape angle, case '+i+': '+angle);
+          }
+        }
         if(c.impact){
           const status=out[28],expectedStatus=c.impact<1.5*Math.sqrt(3)?1:2;
           assert.equal(status,expectedStatus,api+' critical shadow classification b='+c.impact+' quality='+c.steps);
-          tracing.push({impact:c.impact,steps:c.steps,attempts:out[29],accepted:out[30],nullError:out[31]});
+          assert.equal(out[40],expectedStatus,api+' Schwarzschild shadow classification b='+c.impact+' quality='+c.steps);
+          assert(Math.abs(out[43])<2e-4,api+' Schwarzschild orbit invariant');
+          if(expectedStatus===2){
+            const kDir=P.norm(P.derivative({x:out.slice(20,23),p:out.slice(24,27),pt:ray.pt},0).x);
+            const sDir=P.norm(P.derivative({x:out.slice(32,35),p:out.slice(36,39),pt:ray.pt},0).x);
+            const angle=Math.acos(Math.min(1,P.dot(kDir,sDir)));
+            maxSphericalAngle=Math.max(maxSphericalAngle,angle);
+            assert(angle<0.003,api+' Kerr a=0 / Schwarzschild escape angle: '+angle+' b='+c.impact);
+          }
+          tracing.push({impact:c.impact,steps:c.steps,kerrAttempts:out[29],schAttempts:out[41],nullError:out[31],orbitDrift:out[43]});
+        }
+        if(c.circular){
+          assert.equal(out[40],0,api+' circular photon must remain unresolved');
+          assert.deepEqual(out.slice(44,47),[0,0,0],api+' unresolved photon must not sample the white sky');
         }
       });
-      console.log(JSON.stringify({api,cases:cases.length,maxRelativeError:maxError,maxInitialHamiltonian:maxH}));
-      console.log(JSON.stringify({api,tracing}));
+      const report={api,cases:cases.length,maxRelativeError:maxError,maxInitialHamiltonian:maxH,maxReferenceAngleRad:maxReferenceAngle,
+        maxKerrSchwarzschildAngleRad:maxSphericalAngle,maxAngularMomentumDrift,tracing};
+      reports.push(report);
+      console.log(JSON.stringify({...report,tracing:process.env.VERBOSE ? tracing : undefined}));
     }
+    if(process.env.REPORT) fs.writeFileSync(process.env.REPORT,JSON.stringify(reports,null,2)+'\n');
   }finally{if(browser)await browser.close();await new Promise(resolve=>server.close(resolve));}
 })().catch(e=>{console.error(e);process.exitCode=1;});

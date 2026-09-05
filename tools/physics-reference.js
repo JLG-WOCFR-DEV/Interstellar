@@ -63,4 +63,57 @@ function step(s,a,h){
   for(const key of ['x','p']) out[key]=s[key].map((v,i)=>v+h/6*(k1[key][i]+2*k2[key][i]+2*k3[key][i]+k4[key][i]));
   return out;
 }
-module.exports={dot,add,mul,cross,norm,geometry,metricDot,frame,launch,hamiltonian,derivative,step};
+// Carter Q from BL polar motion. Axis is +Y, so cosθ = y/r.
+function carterQ(s,a){
+  const r=geometry(s.x,a).r, d=derivative(s,a), eps=1e-5;
+  const x2=add(s.x,d.x,eps), r2=geometry(x2,a).r;
+  const cosTh=Math.min(1,Math.max(-1,s.x[1]/Math.max(r,1e-8)));
+  const sin2=Math.max(1-cosTh*cosTh,1e-12);
+  const cos2=Math.min(1,Math.max(-1,x2[1]/Math.max(r2,1e-8)));
+  const dTh=-(cos2-cosTh)/eps/Math.max(Math.sqrt(sin2),1e-6);
+  const pth=(r*r+a*a*cosTh*cosTh)*dTh, E=s.pt, Lz=s.Lz;
+  return pth*pth+cosTh*cosTh*(-a*a*E*E+Lz*Lz/sin2);
+}
+function radialPotential(r,a,E,Lz,Q){
+  const Pterm=E*(r*r+a*a)-a*Lz, Delta=r*r-r+a*a;
+  return Pterm*Pterm-Delta*(Q+(Lz-a*E)*(Lz-a*E));
+}
+// Infalling photon with no radial turning point outside the horizon.
+function doomed(s,a){
+  const r=geometry(s.x,a).r, horizon=0.5+Math.sqrt(Math.max(0,0.25-a*a));
+  if(r<=horizon*1.002) return true;
+  const d=derivative(s,a), eps=1e-5;
+  const dr=(geometry(add(s.x,d.x,eps),a).r-r)/eps;
+  if(dr>=-1e-4) return false;
+  const Q=carterQ(s,a), E=s.pt, Lz=s.Lz;
+  let minR=Infinity;
+  for(let i=1;i<=64;i++){
+    const t=i/65, ri=horizon*1.002*(1-t)+r*t;
+    minR=Math.min(minR,radialPotential(ri,a,E,Lz,Q));
+  }
+  return minR>0.02;
+}
+// Small, geometrically bounded RK4 steps with a numerical Hamiltonian gradient.
+// This intentionally does not reuse the production Cash-Karp error controller.
+// Captured rays are classified from the radial potential so the integrator does
+// not have to crawl the stiff near-horizon region where H is lost.
+function trace(seed,a,refinement=1){
+  if(doomed(seed,a)) return {...seed,status:1};
+  let ray=seed;
+  const horizon=0.5+Math.sqrt(0.25-a*a);
+  for(let i=0;i<100000;i++){
+    const r=geometry(ray.x,a).r, d=derivative(ray,a);
+    if(r<horizon+0.008) return {...ray,status:1};
+    if(r>=80 && dot(ray.x,d.x)>0) return {...ray,status:2};
+    if(Math.abs(hamiltonian(ray.x,ray.p,ray.pt,a))>1e-3){
+      if(r<horizon+0.05 && dot(ray.x,d.x)<0) return {...ray,status:1};
+      if(r>=80 && dot(ray.x,d.x)>0) return {...ray,status:2};
+      return {...ray,status:0};
+    }
+    const h=Math.min(0.06,0.005*r/Math.max(Math.hypot(...d.x),0.15))/refinement;
+    ray=step(ray,a,h);
+    if(!ray.x.concat(ray.p).every(Number.isFinite)) throw new Error('non-finite CPU reference');
+  }
+  throw new Error('CPU reference budget exhausted');
+}
+module.exports={dot,add,mul,cross,norm,geometry,metricDot,frame,launch,hamiltonian,derivative,step,carterQ,radialPotential,doomed,trace};

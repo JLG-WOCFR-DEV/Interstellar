@@ -61,6 +61,24 @@ for(const a of [0,0.3,0.499]){
   coarse.p.forEach((v,i)=>assert(Math.abs(v-fine.p[i])<1e-6,'reference momentum convergence'));
 }
 console.log('ok    Kerr a=0 spherical limit and reference step convergence');
+// Radial-potential capture must match the critical Schwarzschild shadow and
+// must not crawl a high-spin plunge until the null constraint is lost.
+for(const impact of [2.2,2.5,2.58,2.597,2.599,2.62,2.7,3,4,7]){
+  const alpha=Math.asin(impact*Math.sqrt(1-1/17)/17);
+  const ray=P.launch([0,0,17],[Math.sin(alpha),0,-Math.cos(alpha)],0);
+  const expect=impact<1.5*Math.sqrt(3);
+  if(impact<=2.58) assert.equal(P.doomed(ray,0),true,'Schwarzschild doomed b='+impact);
+  if(impact>=2.62) assert.equal(P.doomed(ray,0),false,'Schwarzschild not doomed b='+impact);
+  assert.equal(P.trace(ray,0).status,expect?1:2,'Schwarzschild trace b='+impact);
+}
+const circular=P.launch([0,0,1.5],[1,0,0],0);
+assert.equal(P.doomed(circular,0),false,'circular photon is not doomed');
+const highSpin=P.launch([0,1,8],P.norm([0.4,-0.08,-1]),0.499);
+assert.equal(P.doomed(highSpin,0.499),true,'Kerr a*=0.998 case-12 is captured');
+const captured=P.trace(highSpin,0.499);
+assert.equal(captured.status,1,'Kerr a*=0.998 trace captures without a horizon crawl');
+close(P.hamiltonian(captured.x,captured.p,captured.pt,0.499),0,1e-11,'captured Kerr reference keeps the null constraint');
+console.log('ok    radial-potential capture and high-spin classification');
 // The actual timelike camera must project to the same observer frame as photons.
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const cameraCode=html.slice(html.indexOf('const GEO_M'),html.indexOf('/* ---------------- shared frame state'));
