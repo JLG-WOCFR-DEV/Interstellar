@@ -4,6 +4,7 @@ Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
 [ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` : P0–P3 livrés,
 profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
 la comparaison complète P5 restent documentées dans la roadmap.
+La première tranche M0/M1/M2/K0 est livrée : [preuves et diagnostic Kerr](docs/validation/K0.md).
 La roadmap propose des lots exécutables, des critères de validation et des
 budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
 expliquent comment limiter les relectures et les tests inutiles.

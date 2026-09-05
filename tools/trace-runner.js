@@ -1,5 +1,6 @@
 'use strict';
 const F=require('./fixtures'),H=require('./browser-harness'),I=require('./trace-instrumentation'),T=require('./schwarzschild-table'),P=require('./physics-reference');
+const invariants=require('./kerr-invariants');
 let cachedTables;
 function tables(){
   if(cachedTables)return cachedTables;
@@ -92,9 +93,9 @@ void main(){
     const v=data.values.slice(i*36,(i+1)*36),x=v.slice(4,7),p=v.slice(8,11),pt=v[7],spin=view.metric==='kerr'?view.spin/2:0;
     const n=P.norm(input.direction),world=[0,1,2].map(k=>cam.rot[k]*n[0]+cam.rot[k+3]*n[1]+cam.rot[k+6]*n[2]);
     const seed=P.launch(cam.pos,world,spin,view.beta);
-    const known=v[12]>=0,geometryKnown=!(view.metric==='schwarzschild'&&v[1]===0&&v[0]!==2); 
-    return {pixel:input.pixel,direction:input.direction,status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
-      terminalGeometryAvailable:geometryKnown,radius:geometryKnown?P.geometry(x,spin).r:null,carterQ:geometryKnown?v[11]:null,initialQ:P.carterQ(seed,spin),transmission:known?v[12]:null,minRadius:known?v[13]:null,
+    const known=v[12]>=0,geometryKnown=!(view.metric==='schwarzschild'&&v[1]===0&&v[0]!==2);
+    return {pixel:input.pixel,direction:input.direction,terminationCause:v[0]===3&&known&&v[12]>=.012?'artistic-attenuation-after-budget': ['budget','captured','escaped','absorption','invalid'][v[0]],status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
+      reconstructedInvariants:view.metric==='kerr'?invariants.diagnostics({x,p,pt},seed,spin):null,terminalGeometryAvailable:geometryKnown,radius:geometryKnown?P.geometry(x,spin).r:null,carterQ:geometryKnown?v[11]:null,initialQ:P.carterQ(seed,spin),transmission:known?v[12]:null,minRadius:known?v[13]:null,
       planeCrossings:v[14]>=0?v[14]:null,nextStep:known?v[15]:null,disk:v.slice(16,19),art:v.slice(20,23),sky:v.slice(24,27),linear:[v[19],v[23],v[27]],
       stepRange:view.metric==='kerr'&&v[1]>0&&!variant.invalid?{min:v[28],max:v[29],lastError:v[30],last:v[31]}:null};
   });

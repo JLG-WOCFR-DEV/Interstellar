@@ -23,7 +23,7 @@ un lot identifié, sans refonte générale du dépôt.
 | Domaine | Livré et vérifié | Limite à conserver dans les conclusions |
 | --- | --- | --- |
 | P0 | Accumulation, invalidation et statuts des rayons ; capture Kerr par potentiel radial sans émission | Une capture prouvée sans émission ne permet pas de supprimer les contributions du disque |
-| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | Statistiques d'émission encore WebGL2 uniquement ; anciennes mesures à recalculer |
+| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/K0.md) |
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | Atténuation Kerr près de la caméra et paramètres de transfert encore différents |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
 | P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 127 cas GPU flux/dalle | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
@@ -60,7 +60,7 @@ Les sources et nombres exacts de chaque future mesure doivent citer un commit.
 | Caméras | JavaScript de `index.html` | `frame`, `setCameraMode`, `updateCinematic`, `geoStep`, `geoBetaAndUt` |
 | Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGL2Renderer`, `createGPURenderer`, `draw`, `resize`, `historyWeight` |
 | Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `aces`, `uFx`, `uHdr` |
-| Mesures | `tools/benchmark.js`, `tools/trace-stats.js`, `tools/compare-table-image.js` | `views`, `camera`, `summarize`, `REPORT` |
+| Mesures | `tools/benchmark.js`, `tools/trace-stats.js`, `tools/compare-table-image.js` | `tools/fixtures.js`, `tools/browser-harness.js`, `tools/trace-runner.js`, `REPORT` |
 | Non-régression | `tools/test-*.js`, `tools/browser-check.js`, `tools/check.js` | noms des cas, `cases`, `views`, seuils existants |
 
 Les chemins contenant `*` sont des indications de recherche, pas des commandes.

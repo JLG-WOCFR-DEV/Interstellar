@@ -4,9 +4,10 @@
 const assert=require('node:assert/strict');
 function once(s,from,to){assert.equal(s.split(from).length,2,'shader instrumentation anchor: '+from);return s.replace(from,to);}
 function instrument(source,api,variant={}){
-  const wg=api==='webgpu',v3=wg?'vec3f':'vec3',v4=wg?'vec4f':'vec4',T=wg?'Tr':'T';
-  let s=source.slice(0,source.indexOf(wg?'@fragment fn fs':'void main(){'));
-  assert(s.length>0,'shader entry point');
+  const wg=api==='webgpu',v4=wg?'vec4f':'vec4',T=wg?'Tr':'T';
+  const entry=source.indexOf(wg?'@fragment fn fs':'void main(){');
+  assert(entry>=0,'shader entry point');
+  let s=source.slice(0,entry);
   const globals=wg?`var<private> dCost:vec4f=vec4f(0); var<private> dTransfer:vec4f=vec4f(-1); var<private> dDisk:vec3f=vec3f(0); var<private> dArt:vec3f=vec3f(0); var<private> dSky:vec3f=vec3f(0); var<private> dSteps:vec4f=vec4f(1e30,0,0,0);`:
     'vec4 dCost=vec4(0); vec4 dTransfer=vec4(-1); vec3 dDisk=vec3(0),dArt=vec3(0),dSky=vec3(0); vec4 dSteps=vec4(1e30,0,0,0);';
   s=once(s,'struct TraceResult',globals+'\nstruct TraceResult');

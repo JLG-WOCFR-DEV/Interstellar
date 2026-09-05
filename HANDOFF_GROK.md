@@ -5,6 +5,15 @@ commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en l
 avec dépendances, budgets IA indicatifs et critères de livraison. Pour une
 nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'historique.
 
+## Suite livrée : M0 → M1 → M2 → K0
+
+La première tranche de roadmap est validée. L’application reste celle de
+`24d1e5b` ; fixtures, captures déterministes, statistiques deux API et compteurs
+GPU sont livrés. Prochaine action : K1, à partir du
+[diagnostic de huit rayons](docs/validation/K0.md). Les mesures ci-dessous
+de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
+font autorité pour la nouvelle instrumentation.
+
 ## Dépôt et état réel
 
 - Dépôt : <https://github.com/JLG-WOCFR-DEV/Interstellar>.
@@ -85,7 +94,7 @@ npm run test:table
 ```
 
 Les commandes GPU exécutent les API successivement. `API=webgl2` ou
-`API=webgpu` en sélectionne une. `test:table` utilise un readback WebGL2.
+`API=webgpu` en sélectionne une. `test:table` et `test:stats` supportent les deux API depuis M1/M2.
 Les outils Playwright sont des dépendances de développement externes,
 sans effet sur les fichiers distribués. Les serveurs utilisent des ports locaux
 éphémères. Ne pas lancer plusieurs benchmarks simultanément.

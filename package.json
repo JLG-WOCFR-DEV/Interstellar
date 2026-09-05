@@ -5,11 +5,12 @@
   "scripts": {
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
-    "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js",
+    "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js",
     "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js",
     "test:browser": "node tools/browser-check.js",
     "test:table": "node tools/compare-table-image.js",
     "test:repeat": "node tools/test-repeatability.js",
+    "diagnose:kerr": "node tools/kerr-diagnose.js",
     "test:stats": "node tools/trace-stats.js",
     "benchmark": "node tools/benchmark.js",
     "embed": "node tools/embed-shaders.js",

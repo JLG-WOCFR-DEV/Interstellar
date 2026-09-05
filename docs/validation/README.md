@@ -132,3 +132,10 @@ ne sont jamais remplacés par zéro.
 Les rapports portent aussi les SHA-256 des fichiers applicatifs et du harnais.
 Le JSON complet contenant les rayons reste hors du dépôt ; le résumé retenu
 [M2](m2.json) conserve l'environnement, les distributions et erreurs par espace.
+
+## Diagnostic K0
+
+Lire la [décision et les limites](K0.md), puis les [données retenues](k0.json)
+si nécessaire. `npm run diagnose:kerr` rejoue huit cas ; `CASE=nom[,nom]`
+et `VIEW=nom[,nom]` limitent le diagnostic. Les dépassements d’invariants des
+variantes longues sont des résultats à corriger dans K1, pas des seuils assouplis.

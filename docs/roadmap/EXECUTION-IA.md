@@ -133,11 +133,10 @@ API=webgl2 BASELINE=24d1e5b REPORT=/tmp/gargantua-before.json npm run benchmark
 API=webgl2 REPORT=/tmp/gargantua-after.json npm run benchmark
 ```
 
-À cette date `test:stats` et `test:table` ne sont pas des harnais WebGPU.
-`STEPS=...` et `VIEW=...` ne sont pas des filtres implémentés : ne pas présenter
-ces variables comme fonctionnelles avant M1/M2. Les exemples emploient des
-fichiers temporaires ; archiver les petits résultats retenus dans un emplacement
-versionné défini par M0. Ne pas dépendre de `/tmp` pour une reprise distante.
+M1/M2 sont livrés : `test:stats` et `test:table` supportent les deux API ;
+`VIEW`, `QUALITY`, `STEPS`, `BASELINE` sont validés. Voir le
+[protocole de validation](../validation/README.md) pour les options et les
+preuves conservées. Ne pas dépendre de `/tmp` pour une reprise distante.
 
 ## 7. Réduire la sortie des outils
 

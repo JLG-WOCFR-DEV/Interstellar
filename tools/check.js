@@ -72,27 +72,14 @@ ok('button type attributes');
     else ok('stars.js catalog');
   }
 }
-const build = path.join(__dirname, 'build-stars.js');
-{
-  const r = run(process.execPath, ['--check', build]);
-  if(r.status !== 0) fail('build-stars.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/build-stars.js syntax');
+// Check every development entry point and helper; new harness files must not
+// silently escape the syntax check when the catalog grows.
+const failuresBeforeSyntax = failed;
+for(const name of fs.readdirSync(__dirname).filter(n=>n.endsWith('.js'))){
+  const r = run(process.execPath, ['--check', path.join(__dirname, name)]);
+  if(r.status !== 0) fail(name + ': ' + (r.stderr || 'syntax error').trim());
 }
-{
-  const r = run(process.execPath, ['--check', path.join(__dirname, 'compare-table-image.js')]);
-  if(r.status !== 0) fail('compare-table-image.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/compare-table-image.js syntax');
-}
-{
-  const r = run(process.execPath, ['--check', path.join(__dirname, 'trace-stats.js')]);
-  if(r.status !== 0) fail('trace-stats.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/trace-stats.js syntax');
-}
-{
-  const r = run(process.execPath, ['--check', path.join(__dirname, 'disk-profile.js')]);
-  if(r.status !== 0) fail('disk-profile.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/disk-profile.js syntax');
-}
+if(failed === failuresBeforeSyntax) ok('development JavaScript syntax');
 
 function grabConst(name){
   const re = new RegExp('const ' + name + ' = `([\\s\\S]*?)`;');
@@ -120,16 +107,6 @@ const shaderList = require('./shaders.json');
     }
   }
   ok('ordered constant smoothstep bounds (' + count + ')');
-}
-{
-  const r = run(process.execPath, ['--check', path.join(__dirname, 'embed-shaders.js')]);
-  if(r.status !== 0) fail('embed-shaders.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/embed-shaders.js syntax');
-}
-{
-  const r = run(process.execPath, ['--check', path.join(__dirname, 'lint-js.js')]);
-  if(r.status !== 0) fail('lint-js.js: ' + (r.stderr || 'syntax error').trim());
-  else ok('tools/lint-js.js syntax');
 }
 {
   const lint = require('./lint-js');

@@ -1,0 +1,118 @@
+{
+  "schema": 1,
+  "source": "M2 64x36 grid, medium, 130 effective steps, time=2, GLSL; application 24d1e5b unchanged",
+  "cases": [
+    {
+      "name": "high-spin-deep-plunge",
+      "view": "kerr-high-spin",
+      "pixel": [
+        30,
+        12
+      ],
+      "direction": [
+        -0.08333333333333333,
+        0.3055555555555556,
+        -2.355852365823753
+      ],
+      "reason": "Unresolved closest to the capture surface"
+    },
+    {
+      "name": "high-spin-slow-plunge",
+      "view": "kerr-high-spin",
+      "pixel": [
+        20,
+        4
+      ],
+      "direction": [
+        -0.6388888888888888,
+        0.75,
+        -2.355852365823753
+      ],
+      "reason": "Unresolved farthest from the capture surface"
+    },
+    {
+      "name": "high-spin-emitting-unresolved",
+      "view": "kerr-high-spin",
+      "pixel": [
+        17,
+        9
+      ],
+      "direction": [
+        -0.8055555555555556,
+        0.4722222222222222,
+        -2.355852365823753
+      ],
+      "reason": "Maximum disk radiance among unresolved high-spin rays"
+    },
+    {
+      "name": "near-budget-boundary",
+      "view": "kerr-near",
+      "pixel": [
+        8,
+        35
+      ],
+      "direction": [
+        -1.3055555555555556,
+        -0.9722222222222223,
+        -2.355852365823753
+      ],
+      "reason": "Budget ends just above the capture surface"
+    },
+    {
+      "name": "far-critical-escape",
+      "view": "kerr-far",
+      "pixel": [
+        27,
+        15
+      ],
+      "direction": [
+        -0.25,
+        0.13888888888888884,
+        -2.355852365823753
+      ],
+      "reason": "Longest completed escaping ray in the far grid"
+    },
+    {
+      "name": "far-long-capture",
+      "view": "kerr-far",
+      "pixel": [
+        28,
+        16
+      ],
+      "direction": [
+        -0.19444444444444445,
+        0.08333333333333337,
+        -2.355852365823753
+      ],
+      "reason": "Longest completed capture in the far grid"
+    },
+    {
+      "name": "near-multiple-crossings",
+      "view": "kerr-near",
+      "pixel": [
+        3,
+        11
+      ],
+      "direction": [
+        -1.5833333333333333,
+        0.36111111111111116,
+        -2.355852365823753
+      ],
+      "reason": "Escaping ray with repeated equatorial crossings"
+    },
+    {
+      "name": "high-spin-absorbed",
+      "view": "kerr-high-spin",
+      "pixel": [
+        0,
+        16
+      ],
+      "direction": [
+        -1.75,
+        0.08333333333333337,
+        -2.355852365823753
+      ],
+      "reason": "Bright absorbed control"
+    }
+  ]
+}

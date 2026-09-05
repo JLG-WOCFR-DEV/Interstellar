@@ -8,6 +8,9 @@ stade. Budgets et dépendances : [index](../../ROADMAP.md).
 
 **Diagnostiquer les rayons émissifs inachevés.**
 
+Livré : [résultats, huit cas et décision pour K1](../validation/K0.md).
+La tolérance et le budget de production restent inchangés.
+
 Entrées : M2 et `traceKerrSky`, `kerrTrial`, `kerrFlow`, `kerrDoomed`.
 
 1. Recalculer les taux actuels sur `24d1e5b` ou sa référence successeur ; le
