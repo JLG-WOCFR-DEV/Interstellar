@@ -19,7 +19,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
-| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Lookup ciel et disque GPU ; équatorial encore numérique |
+| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Livré : lookup GPU, erreur d'image et benchmark GTX 1070 |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
 
@@ -155,8 +155,8 @@ et les changements de comportement des liens existants.
 - [x] Calculer les intersections disque par consultation (orbites équatoriales encore numériques).
 - [x] Garder l'intégrateur numérique sélectionnable comme référence et repli.
 - [x] Mesurer l'erreur angulaire de ciel, y compris près de la courbe critique.
-- [ ] Mesurer intersections disque et erreur d'image aux frontières.
-- [ ] Publier un benchmark comparatif sur le même matériel ; conserver l'autonomie
+- [x] Mesurer intersections disque et erreur d'image aux frontières.
+- [x] Publier un benchmark comparatif sur le même matériel ; conserver l'autonomie
   de distribution ou documenter tout nouvel asset indispensable.
 
 Paramétrisation Bruneton (arXiv:2010.08735), unités `Rs=1` : `e² = u̇² + u²(1-u)`,
@@ -167,6 +167,16 @@ au démarrage (aucun asset externe). Formule de ciel
 Les orbites quasi équatoriales gardent l'intégrateur (disque épais). Drapeau
 `uTable` / `flags.w` : tests GPU numériques à `uTable=0` ; `?table=0` force
 le repli.
+
+Erreur d'image WebGL2 GTX 1070, 640×360, 24 échantillons, table vs `?table=0` :
+Kerr inchangé (RMSE 0,42 / 255, max 1). Schwarzschild loin RMSE 15, près 6,3,
+Physique 16 ; l'écart est localisé sur le limbe du disque (table mince à 2
+impacts contre intégrateur épais). `npm run test:table`.
+
+Benchmark WebGL2 GTX 1070, scène 448×252, 130 pas, latence synchrone (pas des
+FPS) : Schwarzschild loin 0,9 → 0,5 ms médiane, près 0,8 → 0,5 ms. Kerr
+inchangé (~3,6 ms loin, ~9,2–9,7 ms près). `TABLE=0 npm run benchmark` pour
+le repli numérique.
 
 Ne pas transposer directement une table sphérique à Kerr : sa symétrie et ses
 trajectoires demandent une autre méthode.

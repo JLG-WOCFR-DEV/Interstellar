@@ -26,6 +26,7 @@ const views = [
   await new Promise((resolve,reject) => { server.once('error',reject); server.listen(0,'127.0.0.1',resolve); });
   let browser;
   const report = { revision:baseline || 'working-tree', viewport:[640,360], quality:'medium', steps:130,
+    table: process.env.TABLE !== '0',
     note:'Synchronous whole-frame wall time, warm shader, frozen scene, no vsync; not interactive FPS.', results:[] };
   try {
     browser = await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH || '/usr/bin/chromium',
@@ -58,7 +59,8 @@ const views = [
           };
         }
       });
-      await page.goto('http://127.0.0.1:'+server.address().port+'/?nointro=1&quality=medium&api='+api);
+      const tableQs = process.env.TABLE === '0' ? '&table=0' : '';
+      await page.goto('http://127.0.0.1:'+server.address().port+'/?nointro=1&quality=medium&api='+api+tableQs);
       await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:30000});
       for(const view of views){
         const result = await page.evaluate(async view => {

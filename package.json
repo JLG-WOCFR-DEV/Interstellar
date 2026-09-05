@@ -8,6 +8,7 @@
     "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-schwarzschild-table.js",
     "test:gpu": "node tools/test-gpu-physics.js",
     "test:browser": "node tools/browser-check.js",
+    "test:table": "node tools/compare-table-image.js",
     "benchmark": "node tools/benchmark.js",
     "embed": "node tools/embed-shaders.js",
     "extract": "node tools/embed-shaders.js --extract",
