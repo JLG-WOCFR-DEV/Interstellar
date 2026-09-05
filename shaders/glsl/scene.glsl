@@ -8,6 +8,8 @@ uniform float uSteps;
 uniform vec3 uCamPos;
 uniform mat3 uCamRot;
 uniform sampler2D uSky;
+uniform sampler2D uDefl;
+uniform sampler2D uApsis;
 uniform vec2 uJitter;
 uniform float uSkyGain;
 uniform float uFocal;
@@ -16,15 +18,22 @@ uniform vec4 uBeta;
 uniform float uCompare;
 uniform float uBundles;
 uniform float uLook;
+uniform float uTable;
 
 const float PI = 3.14159265358979;
 const float RS = 1.0;
 const float DISK_IN = 3.0;
 const float DISK_OUT = 9.0;
 const float NT_PEAK = 0.00091671575;
+const float SCH_MU = 4.0/27.0;
+const float SQRT_2_3 = 0.816496580927726;
+const float SQRT_1_3 = 0.5773502691896257;
 
 float cinemaLook(){
   return uLook;
+}
+float tableOn(){
+  return uTable;
 }
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx)*0.1031);
@@ -582,6 +591,91 @@ vec3 orbitTrial(vec2 s, float h){
   return vec3(next,length(error)/max(length(s),1.0));
 }
 
+float schUApsis(float e2){
+  float x = (2.0 / SCH_MU) * e2 - 1.0;
+  return 1.0/3.0 + (2.0/3.0) * sin(asin(clamp(x, -1.0, 1.0)) / 3.0);
+}
+float texUfromE2(float e2){
+  if(e2 < SCH_MU) return 0.5 - sqrt(-log(max(1e-12, 1.0 - e2 / SCH_MU)) / 50.0);
+  return 0.5 + sqrt(-log(max(1e-12, 1.0 - SCH_MU / max(e2, SCH_MU + 1e-12))) / 50.0);
+}
+float texVfromE2U(float e2, float uu){
+  if(e2 > SCH_MU){
+    float x = uu < 2.0/3.0 ? -sqrt(max(0.0, 2.0/3.0 - uu)) : sqrt(max(0.0, uu - 2.0/3.0));
+    return (SQRT_2_3 + x) / (SQRT_2_3 + SQRT_1_3);
+  }
+  return 1.0 - sqrt(max(0.0, 1.0 - uu / max(schUApsis(e2), 1e-8)));
+}
+float unitToTexel(float x, float n){
+  return 0.5 / n + x * (1.0 - 1.0 / n);
+}
+vec2 sampleBilinearRg(sampler2D tex, vec2 uv){
+  vec2 dim = vec2(textureSize(tex, 0));
+  vec2 p = uv * dim - 0.5;
+  vec2 i0f = clamp(floor(p), vec2(0.0), max(dim - 2.0, vec2(0.0)));
+  vec2 f = clamp(p - i0f, vec2(0.0), vec2(1.0));
+  ivec2 i = ivec2(i0f);
+  vec2 a = texelFetch(tex, i, 0).xy;
+  vec2 b = texelFetch(tex, i + ivec2(1, 0), 0).xy;
+  vec2 c = texelFetch(tex, i + ivec2(0, 1), 0).xy;
+  vec2 d = texelFetch(tex, i + ivec2(1, 1), 0).xy;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+vec2 sampleDeflection(float e2, float uu){
+  vec2 dim = vec2(textureSize(uDefl, 0));
+  float tu = unitToTexel(texUfromE2(e2), dim.x);
+  float tv = unitToTexel(texVfromE2U(e2, uu), dim.y);
+  return sampleBilinearRg(uDefl, vec2(tu, tv));
+}
+float lookupApsis(float e2){
+  if(e2 >= SCH_MU) return 1e20;
+  float n = float(textureSize(uApsis, 0).x);
+  float tu = texUfromE2(e2);
+  float x = clamp(tu * n - 0.5, 1.0, n - 3.0);
+  int i = int(floor(x));
+  float f = x - float(i);
+  float p0 = texelFetch(uApsis, ivec2(max(i - 1, 0), 0), 0).x;
+  float p1 = texelFetch(uApsis, ivec2(i, 0), 0).x;
+  float p2 = texelFetch(uApsis, ivec2(i + 1, 0), 0).x;
+  float p3 = texelFetch(uApsis, ivec2(min(i + 2, int(n) - 1), 0), 0).x;
+  return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
+}
+bool schMayHitDisk(vec2 s, float e2, bool emission){
+  if(!emission) return false;
+  float uLim = 1.0 / (DISK_OUT + 0.5);
+  if(s.x > uLim) return true;
+  if(s.y > 0.0){
+    float uMax = e2 < SCH_MU ? schUApsis(e2) : 1.0;
+    if(uMax > uLim) return true;
+  }
+  return false;
+}
+TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L){
+  float uu = s.x, w = s.y, E = photon.w;
+  float e2 = w * w + uu * uu * (1.0 - uu);
+  bool captured = (e2 >= SCH_MU && w > 0.0) || (e2 < SCH_MU && uu > 2.0 / 3.0);
+  float rMin = 1.0 / max(uu, 1e-8);
+  if(e2 < SCH_MU) rMin = min(rMin, 1.0 / max(schUApsis(e2), 1e-8));
+  if(captured) return TraceResult(vec3(0.0), pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
+  vec2 look = sampleDeflection(e2, uu);
+  float Da = lookupApsis(e2);
+  float uEsc = 1.0 / 80.0;
+  vec2 lookEsc = sampleDeflection(e2, uEsc);
+  float wInEsc = sqrt(max(1e-16, e2 - uEsc * uEsc * (1.0 - uEsc)));
+  float phiA = Da + 1.57079632679;
+  float phiCam = look.y + atan(uu, max(abs(w), 1e-12));
+  float phiEscIn = lookEsc.y + atan(uEsc, wInEsc);
+  float phi = 2.0 * phiA - phiEscIn - phiCam;
+  float c = cos(phi), sn = sin(phi);
+  vec3 rhat = er * c + ep * sn;
+  vec3 phat = -er * sn + ep * c;
+  float ww = -sqrt(max(0.0, e2 - uEsc * uEsc * (1.0 - uEsc)));
+  vec3 vel = normalize(-ww * rhat + uEsc * phat);
+  vec3 point = rhat * 80.0;
+  vec3 p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
+  return TraceResult(background(vel, rMin), point, p, vec4(2.0, 0.0, 0.0, 0.0));
+}
+
 TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   vec3 vel=kerrVel(pos,photon.xyz,photon.w,0.0);
   vec3 er=normalize(pos), angular=cross(pos,vel);
@@ -592,6 +686,10 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   }
   vec3 ep=normalize(cross(angular,pos));
   vec2 s=vec2(1.0/length(pos),-dot(vel,er)/L);
+  float e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
+  if(tableOn() > 0.5 && !schMayHitDisk(s, e2Table, emission)){
+    return tableSchwarzschildSky(pos, photon, er, ep, s, L);
+  }
   float initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
   float phi=0.0, nextH=0.058, rMin=length(pos), T=1.0;
   float status=0.0, attempts=0.0, accepted=0.0;

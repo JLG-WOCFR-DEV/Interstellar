@@ -64,4 +64,24 @@ for(const impact of [2.7, 3, 4, 7]){
   const tab = T.lookupDeflection(D, e2, 1 / 17).now[1];
   assert(Math.abs(rk - tab) < 5e-5, 'D(e,u) vs RK4 b=' + impact + ': ' + (rk - tab));
 }
-console.log('ok    Bruneton Schwarzschild tables: capture/escape vs CPU, D(e,u) vs RK4');
+const A = T.generateApsis(1024, 6e-5);
+let maxSky = 0;
+for(const impact of [2.599, 2.62, 2.7, 3, 4, 7]){
+  const alpha = Math.asin(impact * Math.sqrt(1 - 1 / 17) / 17);
+  const n = [Math.sin(alpha), 0, -Math.cos(alpha)];
+  const ray = P.launch([0, 0, 17], n, 0);
+  const u = 1 / P.geometry(ray.x, 0).r;
+  const d = P.derivative(ray, 0);
+  const L = Math.hypot(...P.cross(ray.x, d.x));
+  const er = P.norm(ray.x), ep = P.norm(P.cross(P.cross(ray.x, d.x), ray.x));
+  const w = -P.dot(d.x, er) / L;
+  const e2 = w * w + u * u * (1 - u);
+  const sky = T.skyDir(er, ep, u, w, e2, D, A, 80);
+  assert.equal(sky.status, 2, 'sky status b=' + impact);
+  const ref = P.trace(ray, 0);
+  const refDir = P.norm(P.derivative(ref, 0).x);
+  const ang = Math.acos(Math.min(1, Math.max(-1, P.dot(refDir, sky.dir))));
+  maxSky = Math.max(maxSky, ang);
+  assert(ang < 0.003, 'table sky angle b=' + impact + ': ' + ang);
+}
+console.log('ok    Bruneton Schwarzschild tables: capture/escape vs CPU, D(e,u) vs RK4, sky < 0.003 rad (max ' + maxSky.toExponential(2) + ')');

@@ -182,7 +182,7 @@ const shaderList = require('./shaders.json');
   if(!glsl.includes('rph = 1.502') && !glsl.includes('rph=1.502')) fail('GLSL Sch photon ring constant missing');
   else if(!wgsl.includes('rph = 1.502')) fail('WGSL Sch photon ring constant missing');
   else ok('Sch photon ring rph=1.502 in both scenes');
-  for(const c of ['DISK_IN = 3.0', 'DISK_OUT = 9.0', 'NT_PEAK = 0.00091671575']){
+  for(const c of ['DISK_IN = 3.0', 'DISK_OUT = 9.0', 'NT_PEAK = 0.00091671575', 'SCH_MU = 4.0/27.0']){
     if(!glsl.includes(c) || !wgsl.includes(c)) fail('constant mismatch: ' + c);
   }
   ok('shared scene constants match');

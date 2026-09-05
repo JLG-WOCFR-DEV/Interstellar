@@ -72,17 +72,25 @@ function generateDeflection(width = 256, height = 256, dphi = 2e-4){
       e2 = MU / Math.max(1e-8, 1 - Math.exp(-s));
     }
     const e = Math.sqrt(Math.max(e2, 0));
+    const ua = e2 < MU ? uApsis(e2) : 1;
     let u = 1e-6, w = e, phi = 0, t = 0;
     const us = [], ts = [], ds = [];
-    for(let n = 0; n < 80000; n++){
+    for(let n = 0; n < 400000; n++){
       if(u >= 0.999 || !Number.isFinite(u)) break;
       if(w >= 0){
         us.push(u); ts.push(t); ds.push(phi - Math.atan2(u, Math.max(w, 1e-12)));
       }
-      if(w < 0 && phi > Math.PI) break;
-      const dt = u > 1e-8 ? e * dphi / Math.max(u * u * (1 - u), 1e-12) : 0;
-      const next = orbitRK4(u, w, dphi);
-      t += dt; phi += dphi; u = next[0]; w = next[1];
+      if(w < 0 && (e2 > MU || u <= ua * 1.0001)) break;
+      let h = dphi;
+      if(e2 < MU && w > 0){
+        const remain = Math.max(ua - u, 1e-6);
+        h = Math.min(h, 0.04 * remain / Math.max(w, 1e-4));
+      }
+      if(Math.abs(w) < 0.02) h = Math.min(h, 5e-5);
+      h = Math.max(h, 2e-6);
+      const dt = u > 1e-8 ? e * h / Math.max(u * u * (1 - u), 1e-12) : 0;
+      const next = orbitRK4(u, w, h);
+      t += dt; phi += h; u = next[0]; w = next[1];
     }
     const interp = (arr, targetU) => {
       if(!us.length) return 0;
@@ -147,6 +155,77 @@ function generateInverseRadius(width = 64, height = 32, dphi = 2e-4){
   return {width, height, channels: 2, data};
 }
 
+function generateApsis(n = 1024, dphi = 8e-5){
+  const data = new Float32Array(n);
+  for(let i = 0; i < n; i++){
+    const texu = (i + 0.5) / n;
+    let e2;
+    if(texu < 0.5){
+      const s = (0.5 - texu) * (0.5 - texu) * 50;
+      e2 = MU * (1 - Math.exp(-s));
+    } else {
+      const s = (texu - 0.5) * (texu - 0.5) * 50;
+      e2 = MU / Math.max(1e-8, 1 - Math.exp(-s));
+    }
+    if(e2 >= MU){
+      data[i] = NaN;
+      continue;
+    }
+    const e = Math.sqrt(e2);
+    const ua = uApsis(e2);
+    let u = 1e-6, w = e, phi = 0;
+    for(let nstep = 0; nstep < 400000; nstep++){
+      if(w <= 0 || u >= ua - 1e-9) break;
+      let h = dphi;
+      const remain = Math.max(ua - u, 1e-7);
+      h = Math.min(h, 0.02 * remain / Math.max(w, 1e-4));
+      if(w < 0.02) h = Math.min(h, 3e-5);
+      h = Math.max(h, 1e-6);
+      const next = orbitRK4(u, w, h);
+      phi += h; u = next[0]; w = next[1];
+    }
+    data[i] = phi - Math.atan2(u, Math.max(w, 1e-12));
+  }
+  return {n, data};
+}
+function lookupApsis(table, e2){
+  if(e2 >= MU) return Infinity;
+  const tu = texUfromE2(e2);
+  const x = Math.max(1, Math.min(table.n - 3, tu * table.n - 0.5));
+  const i = Math.floor(x), f = x - i;
+  const at = j => table.data[Math.max(0, Math.min(table.n - 1, j))];
+  const p0 = at(i - 1), p1 = at(i), p2 = at(i + 1), p3 = at(i + 2);
+  return p1 + 0.5 * f * (p2 - p0 + f * (2 * p0 - 5 * p1 + 4 * p2 - p3 + f * (3 * (p1 - p2) + p3 - p0)));
+}
+
+function skyDir(er, ep, u, w, e2, D, apsis, rEsc = 80){
+  if(e2 < MU && u > 2 / 3) return {status: 1};
+  if(e2 >= MU && w > 0) return {status: 1};
+  const look = lookupDeflection(D, e2, u);
+  const Da = apsis ? lookupApsis(apsis, e2) : look.apsis[1];
+  if(!(w > 0 && e2 < MU) && !(w < 0 && e2 < MU) && e2 >= MU){
+    if(w > 0) return {status: 1};
+  }
+  const uEsc = 1 / rEsc;
+  const wInEsc = Math.sqrt(Math.max(1e-16, e2 - uEsc * uEsc * (1 - uEsc)));
+  const lookEsc = lookupDeflection(D, e2, uEsc);
+  const phiA = Da + Math.PI / 2;
+  const phiCam = look.now[1] + Math.atan2(u, Math.max(Math.abs(w), 1e-12));
+  const phiEscIn = lookEsc.now[1] + Math.atan2(uEsc, wInEsc);
+  const phi = 2 * phiA - phiEscIn - phiCam;
+  const c = Math.cos(phi), s = Math.sin(phi);
+  const rhat = [er[0] * c + ep[0] * s, er[1] * c + ep[1] * s, er[2] * c + ep[2] * s];
+  const phat = [-er[0] * s + ep[0] * c, -er[1] * s + ep[1] * c, -er[2] * s + ep[2] * c];
+  const ww = -Math.sqrt(Math.max(0, e2 - uEsc * uEsc * (1 - uEsc)));
+  const dir = [
+    -ww * rhat[0] + uEsc * phat[0],
+    -ww * rhat[1] + uEsc * phat[1],
+    -ww * rhat[2] + uEsc * phat[2]
+  ];
+  const nrm = Math.hypot(...dir);
+  return {status: 2, phi, dir: dir.map(v => v / nrm), Da};
+}
+
 function lookupDeflection(table, e2, u){
   const tu = unitToTexel(texUfromE2(e2), table.width);
   const tv = unitToTexel(texVfromE2U(e2, u), table.height);
@@ -176,6 +255,6 @@ function traceRay(D, U, r, uDotSign, e2){
 
 module.exports = {
   MU, uApsis, texUfromE2, texVfromE2U, phiUb, texUinv,
-  generateDeflection, generateInverseRadius,
-  lookupDeflection, lookupInverseRadius, traceRay
+  generateDeflection, generateInverseRadius, generateApsis,
+  lookupDeflection, lookupInverseRadius, lookupApsis, skyDir, traceRay
 };
