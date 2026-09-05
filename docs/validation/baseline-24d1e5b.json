@@ -1,0 +1,142 @@
+{
+  "revision": "24d1e5b",
+  "viewport": [
+    640,
+    360
+  ],
+  "quality": "medium",
+  "steps": 130,
+  "table": true,
+  "note": "Synchronous whole-frame wall time, warm shader, frozen scene, no vsync; not interactive FPS.",
+  "results": [
+    {
+      "name": "schwarzschild-far",
+      "metric": "schwarzschild",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0,
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "sceneSize": [
+        448,
+        252
+      ],
+      "medianMs": 0.7999999970197678,
+      "p95Ms": 1.3999999985098839,
+      "samples": 31
+    },
+    {
+      "name": "schwarzschild-near",
+      "metric": "schwarzschild",
+      "dist": 4,
+      "pitch": 0.6,
+      "spin": 0,
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "sceneSize": [
+        448,
+        252
+      ],
+      "medianMs": 0.6999999955296516,
+      "p95Ms": 2.100000001490116,
+      "samples": 31
+    },
+    {
+      "name": "kerr-far",
+      "metric": "kerr",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0.6,
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "sceneSize": [
+        448,
+        252
+      ],
+      "medianMs": 4.399999998509884,
+      "p95Ms": 6.899999998509884,
+      "samples": 31
+    },
+    {
+      "name": "kerr-near",
+      "metric": "kerr",
+      "dist": 3,
+      "pitch": 0.35,
+      "spin": 0.6,
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "sceneSize": [
+        448,
+        252
+      ],
+      "medianMs": 10.5,
+      "p95Ms": 12.100000001490116,
+      "samples": 31
+    },
+    {
+      "name": "kerr-high-spin",
+      "metric": "kerr",
+      "dist": 3,
+      "pitch": 1,
+      "spin": 0.998,
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "sceneSize": [
+        448,
+        252
+      ],
+      "medianMs": 8.299999997019768,
+      "p95Ms": 8.800000004470348,
+      "samples": 31
+    }
+  ],
+  "browser": "151.0.7922.173",
+  "schema": 1,
+  "measuredAt": "2026-09-05T20:07:49.526555+00:00",
+  "applicationRevision": "24d1e5b6cb7551fb6ebd161653ca07659f737087",
+  "harnessRevision": "4f9b9b59d57f1c7ad2ef784832b0fed022205897",
+  "os": "Linux 7.1.9-arch1-2 x86_64 GNU/Linux",
+  "deviceScaleFactor": 1,
+  "canvas": [
+    640,
+    360
+  ],
+  "effectiveSteps": 130,
+  "style": "cinema",
+  "camera": {
+    "yaw": 0.28,
+    "fov": 46,
+    "beta": [
+      0,
+      0,
+      0
+    ]
+  },
+  "options": {
+    "speed": 0,
+    "skyRes": 1024,
+    "skyGain": 1.25,
+    "expo": 1,
+    "bloomOn": true,
+    "bloom": 0.28,
+    "hdrMode": 0,
+    "vig": true,
+    "ca": false,
+    "ana": false,
+    "ghost": false,
+    "jets": false,
+    "stars": true,
+    "compare": false,
+    "bundles": false
+  },
+  "command": "API=webgl2 BASELINE=24d1e5b REPORT=/tmp/interstellar-m0-reference.json node tools/benchmark.js",
+  "environment": {
+    "CHROMIUM_PATH": "/usr/bin/chromium",
+    "GPU_ARGS": "--ignore-gpu-blocklist --use-gl=angle --use-angle=gl"
+  },
+  "limitations": [
+    "One restart series only; no performance gain conclusion.",
+    "Historical harness: wall clock grain and exposure adaptation were not fixed. Superseded for comparisons by M1.",
+    "WebGPU not rerun in M0; hardware validation remains open."
+  ]
+}
