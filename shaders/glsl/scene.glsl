@@ -10,6 +10,7 @@ uniform mat3 uCamRot;
 uniform sampler2D uSky;
 uniform sampler2D uDefl;
 uniform sampler2D uApsis;
+uniform sampler2D uInv;
 uniform vec2 uJitter;
 uniform float uSkyGain;
 uniform float uFocal;
@@ -640,6 +641,31 @@ float lookupApsis(float e2){
   float p3 = texelFetch(uApsis, ivec2(min(i + 2, int(n) - 1), 0), 0).x;
   return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
 }
+float phiUb(float e2){
+  return (1.0 + e2) / (1.0 / 3.0 + 2.0 * e2 * sqrt(e2));
+}
+float texUinv(float e2){
+  return 1.0 / (1.0 + 6.0 * e2);
+}
+vec2 sampleInvColumn(int col, float phi){
+  ivec2 dim = textureSize(uInv, 0);
+  float n = float(dim.x), m = float(dim.y);
+  float texu = (float(col) + 0.5) / n;
+  float e2c = texu > 1e-6 ? (1.0 / texu - 1.0) / 6.0 : 1e6;
+  float y = clamp(clamp(phi / phiUb(e2c), 0.0, 1.0) * m - 0.5, 0.0, m - 1.0001);
+  int j = int(floor(y));
+  float fv = y - float(j);
+  vec2 a = texelFetch(uInv, ivec2(col, j), 0).xy;
+  vec2 b = texelFetch(uInv, ivec2(col, min(j + 1, dim.y - 1)), 0).xy;
+  return mix(a, b, fv);
+}
+vec2 lookupInverseRadius(float e2, float phi){
+  int n = textureSize(uInv, 0).x;
+  float x = clamp(texUinv(e2) * float(n) - 0.5, 0.0, float(n) - 1.0001);
+  int i = int(floor(x));
+  float fu = x - float(i);
+  return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
+}
 bool schMayHitDisk(vec2 s, float e2, bool emission){
   if(!emission) return false;
   float uLim = 1.0 / (DISK_OUT + 0.5);
@@ -650,13 +676,74 @@ bool schMayHitDisk(vec2 s, float e2, bool emission){
   }
   return false;
 }
-TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L){
+bool schEquatorial(vec3 er, vec3 ep){
+  vec3 nOrbit = cross(er, ep);
+  return length(vec3(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
+}
+void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi){
+  Disk d = diskAt(pHit, E, Lz);
+  if(d.dens < 0.0002) return;
+  float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+  col += T * d.emis * (1.0 - exp(-tau)) * wrap;
+  T *= exp(-tau);
+}
+TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L, bool emission){
   float uu = s.x, w = s.y, E = photon.w;
   float e2 = w * w + uu * uu * (1.0 - uu);
   bool captured = (e2 >= SCH_MU && w > 0.0) || (e2 < SCH_MU && uu > 2.0 / 3.0);
   float rMin = 1.0 / max(uu, 1e-8);
   if(e2 < SCH_MU) rMin = min(rMin, 1.0 / max(schUApsis(e2), 1e-8));
-  if(captured) return TraceResult(vec3(0.0), pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
+  vec3 col = vec3(0.0);
+  float T = 1.0;
+  float Lz = -cross(pos, photon.xyz).y;
+  if(emission){
+    vec3 velCam = L * (-w * er + uu * ep);
+    float delta = acos(clamp(dot(er, normalize(velCam)), -1.0, 1.0));
+    vec3 nOrbit = cross(er, ep);
+    vec3 tvec = vec3(nOrbit.z, 0.0, -nOrbit.x);
+    float tlen = length(tvec);
+    if(tlen >= 1e-3){
+      tvec /= tlen;
+      if(dot(tvec, ep) < 0.0) tvec = -tvec;
+      float alpha = acos(clamp(dot(er, tvec), -1.0, 1.0));
+      vec2 look0 = sampleDeflection(e2, uu);
+      float DaHit = lookupApsis(e2);
+      float phiAhit = DaHit + 1.57079632679;
+      float sg = sign(w);
+      if(sg == 0.0) sg = -1.0;
+      float phi = look0.y + (sg > 0.0 ? PI - delta : delta) + sg * alpha;
+      float phi0 = mod(mod(phi, PI) + PI, PI);
+      vec2 ui0 = lookupInverseRadius(e2, phi0);
+      if(phi0 < phiAhit){
+        float side = sg * (ui0.x - uu);
+        if(side > 1e-3 || (side > -1e-3 && alpha < delta)){
+          float r = 1.0 / max(ui0.x, 1e-8);
+          if(r >= DISK_IN && r <= DISK_OUT){
+            float phiOut = alpha + phi - phi0;
+            tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, phiOut);
+          }
+        }
+      }
+      phi = 2.0 * phiAhit - phi;
+      float phi1 = mod(mod(phi, PI) + PI, PI);
+      vec2 ui1 = lookupInverseRadius(e2, phi1);
+      if(e2 < SCH_MU && sg > 0.0 && phi1 < phiAhit){
+        float r = 1.0 / max(ui1.x, 1e-8);
+        if(r >= DISK_IN && r <= DISK_OUT){
+          float phiOut = alpha + phi - phi1;
+          tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, phiOut);
+        }
+      }
+    }
+  }
+  if(cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985){
+    float pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.95;
+  }
+  if(captured) return TraceResult(col, pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
+  if(T < 0.012) return TraceResult(col, pos, photon.xyz, vec4(3.0, 0.0, 0.0, 0.0));
   vec2 look = sampleDeflection(e2, uu);
   float Da = lookupApsis(e2);
   float uEsc = 1.0 / 80.0;
@@ -665,15 +752,16 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
   float phiA = Da + 1.57079632679;
   float phiCam = look.y + atan(uu, max(abs(w), 1e-12));
   float phiEscIn = lookEsc.y + atan(uEsc, wInEsc);
-  float phi = 2.0 * phiA - phiEscIn - phiCam;
-  float c = cos(phi), sn = sin(phi);
+  float phiSky = 2.0 * phiA - phiEscIn - phiCam;
+  float c = cos(phiSky), sn = sin(phiSky);
   vec3 rhat = er * c + ep * sn;
   vec3 phat = -er * sn + ep * c;
   float ww = -sqrt(max(0.0, e2 - uEsc * uEsc * (1.0 - uEsc)));
   vec3 vel = normalize(-ww * rhat + uEsc * phat);
   vec3 point = rhat * 80.0;
   vec3 p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  return TraceResult(background(vel, rMin), point, p, vec4(2.0, 0.0, 0.0, 0.0));
+  if(T > 0.008) col += T * background(vel, rMin);
+  return TraceResult(col, point, p, vec4(2.0, 0.0, 0.0, 0.0));
 }
 
 TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
@@ -687,8 +775,8 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   vec3 ep=normalize(cross(angular,pos));
   vec2 s=vec2(1.0/length(pos),-dot(vel,er)/L);
   float e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if(tableOn() > 0.5 && !schMayHitDisk(s, e2Table, emission)){
-    return tableSchwarzschildSky(pos, photon, er, ep, s, L);
+  if(tableOn() > 0.5 && (!emission || !schEquatorial(er, ep))){
+    return tableSchwarzschildSky(pos, photon, er, ep, s, L, emission);
   }
   float initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
   float phi=0.0, nextH=0.058, rMin=length(pos), T=1.0;

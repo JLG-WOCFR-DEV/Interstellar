@@ -216,6 +216,7 @@ uniform mat3 uCamRot;
 uniform sampler2D uSky;
 uniform sampler2D uDefl;
 uniform sampler2D uApsis;
+uniform sampler2D uInv;
 uniform vec2 uJitter;
 uniform float uSkyGain;
 uniform float uFocal;
@@ -846,6 +847,31 @@ float lookupApsis(float e2){
   float p3 = texelFetch(uApsis, ivec2(min(i + 2, int(n) - 1), 0), 0).x;
   return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
 }
+float phiUb(float e2){
+  return (1.0 + e2) / (1.0 / 3.0 + 2.0 * e2 * sqrt(e2));
+}
+float texUinv(float e2){
+  return 1.0 / (1.0 + 6.0 * e2);
+}
+vec2 sampleInvColumn(int col, float phi){
+  ivec2 dim = textureSize(uInv, 0);
+  float n = float(dim.x), m = float(dim.y);
+  float texu = (float(col) + 0.5) / n;
+  float e2c = texu > 1e-6 ? (1.0 / texu - 1.0) / 6.0 : 1e6;
+  float y = clamp(clamp(phi / phiUb(e2c), 0.0, 1.0) * m - 0.5, 0.0, m - 1.0001);
+  int j = int(floor(y));
+  float fv = y - float(j);
+  vec2 a = texelFetch(uInv, ivec2(col, j), 0).xy;
+  vec2 b = texelFetch(uInv, ivec2(col, min(j + 1, dim.y - 1)), 0).xy;
+  return mix(a, b, fv);
+}
+vec2 lookupInverseRadius(float e2, float phi){
+  int n = textureSize(uInv, 0).x;
+  float x = clamp(texUinv(e2) * float(n) - 0.5, 0.0, float(n) - 1.0001);
+  int i = int(floor(x));
+  float fu = x - float(i);
+  return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
+}
 bool schMayHitDisk(vec2 s, float e2, bool emission){
   if(!emission) return false;
   float uLim = 1.0 / (DISK_OUT + 0.5);
@@ -856,13 +882,74 @@ bool schMayHitDisk(vec2 s, float e2, bool emission){
   }
   return false;
 }
-TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L){
+bool schEquatorial(vec3 er, vec3 ep){
+  vec3 nOrbit = cross(er, ep);
+  return length(vec3(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
+}
+void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi){
+  Disk d = diskAt(pHit, E, Lz);
+  if(d.dens < 0.0002) return;
+  float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+  col += T * d.emis * (1.0 - exp(-tau)) * wrap;
+  T *= exp(-tau);
+}
+TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L, bool emission){
   float uu = s.x, w = s.y, E = photon.w;
   float e2 = w * w + uu * uu * (1.0 - uu);
   bool captured = (e2 >= SCH_MU && w > 0.0) || (e2 < SCH_MU && uu > 2.0 / 3.0);
   float rMin = 1.0 / max(uu, 1e-8);
   if(e2 < SCH_MU) rMin = min(rMin, 1.0 / max(schUApsis(e2), 1e-8));
-  if(captured) return TraceResult(vec3(0.0), pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
+  vec3 col = vec3(0.0);
+  float T = 1.0;
+  float Lz = -cross(pos, photon.xyz).y;
+  if(emission){
+    vec3 velCam = L * (-w * er + uu * ep);
+    float delta = acos(clamp(dot(er, normalize(velCam)), -1.0, 1.0));
+    vec3 nOrbit = cross(er, ep);
+    vec3 tvec = vec3(nOrbit.z, 0.0, -nOrbit.x);
+    float tlen = length(tvec);
+    if(tlen >= 1e-3){
+      tvec /= tlen;
+      if(dot(tvec, ep) < 0.0) tvec = -tvec;
+      float alpha = acos(clamp(dot(er, tvec), -1.0, 1.0));
+      vec2 look0 = sampleDeflection(e2, uu);
+      float DaHit = lookupApsis(e2);
+      float phiAhit = DaHit + 1.57079632679;
+      float sg = sign(w);
+      if(sg == 0.0) sg = -1.0;
+      float phi = look0.y + (sg > 0.0 ? PI - delta : delta) + sg * alpha;
+      float phi0 = mod(mod(phi, PI) + PI, PI);
+      vec2 ui0 = lookupInverseRadius(e2, phi0);
+      if(phi0 < phiAhit){
+        float side = sg * (ui0.x - uu);
+        if(side > 1e-3 || (side > -1e-3 && alpha < delta)){
+          float r = 1.0 / max(ui0.x, 1e-8);
+          if(r >= DISK_IN && r <= DISK_OUT){
+            float phiOut = alpha + phi - phi0;
+            tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, phiOut);
+          }
+        }
+      }
+      phi = 2.0 * phiAhit - phi;
+      float phi1 = mod(mod(phi, PI) + PI, PI);
+      vec2 ui1 = lookupInverseRadius(e2, phi1);
+      if(e2 < SCH_MU && sg > 0.0 && phi1 < phiAhit){
+        float r = 1.0 / max(ui1.x, 1e-8);
+        if(r >= DISK_IN && r <= DISK_OUT){
+          float phiOut = alpha + phi - phi1;
+          tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, phiOut);
+        }
+      }
+    }
+  }
+  if(cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985){
+    float pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.95;
+  }
+  if(captured) return TraceResult(col, pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
+  if(T < 0.012) return TraceResult(col, pos, photon.xyz, vec4(3.0, 0.0, 0.0, 0.0));
   vec2 look = sampleDeflection(e2, uu);
   float Da = lookupApsis(e2);
   float uEsc = 1.0 / 80.0;
@@ -871,15 +958,16 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
   float phiA = Da + 1.57079632679;
   float phiCam = look.y + atan(uu, max(abs(w), 1e-12));
   float phiEscIn = lookEsc.y + atan(uEsc, wInEsc);
-  float phi = 2.0 * phiA - phiEscIn - phiCam;
-  float c = cos(phi), sn = sin(phi);
+  float phiSky = 2.0 * phiA - phiEscIn - phiCam;
+  float c = cos(phiSky), sn = sin(phiSky);
   vec3 rhat = er * c + ep * sn;
   vec3 phat = -er * sn + ep * c;
   float ww = -sqrt(max(0.0, e2 - uEsc * uEsc * (1.0 - uEsc)));
   vec3 vel = normalize(-ww * rhat + uEsc * phat);
   vec3 point = rhat * 80.0;
   vec3 p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  return TraceResult(background(vel, rMin), point, p, vec4(2.0, 0.0, 0.0, 0.0));
+  if(T > 0.008) col += T * background(vel, rMin);
+  return TraceResult(col, point, p, vec4(2.0, 0.0, 0.0, 0.0));
 }
 
 TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
@@ -893,8 +981,8 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   vec3 ep=normalize(cross(angular,pos));
   vec2 s=vec2(1.0/length(pos),-dot(vel,er)/L);
   float e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if(tableOn() > 0.5 && !schMayHitDisk(s, e2Table, emission)){
-    return tableSchwarzschildSky(pos, photon, er, ep, s, L);
+  if(tableOn() > 0.5 && (!emission || !schEquatorial(er, ep))){
+    return tableSchwarzschildSky(pos, photon, er, ep, s, L, emission);
   }
   float initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
   float phi=0.0, nextH=0.058, rMin=length(pos), T=1.0;
@@ -1166,6 +1254,7 @@ struct U {
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
+@group(0) @binding(5) var invTex: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 
@@ -1784,6 +1873,31 @@ fn lookupApsis(e2: f32) -> f32 {
   let p3 = textureLoad(apsisTex, vec2i(min(i + 2, n1), 0), 0).x;
   return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
 }
+fn phiUb(e2: f32) -> f32 {
+  return (1.0 + e2) / (1.0 / 3.0 + 2.0 * e2 * sqrt(e2));
+}
+fn texUinv(e2: f32) -> f32 {
+  return 1.0 / (1.0 + 6.0 * e2);
+}
+fn sampleInvColumn(col: i32, phi: f32) -> vec2f {
+  let dim = vec2i(textureDimensions(invTex));
+  let n = f32(dim.x); let m = f32(dim.y);
+  let texu = (f32(col) + 0.5) / n;
+  let e2c = select((1.0 / texu - 1.0) / 6.0, 1e6, texu <= 1e-6);
+  let y = clamp(clamp(phi / phiUb(e2c), 0.0, 1.0) * m - 0.5, 0.0, m - 1.0001);
+  let j = i32(floor(y));
+  let fv = y - f32(j);
+  let a = textureLoad(invTex, vec2i(col, j), 0).xy;
+  let b = textureLoad(invTex, vec2i(col, min(j + 1, dim.y - 1)), 0).xy;
+  return mix(a, b, fv);
+}
+fn lookupInverseRadius(e2: f32, phi: f32) -> vec2f {
+  let n = i32(textureDimensions(invTex).x);
+  let x = clamp(texUinv(e2) * f32(n) - 0.5, 0.0, f32(n) - 1.0001);
+  let i = i32(floor(x));
+  let fu = x - f32(i);
+  return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
+}
 fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
   if (!emission) { return false; }
   let uLim = 1.0 / (DISK_OUT + 0.5);
@@ -1794,13 +1908,75 @@ fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
   }
   return false;
 }
-fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32) -> TraceResult {
+fn schEquatorial(er: vec3f, ep: vec3f) -> bool {
+  let nOrbit = cross(er, ep);
+  return length(vec3f(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
+}
+fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32) -> vec4f {
+  let d = diskAt(pHit, E, Lz, time, doppler);
+  if (d.w < 0.0002) { return vec4f(col, T); }
+  var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
+  var wrap = 1.0;
+  if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
+  return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
+}
+fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32, time: f32, doppler: f32, emission: bool) -> TraceResult {
   let uu = s.x; let w = s.y; let E = photon.w;
   let e2 = w * w + uu * uu * (1.0 - uu);
   let captured = (e2 >= SCH_MU && w > 0.0) || (e2 < SCH_MU && uu > 2.0 / 3.0);
   var rMin = 1.0 / max(uu, 1e-8);
   if (e2 < SCH_MU) { rMin = min(rMin, 1.0 / max(schUApsis(e2), 1e-8)); }
-  if (captured) { return TraceResult(vec3f(0.0), pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
+  var col = vec3f(0.0);
+  var T = 1.0;
+  let Lz = -cross(pos, photon.xyz).y;
+  if (emission) {
+    let velCam = L * (-w * er + uu * ep);
+    let delta = acos(clamp(dot(er, normalize(velCam)), -1.0, 1.0));
+    let nOrbit = cross(er, ep);
+    var tvec = vec3f(nOrbit.z, 0.0, -nOrbit.x);
+    let tlen = length(tvec);
+    if (tlen >= 1e-3) {
+      tvec = tvec / tlen;
+      if (dot(tvec, ep) < 0.0) { tvec = -tvec; }
+      let alpha = acos(clamp(dot(er, tvec), -1.0, 1.0));
+      let look0 = sampleDeflection(e2, uu);
+      let DaHit = lookupApsis(e2);
+      let phiAhit = DaHit + 1.57079632679;
+      var sg = sign(w);
+      if (sg == 0.0) { sg = -1.0; }
+      var phi = look0.y + select(delta, PI - delta, sg > 0.0) + sg * alpha;
+      let phi0 = (phi % PI + PI) % PI;
+      let ui0 = lookupInverseRadius(e2, phi0);
+      if (phi0 < phiAhit) {
+        let side = sg * (ui0.x - uu);
+        if (side > 1e-3 || (side > -1e-3 && alpha < delta)) {
+          let r = 1.0 / max(ui0.x, 1e-8);
+          if (r >= DISK_IN && r <= DISK_OUT) {
+            let phiOut = alpha + phi - phi0;
+            let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut);
+            col = acc.xyz; T = acc.w;
+          }
+        }
+      }
+      phi = 2.0 * phiAhit - phi;
+      let phi1 = (phi % PI + PI) % PI;
+      let ui1 = lookupInverseRadius(e2, phi1);
+      if (e2 < SCH_MU && sg > 0.0 && phi1 < phiAhit) {
+        let r = 1.0 / max(ui1.x, 1e-8);
+        if (r >= DISK_IN && r <= DISK_OUT) {
+          let phiOut = alpha + phi - phi1;
+          let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut);
+          col = acc.xyz; T = acc.w;
+        }
+      }
+    }
+  }
+  if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
+    let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
+    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+  }
+  if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
+  if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
   let look = sampleDeflection(e2, uu);
   let Da = lookupApsis(e2);
   let uEsc = 1.0 / 80.0;
@@ -1809,15 +1985,16 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let phiA = Da + 1.57079632679;
   let phiCam = look.y + atan2(uu, max(abs(w), 1e-12));
   let phiEscIn = lookEsc.y + atan2(uEsc, wInEsc);
-  let phi = 2.0 * phiA - phiEscIn - phiCam;
-  let c = cos(phi); let sn = sin(phi);
+  let phiSky = 2.0 * phiA - phiEscIn - phiCam;
+  let c = cos(phiSky); let sn = sin(phiSky);
   let rhat = er * c + ep * sn;
   let phat = -er * sn + ep * c;
   let ww = -sqrt(max(0.0, e2 - uEsc * uEsc * (1.0 - uEsc)));
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  return TraceResult(background(vel, u.rot0_sky.w, rMin), point, p, vec4f(2.0, 0.0, 0.0, 0.0));
+  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
 fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, steps: f32, emission: bool) -> TraceResult {
@@ -1833,8 +2010,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let ep=normalize(cross(angular,pos));
   var s=vec2f(1.0/length(pos),-dot(vel,er)/L);
   let e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if (tableOn() > 0.5 && !schMayHitDisk(s, e2Table, emission)) {
-    return tableSchwarzschildSky(pos, photon, er, ep, s, L);
+  if (tableOn() > 0.5 && (!emission || !schEquatorial(er, ep))) {
+    return tableSchwarzschildSky(pos, photon, er, ep, s, L, time, doppler, emission);
   }
   let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
   var phi=0.0; var nextH=0.058; var rMin=length(pos); var Tr=1.0;
@@ -2404,9 +2581,50 @@ function buildSchwarzschildTables(){
     }
     apsis[i] = phi - Math.atan2(u, Math.max(w, 1e-12));
   }
+  function phiUb(e2){
+    return (1 + e2) / (1 / 3 + 2 * e2 * Math.sqrt(e2));
+  }
+  const uW = 128, uH = 64, inv = new Float32Array(uW * uH * 2);
+  for(let i = 0; i < uW; i++){
+    const texu = (i + 0.5) / uW;
+    const e2 = texu > 1e-6 ? (1 / texu - 1) / 6 : 1e6;
+    const e = Math.sqrt(Math.max(e2, 0));
+    const pub = phiUb(e2);
+    let u = 1e-6, w = e, phi = 0, t = 0;
+    const phis = [0], us = [0], ts = [0];
+    for(let n = 0; n < 400000; n++){
+      if(u >= 0.999 || !Number.isFinite(u) || phi > Math.PI) break;
+      let h = 2e-4;
+      if(Math.abs(w) < 0.02) h = Math.min(h, 5e-5);
+      h = Math.max(h, 2e-6);
+      const dt = u > 1e-8 ? e * h / Math.max(u * u * (1 - u), 1e-12) : 0;
+      const next = orbitRK4(u, w, h);
+      t += dt; phi += h; u = next[0]; w = next[1];
+      phis.push(phi); us.push(u); ts.push(t);
+    }
+    const interp = (arr, targetPhi) => {
+      if(!phis.length) return 0;
+      if(targetPhi <= phis[0]) return arr[0];
+      if(targetPhi >= phis[phis.length - 1]) return arr[arr.length - 1];
+      let lo = 0, hi = phis.length - 1;
+      while(hi - lo > 1){
+        const mid = (lo + hi) >> 1;
+        if(phis[mid] <= targetPhi) lo = mid; else hi = mid;
+      }
+      const f = (targetPhi - phis[lo]) / Math.max(phis[hi] - phis[lo], 1e-12);
+      return arr[lo] * (1 - f) + arr[hi] * f;
+    };
+    for(let j = 0; j < uH; j++){
+      const targetPhi = (j + 0.5) / uH * pub;
+      const o = (j * uW + i) * 2;
+      inv[o] = interp(us, targetPhi);
+      inv[o + 1] = interp(ts, targetPhi);
+    }
+  }
   return {
     defl: { width, height, data: pack(defl, width, height, 2) },
-    apsis: { width: nA, height: 1, data: pack(apsis, nA, 1, 1) }
+    apsis: { width: nA, height: 1, data: pack(apsis, nA, 1, 1) },
+    inv: { width: uW, height: uH, data: pack(inv, uW, uH, 2) }
   };
 }
 
@@ -3223,6 +3441,7 @@ function createGL2Renderer(canvas){
   }
   let deflTexture = makeFloatTex(2, 2, new Float32Array(16));
   let apsisTexture = makeFloatTex(2, 2, new Float32Array(16));
+  let invTexture = makeFloatTex(2, 2, new Float32Array(16));
   let tableReady = 0;
 
   function uploadSky(levels){
@@ -3279,13 +3498,16 @@ function createGL2Renderer(canvas){
     },
     setSky(levels){ uploadSky(levels); resetAccum(); },
     setTables(tables){
-      if(!tables || !tables.defl || !tables.apsis) return;
+      if(!tables || !tables.defl || !tables.apsis || !tables.inv) return;
       const nextDefl = makeFloatTex(tables.defl.width, tables.defl.height, tables.defl.data);
       const nextApsis = makeFloatTex(tables.apsis.width, tables.apsis.height, tables.apsis.data);
+      const nextInv = makeFloatTex(tables.inv.width, tables.inv.height, tables.inv.data);
       gl.deleteTexture(deflTexture);
       gl.deleteTexture(apsisTexture);
+      gl.deleteTexture(invTexture);
       deflTexture = nextDefl;
       apsisTexture = nextApsis;
+      invTexture = nextInv;
       tableReady = 1;
       resetAccum();
     },
@@ -3310,6 +3532,7 @@ function createGL2Renderer(canvas){
         bindTex(0, state.stars ? skyTexture : blackSky, u.uSky);
         if(u.uDefl) bindTex(1, deflTexture, u.uDefl);
         if(u.uApsis) bindTex(2, apsisTexture, u.uApsis);
+        if(u.uInv) bindTex(3, invTexture, u.uInv);
       });
       const destI = state.sampleCount === 1 ? 0 : 1 - accumI;
       const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(accumI).tex;
@@ -3472,8 +3695,10 @@ async function createGPURenderer(canvas){
   }
   let deflTex = makeTableTex(2, 2);
   let apsisTex = makeTableTex(2, 2);
+  let invTexGpu = makeTableTex(2, 2);
   writeTableTex(deflTex, new Float32Array(16), 2, 2);
   writeTableTex(apsisTex, new Float32Array(16), 2, 2);
+  writeTableTex(invTexGpu, new Float32Array(16), 2, 2);
   let tableReady = 0;
 
   const ubUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
@@ -3508,7 +3733,8 @@ async function createGPURenderer(canvas){
           { binding: 1, resource: viewOf(skyTex) },
           { binding: 2, resource: sampSky },
           { binding: 3, resource: viewOf(deflTex) },
-          { binding: 4, resource: viewOf(apsisTex) }
+          { binding: 4, resource: viewOf(apsisTex) },
+          { binding: 5, resource: viewOf(invTexGpu) }
         ]
       });
       return bgSceneSky;
@@ -3520,7 +3746,8 @@ async function createGPURenderer(canvas){
         { binding: 1, resource: viewOf(blackTex) },
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(deflTex) },
-        { binding: 4, resource: viewOf(apsisTex) }
+        { binding: 4, resource: viewOf(apsisTex) },
+        { binding: 5, resource: viewOf(invTexGpu) }
       ]
     });
     return bgSceneBlack;
@@ -3677,15 +3904,19 @@ async function createGPURenderer(canvas){
     },
     setSky(levels){ uploadSky(levels); resetAccum(); },
     setTables(tables){
-      if(!tables || !tables.defl || !tables.apsis) return;
+      if(!tables || !tables.defl || !tables.apsis || !tables.inv) return;
       const nextDefl = makeTableTex(tables.defl.width, tables.defl.height);
       const nextApsis = makeTableTex(tables.apsis.width, tables.apsis.height);
+      const nextInv = makeTableTex(tables.inv.width, tables.inv.height);
       writeTableTex(nextDefl, tables.defl.data, tables.defl.width, tables.defl.height);
       writeTableTex(nextApsis, tables.apsis.data, tables.apsis.width, tables.apsis.height);
+      writeTableTex(nextInv, tables.inv.data, tables.inv.width, tables.inv.height);
       deflTex.destroy();
       apsisTex.destroy();
+      invTexGpu.destroy();
       deflTex = nextDefl;
       apsisTex = nextApsis;
+      invTexGpu = nextInv;
       tableReady = 1;
       invalidateSkyBG();
       resetAccum();

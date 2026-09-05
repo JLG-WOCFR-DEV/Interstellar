@@ -77,9 +77,10 @@ void main(){
             gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,2,2,0,gl.RGBA,gl.FLOAT,new Float32Array(16));
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
             gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;};
-          const deflTex=dummyTable(), apsisTex=dummyTable();
+          const deflTex=dummyTable(), apsisTex=dummyTable(), invTex=dummyTable();
           gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,deflTex);if(loc('uDefl')) gl.uniform1i(loc('uDefl'),1);
           gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,apsisTex);if(loc('uApsis')) gl.uniform1i(loc('uApsis'),2);
+          gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,invTex);if(loc('uInv')) gl.uniform1i(loc('uInv'),3);
           if(loc('uTable')) gl.uniform1f(loc('uTable'),0);
           gl.uniform1f(loc('uSkyGain'),1);gl.uniform2f(loc('uRes'),640,360);gl.uniform1f(loc('uFocal'),2.35);
           gl.uniformMatrix3fv(loc('uCamRot'),false,[1,0,0,0,1,0,0,0,1]);
@@ -105,7 +106,7 @@ void main(){
         const adapter=await navigator.gpu?.requestAdapter();if(!adapter)throw new Error('WebGPU unavailable');
         const device=await adapter.requestDevice();
         const shader=device.createShaderModule({code:src.slice(0,src.indexOf('@fragment fn fs'))+`
-@group(0) @binding(5) var<storage, read_write> output: array<vec4f>;
+@group(0) @binding(6) var<storage, read_write> output: array<vec4f>;
 @compute @workgroup_size(1) fn test(){
  let p=launchPhoton(u.rot0_sky.xyz,mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1)),u.camPos_focal.xyz,u.beta_pad.xyz);
  let d=kerrFlow(u.camPos_focal.xyz,p.xyz,p.w,u.jitter_pad.w*0.5);
@@ -137,7 +138,7 @@ void main(){
         const dummy=tableTex(2,2,new Float32Array(16));
         const layout=pipe.getBindGroupLayout(0);
         const samp=device.createSampler();
-        const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},{binding:3,resource:dummy.createView()},{binding:4,resource:dummy.createView()},{binding:5,resource:{buffer:out}}]});
+        const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},{binding:3,resource:dummy.createView()},{binding:4,resource:dummy.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}}]});
         const run=async(c,tableOn,group)=>{
           const data=new Float32Array(32);data[0]=640;data[1]=360;data[3]=c.steps||130;data.set(c.x,4);data[7]=2.35;data.set(c.n,8);data[11]=1;data[22]=1;data[23]=c.spin;data.set(c.beta,24);data[31]=tableOn;
           device.queue.writeBuffer(ub,0,data);
@@ -148,7 +149,7 @@ void main(){
         for(const c of cases) all.push(await run(c,0,bg));
         const deflReal=tableTex(tables.defl.width,tables.defl.height,tables.defl.data);
         const apsisReal=tableTex(tables.apsis.width,tables.apsis.height,tables.apsis.data);
-        const bgTable=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},{binding:3,resource:deflReal.createView()},{binding:4,resource:apsisReal.createView()},{binding:5,resource:{buffer:out}}]});
+        const bgTable=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},{binding:3,resource:deflReal.createView()},{binding:4,resource:apsisReal.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}}]});
         const table=[];
         for(const c of cases) table.push(c.impact?await run(c,1,bgTable):null);
         device.destroy();return {numerical:all, table};

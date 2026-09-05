@@ -14,6 +14,7 @@ struct U {
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
+@group(0) @binding(5) var invTex: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 
@@ -632,6 +633,31 @@ fn lookupApsis(e2: f32) -> f32 {
   let p3 = textureLoad(apsisTex, vec2i(min(i + 2, n1), 0), 0).x;
   return p1 + 0.5 * f * (p2 - p0 + f * (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3 + f * (3.0 * (p1 - p2) + p3 - p0)));
 }
+fn phiUb(e2: f32) -> f32 {
+  return (1.0 + e2) / (1.0 / 3.0 + 2.0 * e2 * sqrt(e2));
+}
+fn texUinv(e2: f32) -> f32 {
+  return 1.0 / (1.0 + 6.0 * e2);
+}
+fn sampleInvColumn(col: i32, phi: f32) -> vec2f {
+  let dim = vec2i(textureDimensions(invTex));
+  let n = f32(dim.x); let m = f32(dim.y);
+  let texu = (f32(col) + 0.5) / n;
+  let e2c = select((1.0 / texu - 1.0) / 6.0, 1e6, texu <= 1e-6);
+  let y = clamp(clamp(phi / phiUb(e2c), 0.0, 1.0) * m - 0.5, 0.0, m - 1.0001);
+  let j = i32(floor(y));
+  let fv = y - f32(j);
+  let a = textureLoad(invTex, vec2i(col, j), 0).xy;
+  let b = textureLoad(invTex, vec2i(col, min(j + 1, dim.y - 1)), 0).xy;
+  return mix(a, b, fv);
+}
+fn lookupInverseRadius(e2: f32, phi: f32) -> vec2f {
+  let n = i32(textureDimensions(invTex).x);
+  let x = clamp(texUinv(e2) * f32(n) - 0.5, 0.0, f32(n) - 1.0001);
+  let i = i32(floor(x));
+  let fu = x - f32(i);
+  return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
+}
 fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
   if (!emission) { return false; }
   let uLim = 1.0 / (DISK_OUT + 0.5);
@@ -642,13 +668,75 @@ fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
   }
   return false;
 }
-fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32) -> TraceResult {
+fn schEquatorial(er: vec3f, ep: vec3f) -> bool {
+  let nOrbit = cross(er, ep);
+  return length(vec3f(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
+}
+fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32) -> vec4f {
+  let d = diskAt(pHit, E, Lz, time, doppler);
+  if (d.w < 0.0002) { return vec4f(col, T); }
+  var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
+  var wrap = 1.0;
+  if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
+  return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
+}
+fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32, time: f32, doppler: f32, emission: bool) -> TraceResult {
   let uu = s.x; let w = s.y; let E = photon.w;
   let e2 = w * w + uu * uu * (1.0 - uu);
   let captured = (e2 >= SCH_MU && w > 0.0) || (e2 < SCH_MU && uu > 2.0 / 3.0);
   var rMin = 1.0 / max(uu, 1e-8);
   if (e2 < SCH_MU) { rMin = min(rMin, 1.0 / max(schUApsis(e2), 1e-8)); }
-  if (captured) { return TraceResult(vec3f(0.0), pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
+  var col = vec3f(0.0);
+  var T = 1.0;
+  let Lz = -cross(pos, photon.xyz).y;
+  if (emission) {
+    let velCam = L * (-w * er + uu * ep);
+    let delta = acos(clamp(dot(er, normalize(velCam)), -1.0, 1.0));
+    let nOrbit = cross(er, ep);
+    var tvec = vec3f(nOrbit.z, 0.0, -nOrbit.x);
+    let tlen = length(tvec);
+    if (tlen >= 1e-3) {
+      tvec = tvec / tlen;
+      if (dot(tvec, ep) < 0.0) { tvec = -tvec; }
+      let alpha = acos(clamp(dot(er, tvec), -1.0, 1.0));
+      let look0 = sampleDeflection(e2, uu);
+      let DaHit = lookupApsis(e2);
+      let phiAhit = DaHit + 1.57079632679;
+      var sg = sign(w);
+      if (sg == 0.0) { sg = -1.0; }
+      var phi = look0.y + select(delta, PI - delta, sg > 0.0) + sg * alpha;
+      let phi0 = (phi % PI + PI) % PI;
+      let ui0 = lookupInverseRadius(e2, phi0);
+      if (phi0 < phiAhit) {
+        let side = sg * (ui0.x - uu);
+        if (side > 1e-3 || (side > -1e-3 && alpha < delta)) {
+          let r = 1.0 / max(ui0.x, 1e-8);
+          if (r >= DISK_IN && r <= DISK_OUT) {
+            let phiOut = alpha + phi - phi0;
+            let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut);
+            col = acc.xyz; T = acc.w;
+          }
+        }
+      }
+      phi = 2.0 * phiAhit - phi;
+      let phi1 = (phi % PI + PI) % PI;
+      let ui1 = lookupInverseRadius(e2, phi1);
+      if (e2 < SCH_MU && sg > 0.0 && phi1 < phiAhit) {
+        let r = 1.0 / max(ui1.x, 1e-8);
+        if (r >= DISK_IN && r <= DISK_OUT) {
+          let phiOut = alpha + phi - phi1;
+          let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut);
+          col = acc.xyz; T = acc.w;
+        }
+      }
+    }
+  }
+  if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
+    let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
+    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+  }
+  if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
+  if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
   let look = sampleDeflection(e2, uu);
   let Da = lookupApsis(e2);
   let uEsc = 1.0 / 80.0;
@@ -657,15 +745,16 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let phiA = Da + 1.57079632679;
   let phiCam = look.y + atan2(uu, max(abs(w), 1e-12));
   let phiEscIn = lookEsc.y + atan2(uEsc, wInEsc);
-  let phi = 2.0 * phiA - phiEscIn - phiCam;
-  let c = cos(phi); let sn = sin(phi);
+  let phiSky = 2.0 * phiA - phiEscIn - phiCam;
+  let c = cos(phiSky); let sn = sin(phiSky);
   let rhat = er * c + ep * sn;
   let phat = -er * sn + ep * c;
   let ww = -sqrt(max(0.0, e2 - uEsc * uEsc * (1.0 - uEsc)));
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  return TraceResult(background(vel, u.rot0_sky.w, rMin), point, p, vec4f(2.0, 0.0, 0.0, 0.0));
+  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
 fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, steps: f32, emission: bool) -> TraceResult {
@@ -681,8 +770,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let ep=normalize(cross(angular,pos));
   var s=vec2f(1.0/length(pos),-dot(vel,er)/L);
   let e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if (tableOn() > 0.5 && !schMayHitDisk(s, e2Table, emission)) {
-    return tableSchwarzschildSky(pos, photon, er, ep, s, L);
+  if (tableOn() > 0.5 && (!emission || !schEquatorial(er, ep))) {
+    return tableSchwarzschildSky(pos, photon, er, ep, s, L, time, doppler, emission);
   }
   let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
   var phi=0.0; var nextH=0.058; var rMin=length(pos); var Tr=1.0;

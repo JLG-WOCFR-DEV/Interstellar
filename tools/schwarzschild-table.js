@@ -132,24 +132,35 @@ function generateInverseRadius(width = 64, height = 32, dphi = 2e-4){
     const e = Math.sqrt(Math.max(e2, 0));
     const pub = phiUb(e2);
     let u = 1e-6, w = e, phi = 0, t = 0;
-    const samples = [{phi: 0, u: 0, t: 0}];
-    for(let n = 0; n < 200000; n++){
+    const phis = [0], us = [0], ts = [0];
+    for(let n = 0; n < 400000; n++){
       if(u >= 0.999 || !Number.isFinite(u) || phi > Math.PI) break;
-      const dt = u > 1e-8 ? e * dphi / Math.max(u * u - u * u * u, 1e-12) : 0;
-      const next = orbitRK4(u, w, dphi);
-      t += dt; phi += dphi; u = next[0]; w = next[1];
-      samples.push({phi, u, t});
+      let h = dphi;
+      if(Math.abs(w) < 0.02) h = Math.min(h, 5e-5);
+      h = Math.max(h, 2e-6);
+      const dt = u > 1e-8 ? e * h / Math.max(u * u * (1 - u), 1e-12) : 0;
+      const next = orbitRK4(u, w, h);
+      t += dt; phi += h; u = next[0]; w = next[1];
+      phis.push(phi); us.push(u); ts.push(t);
     }
+    const interp = (arr, targetPhi) => {
+      if(!phis.length) return 0;
+      if(targetPhi <= phis[0]) return arr[0];
+      if(targetPhi >= phis[phis.length - 1]) return arr[arr.length - 1];
+      let lo = 0, hi = phis.length - 1;
+      while(hi - lo > 1){
+        const mid = (lo + hi) >> 1;
+        if(phis[mid] <= targetPhi) lo = mid; else hi = mid;
+      }
+      const f = (targetPhi - phis[lo]) / Math.max(phis[hi] - phis[lo], 1e-12);
+      return arr[lo] * (1 - f) + arr[hi] * f;
+    };
     for(let j = 0; j < height; j++){
       const texv = (j + 0.5) / height;
       const targetPhi = texv * pub;
-      let best = samples[0];
-      for(const s of samples){
-        if(Math.abs(s.phi - targetPhi) < Math.abs(best.phi - targetPhi)) best = s;
-      }
       const o = (j * width + i) * 2;
-      data[o] = best.u;
-      data[o + 1] = best.t;
+      data[o] = interp(us, targetPhi);
+      data[o + 1] = interp(ts, targetPhi);
     }
   }
   return {width, height, channels: 2, data};
@@ -236,9 +247,68 @@ function lookupDeflection(table, e2, u){
   };
 }
 function lookupInverseRadius(table, e2, phi){
-  const tu = unitToTexel(texUinv(e2), table.width);
-  const tv = unitToTexel(Math.max(0, Math.min(1, phi / phiUb(e2))), table.height);
-  return sampleBilinear(table.data, table.width, table.height, 2, tu, tv);
+  const n = table.width, m = table.height;
+  const x = Math.max(0, Math.min(n - 1.0001, texUinv(e2) * n - 0.5));
+  const i = Math.floor(x), fu = x - i;
+  const column = col => {
+    const texu = (col + 0.5) / n;
+    const e2c = texu > 1e-6 ? (1 / texu - 1) / 6 : 1e6;
+    const y = Math.max(0, Math.min(m - 1.0001, Math.max(0, Math.min(1, phi / phiUb(e2c))) * m - 0.5));
+    const j = Math.floor(y), fv = y - j;
+    const at = (ii, jj) => {
+      const o = (jj * n + ii) * 2;
+      return [table.data[o], table.data[o + 1]];
+    };
+    const a = at(col, j), b = at(col, Math.min(j + 1, m - 1));
+    return [a[0] * (1 - fv) + b[0] * fv, a[1] * (1 - fv) + b[1] * fv];
+  };
+  const a = column(i), b = column(Math.min(i + 1, n - 1));
+  return new Float32Array([a[0] * (1 - fu) + b[0] * fu, a[1] * (1 - fu) + b[1] * fu]);
+}
+
+function diskHits(er, ep, u, w, e2, vel, D, U, apsis){
+  const nOrbit = [
+    er[1] * ep[2] - er[2] * ep[1],
+    er[2] * ep[0] - er[0] * ep[2],
+    er[0] * ep[1] - er[1] * ep[0]
+  ];
+  let tvec = [nOrbit[2], 0, -nOrbit[0]];
+  const tlen = Math.hypot(tvec[0], tvec[1], tvec[2]);
+  if(tlen < 1e-4) return {equatorial: true, hits: []};
+  tvec = tvec.map(v => v / tlen);
+  if(tvec[0] * ep[0] + tvec[1] * ep[1] + tvec[2] * ep[2] < 0) tvec = tvec.map(v => -v);
+  const alpha = Math.acos(Math.min(1, Math.max(-1, er[0] * tvec[0] + er[1] * tvec[1] + er[2] * tvec[2])));
+  const vn = Math.hypot(vel[0], vel[1], vel[2]);
+  const delta = Math.acos(Math.min(1, Math.max(-1, (er[0] * vel[0] + er[1] * vel[1] + er[2] * vel[2]) / vn)));
+  const look = lookupDeflection(D, e2, u);
+  const Da = apsis ? lookupApsis(apsis, e2) : look.apsis[1];
+  const phiA = Da + Math.PI / 2;
+  const s = Math.sign(w) || -1;
+  let phi = look.now[1] + (s > 0 ? Math.PI - delta : delta) + s * alpha;
+  const hits = [];
+  const consider = (phiQuery, uHit, phiOut) => {
+    if(!(uHit > 0) || !Number.isFinite(uHit)) return;
+    const r = 1 / uHit;
+    if(r < 3 || r > 9) return;
+    const c = Math.cos(phiOut), sn = Math.sin(phiOut);
+    hits.push({
+      u: uHit,
+      r,
+      phi: phiOut,
+      p: [(er[0] * c + ep[0] * sn) / uHit, (er[1] * c + ep[1] * sn) / uHit, (er[2] * c + ep[2] * sn) / uHit]
+    });
+  };
+  let phi0 = ((phi % Math.PI) + Math.PI) % Math.PI;
+  const ui0 = lookupInverseRadius(U, e2, phi0);
+  if(phi0 < phiA){
+    const side = s * (ui0[0] - u);
+    if(side > 1e-3 || (side > -1e-3 && alpha < delta)) consider(phi0, ui0[0], alpha + phi - phi0);
+  }
+  phi = 2 * phiA - phi;
+  const phi1 = ((phi % Math.PI) + Math.PI) % Math.PI;
+  const ui1 = lookupInverseRadius(U, e2, phi1);
+  if(e2 < MU && s > 0 && phi1 < phiA) consider(phi1, ui1[0], alpha + phi - phi1);
+  return {equatorial: false, alpha, delta, phiA, hits};
 }
 
 function traceRay(D, U, r, uDotSign, e2){
@@ -256,5 +326,5 @@ function traceRay(D, U, r, uDotSign, e2){
 module.exports = {
   MU, uApsis, texUfromE2, texVfromE2U, phiUb, texUinv,
   generateDeflection, generateInverseRadius, generateApsis,
-  lookupDeflection, lookupInverseRadius, lookupApsis, skyDir, traceRay
+  lookupDeflection, lookupInverseRadius, lookupApsis, skyDir, diskHits, traceRay
 };

@@ -19,7 +19,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
-| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Lookup ciel GPU branché ; disque encore numérique |
+| P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Lookup ciel et disque GPU ; équatorial encore numérique |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
 
@@ -152,7 +152,7 @@ et les changements de comportement des liens existants.
   entrants/sortants ; vérifier les références Bruneton avant d'adopter une table.
 - [x] Générer les tables de façon déterministe ; documenter précision et taille.
 - [x] Calculer la déviation de ciel par consultation dans les deux API.
-- [ ] Calculer les intersections disque par consultation (table `U` non branchée).
+- [x] Calculer les intersections disque par consultation (orbites équatoriales encore numériques).
 - [x] Garder l'intégrateur numérique sélectionnable comme référence et repli.
 - [x] Mesurer l'erreur angulaire de ciel, y compris près de la courbe critique.
 - [ ] Mesurer intersections disque et erreur d'image aux frontières.
@@ -160,12 +160,13 @@ et les changements de comportement des liens existants.
   de distribution ou documenter tout nouvel asset indispensable.
 
 Paramétrisation Bruneton (arXiv:2010.08735), unités `Rs=1` : `e² = u̇² + u²(1-u)`,
-`μ=4/27`. Tables `D(e,u)` 128×128 et apsides 1D 1024, générées au démarrage
-(aucun asset externe). Formule de ciel `φ = 2φ_a − φ_in(u_esc) − φ_in(u_cam)`.
-CPU et GPU (WebGL2 / WebGPU) : direction de ciel `< 0,003 rad` vs RK4, max
-mesuré `≈ 9e-4` CPU / `≈ 7e-4` GPU. Drapeau `uTable` / `flags.w` : les tests
-GPU numériques restent sur l'intégrateur (`uTable=0`) ; `?table=0` force le
-repli. Les rayons qui peuvent toucher le disque (`r ≲ 9,5`) restent numériques.
+`μ=4/27`. Tables `D(e,u)` 128×128, apsides 1D 1024 et `U(e,φ)` 128×64, générées
+au démarrage (aucun asset externe). Formule de ciel
+`φ = 2φ_a − φ_in(u_esc) − φ_in(u_cam)`. CPU et GPU : ciel `< 0,003 rad` ;
+`U` vs RK4 `< 5e-4` ; rayon d'impact disque `< 0,08` (max mesuré `≈ 4,5e-3`).
+Les orbites quasi équatoriales gardent l'intégrateur (disque épais). Drapeau
+`uTable` / `flags.w` : tests GPU numériques à `uTable=0` ; `?table=0` force
+le repli.
 
 Ne pas transposer directement une table sphérique à Kerr : sa symétrie et ses
 trajectoires demandent une autre méthode.

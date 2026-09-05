@@ -201,15 +201,15 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. P3 restant : intersections disque par table `U`, erreur d'image, benchmark
-   comparatif table vs numérique sur GTX 1070.
+1. P3 restant : erreur d'image table vs numérique, benchmark comparatif
+   sur GTX 1070. Orbites équatoriales encore numériques (disque épais).
 2. P1 restant (grille étendue, Kerr CPU) ou P4 disque relativiste.
 3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
 
 ## Message prêt à transmettre à Grok
 
 > Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P2 livrés.
-> P3 ciel : tables Bruneton au démarrage, lookup GLSL/WGSL, repli numérique
-> (`?table=0`, rayons disque). Ciel < 0,003 rad. Reste : table `U` pour le
-> disque, benchmark, erreur d'image. WebGPU plein écran toujours instable
-> sur cette machine.
+> P3 : tables Bruneton au démarrage, lookup ciel et disque GLSL/WGSL, repli
+> numérique (`?table=0`, orbites équatoriales). Ciel < 0,003 rad, disque
+> r < 0,08. Reste : erreur d'image, benchmark. WebGPU plein écran toujours
+> instable sur cette machine.

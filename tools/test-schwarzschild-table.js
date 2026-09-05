@@ -5,9 +5,9 @@ const P = require('./physics-reference');
 const T = require('./schwarzschild-table');
 
 const D = T.generateDeflection(128, 128, 3e-4);
-const U = T.generateInverseRadius(64, 32, 3e-4);
+const U = T.generateInverseRadius(128, 64, 2e-4);
 assert.equal(D.data.length, 128 * 128 * 2);
-assert.equal(U.data.length, 64 * 32 * 2);
+assert.equal(U.data.length, 128 * 64 * 2);
 assert(T.uApsis(T.MU - 1e-6) < 2 / 3);
 assert(Math.abs(T.uApsis(0) - 0) < 1e-3 || T.uApsis(0) < 0.02);
 
@@ -84,4 +84,83 @@ for(const impact of [2.599, 2.62, 2.7, 3, 4, 7]){
   maxSky = Math.max(maxSky, ang);
   assert(ang < 0.003, 'table sky angle b=' + impact + ': ' + ang);
 }
-console.log('ok    Bruneton Schwarzschild tables: capture/escape vs CPU, D(e,u) vs RK4, sky < 0.003 rad (max ' + maxSky.toExponential(2) + ')');
+function rkU(e, phiStop){
+  let u = 1e-6, w = e, phi = 0;
+  const h = 2e-4;
+  for(let n = 0; n < 200000; n++){
+    if(phi >= phiStop) break;
+    if(u >= 0.999) break;
+    const k1 = [w, 1.5 * u * u - u];
+    const u2 = u + 0.5 * h * k1[0], w2 = w + 0.5 * h * k1[1];
+    const k2 = [w2, 1.5 * u2 * u2 - u2];
+    const u3 = u + 0.5 * h * k2[0], w3 = w + 0.5 * h * k2[1];
+    const k3 = [w3, 1.5 * u3 * u3 - u3];
+    const u4 = u + h * k3[0], w4 = w + h * k3[1];
+    const k4 = [w4, 1.5 * u4 * u4 - u4];
+    u += h / 6 * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+    w += h / 6 * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+    phi += h;
+  }
+  return u;
+}
+let maxU = 0;
+for(const impact of [2.7, 3, 4, 7]){
+  const e = 1 / impact, e2 = e * e;
+  const pub = T.phiUb(e2);
+  for(const frac of [0.2, 0.5, 0.8]){
+    const phi = frac * Math.min(pub, 0.8);
+    const rk = rkU(e, phi);
+    const tab = T.lookupInverseRadius(U, e2, phi)[0];
+    const err = Math.abs(rk - tab);
+    maxU = Math.max(maxU, err);
+    assert(err < 5e-4, 'U(e,φ) vs RK4 b=' + impact + ' φ=' + phi + ': ' + err);
+  }
+}
+function numericalDiskHits(pos, n){
+  let ray = P.launch(pos, n, 0);
+  const hits = [];
+  let prev = ray.x.slice();
+  for(let i = 0; i < 25000; i++){
+    const r = P.geometry(ray.x, 0).r, d = P.derivative(ray, 0);
+    if(r < 1.02) break;
+    if(r >= 80 && P.dot(ray.x, d.x) > 0) break;
+    const h = Math.min(0.03, 0.004 * r / Math.max(Math.hypot(...d.x), 0.15));
+    ray = P.step(ray, 0, h);
+    if(prev[1] * ray.x[1] <= 0 && Math.abs(prev[1] - ray.x[1]) > 1e-12){
+      const f = prev[1] / (prev[1] - ray.x[1]);
+      const p = prev.map((v, i) => v + f * (ray.x[i] - v));
+      const R = Math.hypot(p[0], p[2]);
+      if(R >= 3 && R <= 9) hits.push(R);
+    }
+    prev = ray.x.slice();
+  }
+  return hits;
+}
+let maxDisk = 0, nDisk = 0;
+for(const pos of [[0, 2, 17], [0, 3, 14], [2, 1.5, 16]]){
+  for(const n of [[0, -0.15, -1], [0.25, -0.12, -1], [-0.3, -0.08, -1], [0.1, 0.05, -1]].map(P.norm)){
+    const ray = P.launch(pos, n, 0);
+    const u = 1 / P.geometry(ray.x, 0).r;
+    const d = P.derivative(ray, 0);
+    const L = Math.hypot(...P.cross(ray.x, d.x));
+    if(L < 2e-5) continue;
+    const er = P.norm(ray.x), ep = P.norm(P.cross(P.cross(ray.x, d.x), ray.x));
+    const w = -P.dot(d.x, er) / L;
+    const e2 = w * w + u * u * (1 - u);
+    const tab = T.diskHits(er, ep, u, w, e2, d.x, D, U, A);
+    if(tab.equatorial) continue;
+    const ref = numericalDiskHits(pos, n);
+    if(!ref.length && !tab.hits.length) continue;
+    nDisk++;
+    const tr = tab.hits.map(h => h.r).sort((a, b) => a - b);
+    const rr = ref.slice().sort((a, b) => a - b);
+    assert(tr.length === rr.length, 'disk hit count pos=' + pos + ' n=' + n + ' table=' + tr + ' num=' + rr);
+    for(let i = 0; i < tr.length; i++){
+      const err = Math.abs(tr[i] - rr[i]);
+      maxDisk = Math.max(maxDisk, err);
+      assert(err < 0.08, 'disk r table=' + tr[i] + ' num=' + rr[i] + ' pos=' + pos);
+    }
+  }
+}
+assert(nDisk >= 4, 'expected several tilted-orbit disk tests, got ' + nDisk);
+console.log('ok    Bruneton Schwarzschild tables: capture/escape vs CPU, D(e,u) vs RK4, sky < 0.003 rad (max ' + maxSky.toExponential(2) + '), U < 5e-4 (max ' + maxU.toExponential(2) + '), disk r < 0.08 (max ' + maxDisk.toExponential(2) + ', n=' + nDisk + ')');
