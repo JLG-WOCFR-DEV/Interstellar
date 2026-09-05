@@ -1,7 +1,9 @@
 # Reprise d'Interstellar après Grok
 
-État du 5 septembre 2026. Lire ensuite [ROADMAP.md](ROADMAP.md) pour les
-résultats historiques, les limites et les prochaines étapes.
+État du 5 septembre 2026. Cette passation décrit les corrections livrées au
+commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en lots
+avec dépendances, budgets IA indicatifs et critères de livraison. Pour une
+nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'historique.
 
 ## Dépôt et état réel
 

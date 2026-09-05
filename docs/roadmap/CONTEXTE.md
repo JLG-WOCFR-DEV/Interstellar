@@ -1,0 +1,86 @@
+# Contexte minimal et références
+
+Lire cette fiche une fois par nouvelle session, puis seulement le lot actif.
+Référence applicative : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
+Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
+
+## Produit et définition du périmètre
+
+Gargantua est un visualiseur autonome de Schwarzschild/Kerr destiné à la
+contemplation et à la compréhension des effets relativistes. Il propose
+WebGL2/GLSL et WebGPU/WGSL, sans framework ni bundler obligatoire pour utiliser
+la version distribuée. Le style Cinéma demeure le défaut. Les améliorations
+Physique doivent expliciter leur modèle et leurs limites.
+
+La roadmap ne prévoit ni simulation GRMHD, ni plasma auto-cohérent, ni catalogue
+astrophysique exhaustif, ni compte utilisateur, backend ou réécriture React.
+Une dépendance de développement est possible si son bénéfice est mesuré et si
+les fichiers distribués restent autonomes. Une extraction de code doit servir
+un lot identifié, sans refonte générale du dépôt.
+
+## État prouvé à la référence
+
+| Domaine | Livré et vérifié | Limite à conserver dans les conclusions |
+| --- | --- | --- |
+| P0 | Accumulation, invalidation et statuts des rayons ; capture Kerr par potentiel radial sans émission | Une capture prouvée sans émission ne permet pas de supprimer les contributions du disque |
+| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | Statistiques d'émission encore WebGL2 uniquement ; anciennes mesures à recalculer |
+| P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | Atténuation Kerr près de la caméra et paramètres de transfert encore différents |
+| P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
+| P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 127 cas GPU flux/dalle | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
+| P5 | Comparaison actuelle par demi-images et liens de vue | Deux images complètes synchronisées, repères et presets pédagogiques restent à faire |
+| Plateforme | Six vues et caméra cinématique testées sur les deux API | GTX 1070 en WebGL2 ; SwiftShader en WebGPU ; matériel WebGPU non validé |
+
+Les 52 cas sans émission et les 127 cas de disque sont deux suites distinctes.
+Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.
+Les sources et nombres exacts de chaque future mesure doivent citer un commit.
+
+## Invariants techniques et scientifiques
+
+- `G=c=1`, `Rs=2M=1`, `M=0.5`, `a=a★/2`, `0 ≤ a★ ≤ 0.998`.
+- Spin autour de `+Y`, plan du disque `y=0`, photons tracés vers le passé.
+- Conserver ensemble les conventions de `pt`, `E`, `Lz`, Carter Q et Kerr-Schild.
+- Statuts : 0 non résolu, 1 capturé, 2 échappé, 3 absorbé, 4 invalide.
+- Un rayon non résolu peut avoir accumulé de l'émission ; il ne prélève pas le
+  ciel avec une direction arbitraire. L'absence de ciel n'est pas une capture.
+- Préserver les oracles indépendants ; un résultat CPU n'est pas une vérité si
+  sa convergence ou ses invariants échouent.
+- Modifier `shaders/glsl/` et `shaders/wgsl/`, puis `npm run embed`. Ne pas lire
+  et éditer simultanément les mêmes shaders dans `index.html`.
+- Séparer style d'image, mode de caméra et format 2,39:1.
+- Aucun gain FPS ne se déduit directement d'une latence synchrone `readPixels`.
+
+## Carte de lecture du dépôt
+
+| Besoin | Fichiers | Symboles à rechercher avant une lecture ciblée |
+| --- | --- | --- |
+| Trajectoires Kerr | `shaders/*/scene.*`, `tools/physics-reference.js` | `traceKerrSky`, `kerrTrial`, `kerrFlow`, `kerrDoomed`, `trace` |
+| Disque et spectre | mêmes shaders, `tools/disk-profile.js`, `tools/test-disk-profile.js` | `ntFlux`, `diskAt`, `bbColor`, `hitPlane`, `hitKerrDisk`, `slabInterval` |
+| Tables Schwarzschild | `tools/schwarzschild-table.js`, shaders scène, JS de `index.html` | `buildSchwarzschildTables`, `tableSchwarzschildSky`, `schEquatorial` |
+| État et liens | JavaScript de `index.html` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applySettings` |
+| Caméras | JavaScript de `index.html` | `frame`, `setCameraMode`, `updateCinematic`, `geoStep`, `geoBetaAndUt` |
+| Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGL2Renderer`, `createGPURenderer`, `draw`, `resize`, `historyWeight` |
+| Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `aces`, `uFx`, `uHdr` |
+| Mesures | `tools/benchmark.js`, `tools/trace-stats.js`, `tools/compare-table-image.js` | `views`, `camera`, `summarize`, `REPORT` |
+| Non-régression | `tools/test-*.js`, `tools/browser-check.js`, `tools/check.js` | noms des cas, `cases`, `views`, seuils existants |
+
+Les chemins contenant `*` sont des indications de recherche, pas des commandes.
+Les nouveaux outils cités dans les fiches sont explicitement marqués « à créer ».
+
+## Références à consulter au bon moment
+
+Ces liens servent à retrouver une équation ou un contrat d'API précis. Ne pas
+relire tous les articles à chaque lot. Noter section et convention dans le
+compte rendu de la décision concernée.
+
+- [Page–Thorne, article original](https://ui.adsabs.harvard.edu/abs/1974ApJ...191..499P/abstract) : profil du disque ; formule déjà corrigée, pas à réimplémenter sans échec nouveau.
+- [Kulkarni et al., annexe A](https://academic.oup.com/mnras/article/414/2/1183/977096) : intégrale indépendante utilisée dans les tests du flux.
+- [DNGR, §4.1.2 et annexe A.6](https://arxiv.org/html/1502.03808v2) : distinction entre décalage spectral, luminosité et choix de cinéma.
+- [Bruneton et code de référence](https://ebruneton.github.io/black_hole_shader/) : tables Schwarzschild ; conserver cette symétrie comme limite de validité.
+- [AART](https://arxiv.org/abs/2211.07469) : piste de recherche Kerr, à consulter uniquement si X1 est retenu.
+- [Spécification WebGPU](https://gpuweb.github.io/gpuweb/) : capacités optionnelles, adaptateurs, formats et durée de vie des ressources.
+- [API GPUAdapterInfo](https://gpuweb.github.io/types/interfaces/GPUAdapterInfo.html) : identité et indicateur d'adaptateur de repli ; vérifier la disponibilité réelle dans le navigateur testé.
+- [Évaluation vgpu datée et épinglée](VGPU.md) : intérêt pour les outils, coûts de migration et protocole d'essai.
+
+L'[historique archivé](HISTORIQUE-2026-09-05.md) conserve les anciennes mesures,
+y compris celles qui précèdent les corrections P4. Il n'est pas le contexte
+par défaut d'une nouvelle tâche.

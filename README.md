@@ -4,6 +4,9 @@ Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
 [ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` : P0–P3 livrés,
 profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
 la comparaison complète P5 restent documentées dans la roadmap.
+La roadmap propose des lots exécutables, des critères de validation et des
+budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
+expliquent comment limiter les relectures et les tests inutiles.
 Le style d'image Cinéma / Physique est un réglage distinct
 de la caméra « Tour cinématique » et du format 2,39:1.
 
