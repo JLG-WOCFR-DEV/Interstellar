@@ -9,6 +9,7 @@
     "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js",
     "test:browser": "node tools/browser-check.js",
     "test:table": "node tools/compare-table-image.js",
+    "test:repeat": "node tools/test-repeatability.js",
     "test:stats": "node tools/trace-stats.js",
     "benchmark": "node tools/benchmark.js",
     "embed": "node tools/embed-shaders.js",

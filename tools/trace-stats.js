@@ -3,18 +3,13 @@
 // Sample the production tracers on the benchmark views and report
 // attempts, rejects and unresolved rate. Same camera, FOV and step count.
 const { chromium } = require('playwright');
-const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
+const fs = require('node:fs'), http = require('node:http');
 const assert = require('node:assert/strict');
 const T = require('./schwarzschild-table');
-const root = path.join(__dirname, '..');
-const views = [
-  { name: 'schwarzschild-far', metric: 'schwarzschild', dist: 17.5, pitch: 0.068, spin: 0 },
-  { name: 'schwarzschild-near', metric: 'schwarzschild', dist: 4, pitch: 0.6, spin: 0 },
-  { name: 'kerr-far', metric: 'kerr', dist: 17.5, pitch: 0.068, spin: 0.6 },
-  { name: 'kerr-near', metric: 'kerr', dist: 3, pitch: 0.35, spin: 0.6 },
-  { name: 'kerr-high-spin', metric: 'kerr', dist: 3, pitch: 1, spin: 0.998 }
-];
-const W = 64, H = 36, FOV = 46, STEPS = 130, YAW = 0.28;
+const F = require('./fixtures');
+const options = F.options('stats');
+const views = options.views;
+const W = 64, H = 36, STEPS = options.steps;
 function packTable(src, w, h, ch){
   const out = new Float32Array(w * h * 4);
   for(let i = 0; i < w * h; i++){
@@ -33,19 +28,7 @@ const tables = {
   apsis: packTable(A.data, 1024, 1, 1),
   inv: packTable(U.data, 128, 64, 2)
 };
-function camera(view){
-  const cp = Math.cos(view.pitch), sp = Math.sin(view.pitch);
-  const cy = Math.cos(YAW), sy = Math.sin(YAW);
-  const pos = [view.dist * cp * sy, view.dist * sp, view.dist * cp * cy];
-  const f = [-pos[0], -pos[1], -pos[2]];
-  const fl = Math.hypot(...f) || 1;
-  const fwd = [f[0] / fl, f[1] / fl, f[2] / fl];
-  let r = [-fwd[2], 0, fwd[0]];
-  const rl = Math.hypot(...r);
-  r = rl < 1e-4 ? [1, 0, 0] : [r[0] / rl, r[1] / rl, r[2] / rl];
-  const u = [r[1] * fwd[2] - r[2] * fwd[1], r[2] * fwd[0] - r[0] * fwd[2], r[0] * fwd[1] - r[1] * fwd[0]];
-  return { pos, rot: [r[0], r[1], r[2], u[0], u[1], u[2], -fwd[0], -fwd[1], -fwd[2]] };
-}
+const camera = F.camera;
 function quantile(sorted, q){
   if(!sorted.length) return 0;
   const x = (sorted.length - 1) * q, i = Math.floor(x), f = x - i;
@@ -85,7 +68,7 @@ function summarize(pixels){
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let browser;
   const tableOn = process.env.TABLE !== '0';
-  const report = { views: views.map(v => v.name), grid: [W, H], steps: STEPS, fov: FOV, table: tableOn, results: [] };
+  const report = { views: views.map(v => v.name), grid: [W, H], steps: STEPS, fov: views[0].fov, table: tableOn, results: [] };
   try {
     browser = await chromium.launch({
       headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
@@ -95,9 +78,9 @@ function summarize(pixels){
     await page.goto('http://127.0.0.1:' + server.address().port);
     const api = process.env.API || 'webgl2';
     assert.equal(api, 'webgl2', 'trace-stats measures the WebGL2 production path');
-    const src = fs.readFileSync(path.join(root, 'shaders/glsl/scene.glsl'), 'utf8');
+    const src = require('./browser-harness').source(options, 'shaders/glsl/scene.glsl');
     const cams = views.map(camera);
-    const pixels = await page.evaluate(async({ src, views, cams, tables, tableOn, W, H, STEPS, FOV }) => {
+    const pixels = await page.evaluate(async({ src, views, cams, tables, tableOn, W, H, STEPS, sceneSize }) => {
       const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H;
       const gl = canvas.getContext('webgl2');
       if(!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('float WebGL2 unavailable');
@@ -146,8 +129,8 @@ void main(){
       bindDummy(2, 'uApsis', new Float32Array(tables.apsis.data), tables.apsis.width, tables.apsis.height);
       bindDummy(3, 'uInv', new Float32Array(tables.inv.data), tables.inv.width, tables.inv.height);
       gl.uniform1f(loc('uSkyGain'), 1);
-      gl.uniform2f(loc('uRes'), 640, 360);
-      gl.uniform1f(loc('uFocal'), 1 / Math.tan(FOV * Math.PI / 360));
+      gl.uniform2fv(loc('uRes'), sceneSize);
+
       gl.uniform1f(loc('uSteps'), STEPS);
       gl.uniform1f(loc('uLook'), 1);
       if(loc('uTable')) gl.uniform1f(loc('uTable'), tableOn ? 1 : 0);
@@ -156,6 +139,9 @@ void main(){
       const out = [];
       for(let i = 0; i < views.length; i++){
         const v = views[i], c = cams[i];
+        gl.uniform1f(loc('uFocal'), 1 / Math.tan(v.fov * Math.PI / 360));
+        gl.uniform1f(loc('uTime'), v.time);
+        gl.uniform1f(loc('uLook'), v.style === 'physics' ? 0 : 1);
         gl.uniform3fv(loc('uCamPos'), c.pos);
         gl.uniformMatrix3fv(loc('uCamRot'), false, c.rot);
         gl.uniform4f(loc('uPhys'), 1, 1, v.metric === 'kerr' ? 1 : 0, v.spin);
@@ -167,7 +153,7 @@ void main(){
       if(gl.getError() !== gl.NO_ERROR) throw new Error('WebGL stats readback');
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       return out;
-    }, { src, views, cams, tables, tableOn, W, H, STEPS, FOV });
+    }, { src, views, cams, tables, tableOn, W, H, STEPS, sceneSize: options.sceneSize });
     pixels.forEach((pix, i) => {
       const stats = summarize(pix);
       const row = { name: views[i].name, metric: views[i].metric, spin: views[i].spin, ...stats };

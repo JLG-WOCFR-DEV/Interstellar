@@ -1,0 +1,522 @@
+{
+  "schema": 1,
+  "measuredAt": "2026-09-05T20:14:27.727Z",
+  "applicationReference": "cae80643ffad8bf9128322f1efcb1f8e5343b868",
+  "applicationUnchangedFrom": "24d1e5b",
+  "browser": "151.0.7922.173",
+  "os": "Linux 7.1.9-arch1-2 x64",
+  "args": [
+    "--no-sandbox",
+    "--enable-unsafe-webgpu",
+    "--ignore-gpu-blocklist",
+    "--use-gl=angle",
+    "--use-angle=gl"
+  ],
+  "viewport": [
+    640,
+    360
+  ],
+  "sceneSize": [
+    448,
+    252
+  ],
+  "dpr": 1,
+  "quality": "medium",
+  "effectiveSteps": 130,
+  "samples": 24,
+  "repeatability": [
+    {
+      "name": "schwarzschild-far",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 30.81093605324074
+    },
+    {
+      "name": "kerr-far",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 37.68471643518519
+    },
+    {
+      "name": "orbit-animation",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 29.881786747685187
+    },
+    {
+      "name": "schwarzschild-far",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 36.76039351851852
+    },
+    {
+      "name": "kerr-far",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 45.11316261574074
+    },
+    {
+      "name": "orbit-animation",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 31.075078125
+    }
+  ],
+  "tableComparison": [
+    {
+      "name": "schwarzschild-far",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 2.116721688370608,
+      "max": 215,
+      "hotFrac": 0.0010373263888888888,
+      "mean": 30.81093605324074
+    },
+    {
+      "name": "schwarzschild-near",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0.4270155772811347,
+      "max": 106,
+      "hotFrac": 2.604166666666667e-05,
+      "mean": 12.913577835648148
+    },
+    {
+      "name": "schwarzschild-physics",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0.4381394136953823,
+      "max": 44,
+      "hotFrac": 5.642361111111111e-05,
+      "mean": 60.774561631944444
+    },
+    {
+      "name": "kerr-far",
+      "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+      "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 37.68471643518519
+    },
+    {
+      "name": "schwarzschild-far",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 2.6056806710069558,
+      "max": 242,
+      "hotFrac": 0.0015538194444444445,
+      "mean": 36.76039351851852
+    },
+    {
+      "name": "schwarzschild-near",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0.44307460338713467,
+      "max": 87,
+      "hotFrac": 2.170138888888889e-05,
+      "mean": 19.639484953703704
+    },
+    {
+      "name": "schwarzschild-physics",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0.3802639799460954,
+      "max": 34,
+      "hotFrac": 8.680555555555556e-06,
+      "mean": 70.50662326388888
+    },
+    {
+      "name": "kerr-far",
+      "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+      "adapter": "google / swiftshader",
+      "software": true,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "size": [
+        640,
+        360
+      ],
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 45.11316261574074
+    }
+  ],
+  "interactiveSmoke": {
+    "viewport": [
+      320,
+      180
+    ],
+    "results": [
+      {
+        "name": "schwarzschild-far",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-far",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-zero-physics",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-high-physics",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "sch-equatorial",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-equatorial",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "schwarzschild-far",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-far",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-zero-physics",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-high-physics",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "sch-equatorial",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      },
+      {
+        "name": "kerr-equatorial",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          224,
+          126
+        ],
+        "canvas": [
+          320,
+          180
+        ],
+        "samples": 18,
+        "lost": false
+      }
+    ],
+    "cinematicAndWheelExit": "passed for both APIs"
+  },
+  "cpuCheckLint": "passed",
+  "commands": [
+    "REPORT=artifacts/repeat.json npm run test:repeat",
+    "REPORT=artifacts/table.json npm run test:table",
+    "WIDTH=320 HEIGHT=180 REPORT=artifacts/browser.json npm run test:browser"
+  ]
+}
