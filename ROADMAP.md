@@ -20,7 +20,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Livré : grille Kerr, ODE sphérique, stats de tracé sur les vues de benchmark |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Livré : lookup GPU, erreur d'image et benchmark GTX 1070 |
-| P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
+| P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Page–Thorne selon a★ ; Physique T∝F^{1/4}g |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
 
 ## Déjà livré : référence `1f0f12a`
@@ -202,13 +202,21 @@ trajectoires demandent une autre méthode.
 
 ## P4 — Disque et transfert radiatif
 
-- [ ] Remplacer le redimensionnement du profil Schwarzschild par un profil mince
+- [x] Remplacer le redimensionnement du profil Schwarzschild par un profil mince
   relativiste dépendant du spin, avec limite `a★=0` testée.
-- [ ] Relier température, décalage spectral et intensité de façon cohérente.
-- [ ] Documenter opacité, épaisseur, normalisation et approximations de couleur.
+- [x] Relier température, décalage spectral et intensité de façon cohérente.
+- [x] Documenter opacité, épaisseur, normalisation et approximations de couleur.
 - [ ] Vérifier l'indépendance par rapport au découpage des pas : pas de double
   comptage au passage du plan ni de bandes dues à l'échantillonnage.
-- [ ] Conserver les jets comme option visuelle explicitement idéalisée.
+- [x] Conserver les jets comme option visuelle explicitement idéalisée.
+
+Flux Page–Thorne 1974 (eq. 15n) en `tools/disk-profile.js` et `ntFlux`. `a★=0`
+reproduit le profil Schwarzschild existant (pic `NT_PEAK` à `R≈4,78`). Le pic
+se rapproche de l'ISCO et s'élève avec le spin. En Physique : `T ∝ F^{1/4} g`
+et `I ∝ g^3`, sans compression cinéma. En Cinéma : mapping inchangé, seul `F(R,a★)`
+change. Opacité : `dens` × dalle `0,040` (`hitPlane` / hits table). Couleur :
+`bbColor` n'est pas un spectre de corps noir complet. Les jets restent un
+interrupteur visuel, pas un modèle MHD.
 
 ## P5 — Comparaison et lecture de l'image
 

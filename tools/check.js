@@ -88,6 +88,11 @@ const build = path.join(__dirname, 'build-stars.js');
   if(r.status !== 0) fail('trace-stats.js: ' + (r.stderr || 'syntax error').trim());
   else ok('tools/trace-stats.js syntax');
 }
+{
+  const r = run(process.execPath, ['--check', path.join(__dirname, 'disk-profile.js')]);
+  if(r.status !== 0) fail('disk-profile.js: ' + (r.stderr || 'syntax error').trim());
+  else ok('tools/disk-profile.js syntax');
+}
 
 function grabConst(name){
   const re = new RegExp('const ' + name + ' = `([\\s\\S]*?)`;');

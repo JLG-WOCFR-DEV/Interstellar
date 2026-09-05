@@ -151,14 +151,35 @@ float diskR(vec3 p){
   float r2 = 0.5*(R2 - a2 + sqrt(max((R2-a2)*(R2-a2) + 4.0*a2*p.y*p.y, 0.0)));
   return sqrt(max(r2, 1e-8));
 }
+float ptLogTerm(float x, float x0, float astar, float xi, float xj, float xk){
+  if(abs(xi) < 1e-3) return 0.0;
+  float den = xi * (xi - xj) * (xi - xk);
+  if(abs(den) < 1e-10) return 0.0;
+  float num = (x - xi) / (x0 - xi);
+  if(num <= 0.0) return 0.0;
+  return 3.0 * (xi - astar) * (xi - astar) / den * log(num);
+}
 float ntFlux(float R, float rIn){
   if(R <= rIn) return 0.0;
-  float Rs = 3.0 * R / max(rIn, 0.25);
-  float sR = sqrt(Rs);
-  float s3 = 1.73205080757;
-  float s32 = 1.22474487139;
-  float Q = sR - s3 + 0.5*s32*log((sR+s32)/(max(sR-s32,1e-5))*(s3-s32)/(s3+s32));
-  return max(Q / ((Rs - 1.5)*Rs*Rs*sqrt(Rs)), 0.0);
+  float astar = (kerrOn() > 0.5) ? uPhys.w : 0.0;
+  if(astar < 1e-4){
+    float sR = sqrt(R);
+    float s3 = 1.73205080757;
+    float s32 = 1.22474487139;
+    float Q = sR - s3 + 0.5*s32*log((sR+s32)/(max(sR-s32,1e-5))*(s3-s32)/(s3+s32));
+    return max(Q / ((R - 1.5)*R*R*sqrt(R)), 0.0);
+  }
+  float x = sqrt(R / 0.5), x0 = sqrt(rIn / 0.5);
+  float th = acos(clamp(astar, -1.0, 1.0)) / 3.0;
+  float x1 = 2.0 * cos(th - PI / 3.0);
+  float x2 = 2.0 * cos(th + PI / 3.0);
+  float x3 = -2.0 * cos(th);
+  float brace = x - x0 - 1.5 * astar * log(x / x0)
+    - ptLogTerm(x, x0, astar, x1, x2, x3)
+    - ptLogTerm(x, x0, astar, x2, x1, x3)
+    - ptLogTerm(x, x0, astar, x3, x1, x2);
+  float pref = (1.0 + astar / (x * x * x)) / sqrt(max(1.0 - 3.0 / (x * x) + 2.0 * astar / (x * x * x), 1e-12)) / x;
+  return max(pref * brace / (x * x * x * x), 0.0);
 }
 
 struct Disk { vec3 emis; float dens; };
@@ -209,10 +230,11 @@ Disk diskAt(vec3 pos, float E, float Lz){
     o.dens = env * n * (0.32 + 0.95*temp);
     o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
   } else {
-    c = bbColor(clamp(temp * clamp(g, 0.2, 2.0), 0.0, 1.0));
+    float tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
+    c = bbColor(clamp(tPhys, 0.0, 1.0));
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
     o.dens = env * n * (0.32 + 0.95*temp);
-    o.emis = c * beam * (0.10 + 3.4*temp) * 2.7;
+    o.emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
   return o;
 }

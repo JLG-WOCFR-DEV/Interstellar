@@ -201,12 +201,12 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. P4 disque relativiste selon le spin.
-2. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
-3. Option : budget Kerr haut spin près (49 % de rayons non résolus à 130 pas).
+1. P4 restant : indépendance au découpage des pas du disque.
+2. P5 comparaison deux vues / repères.
+3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
 
 ## Message prêt à transmettre à Grok
 
-> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3 et P1 livrés.
-> Stats de tracé : Sch 0 non-résolu (table) ; Kerr loin 0,22 %, près 2,5 %,
-> haut spin près 49 % (budget 260). Ensuite P4 disque relativiste.
+> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3, P1, P4
+> flux Page–Thorne. Physique : T∝F^{1/4}g. Cinéma a★=0 inchangé. Ensuite
+> indépendance au pas du disque ou P5. WebGPU plein écran instable ici.
