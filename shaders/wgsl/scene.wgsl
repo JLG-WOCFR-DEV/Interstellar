@@ -672,10 +672,18 @@ fn schEquatorial(er: vec3f, ep: vec3f) -> bool {
   let nOrbit = cross(er, ep);
   return length(vec3f(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
 }
-fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32) -> vec4f {
+fn tableHitDir(er: vec3f, ep: vec3f, phiOut: f32, uHit: f32, wHit: f32) -> vec3f {
+  let rhat = er * cos(phiOut) + ep * sin(phiOut);
+  let phat = -er * sin(phiOut) + ep * cos(phiOut);
+  return -wHit * rhat + uHit * phat;
+}
+fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
   let d = diskAt(pHit, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
+  let sy = abs(normalize(dir).y);
+  let path = 0.040 / max(sy, 1e-4);
+  tau *= clamp(path / 0.030, 0.25, 1.8);
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
@@ -713,7 +721,8 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
           let r = 1.0 / max(ui0.x, 1e-8);
           if (r >= DISK_IN && r <= DISK_OUT) {
             let phiOut = alpha + phi - phi0;
-            let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut);
+            let wHit = sg * sqrt(max(0.0, e2 - ui0.x * ui0.x * (1.0 - ui0.x)));
+            let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui0.x, wHit));
             col = acc.xyz; T = acc.w;
           }
         }
@@ -725,7 +734,8 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
         let r = 1.0 / max(ui1.x, 1e-8);
         if (r >= DISK_IN && r <= DISK_OUT) {
           let phiOut = alpha + phi - phi1;
-          let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut);
+          let wHit = -sg * sqrt(max(0.0, e2 - ui1.x * ui1.x * (1.0 - ui1.x)));
+          let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui1.x, wHit));
           col = acc.xyz; T = acc.w;
         }
       }

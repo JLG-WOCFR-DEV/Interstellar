@@ -131,8 +131,10 @@ function stats(a, b){
       }
       if(view.name === 'kerr-control')
         assert(s.rmse < 1.5, view.name + ' should be unchanged by tables: RMSE ' + s.rmse);
-      else
-        assert(s.rmse < 18, view.name + ' table vs numeric RMSE ' + s.rmse);
+      else {
+        assert(s.rmse < 12, view.name + ' table vs numeric RMSE ' + s.rmse);
+        assert(s.hotFrac < 0.06, view.name + ' hot fraction ' + s.hotFrac);
+      }
       console.log(JSON.stringify(row));
     }
     if(process.env.REPORT) fs.writeFileSync(process.env.REPORT, JSON.stringify(report, null, 2) + '\n');

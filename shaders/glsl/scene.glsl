@@ -680,10 +680,18 @@ bool schEquatorial(vec3 er, vec3 ep){
   vec3 nOrbit = cross(er, ep);
   return length(vec3(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
 }
-void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi){
+vec3 tableHitDir(vec3 er, vec3 ep, float phiOut, float uHit, float wHit){
+  vec3 rhat = er * cos(phiOut) + ep * sin(phiOut);
+  vec3 phat = -er * sin(phiOut) + ep * cos(phiOut);
+  return -wHit * rhat + uHit * phat;
+}
+void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi, vec3 dir){
   Disk d = diskAt(pHit, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
+  float sy = abs(normalize(dir).y);
+  float path = 0.040 / max(sy, 1e-4);
+  tau *= clamp(path / 0.030, 0.25, 1.8);
   float wrap = 1.0;
   if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
@@ -722,7 +730,8 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
           float r = 1.0 / max(ui0.x, 1e-8);
           if(r >= DISK_IN && r <= DISK_OUT){
             float phiOut = alpha + phi - phi0;
-            tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, phiOut);
+            float wHit = sg * sqrt(max(0.0, e2 - ui0.x * ui0.x * (1.0 - ui0.x)));
+            tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, phiOut, tableHitDir(er, ep, phiOut, ui0.x, wHit));
           }
         }
       }
@@ -733,7 +742,8 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
         float r = 1.0 / max(ui1.x, 1e-8);
         if(r >= DISK_IN && r <= DISK_OUT){
           float phiOut = alpha + phi - phi1;
-          tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, phiOut);
+          float wHit = -sg * sqrt(max(0.0, e2 - ui1.x * ui1.x * (1.0 - ui1.x)));
+          tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, phiOut, tableHitDir(er, ep, phiOut, ui1.x, wHit));
         }
       }
     }

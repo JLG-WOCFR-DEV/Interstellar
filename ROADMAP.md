@@ -169,9 +169,9 @@ Les orbites quasi équatoriales gardent l'intégrateur (disque épais). Drapeau
 le repli.
 
 Erreur d'image WebGL2 GTX 1070, 640×360, 24 échantillons, table vs `?table=0` :
-Kerr inchangé (RMSE 0,42 / 255, max 1). Schwarzschild loin RMSE 15, près 6,3,
-Physique 16 ; l'écart est localisé sur le limbe du disque (table mince à 2
-impacts contre intégrateur épais). `npm run test:table`.
+Kerr inchangé (RMSE 0,42 / 255, max 1). Schwarzschild loin RMSE 8,6, près 1,8,
+Physique 4,0 après parcours de dalle `0,040` sur chaque impact table (même
+clamp `path/0,030` que `hitPlane`). L'écart restant est sur le limbe. `npm run test:table`.
 
 Benchmark WebGL2 GTX 1070, scène 448×252, 130 pas, latence synchrone (pas des
 FPS) : Schwarzschild loin 0,9 → 0,5 ms médiane, près 0,8 → 0,5 ms. Kerr
