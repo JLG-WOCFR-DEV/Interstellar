@@ -1,12 +1,12 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 5 septembre 2026. Référence applicative testée et poussée : **`24d1e5b`**,
-branche `handoff/grok`. Ce document planifie la suite ; les lots M0 et M1 sont livrés. La dernière reprise a corrigé le profil et l'opacité
+branche `handoff/grok`. Ce document planifie la suite ; les lots M0, M1 et M2 sont livrés. La dernière reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Prochain lot : M2**, puis K0.
+- **Prochain lot : K0**.
 - Objectif : identifier les erreurs/coûts actuels avant de changer Kerr.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
@@ -49,7 +49,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0 et M1 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
+M0, M1 et M2 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
 étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
@@ -58,7 +58,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | --- | --- | --- | --- | --- | --- | --- |
 | [M0](docs/roadmap/MESURES.md#m0) | Référence et preuves | S | 3–5k | — | Très élevé | Validé |
 | [M1](docs/roadmap/MESURES.md#m1) | Fixtures et temps déterministes | M | 6–10k | M0 | Très élevé | Validé |
-| [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | À faire |
+| [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | Validé |
 | [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | À faire |
 | [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | À faire |
 | [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | À faire |
@@ -163,15 +163,17 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : M2
-Sous-étape : M1 validé (docs/validation/m1.json) ; statistiques deux API à ajouter
+Lot : K0
+Sous-étape : M2 validé (docs/validation/m2.json) ; huit rayons réduits en cours
+Mesure actuelle : 910/2304 non résolus à haut spin sur les deux API
+  (temps=2, 130 pas effectifs, grille 64×36) ; aucun statut invalide
 Branche : handoff/grok
 Référence applicative : 24d1e5b
 Dernière validation applicative : suites CPU/GPU, navigateur deux API,
   images table/numérique et compilation/lint, au commit de référence
 Limite matérielle : WebGPU testé via SwiftShader ; GTX 1070 validée en WebGL2
 Décision externe : vgpu étudié, aucun package installé, essai X0 optionnel
-Prochaine lecture : docs/roadmap/MESURES.md, section M2
+Prochaine lecture : docs/roadmap/MESURES.md, section K0 de KERR.md
 Consommation IA de cette roadmap : non mesurée ; budgets futurs indicatifs
 ```
 

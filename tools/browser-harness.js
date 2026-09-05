@@ -2,6 +2,7 @@
 const fs=require('node:fs'),path=require('node:path'),http=require('node:http'),os=require('node:os');
 const {execFileSync}=require('node:child_process');
 const assert=require('node:assert/strict');
+const {createHash}=require('node:crypto');
 const root=path.join(__dirname,'..');
 function revision(o){
   const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',maxBuffer:20000000}).trim();
@@ -12,7 +13,10 @@ function source(o,file){return o.baseline?execFileSync('git',['show',o.baseline+
 async function start(o){
   const {chromium}=require('playwright');
   const rev=revision(o);
-  const files={'/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  const hash=text=>createHash('sha256').update(text).digest('hex');
+  rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
+  rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
+  const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     if(p==='/favicon.ico'){res.writeHead(204).end();return;}
@@ -33,14 +37,15 @@ async function openApp(run,o,api,manual=true,table=o.table){
   const page=await run.browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
-  await page.addInitScript(manual=>{
+  await page.addInitScript(({manual,timestamps})=>{
     localStorage.clear();localStorage.setItem('gargantua_settings_v11',JSON.stringify({speed:0,cam:'orbit',hdrMode:0,skyRes:1024}));
     if(manual)window.requestAnimationFrame=()=>0;
     const orig=HTMLCanvasElement.prototype.getContext;
     HTMLCanvasElement.prototype.getContext=function(kind,...args){const c=orig.call(this,kind,...args);if(kind==='webgl2')window.testGL=c;return c;};
     if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;
-      GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;const d=await request.apply(this,args);window.testGPU=d;return d;};}
-  },manual);
+      GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
+        const d=await request.apply(this,args);window.testGPU=d;return d;};}
+  },{manual,timestamps:!!o.timestamps});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
   const hardware=await page.evaluate(()=>{
@@ -79,13 +84,39 @@ async function prepare(page,o,v){
 }
 // Call only within the isolated, manually stepped page. Draw + copy remain in
 // the same JS task; browser presentation may otherwise discard the canvas.
-async function render(page,count,capture=false){
-  return page.evaluate(async({count,capture})=>{
-    let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0;
+async function render(page,count,capture=false,timing=false){
+  return page.evaluate(async({count,capture,timing})=>{
+    let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0,gpuMs=null;
+    let gpuReason=timing?'Timestamp capability unavailable': 'Not requested';
+    const gl=window.testGL,ext=timing?gl?.getExtension('EXT_disjoint_timer_query_webgl2'):null;
+    const device=window.testGPU;
+    if(timing&&device?.features.has('timestamp-query')&&!window.gpuTimer){
+      const q=device.createQuerySet({type:'timestamp',count:32});
+      const resolve=device.createBuffer({size:256,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+      const read=device.createBuffer({size:256,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      window.gpuTimer={q,resolve,read,count:0};
+      const create=device.createCommandEncoder.bind(device);
+      device.createCommandEncoder=(...args)=>{
+        const encoder=create(...args),begin=encoder.beginRenderPass.bind(encoder),finish=encoder.finish.bind(encoder);
+        encoder.beginRenderPass=desc=>{const t=window.gpuTimer;
+          if(t.count+2>32)throw new Error('GPU timer pass capacity');
+          const n=t.count;t.count+=2;
+          return begin({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
+        };
+        encoder.finish=(...args)=>{const t=window.gpuTimer;
+          encoder.resolveQuerySet(t.q,0,t.count,t.resolve,0);encoder.copyBufferToBuffer(t.resolve,0,t.read,0,t.count*8);return finish(...args);};
+        return encoder;
+      };
+    }
     for(let i=0;i<count;i++){
       const f=window.fixture,t=(f.index+1)*f.v.dt*1000;
       yaw=f.v.yaw+(f.v.animated?f.index*f.v.dt*.15:0);
-      const start=performance.now();frame(t);const submitted=performance.now();
+      const query=ext?gl.createQuery():null;
+      if(window.gpuTimer)window.gpuTimer.count=0;
+      if(query)gl.beginQuery(ext.TIME_ELAPSED_EXT,query);
+      const start=performance.now();frame(t);
+      if(query)gl.endQuery(ext.TIME_ELAPSED_EXT);
+      const submitted=performance.now();
       if(capture&&i===count-1){
         let rgba;
         if(window.testGL){const gl=testGL,p=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);
@@ -93,13 +124,26 @@ async function render(page,count,capture=false){
         }else{const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);rgba=ctx.getImageData(0,0,w,h).data;}
         rgb=new Uint8Array(w*h*3);for(let p=0;p<w*h;p++)rgb.set(rgba.subarray(p*4,p*4+3),p*3);
       }
-      if(window.testGL){testGL.finish();if(testGL.getError()!==testGL.NO_ERROR)throw new Error('GL draw/readback error');}
+      if(window.testGL){testGL.finish();testGL.readPixels(0,0,1,1,testGL.RGBA,testGL.UNSIGNED_BYTE,new Uint8Array(4));if(testGL.getError()!==testGL.NO_ERROR)throw new Error('GL draw/readback error');}
       else await window.testGPU.queue.onSubmittedWorkDone();
       submitMs+=submitted-start;completionMs+=performance.now()-start;f.index++;
+      if(query){
+        const deadline=performance.now()+2000;
+        while(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)&&performance.now()<deadline)await new Promise(r=>setTimeout(r,2));
+        if(gl.getParameter(ext.GPU_DISJOINT_EXT))gpuReason='Disjoint GPU clock';
+        else if(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE))gpuReason='Timestamp readback timeout';
+        else{gpuMs=(gpuMs||0)+gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6;gpuReason=null;}
+        gl.deleteQuery(query);
+      }else if(timing&&window.gpuTimer){
+        const t=window.gpuTimer;await t.read.mapAsync(GPUMapMode.READ);
+        const times=new BigUint64Array(t.read.getMappedRange());let ns=0n;
+        for(let j=0;j<t.count;j+=2)ns+=times[j+1]-times[j];
+        gpuMs=(gpuMs||0)+Number(ns)/1e6;gpuReason=null;t.read.unmap();
+      }
     }
     let b64=null;if(rgb){let bin='';for(let i=0;i<rgb.length;i+=0x8000)bin+=String.fromCharCode(...rgb.subarray(i,i+0x8000));b64=btoa(bin);}
-    return {w,h,b64,submitMs,completionMs,state:window.fixture.last};
-  },{count,capture});
+    return {w,h,b64,submitMs,completionMs,gpuMs,gpuReason,state:window.fixture.last};
+  },{count,capture,timing});
 }
 function check(page){assert.deepEqual(page.testErrors,[],'browser render errors');}
 function writeReport(report){if(process.env.REPORT){fs.mkdirSync(path.dirname(process.env.REPORT),{recursive:true});fs.writeFileSync(process.env.REPORT,JSON.stringify(report,null,2)+'\n');}}

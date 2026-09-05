@@ -76,3 +76,59 @@ les conditions de mesure ont été corrigées, notamment le temps et l'expositio
 Résultat retenu : [M1](m1.json), répétition exactement identique sur trois scènes
 et deux API ; comparaisons table/intégrateur sous les seuils ; smoke test des
 six vues et tour cinématique passé sur les deux API à 320×180.
+
+## Statistiques et radiance (M2)
+
+```bash
+REPORT=artifacts/stats.json npm run test:stats
+VIEW=kerr-high-spin GRID_WIDTH=16 GRID_HEIGHT=9 npm run test:stats
+VIEW=kerr-far REPORT=artifacts/bench.json npm run benchmark
+```
+
+`test:stats` exécute GLSL et WGSL sur la même grille (64×36 par défaut), avec
+les paramètres M1, 130 pas effectifs, un échantillon sans jitter. Les coordonnées
+pixel partent du coin supérieur gauche. La taille interne 448×252 reste celle
+utilisée pour l'empreinte angulaire ; la grille est un sous-échantillonnage du
+champ, pas une image de l'application redimensionnée à 64×36.
+
+L'instrumentation de `trace-instrumentation.js` ajoute des sorties aux fonctions
+réelles dans le harnais uniquement. Elle vérifie ses points d'insertion et
+échoue si les sources ont changé. Elle sépare radiance du disque, anneau
+artistique et ciel **avant** exposition/tonemapping ; leur somme est vérifiée.
+Le ciel diagnostique est blanc uniforme. L'erreur table/intégrateur est donnée
+pour chaque canal, l'image entière et les pixels voisins d'un changement de
+statut (proxy du bord critique). Ce n'est pas une référence analytique de ce
+bord, ni une comparaison du catalogue d'étoiles. `test:table` mesure séparément
+l'image affichée avec le ciel réel et les passes de post-traitement.
+
+Les sorties par rayon contiennent état final, rayon BL, contrainte normalisée
+(Kerr) ou dérive orbitale (Schwarzschild), Q de Carter diagnostique, transmission
+avant atténuation artistique, traversées équatoriales, segments émissifs et
+plage des pas tentés. Q conserve l'approximation de la fonction GPU existante :
+ce compteur ne constitue pas un oracle d'invariant près de l'horizon.
+Les traversées ne sont pas toutes des impacts sur le disque. Les positions de
+capture/absorption retournées par les tables sont des placeholders : le rayon
+final et Q y sont `null`, avec `terminalGeometryAvailable: false`.
+Un compteur absent vaut `null` ; les tables n'intègrent aucun pas.
+
+Les **rejets réels** sont maintenant comptés au branchement de rejet. L'ancien
+`tentatives - acceptations` comptait aussi l'itération de constat de capture ou
+d'échappement. Le rapport distingue ces contrôles terminaux. Les statuts doivent
+totaliser la grille et les compteurs être cohérents. Des variantes réservées
+au test forcent un budget nul et le branchement invalide, séparément, sur les
+deux API. Elles ne changent pas les seuils du rendu distribué.
+
+Le benchmark sépare encodage/soumission JS, achèvement synchrone de frame et
+horodatage GPU. WebGL2 utilise `EXT_disjoint_timer_query_webgl2` s'il est présent ;
+WebGPU demande `timestamp-query` dans la page de benchmark si l'adaptateur le
+propose, puis additionne les durées des passes de rendu. Cette somme exclut les
+copies et intervalles entre passes. L'attente des résultats d'horodatage est
+hors de la latence de frame. Capacité absente, horloge disjointe ou délai dépassé
+produisent `null` avec raison. L'intervalle présenté reste `null` car le pilotage
+manuel headless ne mesure pas la présentation à l'écran. Une durée JS arrondie
+à zéro peut provenir de la résolution de l'horloge ; les compteurs indisponibles
+ne sont jamais remplacés par zéro.
+
+Les rapports portent aussi les SHA-256 des fichiers applicatifs et du harnais.
+Le JSON complet contenant les rayons reste hors du dépôt ; le résumé retenu
+[M2](m2.json) conserve l'environnement, les distributions et erreurs par espace.

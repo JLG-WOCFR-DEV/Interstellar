@@ -1,0 +1,1583 @@
+{
+  "schema": 2,
+  "revision": {
+    "application": "56efc6b0b7688f3a6c82d609acfa518dc614ffc8",
+    "dirty": true,
+    "harness": "56efc6b0b7688f3a6c82d609acfa518dc614ffc8",
+    "source": "working-tree",
+    "applicationHashes": {
+      "index.html": "f960fc4bfd0da6087990d26bdd3b998b3e808a59a2dc7abe554def3878f6c152",
+      "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+      "shaders/glsl/scene.glsl": "7b8ae48df89edc426dc34027463fed51950a2bd5f44e2761d05ebed378a92f24",
+      "shaders/wgsl/scene.wgsl": "199d70e90a47508f309f250e935a0ebaf558eff4bcc39e44a8e2f49158df5ab9"
+    },
+    "harnessHash": "541c67ffccbc458a3eed0eebe842578a94e89211d1875f48767d3aca0d73193a"
+  },
+  "measuredAt": "2026-09-05T20:25:25.355Z",
+  "os": "Linux 7.1.9-arch1-2 x64",
+  "browser": "151.0.7922.173",
+  "args": [
+    "--no-sandbox",
+    "--enable-unsafe-webgpu",
+    "--ignore-gpu-blocklist",
+    "--use-gl=angle",
+    "--use-angle=gl"
+  ],
+  "viewport": [
+    640,
+    360
+  ],
+  "dpr": 1,
+  "quality": "medium",
+  "effectiveSteps": 130,
+  "samples": 24,
+  "table": true,
+  "fixtures": [
+    {
+      "name": "schwarzschild-far",
+      "metric": "schwarzschild",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "schwarzschild-near",
+      "metric": "schwarzschild",
+      "dist": 4,
+      "pitch": 0.6,
+      "spin": 0,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-far",
+      "metric": "kerr",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0.6,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-near",
+      "metric": "kerr",
+      "dist": 3,
+      "pitch": 0.35,
+      "spin": 0.6,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-high-spin",
+      "metric": "kerr",
+      "dist": 3,
+      "pitch": 1,
+      "spin": 0.998,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    }
+  ],
+  "grid": [
+    64,
+    36
+  ],
+  "sky": "unit white diagnostic texture",
+  "sampleCount": 1,
+  "jitter": [
+    0,
+    0
+  ],
+  "results": [
+    {
+      "name": "schwarzschild-far",
+      "api": "webgl2",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 0,
+        "captured": 120,
+        "escaped": 2114,
+        "absorbed": 70,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0.052083333333333336,
+        "escaped": 0.9175347222222222,
+        "absorbed": 0.030381944444444444,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 79.99997635753961,
+        "median": 79.99999211360497,
+        "p95": 80.00000022547015,
+        "max": 80.00001149227339
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "transmission": {
+        "min": 1.3665569787827273e-20,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": null,
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0.10229095086605092,
+          "relativeL2": 0.041402684534689815,
+          "max": 5.054776668548584
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0.10253006787669697,
+          "relativeL2": 0.04768389912031096,
+          "max": 5.054776668548584
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": null,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0.004582679698856775,
+          "relativeL2": 0.003975136687272876,
+          "max": 0.15326452255249023
+        },
+        "criticalBoundary": {
+          "samples": 203,
+          "rmse": 0.3401377140132505,
+          "relativeL2": 0.06268112323077782,
+          "max": 5.054776668548584
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "schwarzschild-near",
+      "api": "webgl2",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 0,
+        "captured": 1932,
+        "escaped": 333,
+        "absorbed": 39,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0.8385416666666666,
+        "escaped": 0.14453125,
+        "absorbed": 0.016927083333333332,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 79.99998072327872,
+        "median": 79.99999493552771,
+        "p95": 80.0000032149193,
+        "max": 80.00001025728716
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "transmission": {
+        "min": 5.4419319894805085e-06,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": null,
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0.009310361652963077,
+          "relativeL2": 0.005000603961808152,
+          "max": 0.2691159248352051
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0.009778792597270327,
+          "relativeL2": 0.005392162424610691,
+          "max": 0.29309511184692383
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 9.341056012670339e-05,
+          "relativeL2": 0.006931793627290691,
+          "max": 0.0049163103103637695
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0.000907167393090714,
+          "relativeL2": 0.0025105014135870128,
+          "max": 0.02397942543029785
+        },
+        "criticalBoundary": {
+          "samples": 261,
+          "rmse": 0.026019623026806854,
+          "relativeL2": 0.0051741117871003895,
+          "max": 0.2691159248352051
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-far",
+      "api": "webgl2",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 5,
+        "captured": 88,
+        "escaped": 1961,
+        "absorbed": 250,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.002170138888888889,
+        "captured": 0.03819444444444445,
+        "escaped": 0.8511284722222222,
+        "absorbed": 0.10850694444444445,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 12,
+        "median": 31,
+        "p95": 71,
+        "max": 260
+      },
+      "rejectRate": 0.05369484316852738,
+      "finalRadius": {
+        "min": 0.9078995930823704,
+        "median": 86.84040396897478,
+        "p95": 96.36136877859954,
+        "max": 97.55875485550295
+      },
+      "absInvariant": {
+        "min": 7.494634773896891e-11,
+        "median": 1.064254604443704e-07,
+        "p95": 3.6045236129211844e-07,
+        "max": 1.1407629472159897e-06
+      },
+      "transmission": {
+        "min": 2.364703491214618e-23,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 1,
+        "p95": 2,
+        "max": 3
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 0.5056614875793457,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 2.295953775537014
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 309,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-near",
+      "api": "webgl2",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 57,
+        "captured": 2092,
+        "escaped": 110,
+        "absorbed": 45,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.024739583333333332,
+        "captured": 0.9079861111111112,
+        "escaped": 0.04774305555555555,
+        "absorbed": 0.01953125,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 45,
+        "median": 194,
+        "p95": 246,
+        "max": 260
+      },
+      "rejectRate": 0.013754871367146494,
+      "finalRadius": {
+        "min": 0.9071275865186321,
+        "median": 0.9079787306138228,
+        "p95": 4.466737985627878,
+        "max": 96.82718083410788
+      },
+      "absInvariant": {
+        "min": 4.60197743627766e-13,
+        "median": 7.690587722208875e-08,
+        "p95": 2.9120013778083376e-07,
+        "max": 1.8503768615119043e-06
+      },
+      "transmission": {
+        "min": 2.3860236979089677e-05,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 2,
+        "max": 3
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 1,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 187,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-high-spin",
+      "api": "webgl2",
+      "hardware": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+      "software": false,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 910,
+        "captured": 3,
+        "escaped": 0,
+        "absorbed": 1391,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.3949652777777778,
+        "captured": 0.0013020833333333333,
+        "escaped": 0,
+        "absorbed": 0.6037326388888888,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 14,
+        "median": 41,
+        "p95": 260,
+        "max": 260
+      },
+      "rejectRate": 0.00954934663305983,
+      "finalRadius": {
+        "min": 0.5395871605921678,
+        "median": 0.7759683010067961,
+        "p95": 1.3929960610941332,
+        "max": 1.6278898784563773
+      },
+      "absInvariant": {
+        "min": 1.4073380481816056e-11,
+        "median": 6.689779752377945e-08,
+        "p95": 1.9830379471841297e-07,
+        "max": 4.1872866063386027e-07
+      },
+      "transmission": {
+        "min": 2.485019098159103e-19,
+        "median": 0.0007194876088760793,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 1,
+        "max": 1
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 0.019276918843388557,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 2.4984048715472222
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": null,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 164,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "schwarzschild-far",
+      "api": "webgpu",
+      "hardware": "google / swiftshader",
+      "software": true,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 0,
+        "captured": 120,
+        "escaped": 2113,
+        "absorbed": 71,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0.052083333333333336,
+        "escaped": 0.9171006944444444,
+        "absorbed": 0.030815972222222224,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 79.9847952718505,
+        "median": 79.99276422271947,
+        "p95": 80.00346571331909,
+        "max": 80.00504588480705
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "transmission": {
+        "min": 1.385778911384355e-20,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": null,
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0.10040473117621627,
+          "relativeL2": 0.04063848982588754,
+          "max": 5.2393717765808105
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0.10064483428233123,
+          "relativeL2": 0.046805573543724374,
+          "max": 5.2393717765808105
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": null,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0.0046290204307007105,
+          "relativeL2": 0.0040153518661253836,
+          "max": 0.15465879440307617
+        },
+        "criticalBoundary": {
+          "samples": 206,
+          "rmse": 0.3313875203289772,
+          "relativeL2": 0.06133617639004444,
+          "max": 5.2393717765808105
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "schwarzschild-near",
+      "api": "webgpu",
+      "hardware": "google / swiftshader",
+      "software": true,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 0,
+        "captured": 1932,
+        "escaped": 333,
+        "absorbed": 39,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0.8385416666666666,
+        "escaped": 0.14453125,
+        "absorbed": 0.016927083333333332,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 79.98479445013704,
+        "median": 79.9928350336182,
+        "p95": 80.00444801607702,
+        "max": 80.00502351793926
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "transmission": {
+        "min": 5.419395620265277e-06,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": null,
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0.009295987155845953,
+          "relativeL2": 0.004992938468167883,
+          "max": 0.2705111503601074
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0.00977985708879595,
+          "relativeL2": 0.005392823753422424,
+          "max": 0.294619083404541
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 9.890380611834574e-05,
+          "relativeL2": 0.007343016951492755,
+          "max": 0.005692780017852783
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0.0009131373721501357,
+          "relativeL2": 0.0025270575370064437,
+          "max": 0.024108171463012695
+        },
+        "criticalBoundary": {
+          "samples": 261,
+          "rmse": 0.025989507328009753,
+          "relativeL2": 0.005168183152490763,
+          "max": 0.2705111503601074
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-far",
+      "api": "webgpu",
+      "hardware": "google / swiftshader",
+      "software": true,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 5,
+        "captured": 88,
+        "escaped": 1961,
+        "absorbed": 250,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.002170138888888889,
+        "captured": 0.03819444444444445,
+        "escaped": 0.8511284722222222,
+        "absorbed": 0.10850694444444445,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 11,
+        "median": 31,
+        "p95": 74,
+        "max": 260
+      },
+      "rejectRate": 0.06445949060102933,
+      "finalRadius": {
+        "min": 0.9078509947031181,
+        "median": 86.97482259235403,
+        "p95": 96.17607369495734,
+        "max": 97.5321890352458
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 1.0857009868914247e-07,
+        "p95": 3.564031487712782e-07,
+        "max": 6.859053769403545e-07
+      },
+      "transmission": {
+        "min": 1.7893667226533983e-23,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 1,
+        "p95": 2,
+        "max": 3
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 0.5057369470596313,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 2.2930126331090923
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 309,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-near",
+      "api": "webgpu",
+      "hardware": "google / swiftshader",
+      "software": true,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 57,
+        "captured": 2092,
+        "escaped": 110,
+        "absorbed": 45,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.024739583333333332,
+        "captured": 0.9079861111111112,
+        "escaped": 0.04774305555555555,
+        "absorbed": 0.01953125,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 44,
+        "median": 194,
+        "p95": 246,
+        "max": 260
+      },
+      "rejectRate": 0.012747610272947138,
+      "finalRadius": {
+        "min": 0.9074555263776217,
+        "median": 0.9079781365985682,
+        "p95": 4.466776857407679,
+        "max": 95.5124477775985
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 7.173103711011208e-08,
+        "p95": 3.008070450505329e-07,
+        "max": 2.4043897610681597e-06
+      },
+      "transmission": {
+        "min": 2.3940419850987382e-05,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 2,
+        "max": 3
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 1,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 187,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    },
+    {
+      "name": "kerr-high-spin",
+      "api": "webgpu",
+      "hardware": "google / swiftshader",
+      "software": true,
+      "samples": 2304,
+      "counts": {
+        "unresolved": 910,
+        "captured": 3,
+        "escaped": 0,
+        "absorbed": 1391,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 0.3949652777777778,
+        "captured": 0.0013020833333333333,
+        "escaped": 0,
+        "absorbed": 0.6037326388888888,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 14,
+        "median": 41,
+        "p95": 260,
+        "max": 260
+      },
+      "rejectRate": 0.00919546805003879,
+      "finalRadius": {
+        "min": 0.5395837783439198,
+        "median": 0.7761434088401284,
+        "p95": 1.3929963074482863,
+        "max": 1.6278903197894161
+      },
+      "absInvariant": {
+        "min": 0,
+        "median": 6.19209217234129e-08,
+        "p95": 2.0106500642214087e-07,
+        "max": 5.255628252598399e-07
+      },
+      "transmission": {
+        "min": 5.492655467323894e-22,
+        "median": 0.0006924698827788234,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 1,
+        "max": 1
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 0.019200045615434647,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 2.4988586953759193
+        }
+      },
+      "tableVsNumerical": {
+        "space": "linear scene radiance; unit-white diagnostic sky; no exposure, history or post-processing",
+        "total": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "disk": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "artisticRing": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "sky": {
+          "samples": 2304,
+          "rmse": 0,
+          "relativeL2": null,
+          "max": 0
+        },
+        "criticalBoundary": {
+          "samples": 164,
+          "rmse": 0,
+          "relativeL2": 0,
+          "max": 0
+        },
+        "boundaryDefinition": "4-neighbor terminal-status transitions in either image; diagnostic proxy, not an analytic critical curve",
+        "displayed": null,
+        "displayedReason": "Measured separately by test:table on the real star field and production post-processing."
+      }
+    }
+  ],
+  "controls": [
+    {
+      "api": "webgl2",
+      "variant": {
+        "budget": 0
+      },
+      "samples": 4,
+      "counts": {
+        "unresolved": 4,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 1,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 17.497439639536736,
+        "median": 17.497439639536736,
+        "p95": 17.497439639536736,
+        "max": 17.497439639536736
+      },
+      "absInvariant": {
+        "min": 1.6878301423162156e-08,
+        "median": 1.88056699101935e-08,
+        "p95": 2.9055961192625546e-08,
+        "max": 6.214744985300058e-08
+      },
+      "transmission": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 1,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        }
+      }
+    },
+    {
+      "api": "webgl2",
+      "variant": {
+        "invalid": true
+      },
+      "samples": 4,
+      "counts": {
+        "unresolved": 0,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 4
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 1
+      },
+      "attempts": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "rejectRate": 0,
+      "finalRadius": {
+        "min": 17.497439639536736,
+        "median": 17.497439639536736,
+        "p95": 17.497439639536736,
+        "max": 17.497439639536736
+      },
+      "absInvariant": {
+        "min": 1.6878301423162156e-08,
+        "median": 1.88056699101935e-08,
+        "p95": 2.9055961192625546e-08,
+        "max": 6.214744985300058e-08
+      },
+      "transmission": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      }
+    },
+    {
+      "api": "webgpu",
+      "variant": {
+        "budget": 0
+      },
+      "samples": 4,
+      "counts": {
+        "unresolved": 4,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 0
+      },
+      "status": {
+        "unresolved": 1,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 0
+      },
+      "attempts": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "rejectRate": null,
+      "finalRadius": {
+        "min": 17.497439639536736,
+        "median": 17.497439639536736,
+        "p95": 17.497439639536736,
+        "max": 17.497439639536736
+      },
+      "absInvariant": {
+        "min": 1.2789256764733636e-08,
+        "median": 2.555209910326539e-08,
+        "p95": 7.67356524988827e-08,
+        "max": 9.582021220921888e-08
+      },
+      "transmission": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "unresolved": {
+        "transmission": {
+          "min": 1,
+          "median": 1,
+          "p95": 1,
+          "max": 1
+        },
+        "diskLuminance": {
+          "min": 0,
+          "median": 0,
+          "p95": 0,
+          "max": 0
+        }
+      }
+    },
+    {
+      "api": "webgpu",
+      "variant": {
+        "invalid": true
+      },
+      "samples": 4,
+      "counts": {
+        "unresolved": 0,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 4
+      },
+      "status": {
+        "unresolved": 0,
+        "captured": 0,
+        "escaped": 0,
+        "absorbed": 0,
+        "invalid": 1
+      },
+      "attempts": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "rejectRate": 0,
+      "finalRadius": {
+        "min": 17.497439639536736,
+        "median": 17.497439639536736,
+        "p95": 17.497439639536736,
+        "max": 17.497439639536736
+      },
+      "absInvariant": {
+        "min": 1.2789256764733636e-08,
+        "median": 2.555209910326539e-08,
+        "p95": 7.67356524988827e-08,
+        "max": 9.582021220921888e-08
+      },
+      "transmission": {
+        "min": 1,
+        "median": 1,
+        "p95": 1,
+        "max": 1
+      },
+      "planeCrossings": {
+        "min": 0,
+        "median": 0,
+        "p95": 0,
+        "max": 0
+      },
+      "unresolved": {
+        "transmission": null,
+        "diskLuminance": null
+      }
+    }
+  ],
+  "benchmark": {
+    "schema": 2,
+    "revision": {
+      "application": "56efc6b0b7688f3a6c82d609acfa518dc614ffc8",
+      "dirty": true,
+      "harness": "56efc6b0b7688f3a6c82d609acfa518dc614ffc8",
+      "source": "working-tree",
+      "applicationHashes": {
+        "index.html": "f960fc4bfd0da6087990d26bdd3b998b3e808a59a2dc7abe554def3878f6c152",
+        "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+        "shaders/glsl/scene.glsl": "7b8ae48df89edc426dc34027463fed51950a2bd5f44e2761d05ebed378a92f24",
+        "shaders/wgsl/scene.wgsl": "199d70e90a47508f309f250e935a0ebaf558eff4bcc39e44a8e2f49158df5ab9"
+      },
+      "harnessHash": "541c67ffccbc458a3eed0eebe842578a94e89211d1875f48767d3aca0d73193a"
+    },
+    "measuredAt": "2026-09-05T20:23:46.766Z",
+    "os": "Linux 7.1.9-arch1-2 x64",
+    "browser": "151.0.7922.173",
+    "args": [
+      "--no-sandbox",
+      "--enable-unsafe-webgpu",
+      "--ignore-gpu-blocklist",
+      "--use-gl=angle",
+      "--use-angle=gl"
+    ],
+    "viewport": [
+      640,
+      360
+    ],
+    "dpr": 1,
+    "quality": "medium",
+    "effectiveSteps": 130,
+    "samples": 24,
+    "table": true,
+    "fixtures": [
+      {
+        "name": "kerr-far",
+        "metric": "kerr",
+        "dist": 17.5,
+        "pitch": 0.068,
+        "spin": 0.6,
+        "style": "cinema",
+        "yaw": 0.28,
+        "fov": 46,
+        "beta": [
+          0,
+          0,
+          0
+        ],
+        "animated": false,
+        "time": 2,
+        "dt": 0.016666666666666666,
+        "speed": 0,
+        "expo": 1,
+        "skyGain": 1.25,
+        "bloomOn": true,
+        "bloom": 0.28,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "vig": false,
+        "stars": true,
+        "jets": false,
+        "hdr": 0,
+        "compare": false,
+        "bundles": false,
+        "lensing": true,
+        "doppler": true
+      }
+    ],
+    "note": "Synchronous wall-clock frame latency, not FPS. JS includes application state, encoding and submission; completion includes that work plus GPU completion. No capture in timed frames.",
+    "results": [
+      {
+        "name": "kerr-far",
+        "api": "WebGL2 \u00b7 RGBA16F \u00b7 ANGLE \u00b7 v51-dev",
+        "adapter": "ANGLE (NVIDIA Corporation, NVIDIA GeForce GTX 1070/PCIe/SSE2, OpenGL ES 3.2)",
+        "software": false,
+        "sceneSize": [
+          448,
+          252
+        ],
+        "canvas": [
+          640,
+          360
+        ],
+        "samplesPerSeries": 31,
+        "series": [
+          {
+            "jsSubmit": {
+              "medianMs": 0.10000000149011612,
+              "p95Ms": 0.20000000298023224,
+              "minMs": 0,
+              "maxMs": 0.20000000298023224
+            },
+            "frameCompletion": {
+              "medianMs": 4.299999997019768,
+              "p95Ms": 4.799999997019768,
+              "minMs": 3.2000000029802322,
+              "maxMs": 5.300000004470348
+            },
+            "gpuTimestamp": {
+              "medianMs": 3.66592,
+              "p95Ms": 3.977216,
+              "minMs": 2.732032,
+              "maxMs": 4.056064
+            },
+            "gpuSamples": 31,
+            "gpuUnavailableReason": null
+          }
+        ],
+        "gpuTimestampScope": "Elapsed GPU time around the draw",
+        "presentedIntervalMs": null,
+        "presentedIntervalReason": "Manual headless stepping has no presentation timing contract."
+      },
+      {
+        "name": "kerr-far",
+        "api": "WebGPU \u00b7 RGBA16F \u00b7 v51-dev",
+        "adapter": "google / swiftshader",
+        "software": true,
+        "sceneSize": [
+          448,
+          252
+        ],
+        "canvas": [
+          640,
+          360
+        ],
+        "samplesPerSeries": 31,
+        "series": [
+          {
+            "jsSubmit": {
+              "medianMs": 0.20000000298023224,
+              "p95Ms": 0.30000000447034836,
+              "minMs": 0.09999999403953552,
+              "maxMs": 0.3999999985098839
+            },
+            "frameCompletion": {
+              "medianMs": 583.8000000044703,
+              "p95Ms": 592.8999999985099,
+              "minMs": 563.5,
+              "maxMs": 605.1000000014901
+            },
+            "gpuTimestamp": {
+              "medianMs": 582.51419,
+              "p95Ms": 591.090711,
+              "minMs": 562.338975,
+              "maxMs": 603.260695
+            },
+            "gpuSamples": 31,
+            "gpuUnavailableReason": null
+          }
+        ],
+        "gpuTimestampScope": "Sum of render pass GPU durations; gaps and copies excluded",
+        "presentedIntervalMs": null,
+        "presentedIntervalReason": "Manual headless stepping has no presentation timing contract."
+      }
+    ]
+  }
+}
