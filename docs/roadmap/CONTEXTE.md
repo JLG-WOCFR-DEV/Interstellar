@@ -1,7 +1,8 @@
 # Contexte minimal et références
 
 Lire cette fiche une fois par nouvelle session, puis seulement le lot actif.
-Référence applicative : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
+Référence initiale : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
+K1 modifie ensuite les shaders : [référence et preuves courantes](../validation/K1.md).
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
 ## Produit et définition du périmètre
@@ -23,7 +24,7 @@ un lot identifié, sans refonte générale du dépôt.
 | Domaine | Livré et vérifié | Limite à conserver dans les conclusions |
 | --- | --- | --- |
 | P0 | Accumulation, invalidation et statuts des rayons ; capture Kerr par potentiel radial sans émission | Une capture prouvée sans émission ne permet pas de supprimer les contributions du disque |
-| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/K0.md) |
+| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/K1.md) |
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | Atténuation Kerr près de la caméra et paramètres de transfert encore différents |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
 | P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 127 cas GPU flux/dalle | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
@@ -33,6 +34,9 @@ un lot identifié, sans refonte générale du dépôt.
 Les 52 cas sans émission et les 127 cas de disque sont deux suites distinctes.
 Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.
 Les sources et nombres exacts de chaque future mesure doivent citer un commit.
+K1 ajoute les régressions des huit cas réduits et fiabilise pas radial, Carter Q
+et événements. La grille conserve environ 33,6 % de non résolus à haut spin ;
+les invariants de certaines prolongations et le coût restent des limites ouvertes.
 
 ## Invariants techniques et scientifiques
 

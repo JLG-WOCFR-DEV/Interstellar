@@ -5,6 +5,8 @@ Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
 profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
 la comparaison complète P5 restent documentées dans la roadmap.
 La première tranche M0/M1/M2/K0 est livrée : [preuves et diagnostic Kerr](docs/validation/K0.md).
+K1 corrige les pas et événements Kerr, ainsi que l'anneau Cinéma dans l'ombre :
+[résultats et limites](docs/validation/K1.md). Prochaine étape : R0, contrat radiométrique.
 La roadmap propose des lots exécutables, des critères de validation et des
 budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
 expliquent comment limiter les relectures et les tests inutiles.
@@ -210,7 +212,8 @@ npm test
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
 temps de calcul. Le test GPU comprend 52 trajectoires et 127 cas de flux et
-d'opacité par API. Le test navigateur couvre aussi le style Physique, les
+d'opacité par API, puis les huit cas Kerr K1, les événements au dernier pas et
+six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, les
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
 `npm test`. L'installation locale et les limites connues sont documentées
 dans [HANDOFF_GROK.md](HANDOFF_GROK.md).

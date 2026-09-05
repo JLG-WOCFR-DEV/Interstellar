@@ -5,12 +5,14 @@ commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en l
 avec dépendances, budgets IA indicatifs et critères de livraison. Pour une
 nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'historique.
 
-## Suite livrée : M0 → M1 → M2 → K0
+## Suite livrée : M0 → M1 → M2 → K0 → K1
 
-La première tranche de roadmap est validée. L’application reste celle de
-`24d1e5b` ; fixtures, captures déterministes, statistiques deux API et compteurs
-GPU sont livrés. Prochaine action : K1, à partir du
-[diagnostic de huit rayons](docs/validation/K0.md). Les mesures ci-dessous
+La première tranche de roadmap et K1 sont validés. K1 modifie l’application :
+pas radial près de l’horizon, Q régulier, événements au dernier pas, séparation
+de l’absorption et des effets Cinéma, correction de l’anneau dans l’ombre.
+Les non résolus de la grille passent de 39,5 % à 33,6 % à haut spin ; ceux des
+vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est établi.
+Prochaine action : R0 ; lire le [bilan K1](docs/validation/K1.md). Les mesures ci-dessous
 de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
 font autorité pour la nouvelle instrumentation.
 

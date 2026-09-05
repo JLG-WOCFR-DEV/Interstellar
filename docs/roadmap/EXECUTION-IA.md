@@ -84,8 +84,8 @@ se contente pas de `node --check`.
 
 ## 5. Matrice de validation minimale
 
-Les commandes suivantes **existent au commit de référence**. Les filtres de
-vues et le harnais unifié de M1/M2 restent à implémenter.
+Les commandes suivantes existent ; les filtres de vues et le harnais unifié
+de M1/M2 sont livrés. Les commandes exactes sont détaillées plus bas.
 
 | Changement | Boucle courte | Avant de clore le lot |
 | --- | --- | --- |

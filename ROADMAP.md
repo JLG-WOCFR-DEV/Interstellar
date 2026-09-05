@@ -1,14 +1,16 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 5 septembre 2026. Référence applicative testée et poussée : **`24d1e5b`**,
-branche `handoff/grok`. La première tranche M0 → M1 → M2 → K0 est livrée.
+État : 5 septembre 2026. Branche `handoff/grok` ; référence initiale `24d1e5b`.
+M0 → M1 → M2 → K0 et K1 sont livrés ; [preuve applicative courante](docs/validation/K1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Prochain lot : K1** ; lire le [diagnostic K0](docs/validation/K0.md).
-- Objectif : corriger les causes isolées par K0, avec les seuils acquis.
+- **Prochain lot : R0** ; lire le [bilan K1](docs/validation/K1.md), puis le contrat radiatif.
+- Objectif : définir les grandeurs et effets avant R1/R2, dont dépend l'étude K2.
+- Avant les images R1 : isoler la superposition verticale des captures WebGPU,
+  également présente dans la référence K0 ; [observation](docs/validation/K1.md#coût-et-image).
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -50,7 +52,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2 et K0 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
+M0, M1, M2, K0 et K1 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
 étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
@@ -62,7 +64,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | Validé |
 | [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | À faire |
 | [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | Validé |
-| [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | À faire |
+| [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
 | [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | À faire |
 | [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | À faire |
 | [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
@@ -164,19 +166,23 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : K1
-Sous-étape : première tranche validée ; diagnostic dans docs/validation/K0.md
-Décision : événements/statuts et plongée proche de l’horizon avant tout relèvement
-  global du budget ; Q par différences finies non fiable dans cette région
-Mesure actuelle : 910/2304 non résolus à haut spin sur les deux API
-  (temps=2, 130 pas effectifs, grille 64×36) ; aucun statut invalide
+Lot : R0
+Sous-étape : K1 validé ; bilan dans docs/validation/K1.md
+Décision : pas radial, Q régulier et événements corrigés ; l’anneau Cinéma
+  n’est plus ajouté aux captures ; budget et tolérance de production inchangés
+Mesure actuelle : 775/2304 non résolus GLSL, 774/2304 WGSL à haut spin
+  (temps=2, 130 pas effectifs, grille 64×36) ; zéro loin/près, aucun invalide
 Branche : handoff/grok
-Référence applicative : 24d1e5b
-Dernière validation applicative : suites CPU/GPU, navigateur deux API,
-  répétabilité, images table/numérique et compilation/lint ; application inchangée
+Référence applicative : b65a511 ; empreintes dans docs/validation/k1.json
+Dernière validation applicative : CPU/GPU dont régressions K1, stats, diagnostic,
+  images avant/après deux API, benchmark WebGL2, compilation/lint
+Limites numériques : plongées lentes encore inachevées au budget 260 ; Q dépasse
+  le seuil diagnostique sur certaines prolongations ; pas de gain global de fluidité
+Limite visuelle : superposition verticale des captures WebGPU présente avant K1,
+  origine pipeline/harnais à isoler avant la comparaison R1
 Limite matérielle : WebGPU testé via SwiftShader ; GTX 1070 validée en WebGL2
 Décision externe : vgpu étudié, aucun package installé, essai X0 optionnel
-Prochaine lecture : docs/validation/K0.md, puis docs/roadmap/KERR.md section K1
+Prochaine lecture : docs/validation/K1.md, puis docs/roadmap/RADIATIF.md section R0
 Consommation IA de cette roadmap : non mesurée ; budgets futurs indicatifs
 ```
 

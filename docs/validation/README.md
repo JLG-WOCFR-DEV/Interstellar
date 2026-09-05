@@ -1,6 +1,7 @@
 # Preuves de validation
 
-La référence applicative est `24d1e5b`. Le [manifeste M0](baseline-24d1e5b.json)
+La référence initiale est `24d1e5b` ; [K1](K1.md) décrit la correction applicative
+courante et ses preuves. Le [manifeste M0](baseline-24d1e5b.json)
 conserve une nouvelle exécution WebGL2, avec SHA applicatif et harnais, machine,
 dimensions, paramètres et latences. Une seule série : aucun gain revendiqué.
 Le temps du grain et l'adaptation d'exposition de cet ancien harnais varient ;
@@ -104,8 +105,9 @@ l'image affichée avec le ciel réel et les passes de post-traitement.
 Les sorties par rayon contiennent état final, rayon BL, contrainte normalisée
 (Kerr) ou dérive orbitale (Schwarzschild), Q de Carter diagnostique, transmission
 avant atténuation artistique, traversées équatoriales, segments émissifs et
-plage des pas tentés. Q conserve l'approximation de la fonction GPU existante :
-ce compteur ne constitue pas un oracle d'invariant près de l'horizon.
+plage des pas tentés. Dans M2/K0, Q conserve l'ancienne approximation par
+différences finies, impropre près de l'horizon. K1 utilise une forme cartésienne
+régulière ; la reconstruction indépendante en f64 reste le contrôle d'invariant.
 Les traversées ne sont pas toutes des impacts sur le disque. Les positions de
 capture/absorption retournées par les tables sont des placeholders : le rayon
 final et Q y sont `null`, avec `terminalGeometryAvailable: false`.
@@ -138,4 +140,13 @@ Le JSON complet contenant les rayons reste hors du dépôt ; le résumé retenu
 Lire la [décision et les limites](K0.md), puis les [données retenues](k0.json)
 si nécessaire. `npm run diagnose:kerr` rejoue huit cas ; `CASE=nom[,nom]`
 et `VIEW=nom[,nom]` limitent le diagnostic. Les dépassements d’invariants des
-variantes longues sont des résultats à corriger dans K1, pas des seuils assouplis.
+variantes longues sont des limites diagnostiques, pas des seuils assouplis.
+
+## Correction K1
+
+[Décision et mesures](K1.md), [rapport compact](k1.json). `npm test` inclut
+le prototype CPU comparant les politiques de pas ; `npm run test:gpu` inclut
+`test-gpu-kerr.js` : Q régulier, invariants sur les huit cas, coût des plongées,
+événements au dernier pas, absorption indépendante de Cinéma et ombre préservée.
+La comparaison GPU conserve `b58b9e4` comme stratégie précédente. Les variantes
+prolongées restent réservées au diagnostic : aucune hausse du budget distribué.

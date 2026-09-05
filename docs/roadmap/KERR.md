@@ -34,6 +34,9 @@ Arrêt : pas de changement global de tolérance, budget ou couleur dans ce lot.
 
 **Améliorer localement intégration et événements.**
 
+Livré : [politique retenue, preuves GPU et compromis](../validation/K1.md).
+Le budget global reste inchangé ; les rayons restants et K2–K5 restent ouverts.
+
 Entrées : cas K0, référence CPU et tests GPU des trajectoires.
 
 1. Traiter d'abord les sorties et franchissements localisables sans changer
