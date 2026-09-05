@@ -65,7 +65,16 @@ const views = [
           Object.assign(settings,{metric:view.metric,spin:view.spin,speed:0,cam:'orbit',compare:false,bundles:false,jets:false});
           yaw=0.28; pitch=view.pitch; dist=view.dist; vyaw=vpitch=0; intro=false;
           autoQuality=false; _steps=130; diskTime=0; expoAdapt=0;
-          const finish = async () => { if(window.testGL) window.testGL.finish(); else await window.testGPU.queue.onSubmittedWorkDone(); };
+          const finish = async () => {
+            if(window.testGL){
+              const gl=window.testGL;
+              gl.finish();
+              const pix=new Uint8Array(4);
+              gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pix);
+            } else {
+              await window.testGPU.queue.onSubmittedWorkDone();
+            }
+          };
           const draw = async () => { resetAccum(); frame(performance.now()); await finish(); };
           for(let i=0;i<8;i++) await draw();
           const times=[];
@@ -82,6 +91,7 @@ const views = [
           return {api:renderer.api,hardware,sceneSize:renderer.sceneSize,medianMs:times[15],p95Ms:times[29],samples:times.length};
         },view);
         assert(result.api.toLowerCase().includes(api),'requested API unavailable');
+        assert(result.medianMs>0.2,api+' '+view.name+' GPU completion was not measured');
         report.results.push({...view,...result});
         if(process.env.OUTPUT_DIR){
           fs.mkdirSync(process.env.OUTPUT_DIR,{recursive:true});

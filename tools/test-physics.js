@@ -79,6 +79,38 @@ const captured=P.trace(highSpin,0.499);
 assert.equal(captured.status,1,'Kerr a*=0.998 trace captures without a horizon crawl');
 close(P.hamiltonian(captured.x,captured.p,captured.pt,0.499),0,1e-11,'captured Kerr reference keeps the null constraint');
 console.log('ok    radial-potential capture and high-spin classification');
+// Carter Q: equatorial vanishing, Schwarzschild identity, and conservation.
+for(const a of [0,0.3,0.499]){
+  const eq=P.launch([0,0,8],P.norm([0.4,0,-1]),a);
+  close(P.carterQ(eq,a),0,2e-4,'equatorial Carter Q a='+a);
+}
+{
+  const ray=P.launch([0,1,8],P.norm([0.4,-0.08,-1]),0);
+  const L2=P.carterQ(ray,0)+ray.Lz*ray.Lz;
+  const spatial=P.cross(ray.x,ray.p);
+  close(L2,P.dot(spatial,spatial),2e-4,'Schwarzschild Q+Lz² = |x×p|²');
+}
+for(const a of [0,0.3,0.499]){
+  let ray=P.launch([0,1,8],P.norm([0.4,-0.08,-1]),a);
+  const Q0=P.carterQ(ray,a);
+  for(let i=0;i<400;i++) ray=P.step(ray,a,0.01);
+  const Q1=P.carterQ(ray,a);
+  assert(Math.abs(Q1-Q0)/Math.max(1,Math.abs(Q0))<5e-3,'Carter Q drift a='+a+': '+Q0+' -> '+Q1);
+  close(P.hamiltonian(ray.x,ray.p,ray.pt,a),0,1e-7,'null constraint while checking Carter a='+a);
+}
+console.log('ok    Carter Q equatorial, Schwarzschild identity, conservation');
+// Escapes near the critical curve: halving the reference step keeps the sky direction.
+for(const impact of [2.599,2.62,2.7,4]){
+  const alpha=Math.asin(impact*Math.sqrt(1-1/17)/17);
+  const seed=P.launch([0,0,17],[Math.sin(alpha),0,-Math.cos(alpha)],0);
+  const coarse=P.trace(seed,0,1), fine=P.trace(seed,0,2);
+  assert.equal(coarse.status,2,'escape b='+impact);
+  assert.equal(fine.status,2,'fine escape b='+impact);
+  const n=s=>P.norm(P.derivative(s,0).x);
+  const angle=Math.acos(Math.min(1,P.dot(n(coarse),n(fine))));
+  assert(angle<5e-4,'escape direction refinement b='+impact+': '+angle);
+}
+console.log('ok    near-critical Schwarzschild escape convergence');
 // The actual timelike camera must project to the same observer frame as photons.
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const cameraCode=html.slice(html.indexOf('const GEO_M'),html.indexOf('/* ---------------- shared frame state'));

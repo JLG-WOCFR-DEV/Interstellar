@@ -62,7 +62,7 @@ et des paramètres d'URL.
 | mêmes shaders | Nouveau `orbitTrial` Cash–Karp angulaire et `traceSchwarzschildSky` avec statuts et localisation de l'échappement à `r=80` | Transfert du disque, comparaison visuelle hardware et coût |
 | `tools/physics-reference.js` | `trace()` classe les captures nettes par `doomed()` ; arrête si `\|H\|>1e-3` | Convergence des échappements près de la courbe critique, constante de Carter indépendante |
 | `tools/test-gpu-physics.js` | 49 cas, trajectoires CPU complètes, les deux API | Passant le 5 septembre 2026 |
-| `tools/benchmark.js` | Benchmark à vues fixes, synchronisé avec la fin du travail GPU, captures et rapport JSON facultatifs | Rendu WebGPU de référence en timeout ; rapport avant/après non terminé |
+| `tools/benchmark.js` | `readPixels` pour l'achèvement WebGL2 ; vues fixes, 31 images | WebGL2 GTX 1070 mesuré ; WebGPU plein écran toujours inutilisable ici |
 | `index.html`, `package.json` | Shaders synchronisés, label `v51-dev`, commandes de test GPU/navigateur/benchmark | WebGL2 navigateur passant ; WebGPU plein écran instable sur cette machine |
 
 Le nouveau traitement Schwarzschild évite de prélever le ciel lorsqu'une
@@ -119,8 +119,8 @@ Kerr, `[40..43]` celles de Schwarzschild. Les tableaux sont lus en flottants
 | Test GPU complet, 49 cas | Passant WebGL2 et WebGPU ; angles `< 0,003 rad`, dérive `Lz < 3e-4` |
 | Test navigateur WebGL2 | Passant, moteur logiciel ANGLE, 224×126, Schwarzschild et Kerr `a★=0,6` |
 | Test navigateur WebGPU | Perte de device après 1 échantillon ; **identique sur `1f0f12a`** |
-| Test visuel de `v51-dev` | Captures logicielles WebGL2 cohérentes (disque, ombre, anneau) ; revue hardware et haut spin à l'écran encore à faire |
-| Benchmark avant/après | Incomplet ; aucun chiffre de gain publié |
+| Test visuel de `v51-dev` | GTX 1070 WebGL2, 960×540 ; RMSE 3–8 / 255 vs `1f0f12a` ; disque et cinéma cohérents |
+| Benchmark WebGL2 GTX 1070 | Mesuré ; Kerr loin 3,0 → 4,1 ms médiane ; haut spin près ~9 ms inchangé |
 
 Observation ayant motivé le resserrement de la tolérance : pour le paramètre
 d'impact `b=2.599 Rs`, caméra à `r=17 Rs`, `steps=80`, Kerr à spin nul et le
@@ -154,6 +154,7 @@ disponible à l'emplacement suivant :
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
+export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
 API=webgl2 npm run test:gpu
 API=webgpu npm run test:gpu
 npm run test:browser
@@ -164,17 +165,16 @@ Ces tests lancent un Chromium isolé et un serveur HTTP sur un port local
 l'exécution autorisée hors sandbox. Ne pas conclure à un défaut de l'application
 si le serveur échoue avec `listen EPERM`.
 
-Les scripts acceptent `GPU_ARGS` pour les options du navigateur. Vérifier le
-moteur effectivement utilisé : la présence d'une GTX 1070 détectée sur la machine
-ne prouve pas que Chromium l'utilise plutôt qu'un moteur logiciel.
+Les scripts acceptent `GPU_ARGS`. Sans `--use-gl=angle --use-angle=gl`,
+Chromium headless retombe sur SwiftShader. Avec ces drapeaux, le harnais
+lit `ANGLE (NVIDIA GeForce GTX 1070)` et `software: false`. `gl.finish()`
+seul ne suffit pas : le benchmark force l'achèvement GPU par `readPixels`.
 
-Benchmark, **un processus à la fois**, après résolution de P0 :
+Benchmark WebGL2, **un processus à la fois** :
 
 ```bash
-API=webgl2 BASELINE=1f0f12a REPORT=/tmp/interstellar-before-gl.json npm run benchmark
+API=webgl2 BASELINE=1f0f12a34424732beed867773cf2b31b30ca6ece REPORT=/tmp/interstellar-before-gl.json npm run benchmark
 API=webgl2 REPORT=/tmp/interstellar-after-gl.json npm run benchmark
-API=webgpu BASELINE=1f0f12a REPORT=/tmp/interstellar-before-gpu.json npm run benchmark
-API=webgpu REPORT=/tmp/interstellar-after-gpu.json npm run benchmark
 ```
 
 Le harnais utilise une fenêtre 640×360, qualité moyenne, scène 448×252 à DPR 1,
@@ -201,22 +201,17 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. Revue visuelle hardware : Schwarzschild, Kerr spin nul, `a★=0,998`, tour
-   cinématique. Comparer le disque à `1f0f12a`, pas seulement le ciel.
-2. Mesurer avant/après (`tools/benchmark.js`), un processus à la fois, et
-   conserver un rapport versionné. Ne pas traiter la latence synchrone comme
-   des FPS interactifs.
-3. Confirmer la constante de Carter par une formule indépendante du gradient
-   numérique, et la convergence des échappements près de la courbe critique.
-4. Fusion vers `main` seulement après la revue visuelle. Puis P2 (styles
-   Cinéma / Physique) ou P3 (tables Schwarzschild) selon [ROADMAP.md](ROADMAP.md).
+1. Fusion vers `main` si la revue GTX 1070 ci-dessus convient. Le WebGPU
+   plein écran reste instable sur cette machine, déjà sur `1f0f12a`.
+2. P2 : styles Cinéma / Physique. P3 : tables Schwarzschild. Voir
+   [ROADMAP.md](ROADMAP.md).
+3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible. Ne pas
+   traiter la latence synchrone comme des FPS interactifs.
 
 ## Message prêt à transmettre à Grok
 
-> Reprends le dépôt privé JLG-WOCFR-DEV/Interstellar sur la branche
-> handoff/grok. Lis HANDOFF_GROK.md puis ROADMAP.md. Le cas 12 Kerr est classé
-> par le potentiel radial ; test, check, lint et test:gpu (49 cas, les deux API)
-> passent. Reste : revue visuelle hardware, benchmark avant/après, et le test
-> navigateur WebGPU (perte de device déjà présente sur main). Ne pas fusionner
-> vers main avant la revue visuelle. Préserve le HTML autonome et la parité
-> GLSL/WGSL.
+> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. Cas 12 classé,
+> grille GPU 49 cas verte, revue WebGL2 GTX 1070 faite, benchmark WebGL2
+> mesuré (latence synchrone, pas des FPS). WebGPU plein écran perd le device
+> déjà sur main. Fusion vers main possible après relecture. Ensuite P2
+> (styles Cinéma/Physique) ou P3 (tables Schwarzschild).

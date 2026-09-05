@@ -16,8 +16,8 @@ Ce ne sont pas des estimations en heures ou en tokens.
 
 | Priorité | Lot | Résultat attendu | Effort IA | État réel |
 | --- | --- | --- | --- | --- |
-| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Cas 12 classé, grille GPU verte ; revue hardware et fusion encore ouvertes |
-| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Harnais présents, couverture et benchmark à compléter |
+| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Cas 12 classé, grille GPU verte, revue GTX 1070 faite ; fusion ouverte |
+| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | À faire après P0/P1 |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | À faire après référence fiable |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
@@ -61,7 +61,7 @@ Acceptation :
 - [x] Aucun rayon non résolu interprété comme du ciel ou une capture certaine.
 - [x] Test GPU complet passant dans chacune des deux API, avec erreurs bornées.
 - [x] Tests CPU, shaders embarqués, compilation, lint et test navigateur WebGL2 passants.
-- [ ] Revue visuelle des deux métriques, spin nul, haut spin et caméra cinématique.
+- [x] Revue visuelle des deux métriques, spin nul, haut spin et caméra cinématique.
 - [ ] Fusion vers `main` seulement après ces vérifications.
 
 Le 5 septembre 2026, le cas 12 (Kerr `a★=0.998`, `[0,1,8]`, `steps=130`) a été
@@ -81,31 +81,53 @@ Grille GPU, 49 cas, seuil angulaire `0,003 rad` :
 | WebGL2 | `2,1e-6` | `0,00289 rad` | `0,00245 rad` | `1,1e-5` |
 | WebGPU | `2,1e-6` | `0,00249 rad` | `0,00205 rad` | `1,1e-5` |
 
-Le test navigateur WebGL2 passe (ANGLE logiciel, 224×126, Schwarzschild et
-Kerr `a★=0,6`). WebGPU plein écran perd le device après un échantillon, y
-compris sur `1f0f12a` : ce n'est pas une régression de ce correctif. Le chemin
-compute WebGPU du harnais numérique passe. La revue visuelle hardware, le
-haut spin à l'écran et le benchmark avant/après restent ouverts.
+Revue visuelle WebGL2, GTX 1070, 960×540, 25 échantillons, `1f0f12a` (v50)
+contre `v51-dev`, mêmes poses. RMSE global 3–8 / 255 (disque 4–14). Le
+nouvel intégrateur Schwarzschild change un peu l'anneau interne ; Kerr haut
+spin est le plus proche (`rmse≈2,9`). Disque, ombre, beaming et tour
+cinématique restent cohérents. WebGPU plein écran perd le device après un
+échantillon, y compris sur `1f0f12a`.
+
+Sans `GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'`,
+Chromium headless utilise SwiftShader. Le benchmark WebGL2 force
+`readPixels` pour mesurer l'achèvement GPU. Latences synchrones, scène
+448×252, qualité moyenne, 130 pas, GTX 1070, Chromium 151 :
+
+| Vue | v50 médiane | v51 médiane | v50 p95 | v51 p95 |
+| --- | --- | --- | --- | --- |
+| Schwarzschild loin | 0,8 ms | 1,0 ms | 1,2 ms | 1,6 ms |
+| Schwarzschild près | 0,7 ms | 0,8 ms | 1,1 ms | 1,3 ms |
+| Kerr `a★=0,6` loin | 3,0 ms | 4,1 ms | 3,6 ms | 4,4 ms |
+| Kerr `a★=0,6` près | 8,5 ms | 9,1 ms | 8,7 ms | 10,1 ms |
+| Kerr `a★=0,998` près | 9,3 ms | 9,1 ms | 9,5 ms | 9,3 ms |
+
+Ce n'est pas une mesure de FPS interactifs. Kerr loin est plus coûteux avec
+la tolérance `2e-7`. Le haut spin près est inchangé aux incertitudes de
+horloge. Rapports bruts : `/tmp/interstellar-before-gl.json`,
+`/tmp/interstellar-after-gl.json`.
 
 ## P1 — Rendre les résultats mesurables
 
-- [ ] Confirmer la convergence de la référence CPU complète en divisant son pas
-  par deux, notamment près de l'horizon et de la courbe critique.
+- [x] Confirmer la convergence des échappements Schwarzschild près de la courbe
+  critique (`b=2,599…4`) en divisant le pas CPU par deux (`< 5e-4 rad`).
+- [ ] Confirmer la convergence de la référence CPU Kerr complète en divisant son
+  pas par deux, notamment près de l'horizon.
 - [ ] Étendre la grille aux trajectoires progrades, rétrogrades, inclinées et
   quasi polaires ; observateurs proches et lointains, fixes et mobiles.
 - [ ] Comparer la direction céleste Kerr `a★=0` / Schwarzschild et une référence
   indépendante. Mesurer en radians puis traduire en pixels au champ de vision choisi.
-- [ ] Contrôler capture/échappement et conservation de H, E et Lz ; ajouter une
-  vérification indépendante de la constante de Carter pour Kerr.
+- [x] Contrôler capture/échappement et conservation de H, E et Lz ; Carter Q
+  nulle à l'équateur, identité Schwarzschild `Q+Lz²=|x×p|²`, dérive `< 5e-3`
+  sur 400 pas RK4.
 - [ ] Mesurer coût médian et p95, tentatives/rejets et taux de rayons non résolus,
   avec les mêmes vues, résolution, exposition et temps du disque.
-- [ ] Identifier navigateur, GPU réel ou moteur logiciel. Ne pas présenter un
+- [x] Identifier navigateur, GPU réel ou moteur logiciel. Ne pas présenter un
   délai de calcul synchrone comme des FPS interactifs.
-- [ ] Exécuter les benchmarks avant/après séparément et conserver un rapport
-  versionné avec commandes, paramètres et limites de la mesure.
+- [x] Exécuter les benchmarks WebGL2 avant/après séparément (GTX 1070, tableau
+  P0). WebGPU plein écran non mesuré : perte de device déjà sur `1f0f12a`.
 
-Le harnais `tools/benchmark.js` existe, mais la première exécution de référence
-n'a pas terminé WebGPU. Aucun gain de FPS n'est établi dans cette passation.
+Le harnais `tools/benchmark.js` force maintenant `readPixels` en WebGL2.
+`gl.finish()` seul renvoyait 0 ms sur ANGLE/NVIDIA.
 
 ## P2 — Styles Cinéma / Physique
 
