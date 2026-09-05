@@ -17,7 +17,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | Priorité | Lot | Résultat attendu | Effort IA | État réel |
 | --- | --- | --- | --- | --- |
 | P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
-| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
+| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Grille Kerr étendue ; ODE sphérique indépendante ; reste le taux de non-résolus sur les vues de benchmark |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Livré : lookup GPU, erreur d'image et benchmark GTX 1070 |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
@@ -110,11 +110,11 @@ horloge. Rapports bruts : `/tmp/interstellar-before-gl.json`,
 
 - [x] Confirmer la convergence des échappements Schwarzschild près de la courbe
   critique (`b=2,599…4`) en divisant le pas CPU par deux (`< 5e-4 rad`).
-- [ ] Confirmer la convergence de la référence CPU Kerr complète en divisant son
+- [x] Confirmer la convergence de la référence CPU Kerr complète en divisant son
   pas par deux, notamment près de l'horizon.
-- [ ] Étendre la grille aux trajectoires progrades, rétrogrades, inclinées et
+- [x] Étendre la grille aux trajectoires progrades, rétrogrades, inclinées et
   quasi polaires ; observateurs proches et lointains, fixes et mobiles.
-- [ ] Comparer la direction céleste Kerr `a★=0` / Schwarzschild et une référence
+- [x] Comparer la direction céleste Kerr `a★=0` / Schwarzschild et une référence
   indépendante. Mesurer en radians puis traduire en pixels au champ de vision choisi.
 - [x] Contrôler capture/échappement et conservation de H, E et Lz ; Carter Q
   nulle à l'équateur, identité Schwarzschild `Q+Lz²=|x×p|²`, dérive `< 5e-3`
@@ -128,6 +128,11 @@ horloge. Rapports bruts : `/tmp/interstellar-before-gl.json`,
 
 Le harnais `tools/benchmark.js` force maintenant `readPixels` en WebGL2.
 `gl.finish()` seul renvoyait 0 ms sur ANGLE/NVIDIA.
+
+Trace Kerr CPU, raffinement ×2 : max `2,1e-8 rad` (prograde, rétrograde, polaire,
+observateur près de l'horizon `r≈1,09`). Kerr `a★=0` vs ODE sphérique
+indépendante (`ü=1,5u²-u`) : max `2,5e-7 rad`, soit `< 0,001 px` à 540p et
+`f=2,35`. Le seuil GPU `0,003 rad` vaut environ `1,9 px` dans ces conditions.
 
 ## P2 — Styles Cinéma / Physique
 

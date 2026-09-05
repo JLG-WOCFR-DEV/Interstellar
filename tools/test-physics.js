@@ -111,6 +111,72 @@ for(const impact of [2.599,2.62,2.7,4]){
   assert(angle<5e-4,'escape direction refinement b='+impact+': '+angle);
 }
 console.log('ok    near-critical Schwarzschild escape convergence');
+function skyDir(s,a){ return P.norm(P.derivative(s,a).x); }
+function sphericalEscape(pos,n){
+  const ray=P.launch(pos,n,0), d=P.derivative(ray,0);
+  const L=Math.hypot(...P.cross(ray.x,d.x));
+  if(L<2e-5) return {status:P.dot(ray.x,d.x)<0?1:2,dir:P.norm(d.x)};
+  const er=P.norm(ray.x), ep=P.norm(P.cross(P.cross(ray.x,d.x),ray.x));
+  let u=1/P.geometry(ray.x,0).r, w=-P.dot(d.x,er)/L, phi=0;
+  const h=2e-4;
+  for(let i=0;i<400000;i++){
+    if(u>=1/1.008) return {status:1};
+    if(u<=1/80 && w<0) break;
+    const deriv=(uu,ww)=>[ww,1.5*uu*uu-uu];
+    const k1=deriv(u,w), k2=deriv(u+0.5*h*k1[0],w+0.5*h*k1[1]);
+    const k3=deriv(u+0.5*h*k2[0],w+0.5*h*k2[1]), k4=deriv(u+h*k3[0],w+h*k3[1]);
+    u+=h/6*(k1[0]+2*k2[0]+2*k3[0]+k4[0]);
+    w+=h/6*(k1[1]+2*k2[1]+2*k3[1]+k4[1]);
+    phi+=h;
+  }
+  const c=Math.cos(phi), s=Math.sin(phi);
+  const rhat=[er[0]*c+ep[0]*s,er[1]*c+ep[1]*s,er[2]*c+ep[2]*s];
+  const phat=[-er[0]*s+ep[0]*c,-er[1]*s+ep[1]*c,-er[2]*s+ep[2]*c];
+  return {status:2,dir:P.norm([-w*rhat[0]+u*phat[0],-w*rhat[1]+u*phat[1],-w*rhat[2]+u*phat[2]])};
+}
+let maxSpherical=0;
+for(const impact of [2.599,2.62,2.7,3,4,7]){
+  const alpha=Math.asin(impact*Math.sqrt(1-1/17)/17);
+  const n=[Math.sin(alpha),0,-Math.cos(alpha)];
+  const kerr0=P.trace(P.launch([0,0,17],n,0),0);
+  const sph=sphericalEscape([0,0,17],n);
+  assert.equal(kerr0.status,2);
+  assert.equal(sph.status,2);
+  const ang=Math.acos(Math.min(1,P.dot(skyDir(kerr0,0),sph.dir)));
+  maxSpherical=Math.max(maxSpherical,ang);
+  assert(ang<0.003,'Kerr a=0 vs spherical ODE b='+impact+': '+ang);
+}
+const pxPerRad=270*2.35;
+assert(maxSpherical*pxPerRad<2,'independent Sch sky '+maxSpherical+' rad = '+(maxSpherical*pxPerRad)+' px at 540p f=2.35');
+console.log('ok    Kerr a=0 vs spherical orbit ODE, max '+maxSpherical.toExponential(2)+' rad ('+(maxSpherical*pxPerRad).toFixed(3)+' px @ 540p)');
+
+const kerrGrid=[
+  {name:'prograde far',spin:0.6,x:[0,0,17],n:[0.35,0,-1],beta:[0,0,0]},
+  {name:'retrograde far',spin:0.6,x:[0,0,17],n:[-0.35,0,-1],beta:[0,0,0]},
+  {name:'prograde high-spin',spin:0.998,x:[0,0,17],n:[0.22,0,-1],beta:[0,0,0]},
+  {name:'retrograde high-spin',spin:0.998,x:[0,0,17],n:[-0.22,0,-1],beta:[0,0,0]},
+  {name:'inclined moving',spin:0.6,x:[0,1,8],n:[0.4,-0.08,-1],beta:[0.1,0.2,0.3]},
+  {name:'case-12 capture',spin:0.998,x:[0,1,8],n:[0.4,-0.08,-1],beta:[0,0,0]},
+  {name:'near-horizon out',spin:0.998,x:[0,0.05,1.2],n:[0.1,0.05,1],beta:[0,0,0]},
+  {name:'polar observer',spin:0.6,x:[0,12,0.05],n:[0.4,-0.5,0.2],beta:[0,0,0]},
+  {name:'near observer',spin:0.6,x:[0,0.2,2],n:[0.3,0.1,1],beta:[0,0,0]},
+  {name:'quasi-polar far',spin:0.998,x:[0,12,0.05],n:[0.8,-0.1,0.2],beta:[0,0,0]}
+];
+let maxKerrAng=0;
+for(const c of kerrGrid){
+  const a=c.spin/2, n=P.norm(c.n), seed=P.launch(c.x,n,a,c.beta);
+  const coarse=P.trace(seed,a,1), fine=P.trace(seed,a,2);
+  assert.equal(coarse.status,fine.status,c.name+' status coarse='+coarse.status+' fine='+fine.status);
+  assert.notEqual(coarse.status,0,c.name+' must resolve');
+  if(c.name==='case-12 capture') assert.equal(coarse.status,1,c.name);
+  if(coarse.status===2){
+    const ang=Math.acos(Math.min(1,P.dot(skyDir(coarse,a),skyDir(fine,a))));
+    maxKerrAng=Math.max(maxKerrAng,ang);
+    assert(ang<5e-4,c.name+' Kerr trace refinement: '+ang);
+    close(P.hamiltonian(coarse.x,coarse.p,coarse.pt,a),0,1e-8,c.name+' null constraint');
+  }
+}
+console.log('ok    Kerr full-trace refinement (prograde/retrograde, polar, near-horizon), max '+maxKerrAng.toExponential(2)+' rad');
 // The actual timelike camera must project to the same observer frame as photons.
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const cameraCode=html.slice(html.indexOf('const GEO_M'),html.indexOf('/* ---------------- shared frame state'));

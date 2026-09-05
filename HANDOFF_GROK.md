@@ -201,12 +201,14 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. P1 restant (convergence Kerr CPU, grille étendue) ou P4 disque relativiste.
-2. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
+1. P1 restant : tentatives/rejets et non-résolus sur les vues de benchmark
+   (le harnais GPU 52 cas : 0 non-résolu, max 143 tentatives Kerr).
+2. P4 disque relativiste selon le spin.
+3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
 
 ## Message prêt à transmettre à Grok
 
 > Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3 livrés.
-> Tables Bruneton, lookup ciel et disque avec dalle 0,040. Repli `?table=0`.
-> Ciel < 0,003 rad. Image Sch RMSE 1,8–8,6 / 255 vs numérique. WebGL2 GTX 1070
-> : Sch loin 0,9 → 0,5 ms. Kerr inchangé. WebGPU plein écran instable ici.
+> P1 : trace Kerr CPU raffinée < 3e-8 rad, ODE sphérique indépendante, grille
+> prograde/rétrograde/polaire/près-horizon. GPU 52 cas, 0 non-résolu,
+> 0,003 rad ≈ 1,9 px à 540p. Ensuite P4 ou le reste P1 (stats de benchmark).

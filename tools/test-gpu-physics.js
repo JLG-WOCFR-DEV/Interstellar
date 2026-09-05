@@ -29,6 +29,9 @@ for(const impact of [2.2,2.5,2.58,2.597,2.599,2.62,2.7,3,4,7]) for(const steps o
   cases.push({spin:0,x:[0,0,17],beta:[0,0,0],n:[Math.sin(alpha),0,-Math.cos(alpha)],impact,steps});
 }
 cases.push({spin:0,x:[0,0,1.5],beta:[0,0,0],n:[1,0,0],steps:48,circular:true});
+cases.push({spin:0.998,x:[0,0,17],beta:[0,0,0],n:P.norm([-0.22,0,-1]),steps:130,label:'retrograde'});
+cases.push({spin:0.6,x:[0,12,0.05],beta:[0,0,0],n:P.norm([0.4,-0.5,0.2]),steps:130,label:'polar'});
+cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:130,label:'near-horizon'});
 
 (async()=>{
   const server=http.createServer((req,res)=>res.end('<!doctype html><title>Interstellar shader validation</title>'));
@@ -154,7 +157,7 @@ void main(){
         for(const c of cases) table.push(c.impact?await run(c,1,bgTable):null);
         device.destroy();return {numerical:all, table};
       },{api,src,cases,tables});
-      let maxError=0,maxH=0,maxReferenceAngle=0,maxSphericalAngle=0,maxAngularMomentumDrift=0,maxTableAngle=0;
+      let maxError=0,maxH=0,maxReferenceAngle=0,maxSphericalAngle=0,maxAngularMomentumDrift=0,maxTableAngle=0,maxKerrAttempts=0,unresolved=0;
       const tracing=[];
       values.numerical.forEach((out,i)=>{
         const c=cases[i],a=c.spin/2,ray=P.launch(c.x,c.n,a,c.beta),d=P.derivative(ray,a);
@@ -167,6 +170,8 @@ void main(){
         const H=Math.abs(P.hamiltonian(c.x,out.slice(0,3),out[3],a));maxH=Math.max(maxH,H);
         assert(H<2e-5,api+' initial null constraint');
         if(!c.circular){
+          maxKerrAttempts=Math.max(maxKerrAttempts,out[29]||0);
+          if(out[28]===0) unresolved++;
           const key=JSON.stringify([c.spin,c.x,c.n,c.beta]);
           if(!referenceCache.has(key)) referenceCache.set(key,P.trace(ray,a));
           const ref=referenceCache.get(key);
@@ -217,8 +222,10 @@ void main(){
           assert(angle<0.003,api+' table Sch sky angle b='+c.impact+': '+angle);
         }
       });
+      assert.equal(unresolved,0,api+' unexpected unresolved Kerr rays');
       const report={api,cases:cases.length,maxRelativeError:maxError,maxInitialHamiltonian:maxH,maxReferenceAngleRad:maxReferenceAngle,
-        maxKerrSchwarzschildAngleRad:maxSphericalAngle,maxTableSkyAngleRad:maxTableAngle,maxAngularMomentumDrift,tracing};
+        maxReferenceAnglePx540:maxReferenceAngle*(270*2.35),maxKerrSchwarzschildAngleRad:maxSphericalAngle,
+        maxTableSkyAngleRad:maxTableAngle,maxAngularMomentumDrift,maxKerrAttempts,unresolved,tracing};
       reports.push(report);
       console.log(JSON.stringify({...report,tracing:process.env.VERBOSE ? tracing : undefined}));
     }
