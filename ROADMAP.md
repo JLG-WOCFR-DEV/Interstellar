@@ -17,7 +17,7 @@ Ce ne sont pas des estimations en heures ou en tokens.
 | Priorité | Lot | Résultat attendu | Effort IA | État réel |
 | --- | --- | --- | --- | --- |
 | P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
-| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Grille Kerr étendue ; ODE sphérique indépendante ; reste le taux de non-résolus sur les vues de benchmark |
+| P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Livré : grille Kerr, ODE sphérique, stats de tracé sur les vues de benchmark |
 | P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | Livré : lookup GPU, erreur d'image et benchmark GTX 1070 |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
@@ -119,7 +119,7 @@ horloge. Rapports bruts : `/tmp/interstellar-before-gl.json`,
 - [x] Contrôler capture/échappement et conservation de H, E et Lz ; Carter Q
   nulle à l'équateur, identité Schwarzschild `Q+Lz²=|x×p|²`, dérive `< 5e-3`
   sur 400 pas RK4.
-- [ ] Mesurer coût médian et p95, tentatives/rejets et taux de rayons non résolus,
+- [x] Mesurer coût médian et p95, tentatives/rejets et taux de rayons non résolus,
   avec les mêmes vues, résolution, exposition et temps du disque.
 - [x] Identifier navigateur, GPU réel ou moteur logiciel. Ne pas présenter un
   délai de calcul synchrone comme des FPS interactifs.
@@ -133,6 +133,20 @@ Trace Kerr CPU, raffinement ×2 : max `2,1e-8 rad` (prograde, rétrograde, polai
 observateur près de l'horizon `r≈1,09`). Kerr `a★=0` vs ODE sphérique
 indépendante (`ü=1,5u²-u`) : max `2,5e-7 rad`, soit `< 0,001 px` à 540p et
 `f=2,35`. Le seuil GPU `0,003 rad` vaut environ `1,9 px` dans ces conditions.
+
+Stats de tracé WebGL2, grille 64×36, `steps=130`, FOV 46°, émission on, mêmes
+caméras que le benchmark (`npm run test:stats`) :
+
+| Vue | non-résolus | médiane tentatives | p95 | rejets |
+| --- | --- | --- | --- | --- |
+| Schwarzschild loin | 0 | 0 (table) | 0 | 0 |
+| Schwarzschild près | 0 | 0 (table) | 0 | 0 |
+| Kerr `a★=0,6` loin | 0,22 % | 32 | 85 | 7,5 % |
+| Kerr `a★=0,6` près | 2,5 % | 194 | 246 | 1,9 % |
+| Kerr `a★=0,998` près | 49 % | 260 | 260 | 0,8 % |
+
+Un rayon non résolu reste noir. Le cas haut spin près est limité par le budget
+Cash–Karp, pas converti en capture. Latences de frame : tableau P3.
 
 ## P2 — Styles Cinéma / Physique
 

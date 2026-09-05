@@ -201,14 +201,12 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. P1 restant : tentatives/rejets et non-résolus sur les vues de benchmark
-   (le harnais GPU 52 cas : 0 non-résolu, max 143 tentatives Kerr).
-2. P4 disque relativiste selon le spin.
-3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
+1. P4 disque relativiste selon le spin.
+2. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
+3. Option : budget Kerr haut spin près (49 % de rayons non résolus à 130 pas).
 
 ## Message prêt à transmettre à Grok
 
-> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3 livrés.
-> P1 : trace Kerr CPU raffinée < 3e-8 rad, ODE sphérique indépendante, grille
-> prograde/rétrograde/polaire/près-horizon. GPU 52 cas, 0 non-résolu,
-> 0,003 rad ≈ 1,9 px à 540p. Ensuite P4 ou le reste P1 (stats de benchmark).
+> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0–P3 et P1 livrés.
+> Stats de tracé : Sch 0 non-résolu (table) ; Kerr loin 0,22 %, près 2,5 %,
+> haut spin près 49 % (budget 260). Ensuite P4 disque relativiste.

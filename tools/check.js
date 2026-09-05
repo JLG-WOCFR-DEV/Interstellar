@@ -83,6 +83,11 @@ const build = path.join(__dirname, 'build-stars.js');
   if(r.status !== 0) fail('compare-table-image.js: ' + (r.stderr || 'syntax error').trim());
   else ok('tools/compare-table-image.js syntax');
 }
+{
+  const r = run(process.execPath, ['--check', path.join(__dirname, 'trace-stats.js')]);
+  if(r.status !== 0) fail('trace-stats.js: ' + (r.stderr || 'syntax error').trim());
+  else ok('tools/trace-stats.js syntax');
+}
 
 function grabConst(name){
   const re = new RegExp('const ' + name + ' = `([\\s\\S]*?)`;');
