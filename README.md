@@ -1,9 +1,9 @@
 # Gargantua
 
 Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
-[ROADMAP.md](ROADMAP.md). La branche `handoff/grok` contient un travail en cours
-(`v51-dev`) dont un test numérique GPU échoue. `main` reste au commit livré
-`1f0f12a` lors de cette passation.
+[ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` (cas 12 classé,
+grille GPU verte). Le style d'image Cinéma / Physique est un réglage distinct
+de la caméra « Tour cinématique » et du format 2,39:1.
 
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
@@ -26,6 +26,7 @@ Puis ouvrir :
 - [vue standard](http://127.0.0.1:4173/)
 - [Kerr en qualité moyenne](http://127.0.0.1:4173/?metric=kerr&quality=medium)
 - [tour cinématique autour de Kerr](http://127.0.0.1:4173/?metric=kerr&quality=medium&cam=cinematic&nointro=1)
+- [style Physique](http://127.0.0.1:4173/?metric=kerr&quality=medium&style=physics&nointro=1)
 - [rendu WebGPU](http://127.0.0.1:4173/?api=webgpu)
 
 ## Ce que montre l'image
@@ -203,6 +204,12 @@ Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
 temps de calcul. Elles ne font pas partie de `npm test`. L'installation locale
 et les échecs connus sont documentés dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
+
+Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le
+renforcement des images secondaires et la compression de beaming. Il ne
+remplace pas un transfert radiatif de plasma. Le style **Cinéma** (défaut)
+conserve l'apparence actuelle. Ce n'est pas le format 2,39:1 ni la caméra
+« Tour cinématique ».
 
 ## Limites du modèle
 

@@ -16,9 +16,9 @@ Ce ne sont pas des estimations en heures ou en tokens.
 
 | Priorité | Lot | Résultat attendu | Effort IA | État réel |
 | --- | --- | --- | --- | --- |
-| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Cas 12 classé, grille GPU verte, revue GTX 1070 faite ; fusion ouverte |
+| P0 | Stabiliser les travaux `v51-dev` | Résoudre le cas Kerr qui épuise son budget ; valider Schwarzschild adaptatif | L | Fermé localement (`main` = `29177ac`) ; `origin/main` non poussé |
 | P1 | Référence numérique et mesures reproductibles | Erreur, rayons non résolus et coût mesurés sur les deux API | M–L | Carter conservé, échappements critiques convergents, benchmark WebGL2 GTX 1070 |
-| P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | À faire après P0/P1 |
+| P2 | Séparer styles Cinéma / Physique | Distinguer les choix esthétiques de l'émission calculée | L | Livré : `style=physics`, Cinéma par défaut |
 | P3 | Précalcul Schwarzschild | Réduire le coût par pixel avec une erreur quantifiée | XL | À faire après référence fiable |
 | P4 | Disque relativiste dépendant du spin | Profil d'émission, température et fréquence cohérents | L–XL | Modèle actuel encore approximatif |
 | P5 | Comparaison et pédagogie | Même caméra, même instant, vues complètes et repères expliqués | M | Comparaison actuelle par demi-images |
@@ -62,7 +62,7 @@ Acceptation :
 - [x] Test GPU complet passant dans chacune des deux API, avec erreurs bornées.
 - [x] Tests CPU, shaders embarqués, compilation, lint et test navigateur WebGL2 passants.
 - [x] Revue visuelle des deux métriques, spin nul, haut spin et caméra cinématique.
-- [ ] Fusion vers `main` seulement après ces vérifications.
+- [x] Fusion locale vers `main` (`29177ac`). `origin/main` n'a pas été poussé.
 
 Le 5 septembre 2026, le cas 12 (Kerr `a★=0.998`, `[0,1,8]`, `steps=130`) a été
 reproduit : le GPU épuisait 260 tentatives à `r≈0,58` (statut 0), tandis que le
@@ -131,12 +131,16 @@ Le harnais `tools/benchmark.js` force maintenant `readPixels` en WebGL2.
 
 ## P2 — Styles Cinéma / Physique
 
-- [ ] Réglage de style persistant, pris en compte dans les liens et les deux API.
-- [ ] En Physique, retirer anneau émissif artificiel, renforcement des images
+- [x] Réglage de style persistant, pris en compte dans les liens et les deux API.
+- [x] En Physique, retirer anneau émissif artificiel, renforcement des images
   secondaires, atténuations esthétiques et compression ad hoc du beaming.
-- [ ] En Cinéma, conserver l'apparence chaude et les effets optiques disponibles.
-- [ ] Ne pas présenter le style Physique comme une simulation complète du plasma.
-- [ ] Tester Schwarzschild / Kerr sans rotation sans artifices, aux mêmes réglages.
+- [x] En Cinéma, conserver l'apparence chaude et les effets optiques disponibles.
+- [x] Ne pas présenter le style Physique comme une simulation complète du plasma.
+- [x] Tester Schwarzschild / Kerr sans rotation sans artifices, aux mêmes réglages.
+
+`style=physics` dans l'URL ; absent = Cinéma, y compris pour les liens de vue
+existants. Distinct du format 2,39:1 et de la caméra « Tour cinématique ».
+Revue GTX 1070 : l'anneau peint disparaît, le disque et le Doppler restent.
 
 La caméra « Tour cinématique » et le format cinéma `2,39:1` existent déjà ;
 ce nouveau style de rendu est un réglage différent. Éviter les paramètres ambigus

@@ -15,6 +15,7 @@ uniform vec4 uPhys;
 uniform vec4 uBeta;
 uniform float uCompare;
 uniform float uBundles;
+uniform float uLook;
 
 const float PI = 3.14159265358979;
 const float RS = 1.0;
@@ -22,6 +23,9 @@ const float DISK_IN = 3.0;
 const float DISK_OUT = 9.0;
 const float NT_PEAK = 0.00091671575;
 
+float cinemaLook(){
+  return uLook;
+}
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx)*0.1031);
   p3 += dot(p3, p3.yzx+33.33);
@@ -48,7 +52,7 @@ vec3 background(vec3 dir, float rMin){
   float lod = pole * 4.2;
   if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   vec3 cat = textureLod(uSky, uv, lod).rgb;
-  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
+  if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain * 1.0;
 }
 float diskNoise(float r, vec2 xz, float lod){
@@ -123,7 +127,7 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
     vec3 meanC = textureLod(uSky, uv, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
+  if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain;
 }
 float diskIn(){
@@ -183,14 +187,23 @@ Disk diskAt(vec3 pos, float E, float Lz){
   }
   float F = ntFlux(R, din);
   float temp = pow(max(F/NT_PEAK, 0.0), 0.38);
-  vec3 c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-  if(g > 1.08) c = mix(c, vec3(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35);
-  if(g < 0.90) c = mix(c, vec3(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90);
-  float beam = pow(g, 3.15);
-  beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
-  float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
-  o.dens = env * n * (0.32 + 0.95*temp);
-  o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+  vec3 c;
+  float beam;
+  if(cinemaLook() > 0.5){
+    c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
+    if(g > 1.08) c = mix(c, vec3(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35);
+    if(g < 0.90) c = mix(c, vec3(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90);
+    beam = pow(g, 3.15);
+    beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
+    float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    o.dens = env * n * (0.32 + 0.95*temp);
+    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+  } else {
+    c = bbColor(clamp(temp * clamp(g, 0.2, 2.0), 0.0, 1.0));
+    beam = clamp(pow(g, 3.0), 0.0, 16.0);
+    o.dens = env * n * (0.32 + 0.95*temp);
+    o.emis = c * beam * (0.10 + 3.4*temp) * 2.7;
+  }
   return o;
 }
 
@@ -224,7 +237,8 @@ void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, 
     float path = length(b-a) * overlap / max(dy, 1e-5);
     tau *= clamp(path/0.030, 0.25, 1.8);
   }
-  float wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
 }
@@ -514,9 +528,10 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     if(error > 1.0) continue;
     accepted += 1.0;
     bool crossed = x.y*x1.y <= 0.0;
-    float fade = (nHit == 0) ? 1.0 : (nHit == 1 ? 0.28 : 0.13);
+    float fade = 1.0;
+    if(cinemaLook() > 0.5) fade = (nHit == 0) ? 1.0 : (nHit == 1 ? 0.28 : 0.13);
     if(emission) hitKerrDisk(col, T, x, x1, dxp, h, E, Lz, fade, thick);
-    if(emission && uBeta.w > 0.5 && r > rp+0.08){
+    if(emission && cinemaLook() > 0.5 && uBeta.w > 0.5 && r > rp+0.08){
       float rho = length(x1.xz);
       float spine = exp(-rho*rho / max(0.05 + 0.014*abs(x1.y), 0.02));
       float along = smoothstep(0.50, 1.9, abs(x1.y)) * exp(-0.065*abs(x1.y));
@@ -526,13 +541,13 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     x = x1; p = p1;
     if(T < 0.012) break;
   }
-  if(!captured){
+  if(cinemaLook() > 0.5 && !captured){
     float w = max(coneWidth()*1.7, 0.005);
     float limb = 1.0 - smoothstep(rp + 0.35*w, rph + max(0.045, 3.5*w), rMin);
     T *= mix(1.0, 0.28, limb);
   }
   vel = normalize(kerrVel(x, p, pt, a));
-  if(captured || escaped || T < 0.012){
+  if(cinemaLook() > 0.5 && (captured || escaped || T < 0.012)){
     float k = mix(68.0, 110.0, clamp(length(uCamPos)/14.0, 0.0, 1.0));
     float s0 = 1.0 / k;
     float s = max(s0, coneWidth()*0.45);
@@ -616,7 +631,7 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   vec3 rhat=er*cos(phi)+ep*sin(phi), phat=-er*sin(phi)+ep*cos(phi);
   vel=L*(-s.y*rhat+s.x*phat);
   vec3 p=L*s.x*phat+((-L*s.y-s.x*E)/max(1.0-s.x,1e-5))*rhat;
-  if(emission && status>0.0 && status<4.0){
+  if(cinemaLook() > 0.5 && emission && status>0.0 && status<4.0){
     float rph = 1.502;
     if(rMin<rph+0.04 && rMin>rph*0.985){
       float pr=exp(-pow((rMin-rph)*110.0,2.0));

@@ -21,6 +21,9 @@ const DISK_IN = 3.0;
 const DISK_OUT = 9.0;
 const NT_PEAK = 0.00091671575;
 
+fn cinemaLook() -> f32 {
+  return u.flags.z;
+}
 fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
   p3 += dot(p3, p3.yzx+33.33);
@@ -47,7 +50,7 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   var lod = pole * 4.2;
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
-  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
+  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
@@ -121,7 +124,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
     let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
+  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain;
 }
 fn diskIn() -> f32 {
@@ -177,14 +180,25 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   }
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
-  var c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-  if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
-  if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
-  var beam = pow(g, 3.15);
-  beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
-  let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
-  let dens = env * n * (0.32 + 0.95*temp);
-  let emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+  var c: vec3f;
+  var beam: f32;
+  var dens: f32;
+  var emis: vec3f;
+  if (cinemaLook() > 0.5) {
+    c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
+    if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
+    if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
+    beam = pow(g, 3.15);
+    beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
+    let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    dens = env * n * (0.32 + 0.95*temp);
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+  } else {
+    c = bbColor(clamp(temp * clamp(g, 0.2, 2.0), 0.0, 1.0));
+    beam = clamp(pow(g, 3.0), 0.0, 16.0);
+    dens = env * n * (0.32 + 0.95*temp);
+    emis = c * beam * (0.10 + 3.4*temp) * 2.7;
+  }
   return vec4f(emis, dens);
 }
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
@@ -217,7 +231,8 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
     let path = length(b-a) * overlap / max(dy, 1e-5);
     tau *= clamp(path/0.030, 0.25, 1.8);
   }
-  let wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+  var wrap = 1.0;
+  if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
 }
 fn kerrBLR(p: vec3f, a: f32) -> f32 {
@@ -487,12 +502,13 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (error > 1.0) { continue; }
     accepted += 1.0;
     let crossed = x.y*st.x.y <= 0.0;
-    let fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0);
+    var fade = 1.0;
+    if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
       let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
       col = acc.xyz; Tr = acc.w;
     }
-    if (emission && jets > 0.5 && r > rp+0.08) {
+    if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
       let rho = length(st.x.xz);
       let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
       let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
@@ -502,13 +518,13 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
   }
-  if (!captured) {
+  if (cinemaLook() > 0.5 && !captured) {
     let w = max(coneWidth()*1.7, 0.005);
     let limb = 1.0 - smoothstep(rp + 0.35*w, rph + max(0.045, 3.5*w), rMin);
     Tr *= mix(1.0, 0.28, limb);
   }
   var vel = normalize(kerrVel(x, p, pt, a));
-  if (captured || escaped || Tr < 0.012) {
+  if (cinemaLook() > 0.5 && (captured || escaped || Tr < 0.012)) {
     let k = mix(68.0, 110.0, clamp(length(u.camPos_focal.xyz)/14.0, 0.0, 1.0));
     let s0 = 1.0 / k;
     let s = max(s0, coneWidth()*0.45);
@@ -610,7 +626,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let rhat=er*cos(phi)+ep*sin(phi); let phat=-er*sin(phi)+ep*cos(phi);
   vel=L*(-s.y*rhat+s.x*phat);
   let p=L*s.x*phat+((-L*s.y-s.x*E)/max(1.0-s.x,1e-5))*rhat;
-  if (emission && status>0.0 && status<4.0) {
+  if (cinemaLook() > 0.5 && emission && status>0.0 && status<4.0) {
     let rph = 1.502;
     if (rMin<rph+0.04 && rMin>rph*0.985) {
       let pr=exp(-pow((rMin-rph)*110.0,2.0));

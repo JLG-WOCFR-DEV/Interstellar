@@ -201,17 +201,14 @@ vérifier les processus avant de réutiliser un port, sans arrêter cet autre pr
 
 ## Ordre recommandé pour la suite
 
-1. Fusion vers `main` si la revue GTX 1070 ci-dessus convient. Le WebGPU
-   plein écran reste instable sur cette machine, déjà sur `1f0f12a`.
-2. P2 : styles Cinéma / Physique. P3 : tables Schwarzschild. Voir
-   [ROADMAP.md](ROADMAP.md).
-3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible. Ne pas
-   traiter la latence synchrone comme des FPS interactifs.
+1. Pousser `main` local (`29177ac` plus le style) vers `origin` si souhaité.
+2. P3 : tables Schwarzschild, ou rester sur P1 (grille étendue, Kerr CPU).
+3. Benchmark WebGPU dès qu'un adaptateur matériel est disponible.
 
 ## Message prêt à transmettre à Grok
 
-> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. Cas 12 classé,
-> grille GPU 49 cas verte, revue WebGL2 GTX 1070 faite, benchmark WebGL2
-> mesuré (latence synchrone, pas des FPS). WebGPU plein écran perd le device
-> déjà sur main. Fusion vers main possible après relecture. Ensuite P2
-> (styles Cinéma/Physique) ou P3 (tables Schwarzschild).
+> Reprends JLG-WOCFR-DEV/Interstellar, branche handoff/grok. P0 fusionné
+> localement dans main. P2 livré : style Cinéma (défaut) / Physique
+> (`?style=physics`), sans changer les liens existants. Ensuite P3
+> (tables Schwarzschild) ou P1 restant. WebGPU plein écran toujours
+> instable sur cette machine.
