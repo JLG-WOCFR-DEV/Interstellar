@@ -194,6 +194,11 @@ inclus dans `npm test`. Pas de hausse en mouvement ; pas de reprojection X2.
 `npm run k5:status` compte les statuts même si l'anneau Cinéma n'est pas fini.
 Avant `b58b9e4`, après `19754a9`, medium identique. Loin GPU non concluant.
 
+## Modèle P4 (R5)
+
+[Modèle versionné](../physics/P4.md), [clôture](R5.md). Aucun nouveau harnais :
+les preuves sont celles de R0–R4 et K5. WebGPU matériel reste M3.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

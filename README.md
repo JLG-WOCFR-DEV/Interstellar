@@ -226,10 +226,11 @@ dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
 
 Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le
 renforcement des images secondaires et la compression de beaming. La couleur du
-disque y suit une table de corps noir (calibration 6500 K), sans prétendre
-mesurer une température astrophysique. Le style **Cinéma** (défaut)
+disque y suit un polynôme thermique (Planck 380–780 nm, calibration 6500 K),
+sans prétendre mesurer une température astrophysique. Le style **Cinéma** (défaut)
 conserve l'apparence actuelle. Ce n'est pas le format 2,39:1 ni la caméra
-« Tour cinématique ».
+« Tour cinématique ». Le [modèle P4](docs/physics/P4.md) rassemble équations et
+limites.
 
 ## Limites du modèle
 
@@ -238,7 +239,9 @@ rendu interactif. Ce n'est pas une simulation astrophysique complète :
 
 - le disque est un modèle mince et idéalisé ;
 - la dynamique du plasma et des champs magnétiques n'est pas calculée ;
-- le transfert radiatif est simplifié ;
+- le transfert radiatif est une dalle grise de rendu, pas un volume covariant ;
+- en Kerr Physique à haut spin, 48 / 2304 rayons restent inachevés à 130 pas
+  (tous déjà lumineux) ; le Cinéma medium n'en a plus.
 - les jets sont une représentation visuelle, pas une simulation
   magnétohydrodynamique ;
 - les trajectoires sont des approximations numériques dont la précision dépend

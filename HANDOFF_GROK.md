@@ -9,7 +9,7 @@ nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'histo
 
 Le jalon J1 est livré : [notes V1](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
-l’historique ; R5 (documentation P4) est la suite après K5.
+l’historique ; R5 clôt le [modèle P4](docs/physics/P4.md). Suite : C0–C5.
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 
@@ -21,7 +21,7 @@ vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est é
 R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
 et neuf cas CPU. R1 est désormais livré dans `826664e` : dalle Physique commune,
 opacité indépendante de la température et de la caméra, dédoublement WebGPU
-corrigé. R2 remplace ensuite palette et intensité par une table thermique ;
+corrigé. R2 remplace ensuite palette et intensité par un polynôme thermique ;
 [preuve](docs/validation/R2.md). Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
 et liens compatibles. [Preuves R1](docs/validation/R1.md).
 Les mesures ci-dessous
@@ -60,10 +60,10 @@ couverts. P5 (deux vues complètes et repères) reste à développer.
   `npm run test:gpu`. Le test navigateur couvre aussi spin nul, haut spin,
   style Physique, vues équatoriales et entrée/sortie du tour cinématique.
 
-Les températures, les couleurs Cinéma, le beaming artistique et
-l'épaisseur restent partiellement approximatifs ; R2 a remplacé la palette
-Physique. R3 a démontré la quadrature du disque texturé. Restent ouverts
-R5 et la comparaison C0–C5.
+Les couleurs Cinéma, le beaming artistique et les jets restent des choix de
+look. R2 a remplacé la palette Physique par le polynôme log degré 7. R3 a
+démontré la quadrature du disque texturé. R5 documente le modèle. Restent
+ouvertes la comparaison C0–C5 et M3 (WebGPU matériel).
 
 ## Contraintes à conserver
 

@@ -176,6 +176,9 @@ le chantier artistique entier. HDR/PQ étendu reste dans X3.
 
 **Clore P4 avec un modèle clairement décrit.**
 
+Livré : [modèle versionné](../physics/P4.md). WebGPU matériel reste M3.
+Pas une simulation astrophysique complète.
+
 Entrées : R0–R4 et conclusions Kerr pertinentes.
 
 1. Rassembler équations retenues, paramètres de normalisation, opacité,

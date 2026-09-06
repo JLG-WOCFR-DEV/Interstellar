@@ -38,9 +38,9 @@ sont copiés dans `artifacts/gargantua-v1`, avec instructions et empreintes SHA-
 - WebGPU a été testé via SwiftShader ; sa validation sur GPU matériel reste ouverte.
 - HDR étendu et PQ sont expérimentaux. La V1 démarre en SDR sans réglage antérieur.
 - Le rendu Physique ne fournit pas une température astrophysique mesurée ;
-  la couleur thermique contrôlée et la convergence du disque texturé restent à faire.
-- Dans les vues Kerr extrêmes, certains rayons n’atteignent pas leur état final
-  au budget courant. Aucun gain global de fluidité n’est revendiqué.
+  la couleur suit le polynôme R2 et la dalle R3 dans leur domaine.
+- En Kerr Cinéma medium, les rayons de la grille M2 finissent ; 48 rayons
+  Physique haut spin restent inachevés. Aucun FPS global n'est revendiqué.
 - La comparaison affiche deux demi-images. Deux vues complètes synchronisées
   et les repères pédagogiques appartiennent à la suite du développement.
 - Tactile et DPR élevé sont contrôlés par émulation Chromium, sans certification
