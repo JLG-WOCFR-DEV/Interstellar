@@ -1,7 +1,7 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+M0 → M1 → M2 → K0, K1, K2, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
 et [preuve applicative V1](docs/validation/V1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
@@ -10,8 +10,8 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
-- R3 livre la quadrature adaptative du disque texturé. Prochaine action : K2.
-  K2 n'est plus bloqué par le spectre.
+- R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
+  émissif dans la cavité interne. Prochaine action : K3.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -53,10 +53,10 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0, K1, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0, K1, K2, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
-une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
-étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
+une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
+décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
 
 | ID | Livrable | Effort | Tokens estimés | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -66,7 +66,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | À faire |
 | [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | Validé |
 | [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
-| [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | À faire |
+| [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | Validé |
 | [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | À faire |
 | [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
@@ -167,16 +167,16 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : R3 terminé ; prochaine action K2
-Périmètre : quadrature adaptative hitPlane/tables, Cinéma Kerr inchangé
-Candidat applicatif : r3-disk-convergence
-Livraison : branche r3-disk-convergence (base R2 ffae4ce)
-Preuves : docs/validation/R3.md ; npm run test:quadrature
+Lot : K2 terminé ; prochaine action K3
+Périmètre : arrêt émissif doomed && r < min(ISCO, rp+0,08) ; A rejetée (jets)
+Candidat applicatif : k2-emissive-termination
+Livraison : branche k2-emissive-termination (base R3 9e49679)
+Preuves : docs/validation/K2.md ; npm run test:kerr-termination
 Distribution : autonome, shaders embarqués
-Validation : CPU cordes fixées, check/lint, GPU disque (311 cas/API)
-Limites : subdiv. si chemin > 0,08 Rs, pas 0,05 / 0,015 aux bords, max 64 ;
-  bande critique chemin > 2 Rs (|ŷ|<0,02) publiée ; STEPS mélange encore la géodésique
-Suite : K2 terminaison émissive
+Validation : CPU 8 cas K0, check/lint, GPU physique 52 cas (émission off)
+Limites : pas une preuve Kerr générale ; doomed hors cavité interne interdit ;
+  économie 204–2842 pas CPU, pas un FPS ; non résolus hors cavité restent K3
+Suite : K3 profils précision/budget
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

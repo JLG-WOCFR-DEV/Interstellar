@@ -1,0 +1,338 @@
+{
+  "schema": "interstellar-k2-summary-1",
+  "family": "radial-potential doomed and inside inner disk edge",
+  "chosen": "variantB",
+  "variantA": "doomed && r < ISCO",
+  "variantB": "doomed && r < min(ISCO, r_horizon+0.08)",
+  "variantARejected": "jets remain after ISCO stop",
+  "thresholds": {
+    "remainingDiskHits": 0,
+    "remainingJetHits": 0
+  },
+  "capturedCases": [
+    "high-spin-deep-plunge",
+    "high-spin-slow-plunge",
+    "high-spin-emitting-unresolved",
+    "near-budget-boundary",
+    "far-long-capture"
+  ],
+  "escapedCases": [
+    "far-critical-escape",
+    "near-multiple-crossings",
+    "high-spin-absorbed"
+  ],
+  "maxSavedSteps": 2842,
+  "gpu": {
+    "physicsWebGL2": {
+      "cases": 52,
+      "unresolved": 0,
+      "maxRelativeError": 0.0000021080022586653744
+    },
+    "highSpinPhysicsGrid": {
+      "view": "kerr-high-physics",
+      "api": "webgl2",
+      "grid": [16, 9],
+      "samples": 144,
+      "unresolved": 2,
+      "invalid": 0,
+      "note": "illustrative 16x9, not the M2 64x36 grid"
+    }
+  },
+  "measuredAt": "2026-09-06T15:52:33.797Z",
+  "revision": {
+    "source": "working-tree",
+    "dirty": true,
+    "applicationHashes": {
+      "index.html": "16c991d2f1548c38e2b43984a1cfcb2d8ea59cd33c03a8b7e21e2915574d749c",
+      "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+      "shaders/glsl/scene.glsl": "8ece402446bccf4d5c71dddbc69db4d7e437c588f2e8cd21498c526c37095d96",
+      "shaders/wgsl/scene.wgsl": "30bf10e49df24075855a648f6e2b1567ad46523eed1665ec8587463d2ad6ae8b"
+    }
+  },
+  "rows": [
+    {
+      "name": "high-spin-deep-plunge",
+      "view": "kerr-high-spin",
+      "spin": 0.998,
+      "reason": "pre-horizon",
+      "steps": 666,
+      "r": 0.5565381703850452,
+      "crossings": 0,
+      "din": 0.6184853275875923,
+      "rp": 0.5316069612585582,
+      "firedA": true,
+      "firedB": true,
+      "first": {
+        "doomedOutside": {
+          "steps": 0,
+          "r": 2.9880959770900986,
+          "y": 2.5244129544236893
+        },
+        "A": {
+          "steps": 433,
+          "r": 0.6177115637187024,
+          "y": 0.6170294476673162
+        },
+        "B": {
+          "steps": 441,
+          "r": 0.6113365302589648,
+          "y": 0.6105601168077959
+        }
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 7,
+        "steps": 233
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 225
+      }
+    },
+    {
+      "name": "high-spin-slow-plunge",
+      "view": "kerr-high-spin",
+      "spin": 0.998,
+      "reason": "pre-horizon",
+      "steps": 4986,
+      "r": 0.556602397940759,
+      "crossings": 0,
+      "din": 0.6184853275875923,
+      "rp": 0.5316069612585582,
+      "firedA": true,
+      "firedB": true,
+      "first": {
+        "doomedOutside": {
+          "steps": 0,
+          "r": 2.9880959770900986,
+          "y": 2.5244129544236893
+        },
+        "A": {
+          "steps": 1997,
+          "r": 0.6184434898410444,
+          "y": 0.01923041584258722
+        },
+        "B": {
+          "steps": 2144,
+          "r": 0.6115960230272383,
+          "y": 0.005285632737434543
+        }
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 2989
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 2842
+      }
+    },
+    {
+      "name": "high-spin-emitting-unresolved",
+      "view": "kerr-high-spin",
+      "spin": 0.998,
+      "reason": "pre-horizon",
+      "steps": 5023,
+      "r": 0.5566055960664967,
+      "crossings": 1,
+      "din": 0.6184853275875923,
+      "rp": 0.5316069612585582,
+      "firedA": true,
+      "firedB": true,
+      "first": {
+        "doomedOutside": {
+          "steps": 0,
+          "r": 2.9880959770900986,
+          "y": 2.5244129544236893
+        },
+        "A": {
+          "steps": 2046,
+          "r": 0.6184509424952612,
+          "y": -0.01341551162656642
+        },
+        "B": {
+          "steps": 2194,
+          "r": 0.6116044174799669,
+          "y": -0.027571025874858497
+        }
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 2977
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 2829
+      }
+    },
+    {
+      "name": "near-budget-boundary",
+      "view": "kerr-near",
+      "spin": 0.6,
+      "reason": "pre-horizon",
+      "steps": 1243,
+      "r": 0.9249643833618714,
+      "crossings": 0,
+      "din": 1.9145347094065754,
+      "rp": 0.9,
+      "firedA": true,
+      "firedB": true,
+      "first": {
+        "doomedOutside": {
+          "steps": 0,
+          "r": 2.9867501065508457,
+          "y": 1.028693422366354
+        },
+        "A": {
+          "steps": 148,
+          "r": 1.9118355310734716,
+          "y": 0.03115994419661651
+        },
+        "B": {
+          "steps": 1011,
+          "r": 0.9798986036652448,
+          "y": -0.22264162822045036
+        }
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 531,
+        "steps": 1095
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 232
+      }
+    },
+    {
+      "name": "far-critical-escape",
+      "view": "kerr-far",
+      "spin": 0.6,
+      "reason": "escaped",
+      "steps": 2889,
+      "r": 80.05487441387567,
+      "crossings": 0,
+      "din": 1.9145347094065754,
+      "rp": 0.9,
+      "firedA": false,
+      "firedB": false,
+      "first": {
+        "doomedOutside": null,
+        "A": null,
+        "B": null
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      }
+    },
+    {
+      "name": "far-long-capture",
+      "view": "kerr-far",
+      "spin": 0.6,
+      "reason": "pre-horizon",
+      "steps": 1246,
+      "r": 0.9249846821828236,
+      "crossings": 0,
+      "din": 1.9145347094065754,
+      "rp": 0.9,
+      "firedA": true,
+      "firedB": true,
+      "first": {
+        "doomedOutside": {
+          "steps": 0,
+          "r": 17.497440259664767,
+          "y": 1.1890831186753033
+        },
+        "A": {
+          "steps": 515,
+          "r": 1.9141425706660145,
+          "y": 0.6513257522917566
+        },
+        "B": {
+          "steps": 1042,
+          "r": 0.9798419532266834,
+          "y": 0.29313294762540343
+        }
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 227,
+        "steps": 731
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 204
+      }
+    },
+    {
+      "name": "near-multiple-crossings",
+      "view": "kerr-near",
+      "spin": 0.6,
+      "reason": "escaped",
+      "steps": 3783,
+      "r": 80.02826310378698,
+      "crossings": 1,
+      "din": 1.9145347094065754,
+      "rp": 0.9,
+      "firedA": false,
+      "firedB": false,
+      "first": {
+        "doomedOutside": null,
+        "A": null,
+        "B": null
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      }
+    },
+    {
+      "name": "high-spin-absorbed",
+      "view": "kerr-high-spin",
+      "spin": 0.998,
+      "reason": "escaped",
+      "steps": 2650,
+      "r": 80.01498783910313,
+      "crossings": 1,
+      "din": 0.6184853275875923,
+      "rp": 0.5316069612585582,
+      "firedA": false,
+      "firedB": false,
+      "first": {
+        "doomedOutside": null,
+        "A": null,
+        "B": null
+      },
+      "afterA": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      },
+      "afterB": {
+        "disk": 0,
+        "jet": 0,
+        "steps": 0
+      }
+    }
+  ]
+}

@@ -551,6 +551,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
   var nextH = 0.25;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
+  var innerStopTried = false;
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) { captured = true; }
   for (var i = 0; i < 640; i++) {
     if (captured) { break; }
@@ -558,6 +559,10 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     attempts = f32(i+1);
     let r = kerrBLR(x, a);
     if (r < rp + 0.008) { captured = true; break; }
+    if (emission && !innerStopTried && r < min(diskIn(), rp + 0.08)) {
+      innerStopTried = true;
+      if (kerrDoomed(r, x, kerrVel(x, p, pt, a), a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) { captured = true; break; }
+    }
     rMin = min(rMin, r);
     let first = kerrFlow(x,p,pt,a);
     let dxp = first.dx;

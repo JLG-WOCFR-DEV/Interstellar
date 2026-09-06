@@ -35,7 +35,7 @@ Arrêt : pas de changement global de tolérance, budget ou couleur dans ce lot.
 **Améliorer localement intégration et événements.**
 
 Livré : [politique retenue, preuves GPU et compromis](../validation/K1.md).
-Le budget global reste inchangé ; les rayons restants et K2–K5 restent ouverts.
+Le budget global reste inchangé ; les rayons restants et K3–K5 restent ouverts.
 
 Entrées : cas K0, référence CPU et tests GPU des trajectoires.
 
@@ -63,6 +63,9 @@ jusqu'à fermeture de K5 ; retirer les variantes mortes de la production.
 ## K2
 
 **Étudier une terminaison anticipée sûre pour les rayons émissifs.**
+
+Livré : [variante B, contre-exemples et preuves](../validation/K2.md).
+Le budget global reste inchangé. Ce n'est pas une preuve Kerr générale.
 
 Nature : faisabilité conditionnelle, pas promesse d'une accélération.
 Le potentiel radial peut prouver une capture et laisser encore du disque à

@@ -168,6 +168,13 @@ La couleur thermique GPU est R2, la quadrature du disque texturé est R3.
 [Décision et limites](R3.md). `npm run test:quadrature` est inclus dans `npm test`.
 `test:gpu-disk` compare trois cordes adaptatives GPU au CPU sans bruit.
 
+## Terminaison émissive K2
+
+[Décision et limites](K2.md), [rapport compact](k2.json).
+`npm run test:kerr-termination` rejoue les huit cas K0 ; il est inclus dans
+`npm test`. Variante B retenue ; A rejetée (jets restants sous l'ISCO).
+Le chemin sans émission est inchangé.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

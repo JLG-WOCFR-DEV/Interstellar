@@ -574,6 +574,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   float nextH = 0.25;
   float attempts = 0.0, accepted = 0.0;
   bool invalid = false;
+  bool innerStopTried = false;
   // Sky-only traces do not need the plunge: the radial potential already
   // decides capture. Keep integrating when emission is on, for the disk.
   if(!emission && kerrDoomed(rMin, x, vel, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) captured = true;
@@ -583,6 +584,10 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     attempts = float(i+1);
     float r = kerrBLR(x, a);
     if(r < rp + 0.008){ captured = true; break; }
+    if(emission && !innerStopTried && r < min(diskIn(), rp + 0.08)){
+      innerStopTried = true;
+      if(kerrDoomed(r, x, kerrVel(x, p, pt, a), a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)){ captured = true; break; }
+    }
     rMin = min(rMin, r);
     vec3 dxp,dpp; kerrFlow(x,p,pt,a,dxp,dpp);
     if(r > 80.0 && dot(x,dxp) > 0.0){ escaped = true; break; }
