@@ -33,8 +33,8 @@ async function start(o){
       viewport:[o.width,o.height],dpr:o.dpr,quality:o.quality,effectiveSteps:o.steps,samples:o.samples,table:o.table,fixtures:o.views},
     async close(){await browser.close();await new Promise(r=>server.close(r));}};
 }
-async function openApp(run,o,api,manual=true,table=o.table){
-  const page=await run.browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
+async function openApp(run,o,api,manual=true,table=o.table,context=null){
+  const page=context?await context.newPage():await run.browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
   await page.addInitScript(({manual,timestamps})=>{

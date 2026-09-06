@@ -6,7 +6,7 @@
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
     "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-kerr-step-policy.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js && node tools/test-radiometry.js",
-    "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js && node tools/test-gpu-kerr.js",
+    "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js && node tools/test-gpu-kerr.js && node tools/test-gpu-orientation.js",
     "test:browser": "node tools/browser-check.js",
     "test:table": "node tools/compare-table-image.js",
     "test:repeat": "node tools/test-repeatability.js",
@@ -16,6 +16,7 @@
     "embed": "node tools/embed-shaders.js",
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "node tools/build-stars.js",
-    "test:radiometry": "node tools/test-radiometry.js"
+    "test:radiometry": "node tools/test-radiometry.js",
+    "test:render": "node tools/test-render-contract.js"
   }
 }

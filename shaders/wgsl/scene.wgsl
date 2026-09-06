@@ -189,12 +189,12 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if (env < 0.001) { return vec4f(0.0); }
   var lod = 0.0;
-  if (kerrOn() > 0.5) {
+  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
   }
   var n = diskNoise(R, pos.xz, time, lod);
-  if (kerrOn() > 0.5) {
+  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
   }
@@ -231,7 +231,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
-    dens = env * n * (0.32 + 0.95*temp);
+    dens = env * n;
     emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
   return vec4f(emis, dens);
@@ -369,6 +369,8 @@ fn kerrFixNull(x: vec3f, p: vec3f, pt: f32, a: f32) -> vec3f {
   return nh * clamp(s, 0.25*plen, 4.0*plen);
 }
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
+  // Physique shares the piecewise-linear grey slab with Schwarzschild.
+  if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
   let y0 = a.y; let y1 = b.y;
   let span = slabInterval(y0, y1, thick);
   if (span.y <= span.x) { return vec4f(col, T); }
@@ -496,7 +498,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
   let camR = length(pos);
-  let thick = clamp(0.0030*camR, 0.018, 0.040);
+  let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
@@ -882,7 +884,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let beta = u.beta_pad.xyz;
   let jets = u.beta_pad.w;
 
-  var uv = (inp.uv*2.0-1.0) + jitter;
+  // Camera coordinates point upward, unlike top-left texture coordinates.
+  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
   uv.x *= res.x/res.y;
 
   var pos = camPos;

@@ -161,7 +161,7 @@
       <option value="2048">2048</option>
       <option value="4096">4096</option>
     </select></div>
-  <div class="row"><label for="oExpo">Exposition</label><input type="range" id="oExpo" min="0.6" max="2.0" step="0.05" value="1.0"></div>
+  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−2.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-2"></div>
   <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
   <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
   <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
@@ -401,12 +401,12 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if(env < 0.001) return o;
   float lod = 0.0;
-  if(kerrOn() > 0.5){
+  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
   }
   float n = diskNoise(R, pos.xz, lod);
-  if(kerrOn() > 0.5){
+  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
   }
@@ -442,7 +442,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
     float tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
-    o.dens = env * n * (0.32 + 0.95*temp);
+    o.dens = env * n;
     o.emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
   return o;
@@ -578,6 +578,8 @@ void kerrFixNull(vec3 x, inout vec3 p, float pt, float a){
   p = nh * clamp(s, 0.25*plen, 4.0*plen);
 }
 void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h, float E, float Lz, float fade, float thick){
+  // Physique shares the piecewise-linear grey slab with Schwarzschild.
+  if(cinemaLook() < 0.5){ hitPlane(col,T,a,b,E,Lz,0.0,thick); return; }
   float y0 = a.y, y1 = b.y;
   vec2 span = slabInterval(y0, y1, thick);
   if(span.y <= span.x) return;
@@ -724,7 +726,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   vec3 vel = kerrVel(pos,p,pt,a);
   float rMin = kerrBLR(x, a);
   float camR = length(pos);
-  float thick = clamp(0.0030*camR, 0.018, 0.040);
+  float thick = cinemaLook() > 0.5 ? clamp(0.0030*camR, 0.018, 0.040) : 0.020;
   int nHit = 0;
   bool escaped = false;
   const int KSTEPS = 640;
@@ -1273,7 +1275,8 @@ struct VSOut { @builtin(position) pos: vec4f, @location(0) uv: vec2f }
   var p = array<vec2f,3>(vec2f(-1.0,-1.0), vec2f(3.0,-1.0), vec2f(-1.0,3.0));
   var o: VSOut;
   o.pos = vec4f(p[i], 0.0, 1.0);
-  o.uv = p[i]*0.5 + 0.5;
+  // WebGPU textures start at the top left; image passes preserve rows.
+  o.uv = p[i]*vec2f(0.5, -0.5) + 0.5;
   return o;
 }
 `;
@@ -1469,12 +1472,12 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if (env < 0.001) { return vec4f(0.0); }
   var lod = 0.0;
-  if (kerrOn() > 0.5) {
+  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
   }
   var n = diskNoise(R, pos.xz, time, lod);
-  if (kerrOn() > 0.5) {
+  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
   }
@@ -1511,7 +1514,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
-    dens = env * n * (0.32 + 0.95*temp);
+    dens = env * n;
     emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
   return vec4f(emis, dens);
@@ -1649,6 +1652,8 @@ fn kerrFixNull(x: vec3f, p: vec3f, pt: f32, a: f32) -> vec3f {
   return nh * clamp(s, 0.25*plen, 4.0*plen);
 }
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
+  // Physique shares the piecewise-linear grey slab with Schwarzschild.
+  if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
   let y0 = a.y; let y1 = b.y;
   let span = slabInterval(y0, y1, thick);
   if (span.y <= span.x) { return vec4f(col, T); }
@@ -1776,7 +1781,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
   let camR = length(pos);
-  let thick = clamp(0.0030*camR, 0.018, 0.040);
+  let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
@@ -2162,7 +2167,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let beta = u.beta_pad.xyz;
   let jets = u.beta_pad.w;
 
-  var uv = (inp.uv*2.0-1.0) + jitter;
+  // Camera coordinates point upward, unlike top-left texture coordinates.
+  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
   uv.x *= res.x/res.y;
 
   var pos = camPos;
@@ -3002,7 +3008,7 @@ function readStoredSettings(){
 }
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: 1024,
-  expo: 1.0, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
+  expo: 0.25, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
   stars: true, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
@@ -3018,7 +3024,7 @@ settings.scale = clampNum(settings.scale, 0.35, 1, 0.70);
 settings.steps = clampNum(settings.steps, 48, 220, 130);
 settings.fov = clampNum(settings.fov, 35, 80, 46);
 settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : 1024;
-settings.expo = clampNum(settings.expo, 0.6, 2, 1.0);
+settings.expo = clampNum(settings.expo, 1/256, 2, 0.25);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
 settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
@@ -3146,6 +3152,7 @@ function applyUrlPhysics(){
     settings.metric = 'schwarzschild';
   if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, 0, 0.998);
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
+  if(_qs.has('expo')) settings.expo = qNum('expo', settings.expo, 1/256, 2);
   if(_qs.has('jets')) settings.jets = _qs.get('jets') === '1';
   else if(viewLink) settings.jets = false;
   if(_qs.has('bundles')) settings.bundles = _qs.get('bundles') === '1';
@@ -3226,6 +3233,7 @@ function viewUrl(){
   u.searchParams.set('pitch', pitch.toFixed(4));
   u.searchParams.set('dist', dist.toFixed(3));
   u.searchParams.set('fov', String(settings.fov|0));
+  u.searchParams.set('expo', String(settings.expo));
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
@@ -4087,6 +4095,12 @@ async function createGPURenderer(canvas){
 /* ---------------- UI + main ---------------- */
 let renderer = null;
 
+function syncExposure(){
+  const ev = Math.log2(settings.expo);
+  $('oExpo').value = ev;
+  $('oExpoValue').textContent = ev.toFixed(1) + ' EV';
+  $('oExpo').setAttribute('aria-valuetext', ev.toFixed(1) + ' EV');
+}
 function applySettings(){
   const p = PRESETS[settings.quality];
   if(p){
@@ -4109,7 +4123,7 @@ function wireMenu(){
   $('oSteps').value = settings.steps;
   $('oFov').value = settings.fov;
   $('oSkyRes').value = settings.skyRes;
-  $('oExpo').value = settings.expo;
+  syncExposure();
   $('oSky').value = settings.sky;
   $('oSpeed').value = settings.speed;
   $('oBloom').value = settings.bloom;
@@ -4162,7 +4176,7 @@ function wireMenu(){
     settings.skyRes = +e.target.value; saveSettings();
     setTimeout(() => { if(renderer) renderer.setSky(bakeSky(settings.skyRes)); }, 0);
   });
-  $('oExpo').addEventListener('input', e => { settings.expo = +e.target.value; saveSettings(); });
+  $('oExpo').addEventListener('input', e => { settings.expo = Math.pow(2, +e.target.value); syncExposure(); saveSettings(); });
   $('oSky').addEventListener('input', e => { settings.sky = +e.target.value; saveSettings(); resetAccum(); });
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });

@@ -195,12 +195,12 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if(env < 0.001) return o;
   float lod = 0.0;
-  if(kerrOn() > 0.5){
+  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
   }
   float n = diskNoise(R, pos.xz, lod);
-  if(kerrOn() > 0.5){
+  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
   }
@@ -236,7 +236,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
     float tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
-    o.dens = env * n * (0.32 + 0.95*temp);
+    o.dens = env * n;
     o.emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
   return o;
@@ -372,6 +372,8 @@ void kerrFixNull(vec3 x, inout vec3 p, float pt, float a){
   p = nh * clamp(s, 0.25*plen, 4.0*plen);
 }
 void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h, float E, float Lz, float fade, float thick){
+  // Physique shares the piecewise-linear grey slab with Schwarzschild.
+  if(cinemaLook() < 0.5){ hitPlane(col,T,a,b,E,Lz,0.0,thick); return; }
   float y0 = a.y, y1 = b.y;
   vec2 span = slabInterval(y0, y1, thick);
   if(span.y <= span.x) return;
@@ -518,7 +520,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   vec3 vel = kerrVel(pos,p,pt,a);
   float rMin = kerrBLR(x, a);
   float camR = length(pos);
-  float thick = clamp(0.0030*camR, 0.018, 0.040);
+  float thick = cinemaLook() > 0.5 ? clamp(0.0030*camR, 0.018, 0.040) : 0.020;
   int nHit = 0;
   bool escaped = false;
   const int KSTEPS = 640;
