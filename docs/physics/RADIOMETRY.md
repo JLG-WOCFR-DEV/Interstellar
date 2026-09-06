@@ -1,11 +1,10 @@
 # R0 — contrat radiométrique du style Physique
 
 Décision du 6 septembre 2026, audit de `b65a511` (application K1).
-**Contrat cible pour R1/R2 ; le shader distribué n'est pas encore thermique.**
-R0 livre les équations et leurs tests CPU, sans modifier Physique ou Cinéma.
-Depuis R1 (`826664e`), la dalle grise ci-dessous est implémentée et les images
-WebGPU sont corrigées ; [preuve](../validation/R1.md). La palette et ses clamps
-restent transitoires jusqu’à R2. L’audit en fin de document décrit K1.
+**Contrat radiométrique du style Physique.**
+R0 fixe les équations ; R1 a porté la dalle grise ; **R2 remplace palette et intensité**
+par une table thermique déterministe. Les 6500 K restent une calibration de
+couleur, pas une température astrophysique mesurée.
 
 ## Grandeurs et normalisation
 
@@ -123,19 +122,26 @@ polarisation, raies spectrales, réchauffement par retour du rayonnement ou MHD.
 Loi réduite : `x>0`, `θ≥0`, `g>0`, données finies ; énergie émise non positive
 ou observateur invalide = diagnostic d'échec, pas un clamp fabriquant de la
 lumière. Domaine de qualification proposé pour R2 : `0.05≤gθ≤16`, bande
-380–780 nm, avec `θ=0` traité exactement. La grille spectrale, réponse
-colorimétrique et erreur d'approximation seront qualifiées en R2 ; R0 ne les
-valide pas. Hors table, prévoir une évaluation de référence ou un état hors
-domaine explicite, sans saturer silencieusement la température. Ce domaine
-n'est pas une borne globale de g utilisable comme preuve de terminaison K2.
+380–780 nm, avec `θ=0` traité exactement. La grille spectrale, la réponse colorimétrique et l'erreur d'approximation sont
+qualifiées en R2 : polynôme de degré 7 sur `log(RGB)` en `log(gθ)`, luminance
+≤ 2 % et RGB ≤ 3 % sur le domaine utile `Y≥10⁻³`. Une table 64 log-RGB
+atteint les mêmes seuils mais casse les tests de dalle WebGPU. Hors domaine,
+l'extrapolation est proportionnelle à `gθ`. θ=0 reste une source nulle. Ce domaine n'est pas une borne globale de g utilisable comme
+preuve de terminaison K2.
 
 Source spectrale → réponse colorimétrique linéaire commune → transfert →
 accumulation → exposition commune → effets photographiques → tonemapping →
-encodage de sortie. La réponse RGB et son échelle globale sont fixes ; leur
-provenance sera fournie en R2. Bloom, grain, anneau Cinéma, jets et adaptation
+encodage de sortie. La réponse RGB est CIE 1931 2° via l'ajustement
+multi-lobes de [Wyman, Sloan, Shirley 2013](https://jcgt.org/published/0002/02/01/),
+puis la matrice linéaire sRGB D65 d'IEC 61966-2-1. L'échelle globale fixe
+`Y(T*)=1` à 6500 K. Bloom, grain, anneau Cinéma, jets et adaptation
 d'exposition ne participent pas aux équations ci-dessus. Les comparaisons
 quantitatives utilisent la sortie linéaire sans ces effets, à temps fixé.
 Les statuts physiques restent ceux de K1, indépendants de la présentation.
+
+En Physique, `Disk.emis = thermalRgb(θ, g)` sans multiplicateur `g³` ni
+amplitude affine. Cinéma conserve `bbColor` et ses facteurs. Un émetteur
+d'énergie non positive n'ajoute pas de lumière.
 
 ## Audit du shader actuel et séquence de migration
 

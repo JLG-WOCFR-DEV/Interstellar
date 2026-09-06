@@ -1,0 +1,648 @@
+{
+  "contract": "R2",
+  "scope": "CPU thermal colour; table vs analytic; no GPU images in this file.",
+  "results": [
+    {
+      "name": "R2-01 zero temperature is a null source",
+      "checks": [
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R2-02 observed colour depends only on gθ",
+      "checks": [
+        {
+          "actual": 1.9491277096240265e-14,
+          "expected": 1.9491277096240265e-14,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 3.537897601797183e-14,
+          "expected": 3.537897601797183e-14,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 5.725269110542904e-16,
+          "expected": 5.725269110542904e-16,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 6.11023313082073e-29,
+          "expected": 6.11023313082073e-29,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.553443107085866e-7,
+          "expected": 7.553443107085866e-7,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.350337502368541e-8,
+          "expected": 7.350337502368541e-8,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.720135900649133e-7,
+          "expected": 7.720135900649133e-7,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 8.939799398603826e-8,
+          "expected": 8.939799398603826e-8,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.380631228643973e-11,
+          "expected": 7.380631228643973e-11,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.00002615748246870415,
+          "expected": 0.00002615748246870415,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.000004613749228165444,
+          "expected": 0.000004613749228165444,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.000026223053500010804,
+          "expected": 0.000026223053500010804,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.00000485629192169155,
+          "expected": 0.00000485629192169155,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 6.02526834708778e-8,
+          "expected": 6.02526834708778e-8,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0029542605930056864,
+          "expected": 0.0029542605930056864,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0010856673079582809,
+          "expected": 0.0010856673079582809,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.00017316382623277975,
+          "expected": 0.00017316382623277975,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.002953660848097728,
+          "expected": 0.002953660848097728,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0010860999414592431,
+          "expected": 0.0010860999414592431,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0001747814965745813,
+          "expected": 0.0001747814965745813,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.553443107085866e-7,
+          "expected": 7.553443107085866e-7,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.350337502368541e-8,
+          "expected": 7.350337502368541e-8,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.720135900649133e-7,
+          "expected": 7.720135900649133e-7,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 8.939799398603826e-8,
+          "expected": 8.939799398603826e-8,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.380631228643973e-11,
+          "expected": 7.380631228643973e-11,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.005324156915955007,
+          "expected": 0.005324156915955007,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0021449798301464125,
+          "expected": 0.0021449798301464125,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.00044287622225393203,
+          "expected": 0.00044287622225393203,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.005324190669637446,
+          "expected": 0.005324190669637446,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.002144350119768031,
+          "expected": 0.002144350119768031,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.00043912341681499813,
+          "expected": 0.00043912341681499813,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.031003877907902423,
+          "expected": 0.031003877907902423,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.01652334297773149,
+          "expected": 0.01652334297773149,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.0063767451326917895,
+          "expected": 0.0063767451326917895,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.031009820660512524,
+          "expected": 0.031009820660512524,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.016522371438707748,
+          "expected": 0.016522371438707748,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.006374803262698322,
+          "expected": 0.006374803262698322,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.32103013363157845,
+          "expected": 0.32103013363157845,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.25104367291515867,
+          "expected": 0.25104367291515867,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.19219261608197957,
+          "expected": 0.19219261608197957,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.32094944142085796,
+          "expected": 0.32094944142085796,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.25107094900982835,
+          "expected": 0.25107094900982835,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.19261062238879562,
+          "expected": 0.19261062238879562,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.4300817370151841,
+          "expected": 0.4300817370151841,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.3529285643725649,
+          "expected": 0.3529285643725649,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.29273446586616947,
+          "expected": 0.29273446586616947,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.429987046864629,
+          "expected": 0.429987046864629,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.3529250226098037,
+          "expected": 0.3529250226098037,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.29283745444576764,
+          "expected": 0.29283745444576764,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.143610446485325,
+          "expected": 4.143610446485325,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.7872434785535365,
+          "expected": 4.7872434785535365,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.02376946562944,
+          "expected": 7.02376946562944,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.144152118971766,
+          "expected": 4.144152118971766,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.787846611113492,
+          "expected": 4.787846611113492,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.028496487020801,
+          "expected": 7.028496487020801,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 6.853888665618231,
+          "expected": 6.853888665618231,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 8.398686178276241,
+          "expected": 8.398686178276241,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 13.67108726166809,
+          "expected": 13.67108726166809,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 6.852926596356656,
+          "expected": 6.852926596356656,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 8.400232994359127,
+          "expected": 8.400232994359127,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 13.713510162191751,
+          "expected": 13.713510162191751,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 14.632937731332618,
+          "expected": 14.632937731332618,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 19.231520913379402,
+          "expected": 19.231520913379402,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 35.603219876500546,
+          "expected": 35.603219876500546,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 14.630569519366013,
+          "expected": 14.630569519366013,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 19.23010176076528,
+          "expected": 19.23010176076528,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 35.62347133716635,
+          "expected": 35.62347133716635,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.143610446485325,
+          "expected": 4.143610446485325,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.7872434785535365,
+          "expected": 4.7872434785535365,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.02376946562944,
+          "expected": 7.02376946562944,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.144152118971766,
+          "expected": 4.144152118971766,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 4.787846611113492,
+          "expected": 4.787846611113492,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 7.028496487020801,
+          "expected": 7.028496487020801,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 16.28472160388965,
+          "expected": 16.28472160388965,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 21.57427690415475,
+          "expected": 21.57427690415475,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 40.548912748479125,
+          "expected": 40.548912748479125,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 16.28316489473169,
+          "expected": 16.28316489473169,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 21.572003679529665,
+          "expected": 21.572003679529665,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 40.537384625073464,
+          "expected": 40.537384625073464,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 23.06381321257676,
+          "expected": 23.06381321257676,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 31.264518546254884,
+          "expected": 31.264518546254884,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 61.39837347635049,
+          "expected": 61.39837347635049,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 23.067366110198975,
+          "expected": 23.067366110198975,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 31.260738942494818,
+          "expected": 31.260738942494818,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 61.240822716662,
+          "expected": 61.240822716662,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 40.63694033473692,
+          "expected": 40.63694033473692,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 56.65674028535724,
+          "expected": 56.65674028535724,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 117.5332294696995,
+          "expected": 117.5332294696995,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 40.64180483491372,
+          "expected": 40.64180483491372,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 56.66047524427199,
+          "expected": 56.66047524427199,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 117.47421350508517,
+          "expected": 117.47421350508517,
+          "tolerance": 1e-12
+        }
+      ]
+    },
+    {
+      "name": "R2-03 no extra g3 or g4 after evaluating at gT",
+      "checks": [
+        {
+          "actual": 1.0000000091115366,
+          "expected": 1,
+          "tolerance": 0.000001
+        }
+      ]
+    },
+    {
+      "name": "R2-04 polynomial meets the frozen luminance and RGB thresholds",
+      "checks": [
+        {
+          "actual": 0.0005544794740101543,
+          "expected": 0.02,
+          "tolerance": 1
+        },
+        {
+          "actual": 0.02461373541073912,
+          "expected": 0.03,
+          "tolerance": 1
+        }
+      ]
+    },
+    {
+      "name": "R2-05 g=1 identity and finite domain",
+      "checks": [
+        {
+          "actual": 0.9995428933864114,
+          "expected": 1.0000000091115366,
+          "tolerance": 0.02
+        }
+      ]
+    },
+    {
+      "name": "R2-06 out of domain does not freeze temperature",
+      "checks": [
+        {
+          "actual": 1.25,
+          "expected": 1.25,
+          "tolerance": 1e-12
+        }
+      ]
+    },
+    {
+      "name": "R2-07 wavelength Jacobian remains the spectral g^5 identity",
+      "checks": [
+        {
+          "actual": 544366102184.9367,
+          "expected": 544366102184.9367,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 467780572493609,
+          "expected": 467780572493609,
+          "tolerance": 1e-12
+        }
+      ]
+    },
+    {
+      "name": "R2-08 disk source uses flux^1/4 and the polynomial, without g^3",
+      "checks": [
+        {
+          "actual": 1.0403349060683151,
+          "expected": 1.0403349060683151,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 0.984402731256199,
+          "expected": 0.984402731256199,
+          "tolerance": 1e-12
+        },
+        {
+          "actual": 1.0294024894484768,
+          "expected": 1.0294024894484768,
+          "tolerance": 1e-12
+        }
+      ]
+    },
+    {
+      "name": "R2-09 shader polynomials match the CPU coefficients",
+      "checks": []
+    }
+  ],
+  "choice": {
+    "table": {
+      "name": "table64-logrgb",
+      "usefulLum": 0.010445932319095208,
+      "usefulRgb": 0.02858158718394121,
+      "allLum": 0.026035980973031333,
+      "outsideLum": 0.026035980973031333,
+      "usefulN": 267
+    },
+    "analytic": {
+      "name": "poly7-chebyshev",
+      "usefulLum": 0.0005544794740101543,
+      "usefulRgb": 0.02461373541073912,
+      "allLum": 0.044371961446665026,
+      "outsideLum": 0.025495937916056442,
+      "usefulN": 267
+    },
+    "chosen": "poly7-chebyshev",
+    "tableOk": true,
+    "analyticOk": true,
+    "yStar": 4501259.076834876,
+    "usefulY": 0.001,
+    "thresholds": {
+      "luminance": 0.02,
+      "rgb": 0.03
+    },
+    "reason": "poly7 meets the frozen thresholds with 24 coefficients; a 64-entry const array regresses WebGPU slab tests",
+    "tableBytes": 768,
+    "analyticBytes": 96,
+    "logSpan": 5.768320995793772,
+    "coeff": [
+      [
+        -0.37920490936656986,
+        11.392715516932816,
+        -15.365478699824202,
+        18.166851537551857,
+        -13.29538674219419,
+        4.071604565347681,
+        1.1620192422663742,
+        -0.8759383288954866
+      ],
+      [
+        -0.5011425117825257,
+        13.228029718482434,
+        -18.334915838410293,
+        20.247630392283817,
+        -13.235392064318814,
+        3.590072681181601,
+        0.7797141258007956,
+        -0.5329255977705251
+      ],
+      [
+        -0.5651280932064718,
+        16.207821454354065,
+        -22.975108254531996,
+        27.056803822268943,
+        -31.093889349008627,
+        37.4911833395675,
+        -29.73900904739011,
+        9.653709337052627
+      ]
+    ]
+  }
+}

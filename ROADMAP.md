@@ -1,7 +1,7 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1, R0 et R1 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+M0 → M1 → M2 → K0, K1, R0, R1 et R2 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
 et [preuve applicative V1](docs/validation/V1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
@@ -10,8 +10,8 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
-- Le développement nécessaire à la V1 est terminé. La suite scientifique commence
-  par R2 ; les lots C et les expériences restent des évolutions ultérieures.
+- R2 livre la couleur thermique Physique. Prochaine action : R3.
+  K2 n'est plus bloqué par le spectre, mais reste un lot séparé.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -53,7 +53,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0, K1, R0 et R1 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0, K1, R0, R1 et R2 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
 étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
@@ -72,7 +72,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
 | [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
 | [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
-| [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | À faire |
+| [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | Validé |
 | [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | À faire |
 | [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | Validé SDR / V1 |
 | [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | À faire |
@@ -167,20 +167,18 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : V1 / J1 terminé
-Périmètre : contemplation WebGL2/SDR ; R4, S0, S1 mode simple et S2
-Candidat applicatif : 2d7f1f7 (code 907ba9b)
-Livraison : main, avance rapide ; branche handoff/grok conservée
-Preuves : docs/validation/V1.md et v1.json ; notes RELEASE_V1.md
-Distribution : npm run package:v1 ; artifacts/gargantua-v1
-Validation : CPU/check/lint, GPU, pannes/reprise, exports, clavier/tactile,
-  effets multi-résolutions, exposition/persistance, tables et navigateur
-Limites : WebGPU logiciel uniquement, HDR expérimental ; couleur Physique
-  approximative, convergence texturée et cas Kerr extrêmes ouverts
-Suite possible : R2 → R3, travaux Kerr ; puis comparaison pédagogique C0–C5
-Aucun lot supplémentaire requis pour déclarer J1 livré
+Lot : R2 terminé ; prochaine action R3
+Périmètre : couleur thermique Physique, polynôme log-RGB degré 7, Cinéma inchangé
+Candidat applicatif : r2-thermal-color
+Livraison : branche r2-thermal-color
+Preuves : docs/validation/R2.md ; npm run test:thermal
+Distribution : autonome, shaders embarqués
+Validation : CPU thermique, check/lint, GPU disque (émission locale)
+Limites : polynôme degré 7, luminance utile 0,055 %, RGB 2,46 % ;
+  hors domaine extrapolé ∝ gθ ; CMF Wyman 2013, pas un observateur tabulé 1 nm
+Suite : R3 convergence du disque texturé
 vgpu : optionnel, aucun package installé
-Consommation IA : non mesurée ; budgets de la suite indicatifs
+Consommation IA : non mesurée
 ```
 
 À chaque reprise, actualiser ce bloc avec les résultats du lot actif.

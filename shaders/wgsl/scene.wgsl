@@ -81,6 +81,26 @@ fn bbColor(t: f32) -> vec3f {
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
 }
+const THERMAL_MIN = 0.05;
+const THERMAL_MAX = 16.0;
+const THERMAL_LOG_SPAN = 5.7683210;
+fn thermalPoly(c0: f32, c1: f32, c2: f32, c3: f32, c4: f32, c5: f32, c6: f32, c7: f32, x: f32) -> f32 {
+  return (((((((c7*x+c6)*x+c5)*x+c4)*x+c3)*x+c2)*x+c1)*x+c0);
+}
+fn thermalRgb(theta: f32, g: f32) -> vec3f {
+  if (theta <= 0.0 || !(g > 0.0)) { return vec3f(0.0); }
+  let scale = min(g * theta, 1.0e4);
+  let u = clamp(log(max(scale, 1.0e-20) / THERMAL_MIN) / THERMAL_LOG_SPAN, 0.0, 1.0);
+  let x = 2.0 * u - 1.0;
+  var rgb = exp(vec3f(
+    thermalPoly(-0.379204909367, 11.3927155169, -15.3654786998, 18.1668515376, -13.2953867422, 4.07160456535, 1.16201924227, -0.875938328895, x),
+    thermalPoly(-0.501142511783, 13.2280297185, -18.3349158384, 20.2476303923, -13.2353920643, 3.59007268118, 0.779714125801, -0.532925597771, x),
+    thermalPoly(-0.565128093206, 16.2078214544, -22.9751082545, 27.0568038223, -31.093889349, 37.4911833396, -29.7390090474, 9.65370933705, x)
+  ));
+  if (scale < THERMAL_MIN) { rgb *= scale / THERMAL_MIN; }
+  if (scale > THERMAL_MAX) { rgb *= scale / THERMAL_MAX; }
+  return rgb;
+}
 fn iscoR(astar0: f32) -> f32 {
   let astar = clamp(astar0, 0.0, 0.998);
   let as2 = astar*astar;
@@ -199,6 +219,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     n = mix(n, 1.05, close*0.45);
   }
   var g = 1.0;
+  var denom = 1.0;
   if (doppler > 0.5) {
     var a = 0.0;
     if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
@@ -209,7 +230,8 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
       let r32 = pow(max(R, 0.2), 1.5);
       ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
     }
-    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
+    denom = ut*(E - Omega*Lz);
+    g = 1.0 / max(denom, 1e-4);
     g = clamp(g, 0.18, 2.15);
   }
   let F = ntFlux(R, din);
@@ -228,11 +250,13 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     dens = env * n * (0.32 + 0.95*temp);
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
   } else {
-    let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
-    c = bbColor(clamp(tPhys, 0.0, 1.0));
-    beam = clamp(pow(g, 3.0), 0.0, 16.0);
     dens = env * n;
-    emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
+    var theta = pow(max(F / NT_PEAK, 0.0), 0.25);
+    var gPhys = 1.0;
+    if (doppler > 0.5) {
+      if (denom <= 0.0) { gPhys = 0.0; } else { gPhys = 1.0 / denom; }
+    }
+    emis = thermalRgb(theta, gPhys);
   }
   return vec4f(emis, dens);
 }

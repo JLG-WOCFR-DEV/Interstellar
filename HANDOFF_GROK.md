@@ -22,8 +22,9 @@ vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est é
 R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
 et neuf cas CPU. R1 est désormais livré dans `826664e` : dalle Physique commune,
 opacité indépendante de la température et de la caméra, dédoublement WebGPU
-corrigé. Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
-et liens compatibles. [Preuves R1](docs/validation/R1.md). À cette étape, R2 était la prochaine action ; R4 a ensuite été achevé pour la V1.
+corrigé. R2 remplace ensuite palette et intensité par une table thermique ;
+[preuve](docs/validation/R2.md). Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
+et liens compatibles. [Preuves R1](docs/validation/R1.md).
 Les mesures ci-dessous
 de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
 font autorité pour la nouvelle instrumentation.
@@ -60,10 +61,10 @@ couverts. P5 (deux vues complètes et repères) reste à développer.
   `npm run test:gpu`. Le test navigateur couvre aussi spin nul, haut spin,
   style Physique, vues équatoriales et entrée/sortie du tour cinématique.
 
-Les tests uniformes démontrent la stabilité de l'opacité, pas la convergence
-exacte d'un disque texturé. La température, les couleurs, le beaming et
-l'épaisseur restent partiellement approximatifs ; les tâches P4 restantes
-sont explicitement ouvertes dans la roadmap.
+Les températures, les couleurs Cinéma, le beaming artistique et
+l'épaisseur restent partiellement approximatifs ; R2 a remplacé la palette
+Physique. Les tâches P4 restantes (convergence texturée) sont ouvertes dans
+la roadmap.
 
 ## Contraintes à conserver
 

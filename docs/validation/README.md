@@ -156,7 +156,12 @@ prolongées restent réservées au diagnostic : aucune hausse du budget distribu
 [Équations et domaine](../physics/RADIOMETRY.md), [validation](R0.md),
 [résultats scalaires](r0.json). `npm run test:radiometry` rejoue neuf cas CPU ;
 ils sont aussi inclus dans `npm test`. R0 ne modifie ni les shaders ni l'image.
-La qualification thermique GPU reste R2, la convergence radiative reste R3.
+La couleur thermique GPU est R2, la convergence radiative reste R3.
+
+## Couleur thermique R2
+
+[Décision et limites](R2.md). `npm run test:thermal` est inclus dans `npm test`.
+`test:gpu` compare aussi l'émission Physique locale à la table CPU.
 
 ## Transfert R1 et exposition R4 partielle
 

@@ -1,5 +1,5 @@
 'use strict';
-// R0 development contract, not yet the production Physique shader.
+// R0 scalar contract. R2 ports the thermal colour into Physique.
 // Dimensionless I_nu: nu*=k_B T*/h, I*=2h nu*^3/c^2. See docs/physics/RADIOMETRY.md.
 const assert=require('node:assert/strict');
 const D=require('./disk-profile');

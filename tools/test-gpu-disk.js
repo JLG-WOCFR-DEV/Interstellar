@@ -52,6 +52,11 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   for(const metric of [0,1])for(const cam of [[0,0,3],[0,0,17]])
     cases.push({name:'local Physique '+pair,mode:3,style:0,metric,cam,R,y0:E,y1:Lz,thick:phase,n:1,doppler:1,pair});
 }
+const T=require('./thermal-color');
+for(const R of [3.02,4.775,8.5])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
+  cases.push({name:'thermal Physique R='+R+' E='+E,mode:3,style:0,metric:0,cam:[0,0,17],R,y0:E,y1:Lz,thick:0,n:1,doppler:1,
+    expected:T.diskSourceRgb(R,E,Lz,0,true),thermal:true});
+}
 
 (async () => {
   const server = http.createServer((req, res) => res.end('<!doctype html><title>Disk GPU validation</title>'));
@@ -180,7 +185,8 @@ void main(){
         c.expected.forEach((v, j) => {
           const err = Math.abs(values[i][j] - v);
           maxError = Math.max(maxError, err);
-          const tolerance = c.mode === 0 ? Math.max(1e-9, Math.abs(v) * 0.001) : 3e-5;
+          const tolerance = c.thermal ? Math.max(1e-5, Math.abs(v) * 1e-3)
+            : c.mode === 0 ? Math.max(1e-9, Math.abs(v) * 0.001) : 3e-5;
           assert(err < tolerance, api + ' ' + c.name + ' component ' + j + ': ' + values[i][j] + ' vs ' + v);
         });
       }

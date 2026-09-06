@@ -225,8 +225,9 @@ vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
 dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
 
 Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le
-renforcement des images secondaires et la compression de beaming. Il ne
-remplace pas un transfert radiatif de plasma. Le style **Cinéma** (défaut)
+renforcement des images secondaires et la compression de beaming. La couleur du
+disque y suit une table de corps noir (calibration 6500 K), sans prétendre
+mesurer une température astrophysique. Le style **Cinéma** (défaut)
 conserve l'apparence actuelle. Ce n'est pas le format 2,39:1 ni la caméra
 « Tour cinématique ».
 

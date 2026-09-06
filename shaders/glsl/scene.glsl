@@ -85,6 +85,26 @@ vec3 bbColor(float t){
   c = mix(c, vec3(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
   return c;
 }
+const float THERMAL_MIN = 0.05;
+const float THERMAL_MAX = 16.0;
+const float THERMAL_LOG_SPAN = 5.7683210;
+float thermalPoly(float c0, float c1, float c2, float c3, float c4, float c5, float c6, float c7, float x){
+  return (((((((c7*x+c6)*x+c5)*x+c4)*x+c3)*x+c2)*x+c1)*x+c0);
+}
+vec3 thermalRgb(float theta, float g){
+  if(theta <= 0.0 || !(g > 0.0)) return vec3(0.0);
+  float scale = min(g * theta, 1.0e4);
+  float u = clamp(log(max(scale, 1.0e-20) / THERMAL_MIN) / THERMAL_LOG_SPAN, 0.0, 1.0);
+  float x = 2.0 * u - 1.0;
+  vec3 rgb = exp(vec3(
+    thermalPoly(-0.379204909367, 11.3927155169, -15.3654786998, 18.1668515376, -13.2953867422, 4.07160456535, 1.16201924227, -0.875938328895, x),
+    thermalPoly(-0.501142511783, 13.2280297185, -18.3349158384, 20.2476303923, -13.2353920643, 3.59007268118, 0.779714125801, -0.532925597771, x),
+    thermalPoly(-0.565128093206, 16.2078214544, -22.9751082545, 27.0568038223, -31.093889349, 37.4911833396, -29.7390090474, 9.65370933705, x)
+  ));
+  if(scale < THERMAL_MIN) rgb *= scale / THERMAL_MIN;
+  if(scale > THERMAL_MAX) rgb *= scale / THERMAL_MAX;
+  return rgb;
+}
 float iscoR(float astar){
   astar = clamp(astar, 0.0, 0.998);
   float as2 = astar*astar;
@@ -205,6 +225,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
     n = mix(n, 1.05, close*0.45);
   }
   float g = 1.0;
+  float denom = 1.0;
   if(uPhys.y > 0.5){
     float a = (kerrOn() > 0.5) ? uPhys.w*0.5 : 0.0;
     float sqrtM = 0.70710678118;
@@ -216,7 +237,8 @@ Disk diskAt(vec3 pos, float E, float Lz){
       float r32 = pow(max(R, 0.2), 1.5);
       ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
     }
-    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
+    denom = ut*(E - Omega*Lz);
+    g = 1.0 / max(denom, 1e-4);
     g = clamp(g, 0.18, 2.15);
   }
   float F = ntFlux(R, din);
@@ -233,11 +255,14 @@ Disk diskAt(vec3 pos, float E, float Lz){
     o.dens = env * n * (0.32 + 0.95*temp);
     o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
   } else {
-    float tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
-    c = bbColor(clamp(tPhys, 0.0, 1.0));
-    beam = clamp(pow(g, 3.0), 0.0, 16.0);
     o.dens = env * n;
-    o.emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
+    float theta = pow(max(F / NT_PEAK, 0.0), 0.25);
+    float gPhys = 1.0;
+    if(uPhys.y > 0.5){
+      if(denom <= 0.0) gPhys = 0.0;
+      else gPhys = 1.0 / denom;
+    }
+    o.emis = thermalRgb(theta, gPhys);
   }
   return o;
 }

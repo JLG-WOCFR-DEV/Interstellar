@@ -71,6 +71,10 @@ les réglages Cinéma et les liens ; ne pas masquer un écart avec l'exposition.
 
 **Remplacer la palette Physique par une approximation thermique contrôlée.**
 
+Livré : référence CPU `tools/thermal-color.js`, polynôme degré 7 retenu pour
+les shaders, [preuve](../validation/R2.md). Une table 64 passait les seuils
+mais régressait la dalle WebGPU. Cinéma est inchangé.
+
 Lire `bbColor` et les branches Physique de `diskAt`. À créer si retenu : une
 petite référence spectrale CPU et son générateur de données, sans dépendance
 runtime externe obligatoire.
