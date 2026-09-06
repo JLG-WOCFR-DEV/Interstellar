@@ -126,6 +126,9 @@ problème ne compte pas comme amélioration numérique.
 
 **Stabiliser qualité automatique et caméra en mouvement.**
 
+Livré : [hystérésis, inertie temporelle et limites](../validation/K4.md).
+La cible 30 FPS n'est pas promise sur SwiftShader. X2 (reprojection) reste hors lot.
+
 Lire `frame`, `setInterval` de qualité, `resetAccum`, `historyWeight`, les
 entrées clavier/pointeur et `updateCinematic`.
 

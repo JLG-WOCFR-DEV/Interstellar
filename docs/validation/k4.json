@@ -1,0 +1,22 @@
+{
+  "schema": "interstellar-k4-summary-1",
+  "inertia": {
+    "refHz": 60,
+    "perFrame": 0.85,
+    "yaw30vs60": 0.00017674132351663818,
+    "match60HzFrame": true
+  },
+  "auto": {
+    "warmupMs": 3000,
+    "fpsDown": 28,
+    "fpsUp": 52,
+    "consecutive": 2,
+    "minChangeMs": 4000,
+    "minResizeMs": 2500,
+    "raiseWhileMoving": false,
+    "keepShortWindow": true
+  },
+  "targetFps": 30,
+  "targetFpsPromisedOnSwiftShader": false,
+  "temporalReprojection": false
+}

@@ -182,6 +182,12 @@ Le chemin sans émission est inchangé.
 est inclus dans `npm test`. La cible « moitié des inachevés visibles à coût
 fixé » est publiée comme hors d'atteinte après K2.
 
+## Qualité automatique K4
+
+[Décision et limites](K4.md), [rapport compact](k4.json).
+`npm run test:quality-auto` compare 30/60 Hz et la politique d'auto ; il est
+inclus dans `npm test`. Pas de hausse en mouvement ; pas de reprojection X2.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

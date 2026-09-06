@@ -1,7 +1,7 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1, K2, K3, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+M0 → M1 → M2 → K0, K1, K2, K3, K4, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
 et [preuve applicative V1](docs/validation/V1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
@@ -12,7 +12,7 @@ P4, sans achever toute la physique ni la comparaison P5.
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
   émissif dans la cavité interne. K3 gèle les pas des presets nommés.
-  Prochaine action : K4.
+  K4 stabilise l'auto et l'inertie. Prochaine action : K5.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -54,11 +54,12 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0, K1, K2, K3, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0, K1, K2, K3, K4, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
-K3 publie le compromis des inachevés visibles à coût fixé.
+K3 publie le compromis des inachevés visibles à coût fixé. K4 retire le
+coasting par frame et l'auto sans hystérésis.
 
 | ID | Livrable | Effort | Tokens estimés | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -70,7 +71,7 @@ K3 publie le compromis des inachevés visibles à coût fixé.
 | [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
 | [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | Validé |
 | [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | Validé |
-| [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
+| [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | Validé |
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
 | [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
 | [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
@@ -169,16 +170,16 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : K3 terminé ; prochaine action K4
-Périmètre : axes qualité séparés, pas gelés hors auto, compromis haut spin
-Candidat applicatif : k3-quality-profiles
-Livraison : branche k3-quality-profiles (base K2 5400aba)
-Preuves : docs/validation/K3.md ; npm run test:quality-profiles
+Lot : K4 terminé ; prochaine action K5
+Périmètre : inertie 60 Hz, auto hystérésis 2 fenêtres, pas de hausse en mouvement
+Candidat applicatif : k4-auto-quality
+Livraison : branche k4-auto-quality (base K3 03302ba)
+Preuves : docs/validation/K4.md ; npm run test:quality-auto
 Distribution : autonome, shaders embarqués
-Validation : CPU contrat PRESETS/fixtures, check/lint ; grille 64×36 Physique
-Limites : moitié des inachevés visibles hors d'atteinte à 130 pas (48 identiques
-  à 80 ; 35 à 190) ; pas de message UI ; Cinéma haut spin NaN hors critère
-Suite : K4 qualité automatique et mouvement
+Validation : CPU 30/60 Hz et politique auto, check/lint, HTML=module
+Limites : 30 FPS non promis sur SwiftShader ; pas de reprojection X2 ;
+  chauffe 3 s ; baisse <28 FPS, hausse >52 à l'arrêt
+Suite : K5 bilan Kerr à qualité comparable
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```
