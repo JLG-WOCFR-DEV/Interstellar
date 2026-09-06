@@ -175,6 +175,13 @@ La couleur thermique GPU est R2, la quadrature du disque texturé est R3.
 `npm test`. Variante B retenue ; A rejetée (jets restants sous l'ISCO).
 Le chemin sans émission est inchangé.
 
+## Profils de qualité K3
+
+[Décision et limites](K3.md), [rapport compact](k3.json).
+`npm run test:quality-profiles` aligne PRESETS, fixtures et pas gelés ; il
+est inclus dans `npm test`. La cible « moitié des inachevés visibles à coût
+fixé » est publiée comme hors d'atteinte après K2.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

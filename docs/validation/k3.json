@@ -1,0 +1,28 @@
+{
+  "schema": "interstellar-k3-summary-1",
+  "chosen": "named presets freeze steps; rest bump removed",
+  "visualDiskFloor": 0.001,
+  "target": "halve visually significant unresolved at medium cost",
+  "targetMet": false,
+  "reason": "after K2, remaining unresolved are all bright; extra steps at rest mixed histories; 130 vs 80 identical count; 190 only -27% for +46% steps",
+  "roles": {
+    "test": {"profile": "medium", "dpr": 1, "samples": 1, "steps": 130},
+    "stationary": {"extraSteps": 0},
+    "motion": {"profile": "auto"}
+  },
+  "userMessage": "none",
+  "unattainable": "named preset is a request; software GL forces 36 steps; auto may drop to q=0.45 / 50 steps; status 0 is never recolored",
+  "grid": {
+    "view": "kerr-high-physics",
+    "api": "webgl2",
+    "size": [64, 36],
+    "samples": 2304,
+    "invalid": 0,
+    "rows": [
+      {"steps": 80, "maxAttempts": 160, "unresolved": 48, "captured": 1280, "escaped": 205, "absorbed": 771, "visualUnresolved": 48},
+      {"steps": 130, "maxAttempts": 260, "unresolved": 48, "captured": 1281, "escaped": 205, "absorbed": 770, "visualUnresolved": 48},
+      {"steps": 190, "maxAttempts": 380, "unresolved": 35, "captured": 1294, "escaped": 205, "absorbed": 770, "visualUnresolved": 35}
+    ]
+  },
+  "k1CinemaReference": {"unresolved": 775, "samples": 2304, "note": "kerr-high-spin cinema after K1, not the K3 physics grid"}
+}

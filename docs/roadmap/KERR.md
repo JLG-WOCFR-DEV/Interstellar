@@ -96,6 +96,10 @@ nouvelle hypothèse justifiée. Ne pas entreprendre une preuve générale de Ker
 
 **Définir des profils de qualité avec une erreur explicite.**
 
+Livré : [axes, compromis haut spin et pas gelés](../validation/K3.md).
+La cible « moitié des inachevés visibles à coût fixé » est **hors d'atteinte**
+après K2 ; le compromis est publié. K4 reste ouvert pour l'auto en mouvement.
+
 Lire `PRESETS`, `_steps`, `effSteps`, `stepBudget` et la boucle automatique.
 
 1. Distinguer précision de trajectoire, budget maximal, résolution interne et
