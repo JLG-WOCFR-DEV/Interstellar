@@ -8,7 +8,8 @@ La première tranche M0/M1/M2/K0 est livrée : [preuves et diagnostic Kerr](docs
 K1 corrige les pas et événements Kerr, ainsi que l'anneau Cinéma dans l'ombre :
 [résultats et limites](docs/validation/K1.md). R0 définit le
 [contrat radiométrique cible](docs/physics/RADIOMETRY.md), testé sur CPU ;
-son intégration au rendu reste à faire dans R1/R2. Prochaine étape : R1.
+R1 unifie maintenant le transfert Physique et corrige le dédoublement WebGPU :
+[validation](docs/validation/R1.md). Prochaine étape : R2, couleur thermique.
 La roadmap propose des lots exécutables, des critères de validation et des
 budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
 expliquent comment limiter les relectures et les tests inutiles.
@@ -38,6 +39,12 @@ Puis ouvrir :
 - [tour cinématique autour de Kerr](http://127.0.0.1:4173/?metric=kerr&quality=medium&cam=cinematic&nointro=1)
 - [style Physique](http://127.0.0.1:4173/?metric=kerr&quality=medium&style=physics&nointro=1)
 - [rendu WebGPU](http://127.0.0.1:4173/?api=webgpu)
+
+L’exposition va de **−8 à +1 EV** ; chaque cran de −1 EV divise la lumière
+par deux. Le nouveau réglage initial est −2 EV. Pour un disque trop blanc,
+essayer −4 EV, puis ajuster. Les anciens réglages enregistrés sont conservés.
+Le lien de partage inclut l’exposition (`expo` est le multiplicateur linéaire :
+`0.0625` correspond à −4 EV).
 
 ## Ce que montre l'image
 
@@ -213,7 +220,7 @@ npm test
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
-temps de calcul. Le test GPU comprend 52 trajectoires et 127 cas de flux et
+temps de calcul. Le test GPU comprend 52 trajectoires et 299 cas de flux et
 d'opacité par API, puis les huit cas Kerr K1, les événements au dernier pas et
 six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, les
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de

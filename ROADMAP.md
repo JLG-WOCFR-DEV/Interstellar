@@ -1,17 +1,17 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 6 septembre 2026. Branche `handoff/grok` ; référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1 et R0 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
-et [preuve applicative courante K1](docs/validation/K1.md).
+M0 → M1 → M2 → K0, K1, R0 et R1 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+et [preuve applicative courante R1](docs/validation/R1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Prochain lot : R1** ; lire le [contrat radiométrique R0](docs/physics/RADIOMETRY.md).
-- Objectif : rendre les transferts Physique communs à spin nul, selon R0 ; la palette thermique vient en R2.
-- Avant les images R1 : isoler la superposition verticale des captures WebGPU,
-  également présente dans la référence K0 ; [observation](docs/validation/K1.md#coût-et-image).
+- **Prochain lot : R2** ; lire le [contrat radiométrique R0](docs/physics/RADIOMETRY.md).
+- Objectif : remplacer ensemble la palette et la loi d’intensité Physique selon R0.
+- R1 unifie le transfert Physique ; le dédoublement WebGPU est corrigé.
+- R4 est partiel : exposition −8 à +1 EV livrée, effets et adaptation encore à valider.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -53,7 +53,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0, K1 et R0 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
+M0, M1, M2, K0, K1, R0 et R1 sont **validés** ([preuve](docs/validation/README.md)). R4 est partiel ; les autres lots restent à faire. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
 étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
@@ -71,10 +71,10 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
 | [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
-| [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | À faire |
+| [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
 | [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | À faire |
 | [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | À faire |
-| [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | À faire |
+| [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | Partiel : exposition |
 | [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | À faire |
 | [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | À faire |
 | [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | À faire |
@@ -167,26 +167,25 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : R1
-Sous-étape : R0 validé ; contrat dans docs/physics/RADIOMETRY.md
-Décision : source thermique spectrale cible Bν(gT), aucun beaming supplémentaire ;
-  flux normalisé commun et opacité grise indépendante de la température
-Migration : R1 unifie la dalle Physique ; R2 remplace ensemble palette et intensité
-Mesure actuelle : 775/2304 non résolus GLSL, 774/2304 WGSL à haut spin
-  (temps=2, 130 pas effectifs, grille 64×36) ; zéro loin/près, aucun invalide
+Lot : R2
+Sous-étape : R1 validé ; exposition R4 livrée partiellement
+Décision : dalle grise Physique commune, sans dépendance caméra/température ;
+  remplacer ensemble palette, clamps et multiplicateurs par la source Bν(gT) en R2
 Branche : handoff/grok
-Référence applicative : b65a511 ; empreintes dans docs/validation/k1.json
-Dernière validation applicative : CPU/GPU dont régressions K1, stats, diagnostic,
-  images avant/après deux API, benchmark WebGL2, compilation/lint
-Validation R0 : neuf cas scalaires CPU, suites CPU et check ; shaders inchangés
-Limites numériques : plongées lentes encore inachevées au budget 260 ; Q dépasse
-  le seuil diagnostique sur certaines prolongations ; pas de gain global de fluidité
-Limite visuelle : superposition verticale des captures WebGPU présente avant K1,
-  origine pipeline/harnais à isoler avant la comparaison R1
+Référence applicative : 826664e ; empreintes et preuve dans docs/validation/r1.json
+Validation : CPU/check ; 52 trajectoires et 299 cas disque par API ; K1 ;
+  orientation WebGPU ; contrôle exposition/persistance/liens ; 20 captures ;
+  tables/numérique ; smoke navigateur ; statistiques Physique
+Image : Kerr Cinema haut spin, presque blanc 25,8 % à expo=0.6 → 0 % à −4 EV
+Mesure Physique : haut spin 1126/2304 non résolus GLSL, 1124/2304 WGSL ;
+  spin nul zéro, aucun invalide (grille 64×36, 130 pas effectifs, budget 260)
+Limites : spectre encore approximatif, convergence texturée non prouvée ;
+  invariants des prolongations Kerr et coût ouverts, pas de gain FPS annoncé
+R4 restant : bloom selon résolution, adaptation/transitions et autres effets
 Limite matérielle : WebGPU testé via SwiftShader ; GTX 1070 validée en WebGL2
 Décision externe : vgpu étudié, aucun package installé, essai X0 optionnel
-Prochaine lecture : docs/physics/RADIOMETRY.md, puis docs/roadmap/RADIATIF.md section R1
-Consommation IA de cette roadmap : non mesurée ; budgets futurs indicatifs
+Prochaine lecture : docs/physics/RADIOMETRY.md, puis docs/roadmap/RADIATIF.md section R2
+Consommation IA : non mesurée ; budgets futurs indicatifs
 ```
 
 À chaque reprise, actualiser ce bloc avec les résultats du lot actif.

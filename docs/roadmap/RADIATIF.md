@@ -9,8 +9,8 @@ Budgets/dépendances : [index](../../ROADMAP.md).
 **Fixer le contrat radiométrique avant d'écrire un nouveau shader.**
 
 Livré : [contrat, unités et neuf cas scalaires](../physics/RADIOMETRY.md),
-[preuve R0](../validation/R0.md). Le rendu distribué reste celui de K1 ;
-R1/R2 doivent encore porter le contrat dans les shaders.
+[preuve R0](../validation/R0.md). R1 porte maintenant la dalle grise dans les shaders ;
+R2 doit encore porter le modèle spectral.
 
 Lire `diskAt`, `ntFlux`, `bbColor`, calcul de `g`, `launchPhoton` et les tests
 CPU du disque. Consulter les sections ciblées de DNGR indiquées dans CONTEXTE.
@@ -41,6 +41,10 @@ bolométrique sont distinctes ; dériver et tester la convention retenue.
 ## R1
 
 **Rendre comparables les transferts Schwarzschild et Kerr sans rotation.**
+
+Livré dans `826664e` : [preuve R1](../validation/R1.md), 299 cas GPU/API,
+matériau local identique à spin nul et images comparées sans bloom. La palette
+et ses multiplicateurs sont conservés ensemble jusqu’au remplacement R2.
 
 Lire `hitPlane`, `hitKerrDisk`, `tableApplyHit`, `diskNoise`, `diskAt` et
 les branches `cinemaLook`. Le profil Page–Thorne est déjà livré.
@@ -128,6 +132,11 @@ budget Kerr, fournir les cas à K1/K3 ; ne pas diminuer leur contribution.
 ## R4
 
 **Améliorer exposition, lisibilité et stabilité des effets.**
+
+Partiel dans `826664e` : plage −8 à +1 EV, défaut −2 EV, contrôles réels,
+persistance et liens, mesures de saturation : [preuve](../validation/R1.md).
+Bloom selon résolution, adaptation/transitions et autres effets restent ouverts ;
+ce correctif ne clôt pas R4.
 
 Lire `frame`/`expoAdapt`, `createGL2Renderer`, `createGPURenderer` et les shaders
 bright/blur/final. Les passes de flou utilisent actuellement des échelles

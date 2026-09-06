@@ -3,6 +3,9 @@
 Décision du 6 septembre 2026, audit de `b65a511` (application K1).
 **Contrat cible pour R1/R2 ; le shader distribué n'est pas encore thermique.**
 R0 livre les équations et leurs tests CPU, sans modifier Physique ou Cinéma.
+Depuis R1 (`826664e`), la dalle grise ci-dessous est implémentée et les images
+WebGPU sont corrigées ; [preuve](../validation/R1.md). La palette et ses clamps
+restent transitoires jusqu’à R2. L’audit en fin de document décrit K1.
 
 ## Grandeurs et normalisation
 

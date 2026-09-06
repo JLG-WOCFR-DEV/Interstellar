@@ -157,3 +157,23 @@ prolongées restent réservées au diagnostic : aucune hausse du budget distribu
 [résultats scalaires](r0.json). `npm run test:radiometry` rejoue neuf cas CPU ;
 ils sont aussi inclus dans `npm test`. R0 ne modifie ni les shaders ni l'image.
 La qualification thermique GPU reste R2, la convergence radiative reste R3.
+
+## Transfert R1 et exposition R4 partielle
+
+[Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre
+299 cas disque par API, dont 72 valeurs locales du matériau, ainsi que
+`test-gpu-orientation.js` : texture asymétrique 8×6 dans six accumulations WebGPU.
+
+```bash
+SAMPLES=12 REPORT=artifacts/render.json OUTPUT_DIR=artifacts/render npm run test:render
+VIEW=kerr-zero-physics,kerr-high-physics REPORT=artifacts/physics.json npm run test:stats
+```
+
+`test:render` pilote les vrais contrôles avant toute surcharge de rendu :
+valeur par défaut, minimum transmis au moteur, stockage, ancien multiplicateur
+et lien partagé rechargés. Puis dix fixtures explicites par API comparent quatre
+expositions Cinéma et deux vues Physique à spin nul sans bloom/étoiles.
+Le contrôle Cinéma avant/après utilise `b3b4550` en WebGL2 à exposition identique.
+Le presque blanc signifie min(R,G,B) ≥245 ; l’écrêtage signifie max(R,G,B) ≥250,
+sur les pixels affichés 8 bits. Ce sont des indicateurs visuels, pas des erreurs
+radiométriques. Les preuves historiques M0–R0 restent inchangées.

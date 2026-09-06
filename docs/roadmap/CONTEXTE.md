@@ -2,9 +2,10 @@
 
 Lire cette fiche une fois par nouvelle session, puis seulement le lot actif.
 Référence initiale : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
-K1 modifie ensuite les shaders : [référence et preuves courantes](../validation/K1.md).
+Référence applicative courante : `826664e`, [preuves R1](../validation/R1.md).
 R0 fixe le [contrat radiométrique cible](../physics/RADIOMETRY.md), avec neuf cas
-CPU. Il n'est pas encore porté dans le rendu ; commencer R1 à partir de ce contrat.
+CPU. R1 porte le transfert gris dans les shaders ; R2 doit encore remplacer
+la palette et la loi d’intensité ensemble. R4 exposition est livré partiellement.
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
 ## Produit et définition du périmètre
@@ -26,14 +27,14 @@ un lot identifié, sans refonte générale du dépôt.
 | Domaine | Livré et vérifié | Limite à conserver dans les conclusions |
 | --- | --- | --- |
 | P0 | Accumulation, invalidation et statuts des rayons ; capture Kerr par potentiel radial sans émission | Une capture prouvée sans émission ne permet pas de supprimer les contributions du disque |
-| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/K1.md) |
-| P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | Atténuation Kerr près de la caméra et paramètres de transfert encore différents |
+| P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/R1.md) |
+| P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | R1 unifie la dalle Physique et retire la dépendance caméra ; palette encore approximative |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
-| P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 127 cas GPU flux/dalle | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
+| P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 299 cas GPU flux/dalle/matériau | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
 | P5 | Comparaison actuelle par demi-images et liens de vue | Deux images complètes synchronisées, repères et presets pédagogiques restent à faire |
 | Plateforme | Six vues et caméra cinématique testées sur les deux API | GTX 1070 en WebGL2 ; SwiftShader en WebGPU ; matériel WebGPU non validé |
 
-Les 52 cas sans émission et les 127 cas de disque sont deux suites distinctes.
+Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.
 Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.
 Les sources et nombres exacts de chaque future mesure doivent citer un commit.
 K1 ajoute les régressions des huit cas réduits et fiabilise pas radial, Carter Q

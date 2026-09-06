@@ -13,8 +13,11 @@ de l’absorption et des effets Cinéma, correction de l’anneau dans l’ombre
 Les non résolus de la grille passent de 39,5 % à 33,6 % à haut spin ; ceux des
 vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est établi.
 R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
-et neuf cas CPU ; l’application reste celle de K1. Prochaine action : R1,
-avec diagnostic du dédoublement WebGPU avant les comparaisons d’images.
+et neuf cas CPU. R1 est désormais livré dans `826664e` : dalle Physique commune,
+opacité indépendante de la température et de la caméra, dédoublement WebGPU
+corrigé. Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
+et liens compatibles. [Preuves R1](docs/validation/R1.md). Prochaine action : R2 ;
+les autres effets et l’adaptation de R4 restent ouverts.
 Les mesures ci-dessous
 de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
 font autorité pour la nouvelle instrumentation.
