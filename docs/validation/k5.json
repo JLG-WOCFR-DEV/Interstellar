@@ -1,0 +1,33 @@
+{
+  "schema": "interstellar-k5-summary-1",
+  "before": "b58b9e447eb9a276e39df6505efd51c1ae53ef31",
+  "after": "19754a955b9bd0b1b82dcfc64cb912c68dab5878",
+  "quality": "medium",
+  "steps": 130,
+  "scene": [448, 252],
+  "grid": [64, 36],
+  "api": "webgl2",
+  "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+  "resolutionUnchanged": true,
+  "autoQualityInHarness": false,
+  "physics": {
+    "cases": 52,
+    "unresolved": 0,
+    "maxRelativeError": 0.0000021080022586653744
+  },
+  "status": {
+    "kerr-far": {"before": {"unresolved": 5, "meanAttempts": 39.189}, "after": {"unresolved": 0, "meanAttempts": 33.609, "nanRadiance": 7}},
+    "kerr-near": {"before": {"unresolved": 57, "meanAttempts": 181.073}, "after": {"unresolved": 0, "meanAttempts": 38.319}},
+    "kerr-high-spin": {"before": {"unresolved": 910, "meanAttempts": 121.393}, "after": {"unresolved": 0, "meanAttempts": 53.038}},
+    "kerr-high-physics": {"before": {"unresolved": 910, "meanAttempts": 121.393}, "after": {"unresolved": 48, "meanAttempts": 78.365}}
+  },
+  "gpuMedianMs": {
+    "kerr-far": {"before": [35.367, 35.335, 35.393], "after": [25.448, 25.998, 38.674], "conclusive": false},
+    "kerr-near": {"before": [96.822, 97.023, 96.274], "after": [31.390, 31.410, 31.269], "conclusive": true},
+    "kerr-high-spin": {"before": [84.917, 84.839, 83.875], "after": [39.961, 39.908, 39.882], "conclusive": true}
+  },
+  "repeat": {"api": "webgl2", "samples": 8, "rmse": 0, "views": ["schwarzschild-far", "kerr-far", "orbit-animation"]},
+  "keepK1K4": true,
+  "experimentalFlagsRemoved": [],
+  "experimentalFlagsKept": ["hdr extended/PQ", "webgpu label"]
+}

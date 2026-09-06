@@ -155,6 +155,9 @@ fixées par M1. Ne pas intégrer une reprojection temporelle complète ici (X2).
 
 **Fermer le chantier Kerr par une preuve avant/après.**
 
+Livré : [bilan à qualité comparable](../validation/K5.md). WebGPU matériel
+reste non couvert. Les 48 inachevés Physique à haut spin restent documentés.
+
 Entrées : décisions K1–K4, profil radiatif courant et fixtures M1.
 
 1. Exécuter les mêmes sentinelles, résolution, émission, exposition et temps.

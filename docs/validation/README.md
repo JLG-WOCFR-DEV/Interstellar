@@ -188,6 +188,12 @@ fixé » est publiée comme hors d'atteinte après K2.
 `npm run test:quality-auto` compare 30/60 Hz et la politique d'auto ; il est
 inclus dans `npm test`. Pas de hausse en mouvement ; pas de reprojection X2.
 
+## Bilan Kerr K5
+
+[Décision et limites](K5.md), [rapport compact](k5.json).
+`npm run k5:status` compte les statuts même si l'anneau Cinéma n'est pas fini.
+Avant `b58b9e4`, après `19754a9`, medium identique. Loin GPU non concluant.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

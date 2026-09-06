@@ -1,7 +1,7 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
 État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1, K2, K3, K4, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+M0 → M1 → M2 → K0–K5, R0, R1, R2 et R3 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
 et [preuve applicative V1](docs/validation/V1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
@@ -12,7 +12,8 @@ P4, sans achever toute la physique ni la comparaison P5.
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
   émissif dans la cavité interne. K3 gèle les pas des presets nommés.
-  K4 stabilise l'auto et l'inertie. Prochaine action : K5.
+  K4 stabilise l'auto et l'inertie. K5 clôt Kerr à qualité comparable.
+  Prochaine action : R5.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -54,12 +55,14 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0, K1, K2, K3, K4, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0–K5, R0, R1, R2 et R3 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
 K3 publie le compromis des inachevés visibles à coût fixé. K4 retire le
-coasting par frame et l'auto sans hystérésis.
+coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9`
+à medium identique : près/haut spin ~53–68 % GPU en moins, 0 non résolu Cinéma,
+48 Physique restants.
 
 | ID | Livrable | Effort | Tokens estimés | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -72,7 +75,7 @@ coasting par frame et l'auto sans hystérésis.
 | [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | Validé |
 | [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | Validé |
 | [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | Validé |
-| [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
+| [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | Validé |
 | [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
 | [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
 | [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | Validé |
@@ -170,16 +173,16 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : K4 terminé ; prochaine action K5
-Périmètre : inertie 60 Hz, auto hystérésis 2 fenêtres, pas de hausse en mouvement
-Candidat applicatif : k4-auto-quality
-Livraison : branche k4-auto-quality (base K3 03302ba)
-Preuves : docs/validation/K4.md ; npm run test:quality-auto
+Lot : K5 terminé ; prochaine action R5
+Périmètre : avant/après b58b9e4→19754a9, medium identique, WebGL2 M4
+Candidat applicatif : k5-kerr-balance
+Livraison : branche k5-kerr-balance (base K4 19754a9)
+Preuves : docs/validation/K5.md ; tools/k5-status.js
 Distribution : autonome, shaders embarqués
-Validation : CPU 30/60 Hz et politique auto, check/lint, HTML=module
-Limites : 30 FPS non promis sur SwiftShader ; pas de reprojection X2 ;
-  chauffe 3 s ; baisse <28 FPS, hausse >52 à l'arrêt
-Suite : K5 bilan Kerr à qualité comparable
+Validation : physique 52 cas, grille 64×36, bench 3×31, repeat RMSE 0
+Limites : loin GPU non concluant ; 48 inachevés Physique ; Cinéma NaN hors critère ;
+  WebGPU matériel absent ; pas un FPS
+Suite : R5 validation et documentation P4
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```
