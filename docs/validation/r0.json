@@ -1,0 +1,388 @@
+{
+  "contract": "R0",
+  "scope": "Scalar CPU contract; production palette unchanged; not a GPU thermal validation.",
+  "results": [
+    {
+      "name": "R0-01 flux and temperature scale",
+      "checks": [
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 2,
+          "expected": 2,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0,
+          "expected": 0,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-02 g=1 spectral identity",
+      "checks": [
+        {
+          "actual": 0.33302465198892944,
+          "expected": 0.33302465198892944,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-03 spectral shift without double beaming",
+      "checks": [
+        {
+          "actual": 0.03284196880934351,
+          "expected": 0.03284196880934351,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.1492588829101924,
+          "expected": 0.1492588829101924,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.0013271580226596109,
+          "expected": 0.0013271580226596109,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 3.3986834042332716e-14,
+          "expected": 3.3986834042332716e-14,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.1668373735052632,
+          "expected": 0.1668373735052632,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 4.655813654954612,
+          "expected": 4.655813654954612,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 11.317470442111286,
+          "expected": 11.317470442111286,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.36321592807750214,
+          "expected": 0.36321592807750214,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 2.6641972159114355,
+          "expected": 2.6641972159114355,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.5970355316407696,
+          "expected": 0.5970355316407696,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 18.623254619818447,
+          "expected": 18.623254619818447,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-04 bolometric integral and g^4 Jacobian",
+      "checks": [
+        {
+          "actual": 0.40587121264226456,
+          "expected": 0.40587121264167675,
+          "tolerance": 1e-9
+        },
+        {
+          "actual": 6.493939402276233,
+          "expected": 6.493939402266828,
+          "tolerance": 1e-9
+        },
+        {
+          "actual": 103.90303043641973,
+          "expected": 103.90303043626925,
+          "tolerance": 1e-9
+        }
+      ]
+    },
+    {
+      "name": "R0-05 static gravitational redshift",
+      "checks": [
+        {
+          "actual": 0.9999999999999998,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.8944271909999156,
+          "expected": 0.8944271909999159,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-06 moving observer special-relativistic limits",
+      "checks": [
+        {
+          "actual": 2,
+          "expected": 2,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.5000000000000001,
+          "expected": 0.5,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.25,
+          "expected": 1.25,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-07 launch normalization and affine-scale invariance",
+      "checks": [
+        {
+          "actual": -1,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -1.0000000000000004,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000007,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000007,
+          "expected": 1.0000000000000007,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.1474825197649654,
+          "expected": 1.1474825197649654,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -1.0000000000000004,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000002,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000002,
+          "expected": 1.0000000000000002,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -1,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000004,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000004,
+          "expected": 1.0000000000000004,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.1474825197649652,
+          "expected": 1.147482519764965,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -1,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -1,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000002,
+          "expected": 1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.0000000000000002,
+          "expected": 1.0000000000000004,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 1.147482519764965,
+          "expected": 1.147482519764965,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-08 circular gas energy from metric contraction",
+      "checks": [
+        {
+          "actual": -0.9999999999999999,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.8816900444435071,
+          "expected": 0.8816900444435073,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.881690044443507,
+          "expected": 0.8816900444435074,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -0.9999999999999998,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.8861000327512163,
+          "expected": 0.8861000327512163,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.8861000327512164,
+          "expected": 0.8861000327512163,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": -0.9999999999999998,
+          "expected": -1,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.88863770930019,
+          "expected": 0.8886377093001895,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.8886377093001899,
+          "expected": 0.8886377093001895,
+          "tolerance": 1e-11
+        }
+      ]
+    },
+    {
+      "name": "R0-09 grey transfer, partition and independent opacity",
+      "checks": [
+        {
+          "actual": 0.4965853037914095,
+          "expected": 0.4965853037914095,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 2.3438050167127833,
+          "expected": 2.3438050167127833,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.49658530379140947,
+          "expected": 0.4965853037914095,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 2.343805016712783,
+          "expected": 2.3438050167127833,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 0.4965853037914095,
+          "expected": 0.4965853037914095,
+          "tolerance": 1e-11
+        },
+        {
+          "actual": 3,
+          "expected": 3,
+          "tolerance": 1e-11
+        }
+      ]
+    }
+  ],
+  "measuredAt": "2026-09-06T09:40:27.976Z",
+  "node": "v26.7.0",
+  "repositoryBase": "130d00a66068c2f8a974679c2c867f053660c3ad",
+  "applicationBaseline": "b65a511e105c473eec7e12a3f0a9811f3b561bd6",
+  "applicationUnchanged": true,
+  "hashes": {
+    "index.html": "543f4af56e31fbb700e62fb13cd1b6357687c36bf20e9c43a4ac671393e18b3f",
+    "shaders/glsl/scene.glsl": "6f25db4054f13ccca30387e83254c1410c929c233b4a3421d5f802ddef2ba72f",
+    "shaders/wgsl/scene.wgsl": "299eb5ce502c608db1a5ad6e3ebfb308f46899d192c5e85afbc3db2a5a04f441",
+    "tools/radiometry-reference.js": "72558a7de0b6fccac1f5b8b07b41de2a9903ef414ba4c83de07b0b26903d5fb3",
+    "tools/test-radiometry.js": "6e809f7884d60267a91a0f97e0dd5e87a4b0083506e31104b4f74a7a703b8926",
+    "tools/physics-reference.js": "3952b58a76cc3fb14d8361b47a49b5f221f1d3c8a38e8c015ce3d8a06cb8eee2",
+    "tools/disk-profile.js": "c7f91e7a87826c8806e669d97d93c951eac6bf3ce3e52d8b7074dac6c46876d8"
+  },
+  "validation": {
+    "cpuSuite": "passed",
+    "check": "passed",
+    "newCases": 9,
+    "newScalarChecks": 63,
+    "gpu": "not rerun: application unchanged; thermal GPU implementation is R2",
+    "images": "not rerun: no render change"
+  }
+}

@@ -3,6 +3,8 @@
 Lire cette fiche une fois par nouvelle session, puis seulement le lot actif.
 Référence initiale : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
 K1 modifie ensuite les shaders : [référence et preuves courantes](../validation/K1.md).
+R0 fixe le [contrat radiométrique cible](../physics/RADIOMETRY.md), avec neuf cas
+CPU. Il n'est pas encore porté dans le rendu ; commencer R1 à partir de ce contrat.
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
 ## Produit et définition du périmètre

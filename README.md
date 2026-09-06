@@ -6,7 +6,9 @@ profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
 la comparaison complète P5 restent documentées dans la roadmap.
 La première tranche M0/M1/M2/K0 est livrée : [preuves et diagnostic Kerr](docs/validation/K0.md).
 K1 corrige les pas et événements Kerr, ainsi que l'anneau Cinéma dans l'ombre :
-[résultats et limites](docs/validation/K1.md). Prochaine étape : R0, contrat radiométrique.
+[résultats et limites](docs/validation/K1.md). R0 définit le
+[contrat radiométrique cible](docs/physics/RADIOMETRY.md), testé sur CPU ;
+son intégration au rendu reste à faire dans R1/R2. Prochaine étape : R1.
 La roadmap propose des lots exécutables, des critères de validation et des
 budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
 expliquent comment limiter les relectures et les tests inutiles.

@@ -12,7 +12,10 @@ pas radial près de l’horizon, Q régulier, événements au dernier pas, sépa
 de l’absorption et des effets Cinéma, correction de l’anneau dans l’ombre.
 Les non résolus de la grille passent de 39,5 % à 33,6 % à haut spin ; ceux des
 vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est établi.
-Prochaine action : R0 ; lire le [bilan K1](docs/validation/K1.md). Les mesures ci-dessous
+R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
+et neuf cas CPU ; l’application reste celle de K1. Prochaine action : R1,
+avec diagnostic du dédoublement WebGPU avant les comparaisons d’images.
+Les mesures ci-dessous
 de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
 font autorité pour la nouvelle instrumentation.
 

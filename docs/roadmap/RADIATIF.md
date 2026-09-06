@@ -8,6 +8,10 @@ Budgets/dépendances : [index](../../ROADMAP.md).
 
 **Fixer le contrat radiométrique avant d'écrire un nouveau shader.**
 
+Livré : [contrat, unités et neuf cas scalaires](../physics/RADIOMETRY.md),
+[preuve R0](../validation/R0.md). Le rendu distribué reste celui de K1 ;
+R1/R2 doivent encore porter le contrat dans les shaders.
+
 Lire `diskAt`, `ntFlux`, `bbColor`, calcul de `g`, `launchPhoton` et les tests
 CPU du disque. Consulter les sections ciblées de DNGR indiquées dans CONTEXTE.
 

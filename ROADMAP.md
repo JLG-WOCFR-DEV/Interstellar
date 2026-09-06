@@ -1,14 +1,15 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 5 septembre 2026. Branche `handoff/grok` ; référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0 et K1 sont livrés ; [preuve applicative courante](docs/validation/K1.md).
+État : 6 septembre 2026. Branche `handoff/grok` ; référence initiale `24d1e5b`.
+M0 → M1 → M2 → K0, K1 et R0 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
+et [preuve applicative courante K1](docs/validation/K1.md).
 La reprise a corrigé le profil et l'opacité
 P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Prochain lot : R0** ; lire le [bilan K1](docs/validation/K1.md), puis le contrat radiatif.
-- Objectif : définir les grandeurs et effets avant R1/R2, dont dépend l'étude K2.
+- **Prochain lot : R1** ; lire le [contrat radiométrique R0](docs/physics/RADIOMETRY.md).
+- Objectif : rendre les transferts Physique communs à spin nul, selon R0 ; la palette thermique vient en R2.
 - Avant les images R1 : isoler la superposition verticale des captures WebGPU,
   également présente dans la référence K0 ; [observation](docs/validation/K1.md#coût-et-image).
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
@@ -52,7 +53,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0 et K1 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
+M0, M1, M2, K0, K1 et R0 sont **validés** ([preuve](docs/validation/README.md)). Les autres lots restent à faire. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
 étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
@@ -69,7 +70,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | À faire |
 | [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
-| [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | À faire |
+| [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
 | [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | À faire |
 | [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | À faire |
 | [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | À faire |
@@ -166,23 +167,25 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : R0
-Sous-étape : K1 validé ; bilan dans docs/validation/K1.md
-Décision : pas radial, Q régulier et événements corrigés ; l’anneau Cinéma
-  n’est plus ajouté aux captures ; budget et tolérance de production inchangés
+Lot : R1
+Sous-étape : R0 validé ; contrat dans docs/physics/RADIOMETRY.md
+Décision : source thermique spectrale cible Bν(gT), aucun beaming supplémentaire ;
+  flux normalisé commun et opacité grise indépendante de la température
+Migration : R1 unifie la dalle Physique ; R2 remplace ensemble palette et intensité
 Mesure actuelle : 775/2304 non résolus GLSL, 774/2304 WGSL à haut spin
   (temps=2, 130 pas effectifs, grille 64×36) ; zéro loin/près, aucun invalide
 Branche : handoff/grok
 Référence applicative : b65a511 ; empreintes dans docs/validation/k1.json
 Dernière validation applicative : CPU/GPU dont régressions K1, stats, diagnostic,
   images avant/après deux API, benchmark WebGL2, compilation/lint
+Validation R0 : neuf cas scalaires CPU, suites CPU et check ; shaders inchangés
 Limites numériques : plongées lentes encore inachevées au budget 260 ; Q dépasse
   le seuil diagnostique sur certaines prolongations ; pas de gain global de fluidité
 Limite visuelle : superposition verticale des captures WebGPU présente avant K1,
   origine pipeline/harnais à isoler avant la comparaison R1
 Limite matérielle : WebGPU testé via SwiftShader ; GTX 1070 validée en WebGL2
 Décision externe : vgpu étudié, aucun package installé, essai X0 optionnel
-Prochaine lecture : docs/validation/K1.md, puis docs/roadmap/RADIATIF.md section R0
+Prochaine lecture : docs/physics/RADIOMETRY.md, puis docs/roadmap/RADIATIF.md section R1
 Consommation IA de cette roadmap : non mesurée ; budgets futurs indicatifs
 ```
 

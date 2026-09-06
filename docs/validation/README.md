@@ -150,3 +150,10 @@ le prototype CPU comparant les politiques de pas ; `npm run test:gpu` inclut
 événements au dernier pas, absorption indépendante de Cinéma et ombre préservée.
 La comparaison GPU conserve `b58b9e4` comme stratégie précédente. Les variantes
 prolongées restent réservées au diagnostic : aucune hausse du budget distribué.
+
+## Contrat R0
+
+[Équations et domaine](../physics/RADIOMETRY.md), [validation](R0.md),
+[résultats scalaires](r0.json). `npm run test:radiometry` rejoue neuf cas CPU ;
+ils sont aussi inclus dans `npm test`. R0 ne modifie ni les shaders ni l'image.
+La qualification thermique GPU reste R2, la convergence radiative reste R3.
