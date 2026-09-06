@@ -9,8 +9,7 @@ nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'histo
 
 Le jalon J1 est livré : [notes V1](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
-l’historique ; R2 et la comparaison pédagogique restent la suite optionnelle
-du développement après cette V1.
+l’historique ; R3 et K2 sont la suite scientifique après cette V1.
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 
@@ -63,8 +62,8 @@ couverts. P5 (deux vues complètes et repères) reste à développer.
 
 Les températures, les couleurs Cinéma, le beaming artistique et
 l'épaisseur restent partiellement approximatifs ; R2 a remplacé la palette
-Physique. Les tâches P4 restantes (convergence texturée) sont ouvertes dans
-la roadmap.
+Physique. R3 a démontré la quadrature du disque texturé. Restent ouverts
+K2–K5, R5 et la comparaison C0–C5.
 
 ## Contraintes à conserver
 

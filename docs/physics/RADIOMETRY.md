@@ -152,7 +152,7 @@ d'énergie non positive n'ajoute pas de lumière.
 | Densité proportionnelle à `0.32+0.95(F/F*)^0.38` | R1 : retirer ce couplage dans Physique, employer d ci-dessus |
 | Kerr : lissage du bruit, épaisseur et atténuation `nearFade` liés à la caméra | R1 : paramètres indépendants de la caméra en Physique |
 | Kerr : coefficients τ `0.50..1.05`, longueur `0.028` ; Sch : `0.55..1.15`, `0.030` | R1 : unifier à spin nul avec la dalle de `0.020` |
-| Tables : longueur `0.040/abs(dir.y)` avec protections | R1 vérifie la convention ; R3 mesure la quadrature |
+| Tables : longueur `0.040/abs(dir.y)` avec protections | R3 : même corde que `hitPlane`, subdivision identique |
 | Dédoublement des captures WebGPU déjà présent avant K1 | Isoler pipeline/harnais avant de conclure à une parité d'images R1 |
 
 La palette actuelle n'étant pas une loi de Planck, on ne peut pas lui attribuer

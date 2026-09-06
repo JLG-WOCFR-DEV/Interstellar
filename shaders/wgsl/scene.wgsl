@@ -266,7 +266,7 @@ fn slabInterval(y0: f32, y1: f32, thick: f32) -> vec2f {
   let t0 = (-thick-y0)/(y1-y0); let t1 = (thick-y0)/(y1-y0);
   return clamp(vec2f(min(t0,t1), max(t0,t1)), vec2f(0.0), vec2f(1.0));
 }
-fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
+fn hitPlaneSample(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
   var s = -1.0;
   var path = 0.030;
@@ -291,6 +291,28 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
+}
+fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
+  if (thick < 1e-4) { return hitPlaneSample(col, T, a, b, E, Lz, time, doppler, phi, thick); }
+  let span = slabInterval(a.y, b.y, thick);
+  if (span.y <= span.x) { return vec4f(col, T); }
+  let path = length(b-a)*(span.y-span.x);
+  var n = 1;
+  if (path > 0.08) {
+    let r0 = diskR(vec3f(a.x, 0.0, a.z)); let r1 = diskR(vec3f(b.x, 0.0, b.z));
+    var ds = 0.05;
+    if (min(r0, r1) < diskIn() + 0.20 || max(r0, r1) > DISK_OUT - 0.60) { ds = 0.015; }
+    n = i32(min(64.0, ceil(path / ds)));
+  }
+  var acc = vec4f(col, T);
+  for (var i = 0; i < 64; i++) {
+    if (i >= n) { break; }
+    let nq = f32(n);
+    let ai = mix(a, b, mix(span.x, span.y, f32(i)/nq));
+    let bi = mix(a, b, mix(span.x, span.y, f32(i+1)/nq));
+    acc = hitPlaneSample(acc.xyz, acc.w, ai, bi, E, Lz, time, doppler, phi, thick);
+  }
+  return acc;
 }
 fn kerrBLR(p: vec3f, a: f32) -> f32 {
   let a2 = a*a; let R2 = dot(p,p);
@@ -736,15 +758,9 @@ fn tableHitDir(er: vec3f, ep: vec3f, phiOut: f32, uHit: f32, wHit: f32) -> vec3f
   return -wHit * rhat + uHit * phat;
 }
 fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
-  let d = diskAt(pHit, E, Lz, time, doppler);
-  if (d.w < 0.0002) { return vec4f(col, T); }
-  var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
-  let sy = abs(normalize(dir).y);
-  let path = 0.040 / max(sy, 1e-4);
-  tau *= path / 0.030;
-  var wrap = 1.0;
-  if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
-  return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
+  let nd = normalize(dir);
+  let path = 0.040 / max(abs(nd.y), 1e-4);
+  return hitPlane(col, T, pHit - 0.5 * path * nd, pHit + 0.5 * path * nd, E, Lz, time, doppler, phi, 0.020);
 }
 fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32, time: f32, doppler: f32, emission: bool) -> TraceResult {
   let uu = s.x; let w = s.y; let E = photon.w;

@@ -10,7 +10,7 @@ Budgets/dépendances : [index](../../ROADMAP.md).
 
 Livré : [contrat, unités et neuf cas scalaires](../physics/RADIOMETRY.md),
 [preuve R0](../validation/R0.md). R1 porte maintenant la dalle grise dans les shaders ;
-R2 doit encore porter le modèle spectral.
+R2 a porté le modèle spectral ; R3 la quadrature texturée.
 
 Lire `diskAt`, `ntFlux`, `bbColor`, calcul de `g`, `launchPhoton` et les tests
 CPU du disque. Consulter les sections ciblées de DNGR indiquées dans CONTEXTE.
@@ -106,6 +106,10 @@ mesures astrophysiques absolues dans ce lot.
 ## R3
 
 **Démontrer la convergence du disque texturé.**
+
+Livré : [preuve](../validation/R3.md). `hitPlane` subdivise les cordes > 0,08 Rs
+(pas 0,05, 0,015 aux bords, max 64) ; les tables réutilisent cette dalle.
+Cinéma Kerr est inchangé.
 
 Lire les trois fonctions d'intersection disque et leurs appelants. Utiliser
 les fixtures M1 et les readbacks linéaires M2, sans nouvelle pipeline de tests.

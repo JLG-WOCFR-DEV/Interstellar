@@ -273,7 +273,7 @@ vec2 slabInterval(float y0, float y1, float thick){
   float t0 = (-thick-y0)/(y1-y0), t1 = (thick-y0)/(y1-y0);
   return clamp(vec2(min(t0,t1), max(t0,t1)), 0.0, 1.0);
 }
-void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, float phi, float thick){
+void hitPlaneSample(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, float phi, float thick){
   float y0 = a.y, y1 = b.y;
   float s = -1.0;
   float path = 0.030;
@@ -299,6 +299,26 @@ void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, 
   if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
+}
+void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, float phi, float thick){
+  if(thick < 1e-4){ hitPlaneSample(col,T,a,b,E,Lz,phi,thick); return; }
+  vec2 span = slabInterval(a.y, b.y, thick);
+  if(span.y <= span.x) return;
+  float path = length(b-a)*(span.y-span.x);
+  int n = 1;
+  if(path > 0.08){
+    float r0 = diskR(vec3(a.x, 0.0, a.z)), r1 = diskR(vec3(b.x, 0.0, b.z));
+    float ds = 0.05;
+    if(min(r0, r1) < diskIn() + 0.20 || max(r0, r1) > DISK_OUT - 0.60) ds = 0.015;
+    n = int(min(64.0, ceil(path / ds)));
+  }
+  for(int i=0;i<64;i++){
+    if(i >= n) break;
+    float fn = float(n);
+    vec3 ai = mix(a, b, mix(span.x, span.y, float(i)/fn));
+    vec3 bi = mix(a, b, mix(span.x, span.y, float(i+1)/fn));
+    hitPlaneSample(col,T,ai,bi,E,Lz,phi,thick);
+  }
 }
 float kerrBLR(vec3 p, float a){
   float a2 = a*a, R2 = dot(p,p);
@@ -743,16 +763,9 @@ vec3 tableHitDir(vec3 er, vec3 ep, float phiOut, float uHit, float wHit){
   return -wHit * rhat + uHit * phat;
 }
 void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi, vec3 dir){
-  Disk d = diskAt(pHit, E, Lz);
-  if(d.dens < 0.0002) return;
-  float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
-  float sy = abs(normalize(dir).y);
-  float path = 0.040 / max(sy, 1e-4);
-  tau *= path / 0.030;
-  float wrap = 1.0;
-  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
-  col += T * d.emis * (1.0 - exp(-tau)) * wrap;
-  T *= exp(-tau);
+  vec3 nd = normalize(dir);
+  float path = 0.040 / max(abs(nd.y), 1e-4);
+  hitPlane(col, T, pHit - 0.5 * path * nd, pHit + 0.5 * path * nd, E, Lz, phi, 0.020);
 }
 TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L, bool emission){
   float uu = s.x, w = s.y, E = photon.w;

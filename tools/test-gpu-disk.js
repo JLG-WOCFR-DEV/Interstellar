@@ -7,6 +7,7 @@ const { chromium } = require('playwright');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
 const D = require('./disk-profile');
+const Q = require('./disk-quadrature');
 const root = path.join(__dirname, '..');
 const cases = [];
 for(const spin of [0, 1e-5, 1e-4, 0.001, 0.01, 0.6, 0.998]){
@@ -57,6 +58,15 @@ for(const R of [3.02,4.775,8.5])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
   cases.push({name:'thermal Physique R='+R+' E='+E,mode:3,style:0,metric:0,cam:[0,0,17],R,y0:E,y1:Lz,thick:0,n:1,doppler:1,
     expected:T.diskSourceRgb(R,E,Lz,0,true),thermal:true});
 }
+for(const c of [
+  {name:'adaptive full slab',a:[5,0.4,0],b:[5.03,-0.4,0]},
+  {name:'adaptive grazing',a:[4,0.015,0],b:[8,0.015,0]},
+  {name:'adaptive inner',a:[2.95,0.01,0],b:[3.25,0.01,0]}
+]){
+  const r=Q.integrateAdaptive(c.a,c.b,1,0,0.020,{noise:false,doppler:true});
+  cases.push({name:c.name,mode:5,style:0,metric:0,doppler:1,cam:[0,0,17],
+    y0:c.a[1],y1:c.b[1],thick:0.020,n:c.b[0],R:c.a[0],expected:[...r.col,r.T],quad:true});
+}
 
 (async () => {
   const server = http.createServer((req, res) => res.end('<!doctype html><title>Disk GPU validation</title>'));
@@ -72,10 +82,13 @@ for(const R of [3.02,4.775,8.5])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
       if(api === 'webgl2'){
         src = src.slice(0, src.indexOf('void main(){'));
         src = src.replace('uniform vec4 uPhys;', 'uniform vec4 uPhys;\nuniform vec4 testRay;\nuniform vec2 testModeRadius;');
-        src = src.replace(/Disk diskAt\([^]*?\n}\n/, m=>m.replace('Disk diskAt(', 'Disk realDiskAt(')+'Disk diskAt(vec3 pos, float E, float Lz){ if(abs(testModeRadius.x-3.0) < 0.25) return realDiskAt(pos,E,Lz); return Disk(vec3(1.0), 0.1); }\n');
+        src = src.replace('float diskNoise(float r, vec2 xz, float lod){',
+          'float diskNoise(float r, vec2 xz, float lod){ if(abs(testModeRadius.x-5.0)<0.25) return 1.0;');
+        src = src.replace(/Disk diskAt\([^]*?\n}\n/, m=>m.replace('Disk diskAt(', 'Disk realDiskAt(')+'Disk diskAt(vec3 pos, float E, float Lz){ if(abs(testModeRadius.x-3.0) < 0.25 || abs(testModeRadius.x-5.0) < 0.25) return realDiskAt(pos,E,Lz); return Disk(vec3(1.0), 0.1); }\n');
         src += `
 void main(){
-  if(testModeRadius.x > 3.5){ vec3 col=vec3(0); float T=1.0; tableApplyHit(col,T,vec3(5,0,0),1.0,0.0,0.0,vec3(sqrt(1.0-testRay.x*testRay.x),-testRay.x,0)); fragColor=vec4(col,T); return; }
+  if(testModeRadius.x > 3.5 && testModeRadius.x < 4.5){ vec3 col=vec3(0); float T=1.0; tableApplyHit(col,T,vec3(5,0,0),1.0,0.0,0.0,vec3(sqrt(1.0-testRay.x*testRay.x),-testRay.x,0)); fragColor=vec4(col,T); return; }
+  if(abs(testModeRadius.x-5.0) < 0.25){ vec3 col=vec3(0); float T=1.0; hitPlane(col,T,vec3(testModeRadius.y,testRay.x,0.0),vec3(testRay.w,testRay.y,0.0),1.0,0.0,0.0,testRay.z); fragColor=vec4(col,T); return; }
   if(abs(testModeRadius.x-3.0) < 0.25){ Disk d=diskAt(vec3(testModeRadius.y*cos(testRay.z),0.0,testModeRadius.y*sin(testRay.z)),testRay.x,testRay.y); fragColor=vec4(d.emis,d.dens); return; }
   if(testModeRadius.x < 0.5){ fragColor = vec4(ntFlux(testModeRadius.y, iscoR(uPhys.w)), 0, 0, 0); return; }
   vec3 col = vec3(0.0); float T = 1.0;
@@ -90,12 +103,15 @@ void main(){
 }`;
       } else {
         src = src.slice(0, src.indexOf('@fragment fn fs'));
-        src = src.replace(/fn diskAt\([^]*?\n}\n/, m=>m.replace('fn diskAt(', 'fn realDiskAt(')+'fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f { if(abs(u.rot1_physx.x-3.0) < 0.25){ return realDiskAt(pos,E,Lz,time,doppler); } return vec4f(1.0,1.0,1.0,0.1); }\n');
+        src = src.replace('fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {',
+          'fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 { if (abs(u.rot1_physx.x-5.0) < 0.25) { return 1.0; }');
+        src = src.replace(/fn diskAt\([^]*?\n}\n/, m=>m.replace('fn diskAt(', 'fn realDiskAt(')+'fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f { if(abs(u.rot1_physx.x-3.0) < 0.25 || abs(u.rot1_physx.x-5.0) < 0.25){ return realDiskAt(pos,E,Lz,time,doppler); } return vec4f(1.0,1.0,1.0,0.1); }\n');
         src += `
 @group(0) @binding(6) var<storage, read_write> result: vec4f;
 @compute @workgroup_size(1) fn test(){
   let ray = u.rot0_sky; let mode = u.rot1_physx.x; let R = u.rot1_physx.y;
-  if(mode > 3.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
+  if(mode > 3.5 && mode < 4.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
+  if(abs(mode-5.0) < 0.25){ result=hitPlane(vec3f(0),1.0,vec3f(R,ray.x,0.0),vec3f(ray.w,ray.y,0.0),1.0,0.0,2.0,u.rot2_physy.w,0.0,ray.z); return; }
   if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
   if(mode < 0.5){ result = vec4f(ntFlux(R,iscoR(u.jitter_pad.w)),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
@@ -185,7 +201,7 @@ void main(){
         c.expected.forEach((v, j) => {
           const err = Math.abs(values[i][j] - v);
           maxError = Math.max(maxError, err);
-          const tolerance = c.thermal ? Math.max(1e-5, Math.abs(v) * 1e-3)
+          const tolerance = c.quad || c.thermal ? Math.max(1e-5, Math.abs(v) * 1e-3)
             : c.mode === 0 ? Math.max(1e-9, Math.abs(v) * 0.001) : 3e-5;
           assert(err < tolerance, api + ' ' + c.name + ' component ' + j + ': ' + values[i][j] + ' vs ' + v);
         });

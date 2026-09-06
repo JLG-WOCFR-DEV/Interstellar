@@ -5,7 +5,8 @@ Référence initiale : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
 Référence applicative V1 : `2d7f1f7`, [preuves](../validation/V1.md).
 R0 fixe le [contrat radiométrique cible](../physics/RADIOMETRY.md), avec neuf cas
 CPU. R1 porte le transfert gris dans les shaders ; R2 remplace la palette et la
-loi d’intensité par une table thermique. R4 est validé en SDR pour la V1, avec S0/S1/S2.
+loi d’intensité par un polynôme thermique. R3 subdivise la dalle texturée.
+R4 est validé en SDR pour la V1, avec S0/S1/S2.
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
 ## Produit et définition du périmètre
@@ -29,8 +30,8 @@ un lot identifié, sans refonte générale du dépôt.
 | P0 | Accumulation, invalidation et statuts des rayons ; capture Kerr par potentiel radial sans émission | Une capture prouvée sans émission ne permet pas de supprimer les contributions du disque |
 | P1 | Oracles CPU indépendants, 52 trajectoires GPU, statistiques et benchmark | M1/M2 livrés sur deux API ; [mesures actuelles](../validation/R1.md) |
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | R1 unifie la dalle ; R2 remplace la couleur thermique |
-| P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
-| P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 299 cas GPU flux/dalle/matériau | Couleur thermique R2 livrée ; convergence du disque texturé non démontrée |
+| P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Tables et numérique partagent la quadrature R3 ; bande rasante sy < 0,02 publiée |
+| P4 | Flux Page–Thorne, couleur thermique R2, quadrature texturée R3 | Documentation P4 (R5) et Kerr K2–K5 restent ouverts |
 | P5 | Comparaison actuelle par demi-images et liens de vue | Deux images complètes synchronisées, repères et presets pédagogiques restent à faire |
 | Plateforme | Six vues et caméra cinématique testées sur les deux API | GTX 1070 en WebGL2 ; SwiftShader en WebGPU ; matériel WebGPU non validé |
 
