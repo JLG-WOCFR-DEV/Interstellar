@@ -1,20 +1,13 @@
 # Gargantua
 
-Reprise de développement : lire [HANDOFF_GROK.md](HANDOFF_GROK.md), puis
-[ROADMAP.md](ROADMAP.md). `v51-dev` est sur `handoff/grok` : P0–P3 livrés,
-profil et opacité P4 corrigés, validation CPU/GPU étendue. Les limites P4 et
-la comparaison complète P5 restent documentées dans la roadmap.
-La première tranche M0/M1/M2/K0 est livrée : [preuves et diagnostic Kerr](docs/validation/K0.md).
-K1 corrige les pas et événements Kerr, ainsi que l'anneau Cinéma dans l'ombre :
-[résultats et limites](docs/validation/K1.md). R0 définit le
-[contrat radiométrique cible](docs/physics/RADIOMETRY.md), testé sur CPU ;
-R1 unifie maintenant le transfert Physique et corrige le dédoublement WebGPU :
-[validation](docs/validation/R1.md). Prochaine étape : R2, couleur thermique.
-La roadmap propose des lots exécutables, des critères de validation et des
-budgets indicatifs de tokens ; les [consignes d'exécution IA](docs/roadmap/EXECUTION-IA.md)
-expliquent comment limiter les relectures et les tests inutiles.
-Le style d'image Cinéma / Physique est un réglage distinct
-de la caméra « Tour cinématique » et du format 2,39:1.
+La **V1 contemplative** correspond au jalon J1 de la [roadmap](ROADMAP.md).
+Voir les [notes de version et limites](RELEASE_V1.md) et la
+[validation V1](docs/validation/V1.md). WebGL2/SDR est le périmètre de validation ;
+WebGPU et HDR restent expérimentaux. La physique approfondie et la comparaison
+pédagogique complète constituent la suite, pas des prérequis pour utiliser la V1.
+
+Pour reprendre le développement, lire la roadmap et sa fiche active.
+L’[historique de reprise](HANDOFF_GROK.md) conserve les étapes antérieures.
 
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
@@ -22,7 +15,7 @@ Kerr.
 
 L'application tient dans une page web autonome, sans framework ni étape de
 compilation obligatoire. Le rendu fonctionne avec WebGL2 par défaut et propose
-également un chemin WebGPU.
+également un chemin WebGPU expérimental.
 
 ## Lancer l'application
 
@@ -45,6 +38,10 @@ par deux. Le nouveau réglage initial est −2 EV. Pour un disque trop blanc,
 essayer −4 EV, puis ajuster. Les anciens réglages enregistrés sont conservés.
 Le lien de partage inclut l’exposition (`expo` est le multiplicateur linéaire :
 `0.0625` correspond à −4 EV).
+
+Le bouton **Pause** fige les mouvements automatiques, le disque et le grain.
+Dans Options, l’adaptation d’exposition peut être désactivée. Les flèches
+permettent d’orbiter au clavier, +/− de zoomer et R de recentrer la caméra.
 
 ## Ce que montre l'image
 

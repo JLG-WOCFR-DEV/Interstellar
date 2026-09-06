@@ -5,6 +5,13 @@ commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en l
 avec dépendances, budgets IA indicatifs et critères de livraison. Pour une
 nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'historique.
 
+## V1 contemplative
+
+Le jalon J1 est livré : [notes V1](RELEASE_V1.md), [preuve](docs/validation/V1.md).
+R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
+l’historique ; R2 et la comparaison pédagogique restent la suite optionnelle
+du développement après cette V1.
+
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 
 La première tranche de roadmap et K1 sont validés. K1 modifie l’application :
@@ -16,8 +23,7 @@ R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
 et neuf cas CPU. R1 est désormais livré dans `826664e` : dalle Physique commune,
 opacité indépendante de la température et de la caméra, dédoublement WebGPU
 corrigé. Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
-et liens compatibles. [Preuves R1](docs/validation/R1.md). Prochaine action : R2 ;
-les autres effets et l’adaptation de R4 restent ouverts.
+et liens compatibles. [Preuves R1](docs/validation/R1.md). À cette étape, R2 était la prochaine action ; R4 a ensuite été achevé pour la V1.
 Les mesures ci-dessous
 de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
 font autorité pour la nouvelle instrumentation.
@@ -25,7 +31,7 @@ font autorité pour la nouvelle instrumentation.
 ## Dépôt et état réel
 
 - Dépôt : <https://github.com/JLG-WOCFR-DEV/Interstellar>.
-- Branche de travail : `handoff/grok` ; version affichée : `v51-dev`.
+- À la reprise : branche `handoff/grok`, version `v51-dev` ; la V1 est maintenant décrite en tête de document.
 - Dernier commit de Grok au début de la reprise : `8b9e9d6`.
 - `main` / `origin/main` : `441ada4` au début de la reprise ; les travaux
   suivants restent sur `handoff/grok`.

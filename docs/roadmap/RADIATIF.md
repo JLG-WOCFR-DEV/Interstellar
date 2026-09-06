@@ -133,10 +133,10 @@ budget Kerr, fournir les cas à K1/K3 ; ne pas diminuer leur contribution.
 
 **Améliorer exposition, lisibilité et stabilité des effets.**
 
-Partiel dans `826664e` : plage −8 à +1 EV, défaut −2 EV, contrôles réels,
-persistance et liens, mesures de saturation : [preuve](../validation/R1.md).
-Bloom selon résolution, adaptation/transitions et autres effets restent ouverts ;
-ce correctif ne clôt pas R4.
+Validé pour la V1 SDR : [preuve](../validation/V1.md). La plage d’exposition
+livrée en R1 est complétée par l’adaptation désactivable, la pause, la correction
+du bloom en portrait et les comparaisons multi-résolutions. Revalider les images
+après R2/R3 ; la qualification HDR étendue reste X3.
 
 Lire `frame`/`expoAdapt`, `createGL2Renderer`, `createGPURenderer` et les shaders
 bright/blur/final. Les passes de flou utilisent actuellement des échelles

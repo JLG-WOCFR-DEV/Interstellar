@@ -177,3 +177,13 @@ Le contrôle Cinéma avant/après utilise `b3b4550` en WebGL2 à exposition iden
 Le presque blanc signifie min(R,G,B) ≥245 ; l’écrêtage signifie max(R,G,B) ≥250,
 sur les pixels affichés 8 bits. Ce sont des indicateurs visuels, pas des erreurs
 radiométriques. Les preuves historiques M0–R0 restent inchangées.
+
+## V1 contemplative (J1)
+
+[Preuve et périmètre](V1.md), [résumé de matrice](v1.json).
+`npm run test:v1` couvre pertes/reprises, refus initiaux, ressources, exports,
+clavier, pause, tactile natif émulé et petit écran. `npm run test:v1-render`
+compare sept vues avec effets photographiques à deux résolutions et les
+répète à temps fixé. Le délai de redimensionnement est terminé avant capture.
+`npm run package:v1` prépare les fichiers autonomes ; `DISTRIBUTION_DIR` permet
+au harnais de servir cette copie, tout en gardant les références Git isolées.

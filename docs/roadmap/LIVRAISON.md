@@ -6,6 +6,8 @@ Budgets et dépendances : [index](../../ROADMAP.md).
 
 ## S0
 
+Validé V1 : [preuve](../validation/V1.md), erreurs, pertes GPU, reprise et ressources.
+
 **Gérer proprement initialisation, perte de contexte et ressources.**
 
 Lire démarrage de `index.html`, `createGL2Renderer`, `createGPURenderer`,
@@ -31,6 +33,9 @@ ou installer de pilote pour satisfaire un test d'application.
 
 ## S1
 
+Validé pour le parcours contemplatif V1 : [preuve](../validation/V1.md).
+Revalider la future comparaison complète après C2.
+
 **Vérifier les contrôles, petits écrans et accessibilité utile.**
 
 Lire HTML/CSS, `wireMenu`, raccourcis et handlers pointeur/clavier.
@@ -52,6 +57,9 @@ une émulation ne constitue pas une validation matérielle mobile.
 Ne pas refondre toutes les options : corriger les obstacles observés.
 
 ## S2
+
+J1 livré : [notes V1](../../RELEASE_V1.md), [preuve](../validation/V1.md).
+Distribution autonome et intégration Git ; pas de déploiement externe.
 
 **Préparer, vérifier et publier la version correspondant au jalon choisi.**
 

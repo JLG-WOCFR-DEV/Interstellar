@@ -2,10 +2,10 @@
 
 Lire cette fiche une fois par nouvelle session, puis seulement le lot actif.
 Référence initiale : `24d1e5b`, branche `handoff/grok`, 5 septembre 2026.
-Référence applicative courante : `826664e`, [preuves R1](../validation/R1.md).
+Référence applicative V1 : `2d7f1f7`, [preuves](../validation/V1.md).
 R0 fixe le [contrat radiométrique cible](../physics/RADIOMETRY.md), avec neuf cas
 CPU. R1 porte le transfert gris dans les shaders ; R2 doit encore remplacer
-la palette et la loi d’intensité ensemble. R4 exposition est livré partiellement.
+la palette et la loi d’intensité ensemble. R4 est validé en SDR pour la V1, avec S0/S1/S2.
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
 ## Produit et définition du périmètre
