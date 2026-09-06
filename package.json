@@ -1,7 +1,7 @@
 {
   "name": "gargantua",
   "private": true,
-  "description": "Gargantua — Interstellar visualizer (drop-in index.html, no bundler)",
+  "description": "Gargantua \u2014 Interstellar visualizer (drop-in index.html, no bundler)",
   "scripts": {
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
@@ -17,6 +17,9 @@
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "node tools/build-stars.js",
     "test:radiometry": "node tools/test-radiometry.js",
-    "test:render": "node tools/test-render-contract.js"
+    "test:render": "node tools/test-render-contract.js",
+    "test:v1": "node tools/test-v1.js",
+    "test:v1-render": "node tools/test-v1-render.js",
+    "package:v1": "node tools/package-v1.js"
   }
 }

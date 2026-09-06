@@ -9,7 +9,9 @@ function revision(o){
   return {application:git('rev-parse',o.baseline||'HEAD'),dirty:!o.baseline&&!!git('status','--porcelain'),
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
-function source(o,file){return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
+function source(o,file){
+  if(process.env.DISTRIBUTION_DIR && ['index.html','stars.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
   const {chromium}=require('playwright');
   const rev=revision(o);

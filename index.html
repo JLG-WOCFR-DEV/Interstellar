@@ -28,8 +28,9 @@
   #gear:hover { border-color: rgba(207,200,184,.6); }
   #menu {
     position: fixed; top: 52px; right: 14px; z-index: 10; width: 270px;
-    max-height: calc(100vh - 70px); overflow-y: auto;
-    background: rgba(8,8,10,.78); border: 1px solid rgba(207,200,184,.22);
+    box-sizing: border-box; width: min(304px, calc(100vw - 28px));
+    max-height: calc(100dvh - 70px); overflow-y: auto;
+    background: rgba(8,8,10,.96); border: 1px solid rgba(207,200,184,.22);
     border-radius: 6px; padding: 14px 16px; color: #cfc8b8;
     font-family: Georgia, serif; font-size: 12px;
     backdrop-filter: blur(10px); display: none;
@@ -57,7 +58,7 @@
   #menu .tgl input { accent-color: #c8a05a; margin-right: 6px; }
   #menu .api { opacity: .65; letter-spacing: 1px; font-size: 11px; }
   #menu .help {
-    margin: 12px 0 0; opacity: .5; font-size: 10px; line-height: 1.5;
+    margin: 12px 0 0; opacity: .85; font-size: 10px; line-height: 1.5;
     letter-spacing: 0.4px; text-transform: none;
   }
   #boot {
@@ -100,13 +101,34 @@
     background: rgba(207,200,184,.32); display: none; pointer-events: none;
   }
   #splitLine.on { display: block; }
+  :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
+  #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
+    background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
+  #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
+  #splitLab { top: 55px; padding: 0 16px; letter-spacing: 1px; font-size: 10px; }
+  #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
+    color: #e3dfd5; padding: 24px; font: 16px/1.6 system-ui; }
+  #recovery[hidden] { display: none; }
+  #recovery a { color: #edc879; display: inline-block; padding: 12px; }
+  #recovery p { max-width: 40rem; }
+  #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
+  @media (pointer: coarse) {
+    #menu button, #menu select, #menu .tgl, #menu input[type=range] { min-height: 44px; }
+    #gear, #pause { min-height: 44px; }
+    #menu { top: 64px; max-height: calc(100dvh - 78px); }
+  }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<canvas id="c" role="img" aria-label="Visualisation de Gargantua"></canvas>
+<canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua"></canvas>
+<button id="pause" type="button" aria-pressed="false">Pause</button>
+<section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
+  <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
+  <a id="fallback" href="?api=webgl2&nointro=1">Reprendre avec WebGL2</a></section>
 <div id="boot">Chargement…</div>
 <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
-<div id="menu">
+<div id="menu" role="region" aria-label="Options de la visualisation">
   <h3>Caméra</h3>
   <div class="row"><label for="oCam">Mode</label>
     <select id="oCam">
@@ -119,6 +141,7 @@
     <button id="oPlay" type="button">Lecture (P)</button>
     <button id="oCirc" type="button">Circulariser</button>
   </div>
+  <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
   <div class="row"><button id="oGargantua" type="button">Preset Gargantua</button></div>
   <div class="row">
     <button id="oShot" type="button">Capture PNG (S)</button>
@@ -130,10 +153,10 @@
       <option value="schwarzschild">Schwarzschild</option>
       <option value="kerr">Kerr</option>
     </select></div>
-  <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.55">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
+  <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
   <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
-  <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.55">(Kerr, 4 rayons)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCompare">Côte à côte S | K <small style="opacity:.55">(B)</small></label></div>
+  <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
+  <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
   <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
   <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
   <div class="row"><label for="oStyle">Style d'image</label>
@@ -162,6 +185,7 @@
       <option value="4096">4096</option>
     </select></div>
   <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−2.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-2"></div>
+  <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
   <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
   <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
   <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
@@ -175,17 +199,17 @@
   <div class="row"><label for="oHdr">HDR</label>
     <select id="oHdr">
       <option value="0">SDR</option>
-      <option value="1">Étendu</option>
-      <option value="2">PQ ST.2084</option>
+      <option value="1">Étendu (expérimental)</option>
+      <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Style Physique : sans anneau ni beaming artificiels, pas un plasma complet.</p>
+  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
 <div id="ui">Gargantua &mdash; glisser pour orbiter &middot; molette pour zoomer</div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <script src="stars.js"></script>
 <script>
@@ -3008,12 +3032,13 @@ function readStoredSettings(){
 }
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: 1024,
+  expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
   expo: 0.25, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
   stars: true, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
-  style: 'cinema', hdrMode: -1
+  style: 'cinema', hdrMode: 0
 }, readStoredSettings());
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -3032,7 +3057,7 @@ if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
-for(const k of ['bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles'])
   settings[k] = !!settings[k];
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
@@ -3066,7 +3091,11 @@ function applyGlColorSpace(gl){
   return m >= 1 ? 1 : 0;
 }
 function applyCanvasHdr(){
-  if(renderer && renderer.setHdr){ renderer.setHdr(); return; }
+  if(renderer && renderer.setHdr){
+    if(renderState === 'failed') return;
+    try { renderer.setHdr(); } catch(e){ failRendering(e.message); }
+    return;
+  }
   try {
     const gl = canvas.getContext('webgl2');
     applyGlColorSpace(gl);
@@ -3076,7 +3105,7 @@ function saveSettings(){
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch(e){}
 }
 
-const RENDER_VER = 'v51-dev';
+const RENDER_VER = 'v1.0.0';
 const PRESETS = {
   low:{q:0.45,steps:80,dpr:1.0}, medium:{q:0.7,steps:130,dpr:1.2},
   high:{q:1.0,steps:150,dpr:1.25}, ultra:{q:1.0,steps:190,dpr:1.5},
@@ -3152,6 +3181,8 @@ function applyUrlPhysics(){
     settings.metric = 'schwarzschild';
   if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, 0, 0.998);
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
+  if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
+  if(_qs.has('paused')) settings.paused = _qs.get('paused') === '1';
   if(_qs.has('expo')) settings.expo = qNum('expo', settings.expo, 1/256, 2);
   if(_qs.has('jets')) settings.jets = _qs.get('jets') === '1';
   else if(viewLink) settings.jets = false;
@@ -3234,6 +3265,8 @@ function viewUrl(){
   u.searchParams.set('dist', dist.toFixed(3));
   u.searchParams.set('fov', String(settings.fov|0));
   u.searchParams.set('expo', String(settings.expo));
+  u.searchParams.set('adapt', settings.expoAuto ? '1' : '0');
+  u.searchParams.set('paused', settings.paused ? '1' : '0');
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
@@ -3421,6 +3454,7 @@ function makeProgram(gl, vs, fsSrc){
 function createGL2Renderer(canvas){
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
   if(!gl) throw new Error('WebGL2 indisponible');
+  try {
   try { applyGlColorSpace(gl); } catch(e){}
   const ext = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
   if(!ext) console.warn('Pas de color-buffer float, le HDR sera limité');
@@ -3428,6 +3462,7 @@ function createGL2Renderer(canvas){
   let use16 = true;
   const test = () => {
     const tex = gl.createTexture();
+    if(!tex) throw new Error('Texture WebGL2 indisponible');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, 4, 4, 0, gl.RGBA, gl.HALF_FLOAT, null);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -3435,6 +3470,7 @@ function createGL2Renderer(canvas){
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const fbo = gl.createFramebuffer();
+    if(!fbo){ gl.deleteTexture(tex); throw new Error('Cible WebGL2 indisponible'); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
     const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
@@ -3468,7 +3504,9 @@ function createGL2Renderer(canvas){
   function accumOf(i){ return i ? targets.accumB : targets.accumA; }
 
   function makeTarget(w, h){
+    w = Math.max(1, w); h = Math.max(1, h);
     const tex = gl.createTexture();
+    if(!tex) throw new Error('Texture WebGL2 indisponible');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     if(use16) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -3477,9 +3515,12 @@ function createGL2Renderer(canvas){
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     const fbo = gl.createFramebuffer();
+    if(!fbo){ gl.deleteTexture(tex); throw new Error('Cible WebGL2 indisponible'); }
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if(!complete){ gl.deleteTexture(tex); gl.deleteFramebuffer(fbo); throw new Error('Texture de rendu indisponible'); }
     return { tex, fbo, w, h };
   }
   function destroyTargets(){
@@ -3509,6 +3550,7 @@ function createGL2Renderer(canvas){
 
   function makePlaceholder(){
     const tex = gl.createTexture();
+    if(!tex) throw new Error('Texture WebGL2 indisponible');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0,0,0,255]));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
@@ -3521,6 +3563,7 @@ function createGL2Renderer(canvas){
   skyTexture = blackSky;
   function makeFloatTex(w, h, data){
     const tex = gl.createTexture();
+    if(!tex) throw new Error('Texture WebGL2 indisponible');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, w, h, 0, gl.RGBA, gl.FLOAT, data);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
@@ -3536,6 +3579,7 @@ function createGL2Renderer(canvas){
 
   function uploadSky(levels){
     const tex = gl.createTexture();
+    if(!tex) throw new Error('Texture WebGL2 indisponible');
     gl.bindTexture(gl.TEXTURE_2D, tex);
     for(let l=0;l<levels.length;l++){
       const lv = levels[l];
@@ -3549,8 +3593,8 @@ function createGL2Renderer(canvas){
     skyTexture = tex;
   }
 
-  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); contextLost = true; });
-  canvas.addEventListener('webglcontextrestored', () => { contextLost = false; location.reload(); });
+  const onLost = e => { e.preventDefault(); contextLost = true; failRendering('Le contexte WebGL2 a été perdu.'); };
+  canvas.addEventListener('webglcontextlost', onLost);
 
   let glRendererName = '';
   try {
@@ -3563,9 +3607,17 @@ function createGL2Renderer(canvas){
     api: (use16 ? 'WebGL2 · RGBA16F' : 'WebGL2 · RGBA8') + (glRendererName ? ' · ' + glRendererName.split('(')[0].trim() : '') + (hdrMode()===2 ? ' · PQ' : hdrOn() ? ' · HDR' : '') + ' · ' + RENDER_VER,
     setHdr(){
       const used = applyGlColorSpace(gl);
-      if(hdrMode() >= 2 && used < 2) toast('PQ indisponible — HDR étendu');
+      if(hdrMode() >= 2 && used < 2) toast('PQ indisponible — sortie de repli');
     },
     contextLost: () => contextLost,
+    destroy(){
+      contextLost = true;
+      canvas.removeEventListener('webglcontextlost', onLost);
+      destroyTargets();
+      for(const tex of new Set([skyTexture, blackSky, deflTexture, apsisTexture, invTexture])) gl.deleteTexture(tex);
+      for(const pr of [progScene, progAccum, progBright, progBlur, progFinal]) gl.deleteProgram(pr.prog);
+      gl.deleteBuffer(buf); gl.deleteVertexArray(vao);
+    },
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
@@ -3633,6 +3685,7 @@ function createGL2Renderer(canvas){
       });
       accumI = destI;
       const acc = accumOf(accumI);
+      const aspect = canvas.width / canvas.height;
       if(state.bloomOn){
         drawPass(progBright, targets.bloomA, u=>{
           bindTex(0, acc.tex, u.uTex);
@@ -3644,20 +3697,20 @@ function createGL2Renderer(canvas){
             gl.uniform2f(loc.uDir, u, v);
           });
         };
-        blur(targets.bloomA, targets.bloomB, 1/960, 0);
+        blur(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
         blur(targets.bloomB, targets.bloomA, 0, 1/540);
-        blur(targets.bloomA, targets.bloomB, 2.2/960, 0);
+        blur(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
         blur(targets.bloomB, targets.bloomA, 0, 2.2/540);
         const wa = targets.wideA, wb = targets.wideB;
-        blur(targets.bloomA, wa, 1/480, 0);
+        blur(targets.bloomA, wa, 1/(270*aspect), 0);
         blur(wa, wb, 0, 1/270);
-        blur(wb, wa, 2.5/480, 0);
+        blur(wb, wa, 2.5/(270*aspect), 0);
         blur(wa, wb, 0, 2.5/270);
         const aa = targets.anamA, ab = targets.anamB;
-        blur(targets.bloomA, aa, 1.4/480, 0);
-        blur(aa, ab, 3.0/480, 0);
-        blur(ab, aa, 6.5/480, 0);
-        blur(aa, ab, 14.0/480, 0);
+        blur(targets.bloomA, aa, 1.4/(270*aspect), 0);
+        blur(aa, ab, 3.0/(270*aspect), 0);
+        blur(ab, aa, 6.5/(270*aspect), 0);
+        blur(aa, ab, 14.0/(270*aspect), 0);
       }
       drawPass(progFinal, null, u=>{
         bindTex(0, acc.tex, u.uScene);
@@ -3685,6 +3738,7 @@ function createGL2Renderer(canvas){
     },
     get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; }
   };
+  } catch(e){ gl.getExtension('WEBGL_lose_context')?.loseContext(); throw e; }
 }
 
 /* ---------------- WebGPU renderer ---------------- */
@@ -3693,13 +3747,13 @@ async function createGPURenderer(canvas){
   const adapter = await navigator.gpu.requestAdapter();
   if(!adapter) throw new Error('Pas d’adaptateur WebGPU');
   const device = await adapter.requestDevice();
-  let gpuLost = false;
+  let gpuLost = false, disposed = false;
+  try {
   device.lost.then(info => {
     gpuLost = true;
-    console.warn('WebGPU device lost:', info.reason, info.message);
-    $('oApi').textContent = 'WebGPU · perdu — recharger';
-    toast('WebGPU interrompu — recharge la page pour reprendre');
+    if(!disposed) failRendering('Le périphérique WebGPU a été perdu.');
   });
+  device.addEventListener('uncapturederror', e => { e.preventDefault(); if(!disposed) failRendering(e.error.message); });
   const context = canvas.getContext('webgpu');
   if(!context) throw new Error('Pas de contexte WebGPU');
   let canvasFormat = navigator.gpu.getPreferredCanvasFormat();
@@ -3973,9 +4027,17 @@ async function createGPURenderer(canvas){
     setHdr(){
       const want = hdrMode() >= 2;
       configureSwap();
-      if(want && !canvasPQ) toast('PQ indisponible — HDR étendu');
+      if(want && !canvasPQ) toast('PQ indisponible — sortie de repli');
     },
     contextLost: () => gpuLost,
+    destroy(){
+      if(disposed) return;
+      disposed = gpuLost = true;
+      destroyTargets();
+      for(const tex of new Set([skyTex, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();
+      for(const buffer of [sceneUB, wUB, brightUB, ...blurUBs, finalUB, fxUB]) buffer.destroy();
+      context.unconfigure(); device.destroy();
+    },
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
@@ -4039,6 +4101,7 @@ async function createGPURenderer(canvas){
       accumI = destI;
       const acc = accumOf(accumI);
 
+      const aspect = canvas.width / canvas.height;
       if(state.bloomOn){
         tmp4[0]=1/acc.width; tmp4[1]=1/acc.height; tmp4[2]=0; tmp4[3]=0;
         device.queue.writeBuffer(brightUB, 0, tmp4);
@@ -4050,18 +4113,18 @@ async function createGPURenderer(canvas){
           device.queue.writeBuffer(blurUBs[i], 0, tmp4);
           pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
         };
-        blurTo(targets.bloomA, targets.bloomB, 1/960, 0);
+        blurTo(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
         blurTo(targets.bloomB, targets.bloomA, 0, 1/540);
-        blurTo(targets.bloomA, targets.bloomB, 2.2/960, 0);
+        blurTo(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
         blurTo(targets.bloomB, targets.bloomA, 0, 2.2/540);
-        blurTo(targets.bloomA, targets.wideA, 1/480, 0);
+        blurTo(targets.bloomA, targets.wideA, 1/(270*aspect), 0);
         blurTo(targets.wideA, targets.wideB, 0, 1/270);
-        blurTo(targets.wideB, targets.wideA, 2.5/480, 0);
+        blurTo(targets.wideB, targets.wideA, 2.5/(270*aspect), 0);
         blurTo(targets.wideA, targets.wideB, 0, 2.5/270);
-        blurTo(targets.bloomA, targets.anamA, 1.4/480, 0);
-        blurTo(targets.anamA, targets.anamB, 3.0/480, 0);
-        blurTo(targets.anamB, targets.anamA, 6.5/480, 0);
-        blurTo(targets.anamA, targets.anamB, 14.0/480, 0);
+        blurTo(targets.bloomA, targets.anamA, 1.4/(270*aspect), 0);
+        blurTo(targets.anamA, targets.anamB, 3.0/(270*aspect), 0);
+        blurTo(targets.anamB, targets.anamA, 6.5/(270*aspect), 0);
+        blurTo(targets.anamA, targets.anamB, 14.0/(270*aspect), 0);
       }
 
       {
@@ -4083,17 +4146,55 @@ async function createGPURenderer(canvas){
       device.queue.submit([enc.finish()]);
       device.popErrorScope().then(err => {
         if(err){
-          console.error('WebGPU', err);
-          const el = $('oApi');
-          if(el) el.textContent = 'WebGPU · ' + err.message.slice(0, 48);
+          if(!disposed) failRendering(err.message);
         }
       });
     }
   };
+  } catch(e){ disposed = true; device.destroy(); throw e; }
 }
 
 /* ---------------- UI + main ---------------- */
 let renderer = null;
+let renderState = 'loading';
+function failRendering(reason){
+  if(renderState === 'failed') return;
+  const u = renderState === 'loading' ? new URL(location.href) : viewUrl();
+  u.searchParams.set('nointro', '1');
+  renderState = 'failed';
+  saveSettings();
+  console.warn('Rendu interrompu', reason);
+  $('retry').href = u.toString();
+  u.searchParams.set('api', 'webgl2'); u.searchParams.set('hdr', '0');
+  $('fallback').href = u.toString();
+  $('fallback').hidden = _qs.get('api') !== 'webgpu';
+  $('recoveryMessage').textContent = 'Le moteur graphique est indisponible. La vue est conservée : vous pouvez réessayer.' + (_qs.get('api') === 'webgpu' ? ' Vous pouvez aussi reprendre avec WebGL2 en mode SDR.' : '');
+  $('recovery').hidden = false;
+  $('boot').style.display = 'none';
+  menuEl.inert = true; canvas.inert = true; gearBtn.disabled = true; $('pause').disabled = true;
+  try { renderer?.destroy(); } catch(e){}
+  $('retry').focus();
+}
+function resizeRenderer(){
+  if(!renderer || renderState === 'failed') return;
+  try { renderer.resize(innerWidth, innerHeight); } catch(e){ failRendering(e.message); }
+}
+function resetCamera(){
+  setCameraMode('orbit'); yaw = 0.28;
+  pitch = settings.metric === 'kerr' ? 0.060 : 0.068;
+  dist = 17.5; vyaw = vpitch = 0; intro = false;
+  resetAccum(); syncViewUrl();
+}
+function syncPause(){
+  $('pause').textContent = settings.paused ? 'Reprendre' : 'Pause';
+  $('pause').setAttribute('aria-pressed', String(settings.paused));
+}
+$('pause').addEventListener('click', () => {
+  settings.paused = !settings.paused; vyaw = vpitch = 0;
+  syncPause(); saveSettings(); syncViewUrl(); resetAccum();
+});
+addEventListener('pagehide', e => { if(!e.persisted) renderer?.destroy(); });
+
 
 function syncExposure(){
   const ev = Math.log2(settings.expo);
@@ -4106,11 +4207,11 @@ function applySettings(){
   if(p){
     _q = p.q; _steps = p.steps; _dprCap = p.dpr;
     autoQuality = false;
-    if(renderer) renderer.resize(innerWidth, innerHeight);
+    resizeRenderer();
   } else if(settings.quality === 'custom'){
     autoQuality = false;
     _q = settings.scale; _steps = settings.steps;
-    if(renderer) renderer.resize(innerWidth, innerHeight);
+    resizeRenderer();
   } else {
     autoQuality = true;
   }
@@ -4123,7 +4224,8 @@ function wireMenu(){
   $('oSteps').value = settings.steps;
   $('oFov').value = settings.fov;
   $('oSkyRes').value = settings.skyRes;
-  syncExposure();
+  syncExposure(); syncPause();
+  $('oExpoAuto').checked = settings.expoAuto;
   $('oSky').value = settings.sky;
   $('oSpeed').value = settings.speed;
   $('oBloom').value = settings.bloom;
@@ -4164,7 +4266,7 @@ function wireMenu(){
   };
   $('oScale').addEventListener('input', e => {
     settings.scale = +e.target.value; toCustom();
-    _q = settings.scale; saveSettings(); if(renderer) renderer.resize(innerWidth, innerHeight);
+    _q = settings.scale; saveSettings(); resizeRenderer();
   });
   $('oSteps').addEventListener('input', e => {
     settings.steps = +e.target.value; toCustom();
@@ -4174,9 +4276,14 @@ function wireMenu(){
   $('oFov').addEventListener('change', () => syncViewUrl());
   $('oSkyRes').addEventListener('change', e => {
     settings.skyRes = +e.target.value; saveSettings();
-    setTimeout(() => { if(renderer) renderer.setSky(bakeSky(settings.skyRes)); }, 0);
+    clearTimeout(wireMenu.skyTimer);
+    wireMenu.skyTimer = setTimeout(() => {
+      if(renderState !== 'ready') return;
+      try { renderer.setSky(bakeSky(settings.skyRes)); } catch(e){ failRendering(e.message); }
+    }, 100);
   });
   $('oExpo').addEventListener('input', e => { settings.expo = Math.pow(2, +e.target.value); syncExposure(); saveSettings(); });
+  $('oExpoAuto').addEventListener('change', e => { settings.expoAuto = e.target.checked; saveSettings(); syncViewUrl(); });
   $('oSky').addEventListener('input', e => { settings.sky = +e.target.value; saveSettings(); resetAccum(); });
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
@@ -4230,6 +4337,7 @@ function wireMenu(){
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
   });
   $('oCirc').addEventListener('click', () => { geoCircularize(); resetAccum(); });
+  $('oReset').addEventListener('click', resetCamera);
   $('oGargantua').addEventListener('click', () => applyGargantuaPreset());
   $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
@@ -4240,6 +4348,8 @@ const menuEl = $('menu');
 function setMenuOpen(open){
   menuEl.classList.toggle('open', open);
   gearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) $('oCam').focus();
+  else if(menuEl.contains(document.activeElement)) gearBtn.focus();
 }
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
 
@@ -4260,7 +4370,8 @@ canvas.addEventListener('pointerdown', e => {
   resetAccum();
 });
 window.addEventListener('pointermove', e => {
-  if(pts.has(e.pointerId)) pts.set(e.pointerId, [e.clientX, e.clientY]);
+  if(!pts.has(e.pointerId)) return;
+  pts.set(e.pointerId, [e.clientX, e.clientY]);
   if(pts.size === 2){
     const p = [...pts.values()];
     const d = Math.hypot(p[0][0]-p[1][0], p[0][1]-p[1][1]);
@@ -4294,8 +4405,18 @@ window.addEventListener('pointermove', e => {
   lastX = e.clientX; lastY = e.clientY;
   lastInteract = performance.now();
 });
-window.addEventListener('pointerup', e => { dragging = false; pts.delete(e.pointerId); syncViewUrl(); });
-window.addEventListener('pointercancel', e => { dragging = false; pts.delete(e.pointerId); });
+function endPointer(e, cancelled=false){
+  if(!pts.has(e.pointerId)) return;
+  pts.delete(e.pointerId); pinchD = 0;
+  dragging = !cancelled && pts.size === 1;
+  if(dragging) [lastX, lastY] = pts.values().next().value;
+  if(cancelled) vyaw = vpitch = 0;
+  else syncViewUrl();
+}
+window.addEventListener('pointerup', e => endPointer(e));
+window.addEventListener('pointercancel', e => endPointer(e, true));
+canvas.addEventListener('lostpointercapture', e => endPointer(e, true));
+addEventListener('blur', () => { pts.clear(); dragging = false; vyaw = vpitch = pinchD = 0; for(const k in keys) keys[k] = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
   if(settings.cam === 'cinematic') setCameraMode('orbit');
@@ -4326,6 +4447,17 @@ addEventListener('keydown', e => {
     if(e.key === 'Escape') setMenuOpen(false);
     return;
   }
+  if(e.ctrlKey || e.metaKey || e.altKey) return;
+  if(settings.cam === 'orbit' && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Equal','Minus','NumpadAdd','NumpadSubtract'].includes(e.code)){
+    e.preventDefault(); intro = false;
+    if(e.code === 'ArrowLeft') yaw -= .04;
+    if(e.code === 'ArrowRight') yaw += .04;
+    if(e.code === 'ArrowUp') pitch = Math.min(1.35, pitch+.04);
+    if(e.code === 'ArrowDown') pitch = Math.max(-1.35, pitch-.04);
+    if(['Equal','NumpadAdd'].includes(e.code)) dist *= .95;
+    if(['Minus','NumpadSubtract'].includes(e.code)) dist /= .95;
+    clampOrbitDist(); resetAccum(); syncViewUrl();
+  }
   keys[e.code] = true;
   if(e.code === 'KeyF' && !e.repeat) setCameraMode(settings.cam === 'free' ? 'orbit' : 'free');
   if(e.code === 'KeyG' && !e.repeat) setCameraMode(settings.cam === 'geodesic' ? 'orbit' : 'geodesic');
@@ -4353,14 +4485,7 @@ addEventListener('keydown', e => {
     syncViewUrl();
     toast(settings.compare ? 'Côte à côte S | K' : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
   }
-  if(e.code === 'KeyR' && !e.repeat){
-    setCameraMode('orbit');
-    yaw = 0.28;
-    pitch = settings.metric === 'kerr' ? 0.060 : 0.068;
-    dist = 17.5; vyaw = vpitch = 0;
-    intro = false; resetAccum();
-    syncViewUrl();
-  }
+  if(e.code === 'KeyR' && !e.repeat) resetCamera();
   if(e.code === 'KeyI' && !e.repeat) applyGargantuaPreset();
   if(e.code === 'KeyS' && !e.repeat){
     if(settings.cam !== 'free' || e.shiftKey){
@@ -4378,20 +4503,24 @@ let resizeTimer = 0;
 addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
-    if(renderer) renderer.resize(innerWidth, innerHeight);
+    resizeRenderer();
     if(settings.cinema) syncCinemaBars();
   }, 120);
 });
 
+let visualTime = 0;
 function frame(now){
   requestAnimationFrame(frame);
-  if(!renderer || renderer.contextLost()) return;
-  const t = (now - introT0)/1000;
-  const dtF = Math.min(0.1, (now-lastFrameT)/1000);
+  if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
+  const delta = Math.max(0, now-lastFrameT);
+  const dtF = settings.paused ? 0 : Math.min(0.1, delta/1000);
+  if(settings.paused){ cinematicT0 += delta; introT0 += delta; }
+  visualTime += dtF;
+  const t = visualTime;
   lastFrameT = now;
   diskTime += dtF*settings.speed;
 
-  if(!dragging && settings.cam !== 'geodesic' && settings.cam !== 'cinematic'){
+  if(!settings.paused && !dragging && settings.cam !== 'geodesic' && settings.cam !== 'cinematic'){
     if(Math.abs(vyaw) < 2e-4 && Math.abs(vpitch) < 2e-4){ vyaw = 0; vpitch = 0; }
     yaw += vyaw;
     pitch = Math.max(-1.35, Math.min(1.35, pitch+vpitch));
@@ -4402,7 +4531,7 @@ function frame(now){
   const hud = $('hud');
 
   if(settings.cam === 'geodesic'){
-    if(geo.playing && !geo.captured){
+    if(!settings.paused && geo.playing && !geo.captured){
       geoStep(dtF * 18 * Math.max(settings.speed, 0.15));
       camMoved = true;
     }
@@ -4460,7 +4589,7 @@ function frame(now){
   } else {
     if(settings.cam === 'cinematic'){
       updateCinematic(now);
-      camMoved = true;
+      camMoved = !settings.paused;
     } else if(intro){
       const k = Math.min(1, (now-introT0)/9000);
       const e = k*k*(3-2*k);
@@ -4474,7 +4603,7 @@ function frame(now){
     rot = lookMatrixToward([f[0]/fl, f[1]/fl, f[2]/fl]);
   }
 
-  let moving = dragging || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camMoved || intro || (settings.cam==='geodesic' && geo.playing);
+  let moving = dragging || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
   const [sw, sh] = renderer.sceneSize;
   let jx = 0, jy = 0;
   if(moving){
@@ -4498,7 +4627,7 @@ function frame(now){
     expoAdapt += (fill - expoAdapt) * (1 - Math.exp(-(up ? 8 : 2.5) * dtF));
     expoAdapt = Math.max(0, Math.min(0.65, expoAdapt));
   }
-  const expoEff = settings.expo * Math.pow(2, -0.5 * expoAdapt);
+  const expoEff = settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -0.5 * expoAdapt : 0);
 
   const extra = sampleCount > 8 ? 48 : (sampleCount > 3 ? 16 : 0);
   const kerrExtra = sampleCount > 8 ? 24 : (sampleCount > 3 ? 8 : 0);
@@ -4514,11 +4643,11 @@ function frame(now){
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
     beta, stars: settings.stars, sampleCount,
-    historyWeight: historyWeight(sampleCount, dtF, settings.speed),
+    historyWeight: historyWeight(sampleCount, dtF, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo: expoEff, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     t
-  }); } catch(e){ console.warn('draw', e); }
+  }); } catch(e){ failRendering(e.message); return; }
   if(shotArmed){
     shotArmed = false;
     try {
@@ -4538,7 +4667,7 @@ function frame(now){
 }
 
 setInterval(()=>{
-  if(!autoQuality || isSoftwareGL) return;
+  if(renderState !== 'ready' || !autoQuality || isSoftwareGL) return;
   const elapsed = (performance.now()-lastQ)/1000;
   lastQ = performance.now();
   if(frames < 10 || elapsed < 0.5){ frames = 0; return; }
@@ -4554,7 +4683,7 @@ setInterval(()=>{
     _steps = s;
     if(qChanged && performance.now()-lastAutoResize > 2500){
       _q = q; lastAutoResize = performance.now();
-      if(renderer) renderer.resize(innerWidth, innerHeight);
+      resizeRenderer();
     } else if(sChanged) resetAccum();
   }
 }, 1500);
@@ -4568,15 +4697,11 @@ setInterval(()=>{
     if(want === 'webgpu') renderer = await createGPURenderer(canvas);
     else renderer = createGL2Renderer(canvas);
   } catch(e){
-    document.body.replaceChildren();
-    const p = document.createElement('p');
-    p.setAttribute('style', 'color:#fff;font-family:sans-serif;padding:2rem;white-space:pre-wrap');
-    p.textContent = 'Rendu indisponible.\n' + String(e) +
-      (want === 'webgpu' ? '\nRecharge sans ?api=webgpu' : '');
-    document.body.appendChild(p);
+    failRendering(e.message);
     return;
   }
-  $('oApi').textContent = renderer.api;
+  try {
+  $('oApi').textContent = renderer.api + (_qs.get('api') === 'webgpu' ? ' · expérimental' : '');
   if(_qs.has('menu')) setMenuOpen(true);
   applyUrlCamera();
   $('oMetric').value = settings.metric;
@@ -4598,6 +4723,7 @@ setInterval(()=>{
   if(isSoftwareGL){ _q = 0.4; _steps = 36; autoQuality = false; }
   applySettings();
   renderer.resize(innerWidth, innerHeight);
+  if(renderState === 'failed') return;
   try { renderer.setSky(bakeSky(settings.skyRes)); }
   catch(e){ console.warn('sky', e); }
   if(_qs.get('table') !== '0' && renderer.setTables){
@@ -4609,10 +4735,12 @@ setInterval(()=>{
     boot.classList.add('hide');
     setTimeout(() => { boot.style.display = 'none'; }, 500);
   }
+  renderState = 'ready';
   introT0 = performance.now();
   lastFrameT = performance.now();
   requestAnimationFrame(frame);
   setTimeout(()=>{ $('ui').style.opacity = '0'; }, 8000);
+  } catch(e){ failRendering(e.message); }
 })();
 </script>
 </body>
