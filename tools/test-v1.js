@@ -42,6 +42,13 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    assert.equal(await page.evaluate(()=>renderState),'ready');
    await page.evaluate(()=>frame(performance.now()));
    await page.evaluate(()=>{for(const mode of [1,2,0]){settings.hdrMode=mode;applyCanvasHdr();frame(performance.now());}});
+   await context.grantPermissions(['clipboard-read','clipboard-write']);
+   await page.locator('#gear').click();
+   await page.locator('#oLink').click();
+   const copied=await page.evaluate(()=>navigator.clipboard.readText());assert.equal(new URL(copied).searchParams.get('expo'),'0.25');
+   const downloading=page.waitForEvent('download');await page.locator('#oShot').click();await page.evaluate(()=>frame(lastFrameT+16));
+   const download=await downloading;await download.saveAs(path.join(out,api+'-capture.png'));assert(fs.statSync(path.join(out,api+'-capture.png')).size>1000);
+   await page.locator('#oShot').press('Escape');
    const initial=await counts(page);
    await page.evaluate(()=>{for(let i=0;i<5;i++){renderer.resize(320+i*16,240+i*8);renderer.setSky(bakeSky(64));}renderer.resize(innerWidth,innerHeight);frame(performance.now());});
    assert.deepEqual(await counts(page),initial,'resource count stable across resize/sky replacements');
@@ -71,7 +78,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     const auto=rows.slice(1);settings.compare=true;frame(lastFrameT+16);const common=rows.at(-1);settings.compare=false;
     renderer.draw=original;return {manual,auto,common};
    });assert.equal(exposure.manual,.125);assert.equal(exposure.common,.125);for(let i=1;i<exposure.auto.length;i++)assert(Math.abs(exposure.auto[i]-exposure.auto[i-1])<.01);
-   report.controls.push({api,exposure,pause:true,keyboard:true,pointers:true,resourceCounts:initial});
+   report.controls.push({api,exposure,pause:true,keyboard:true,pointers:true,clipboard:true,pngDownload:true,resourceCounts:initial});
    await page.evaluate(()=>{settings.expo=.0625;yaw=.57;pitch=.33;dist=14;syncViewUrl();});
    if(api==='webgl2')await page.evaluate(()=>gl.getExtension('WEBGL_lose_context').loseContext());else await page.evaluate(()=>device.destroy());
    await page.waitForFunction(()=>renderState==='failed',null,{polling:50});
