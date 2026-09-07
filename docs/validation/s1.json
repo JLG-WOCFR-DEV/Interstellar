@@ -1,0 +1,20 @@
+{
+  "lot": "S1-compare",
+  "date": "2026-09-07",
+  "desktop": {
+    "viewport": [1280, 720],
+    "compare": true,
+    "side": true,
+    "shortcutIsolated": true,
+    "labelsClear": true
+  },
+  "mobile": {
+    "viewport": [360, 740],
+    "dpr": 2,
+    "stack": true,
+    "toggle44": true,
+    "menuFits": true,
+    "reducedMotionPaused": true,
+    "pinch": true
+  }
+}

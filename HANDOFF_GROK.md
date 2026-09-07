@@ -13,7 +13,8 @@ l’historique ; R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
 [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
 complètes. C2 isole le post-traitement. C3 ajoute des repères horizon / ISCO.
 C4 explique la région photonique. C5 partage presets et liens. M3 identifie
-WebGPU Apple Metal 3. Suite : aucune obligatoire (X0 optionnel).
+WebGPU Apple Metal 3. S1 revalide la comparaison (petit écran, clavier).
+Suite : S0/S2 pour J3, ou X0 optionnel.
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 

@@ -39,7 +39,7 @@ un lot identifié, sans refonte générale du dépôt.
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | R1 unifie la dalle ; R2 remplace la couleur thermique |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Tables et numérique partagent la quadrature R3 ; bande rasante sy < 0,02 publiée |
 | P4 | Flux Page–Thorne, couleur thermique R2, quadrature texturée R3, [modèle](../physics/P4.md) | Approximation documentée ; 48 inachevés Physique haut spin ; Cinéma artistique |
-| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 ; presets C5 | J3 si S0/S1/S2 à revalider sur la comparaison |
+| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 ; presets C5 | J3 si S0/S2 à revalider sur la comparaison |
 | Plateforme | Six vues et caméra cinématique testées sur les deux API ; WebGPU Apple Metal 3 (M3) | `device` GPU masqué ; deux suites GPU Metal hors seuil historique |
 
 Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.

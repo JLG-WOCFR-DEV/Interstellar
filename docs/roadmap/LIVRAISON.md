@@ -34,7 +34,7 @@ ou installer de pilote pour satisfaire un test d'application.
 ## S1
 
 Validé pour le parcours contemplatif V1 : [preuve](../validation/V1.md).
-Revalider la future comparaison complète après C2.
+Revalidé sur la comparaison C1/C2 : [preuve](../validation/S1.md).
 
 **Vérifier les contrôles, petits écrans et accessibilité utile.**
 

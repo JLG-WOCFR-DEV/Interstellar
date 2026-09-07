@@ -17,8 +17,8 @@ P4, sans achever toute la physique ni la comparaison P5.
   [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
   complètes. C2 isole post-traitement et capture. C3 ajoute des repères
   horizon / ISCO. C4 explique la région photonique. C5 partage presets et
-  liens. C5 clôt P5. M3 identifie WebGPU Apple Metal 3. Prochaine action : aucune
-  obligatoire (X0 optionnel).
+  liens. C5 clôt P5. M3 identifie WebGPU Apple Metal 3. S1 revalide la
+  comparaison. Prochaine action : S0/S2 pour J3, ou X0 optionnel.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -60,7 +60,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0–M3, K0–K5, R0–R5 et C0–C5 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés. Les dépendances
+M0–M3, K0–K5, R0–R5, C0–C5 et S1 (comparaison) sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S2 (V1) restent ceux du jalon contemplatif. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
@@ -94,7 +94,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [C4](docs/roadmap/COMPARAISON.md#c4) | Région photonique et explications | M | 5–9k | C3, R5 | Élevé | Validé |
 | [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | Validé |
 | [S0](docs/roadmap/LIVRAISON.md#s0) | Pannes et ressources GPU | M | 6–10k | M1 | Élevé | Validé V1 |
-| [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé mode simple |
+| [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé comparaison |
 | [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
 
 ## Expériences optionnelles
@@ -178,15 +178,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : M3 terminé ; aucune suite obligatoire
-Périmètre : identité GPUAdapterInfo Apple Metal 3, smokes 640 et 1280, suites GPU
-Candidat applicatif : m3-webgpu-hardware
-Livraison : branche m3-webgpu-hardware (base C5 11eca9f)
-Preuves : docs/validation/M3.md ; tools/webgpu-hardware.js
+Lot : S1 comparaison revalidé ; S0/S2 J3 encore ouverts
+Périmètre : clavier B, libellés vs Pause/Options, pile 360×740, pincement
+Candidat applicatif : s1-compare-revalidate
+Livraison : branche s1-compare-revalidate (base M3 92cf6f9)
+Preuves : docs/validation/S1.md ; tools/test-s1-compare.js
 Distribution : autonome, shaders embarqués
-Validation : npm run test:webgpu-hardware ; API=webgpu npm run test:gpu (écarts documentés)
-Limites : physics cas 30 0,003097 rad ; kerr last-step plunge ; device masqué
-Suite : X0 optionnel ; pas de GitHub Actions
+Validation : npm run test:s1-compare
+Limites : émulation, pas un téléphone matériel ; S0/S2 non rejoués
+Suite : S0/S2 sur la comparaison pour J3, ou X0 optionnel
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

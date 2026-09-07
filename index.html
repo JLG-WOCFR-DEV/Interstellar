@@ -107,7 +107,11 @@
   }
   #splitLine.on { display: block; }
   #splitLine.stack { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
-  #splitLab.stack { flex-direction: column; justify-content: space-between; height: 100%; padding: 18px 16px 24px; }
+  #splitLab.stack {
+    top: 55px; bottom: 8px; height: auto;
+    flex-direction: column; justify-content: space-between;
+    padding: 8px 16px 28px;
+  }
   #guideCv { position: fixed; inset: 0; z-index: 7; pointer-events: none; display: none; width: 100vw; height: 100vh; }
   #guideCv.on { display: block; }
   #guideNote {
@@ -136,7 +140,7 @@
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
-  #splitLab { top: 55px; padding: 0 16px; letter-spacing: 1px; font-size: 10px; }
+  #splitLab { top: 55px; padding: 0 108px 0 16px; letter-spacing: 1px; font-size: 10px; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
     color: #e3dfd5; padding: 24px; font: 16px/1.6 system-ui; }
   #recovery[hidden] { display: none; }
