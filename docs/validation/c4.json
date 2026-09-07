@@ -1,0 +1,11 @@
+{
+  "lot": "C4",
+  "date": "2026-09-07",
+  "photon": {
+    "spinZero": 1.5,
+    "shadowB": 2.598076211353316,
+    "spin06": { "prograde": 1.0944570098818167, "retrograde": 1.8149248485659606 },
+    "spin998": { "prograde": 0.5369546288399758, "retrograde": 1.999110946423973 }
+  },
+  "overlay": { "webgl2Lit": 12190, "webgpuLit": 12190 }
+}

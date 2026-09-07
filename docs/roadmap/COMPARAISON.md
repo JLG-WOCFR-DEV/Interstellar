@@ -111,6 +111,9 @@ la nommer comme telle et garder l'overlay relativiste avancé hors périmètre.
 
 **Expliquer la région photonique et les effets observables.**
 
+Livré : [preuve](../validation/C4.md). Orbites prograde/rétrograde, ombre
+Schwarzschild distincte de `r_ph`, encadré et trois vues associées.
+
 Entrée : C3 et les fonctions `rPhoton`/géométrie déjà utilisées.
 
 1. Expliquer en textes courts pourquoi le disque apparaît plusieurs fois,

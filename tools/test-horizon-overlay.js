@@ -46,19 +46,27 @@ const G = require('./horizon-guides');
         if(img.data[i]+img.data[i+1]+img.data[i+2] > 40) lit++;
       return {
         overlay: el.classList.contains('on'),
+        note: $('guideNote').classList.contains('on'),
         lit,
         schH: kerrHorizonRjs(0),
         schI: kerrIscoRjs(0),
+        schP: kerrPhotonRjs(0, false),
         hiH: kerrHorizonRjs(0.998),
-        hiI: kerrIscoRjs(0.998)
+        hiI: kerrIscoRjs(0.998),
+        hiP: kerrPhotonRjs(0.998, false),
+        hiR: kerrPhotonRjs(0.998, true)
       };
     });
     assert.equal(on.overlay, true);
+    assert.equal(on.note, true);
     assert.ok(on.lit > 200, 'illustrative cut is painted '+on.lit);
     assert.equal(on.schH, G.rHorizon(0));
     assert.equal(on.schI, G.iscoR(0));
+    assert.ok(Math.abs(on.schP - G.rPhoton(0, false)) < 1e-12);
     assert.ok(Math.abs(on.hiH - G.rHorizon(0.998)) < 1e-12);
     assert.ok(Math.abs(on.hiI - G.iscoR(0.998)) < 1e-12);
+    assert.ok(Math.abs(on.hiP - G.rPhoton(0.998, false)) < 1e-12);
+    assert.ok(Math.abs(on.hiR - G.rPhoton(0.998, true)) < 1e-12);
 
     const cap = await page.evaluate(() => {
       frame(lastFrameT + 16);

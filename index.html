@@ -105,6 +105,28 @@
   #splitLab.stack { flex-direction: column; justify-content: space-between; height: 100%; padding: 18px 16px 24px; }
   #guideCv { position: fixed; inset: 0; z-index: 7; pointer-events: none; display: none; width: 100vw; height: 100vh; }
   #guideCv.on { display: block; }
+  #guideNote {
+    position: fixed; left: 14px; bottom: 16px; z-index: 10;
+    width: min(28rem, calc(100vw - 28px)); box-sizing: border-box;
+    display: none; max-height: min(42vh, 22rem); overflow-y: auto;
+    background: rgba(8,8,10,.94); color: #cfc8b8;
+    border: 1px solid rgba(207,200,184,.22); border-radius: 6px;
+    padding: 12px 14px; font-family: Georgia, serif; font-size: 12px;
+    line-height: 1.45;
+  }
+  #guideNote.on { display: block; }
+  #guideNote h2 {
+    margin: 0 0 8px; font-size: 11px; font-weight: normal;
+    letter-spacing: 2px; text-transform: uppercase; opacity: .7;
+  }
+  #guideNote p { margin: 0 0 8px; }
+  #guideNote p:last-of-type { margin-bottom: 0; }
+  #guideNote .lessons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
+  #guideNote .lessons button {
+    background: rgba(30,30,34,.9); color: #cfc8b8;
+    border: 1px solid rgba(207,200,184,.25); border-radius: 3px;
+    font-family: Georgia, serif; font-size: 11px; padding: 5px 8px; cursor: pointer;
+  }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
@@ -120,6 +142,7 @@
     #menu button, #menu select, #menu .tgl, #menu input[type=range] { min-height: 44px; }
     #gear, #pause { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
+    #guideNote .lessons button { min-height: 44px; }
   }
   @media (max-width: 720px) {
     #menu .tgl, #menu .tgl label { min-height: 44px; }
@@ -211,12 +234,25 @@
       <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale illustrative (rayons BL en Rs), pas l'ombre apparente.</p>
+  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
 <canvas id="guideCv" aria-hidden="true"></canvas>
+<aside id="guideNote">
+  <h2>Région photonique</h2>
+  <p id="guideNums"></p>
+  <p>Le disque se voit plusieurs fois : une partie de la lumière fait le tour avant d’atteindre la caméra. Le côté qui s’approche paraît plus clair (Doppler). Kerr entraîne les orbites ; Schwarzschild reste rond.</p>
+  <p>Schwarzschild : l’orbite des photons fait 1,50&nbsp;Rs. L’ombre apparente, pour un observateur lointain, correspond à un paramètre d’impact d’environ 2,60&nbsp;Rs — plus large que cette orbite. Ce n’est pas le cercle tracé, ni l’anneau peint du style Cinéma (repère visuel vers 1,502&nbsp;Rs).</p>
+  <p>Kerr : une famille d’orbites s’étend de l’orbite prograde (intérieure) à l’orbite rétrograde (extérieure). Un seul rayon équatorial ne représente pas toute la région. L’ombre n’est plus un cercle.</p>
+  <p>Le calcul s’arrête après un budget de pas ; ce n’est pas une simulation astrophysique complète. Réf. : Bardeen, Press &amp; Teukolsky 1972 ; Teo 2003.</p>
+  <div class="lessons">
+    <button type="button" id="gLessonSch">Schwarzschild</button>
+    <button type="button" id="gLessonPair">Paire spin nul</button>
+    <button type="button" id="gLessonHigh">Kerr a★=0,998</button>
+  </div>
+</aside>
 <div id="ui">Gargantua &mdash; glisser pour orbiter &middot; molette pour zoomer</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
@@ -2841,6 +2877,11 @@ function kerrHorizonRjs(astar){
   const a = Math.max(0, Math.min(0.998, astar))*GEO_M;
   return GEO_M + Math.sqrt(Math.max(0, GEO_M*GEO_M - a*a));
 }
+function kerrPhotonRjs(astar, retrograde){
+  astar = Math.max(0, Math.min(0.998, astar));
+  const arg = retrograde ? astar : -astar;
+  return 1 + Math.cos((2 / 3) * Math.acos(Math.max(-1, Math.min(1, arg))));
+}
 function kerrIscoRjs(astar){
   astar = Math.max(0, Math.min(0.998, astar));
   const as2 = astar*astar;
@@ -3547,7 +3588,7 @@ function projectGuidePoint(p, cam, rect){
   const uvy = vy * cam.focal / (-vz);
   return { x: rect.x + (uvx/aspect + 1)*0.5*rect.w, y: rect.y + (1 - uvy)*0.5*rect.h };
 }
-function strokeEquatorialRing(ctx, cam, rect, rho, color){
+function strokeEquatorialRing(ctx, cam, rect, rho, color, dash){
   const n = 96;
   ctx.beginPath();
   let prev = null, any = false;
@@ -3566,7 +3607,9 @@ function strokeEquatorialRing(ctx, cam, rect, rho, color){
   if(!any) return;
   ctx.strokeStyle = color;
   ctx.lineWidth = Math.max(1.25, Math.round(Math.min(rect.w, rect.h) * 0.003));
+  ctx.setLineDash(dash || []);
   ctx.stroke();
+  ctx.setLineDash([]);
 }
 function paintGuides(ctx, pixelW, pixelH, cam){
   if(!settings.guides || !cam) return;
@@ -3582,15 +3625,24 @@ function paintGuides(ctx, pixelW, pixelH, cam){
     const spin = (settings.compare ? p === 1 : settings.metric === 'kerr') ? settings.spin : 0;
     const rh = kerrHorizonRjs(spin);
     const risco = kerrIscoRjs(spin);
+    const rph = kerrPhotonRjs(spin, false);
+    const rphR = kerrPhotonRjs(spin, true);
     strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(rh, spin), 'rgba(237,200,121,0.88)');
     strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(risco, spin), 'rgba(159,212,159,0.82)');
+    strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(rph, spin), 'rgba(186,220,255,0.9)');
+    if(Math.abs(rphR - rph) > 0.02)
+      strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(rphR, spin), 'rgba(186,220,255,0.45)', [6, 4]);
     const fontPx = Math.max(10, Math.round(11 * r.w / 700));
     ctx.font = fontPx + 'px Georgia, serif';
     ctx.textBaseline = 'bottom';
+    const photon = spin === 0
+      ? 'photons 1.500 Rs · ombre b≈' + (1.5 * Math.sqrt(3)).toFixed(3) + ' Rs'
+      : 'photons pro ' + rph.toFixed(3) + '–rét ' + rphR.toFixed(3) + ' Rs';
     const lines = [
       'Coupe équatoriale (sans lensing)',
       'horizon r+ ' + rh.toFixed(3) + ' Rs  ·  ISCO ' + risco.toFixed(3) + ' Rs',
-      'a* ' + spin.toFixed(3) + ' — pas l\'ombre apparente'
+      photon,
+      'a* ' + spin.toFixed(3) + ' — ni ombre ni anneau Cinéma'
     ];
     const pad = Math.max(8, Math.round(Math.min(r.w, r.h) * 0.03));
     const bar = Math.round(pixelH * cinemaBarFrac());
@@ -3601,17 +3653,71 @@ function paintGuides(ctx, pixelW, pixelH, cam){
       const y = y0 - i * (fontPx + 5);
       ctx.fillStyle = 'rgba(8,8,10,0.62)';
       ctx.fillRect(r.x + pad - 6, y - fontPx - 3, tw + 12, fontPx + 8);
-      ctx.fillStyle = i === 1 ? '#edc879' : '#cfc8b8';
+      ctx.fillStyle = i === 1 ? '#badcff' : (i === 2 ? '#edc879' : '#cfc8b8');
       ctx.fillText(text, r.x + pad, y);
     }
     ctx.restore();
   }
+}
+function syncGuideNote(){
+  const el = $('guideNote');
+  if(!el) return;
+  el.classList.toggle('on', !!settings.guides);
+  if(!settings.guides) return;
+  const nums = $('guideNums');
+  if(!nums) return;
+  const d = Math.hypot(lastGuideCam.pos[0], lastGuideCam.pos[1], lastGuideCam.pos[2]) || dist;
+  const b = 3 * Math.sqrt(3) * GEO_M;
+  const ang = Math.atan(b / Math.max(d, 1e-3)) * 180 / Math.PI;
+  if(settings.compare){
+    const k = kerrPhotonRjs(settings.spin, false);
+    const kr = kerrPhotonRjs(settings.spin, true);
+    nums.textContent = 'Gauche : photons 1,500 Rs, ombre lointaine b≈' + b.toFixed(3) +
+      ' Rs (~' + ang.toFixed(1) + '° à ' + d.toFixed(1) + ' Rs). Droite : photons ' +
+      k.toFixed(3) + '–' + kr.toFixed(3) + ' Rs à a★=' + settings.spin.toFixed(3) + '.';
+  } else if(settings.metric === 'kerr'){
+    nums.textContent = 'Kerr a★=' + settings.spin.toFixed(3) + ' : photons prograde ' +
+      kerrPhotonRjs(settings.spin, false).toFixed(3) + ' Rs, rétrograde ' +
+      kerrPhotonRjs(settings.spin, true).toFixed(3) + ' Rs. L’ombre n’est plus circulaire.';
+  } else {
+    nums.textContent = 'Schwarzschild : orbite des photons 1,500 Rs. Ombre lointaine b≈' +
+      b.toFixed(3) + ' Rs, soit ~' + ang.toFixed(1) + '° à ' + d.toFixed(1) + ' Rs de la caméra (estimation euclidienne, pas le lentillage).';
+  }
+}
+function applyGuideLesson(kind){
+  settings.guides = true;
+  if($('oGuides')) $('oGuides').checked = true;
+  const setCompare = on => {
+    if(!!settings.compare === !!on) return;
+    settings.compare = !!on;
+    if($('oCompare')) $('oCompare').checked = settings.compare;
+    syncKerrRows(); syncSplitUi();
+    clampOrbitDist();
+    saveSettings(); resetAccum();
+    resizeRenderer();
+  };
+  if(kind === 'sch'){
+    setCompare(false);
+    setMetric('schwarzschild');
+  } else if(kind === 'pair'){
+    settings.spin = 0;
+    if($('oSpin')) $('oSpin').value = '0';
+    setCompare(true);
+    saveSettings(); syncViewUrl();
+  } else if(kind === 'high'){
+    setCompare(false);
+    settings.spin = 0.998;
+    if($('oSpin')) $('oSpin').value = '0.998';
+    setMetric('kerr');
+  }
+  syncGuideOverlay();
 }
 function syncGuideOverlay(){
   const el = $('guideCv');
   if(!el) return;
   if(!settings.guides){
     el.classList.remove('on');
+    syncGuideNote();
     return;
   }
   el.classList.add('on');
@@ -3620,6 +3726,7 @@ function syncGuideOverlay(){
   const ctx = el.getContext('2d');
   ctx.clearRect(0, 0, el.width, el.height);
   paintGuides(ctx, el.width, el.height, lastGuideCam);
+  syncGuideNote();
 }
 
 function lookMatrixToward(targetFwd){
@@ -4761,6 +4868,9 @@ function wireMenu(){
     syncViewUrl();
     syncGuideOverlay();
   });
+  $('gLessonSch').addEventListener('click', () => applyGuideLesson('sch'));
+  $('gLessonPair').addEventListener('click', () => applyGuideLesson('pair'));
+  $('gLessonHigh').addEventListener('click', () => applyGuideLesson('high'));
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
   $('oMetric').addEventListener('change', e => {
     setMetric(e.target.value);
