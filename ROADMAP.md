@@ -13,7 +13,8 @@ P4, sans achever toute la physique ni la comparaison P5.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
   émissif dans la cavité interne. K3 gèle les pas des presets nommés.
   K4 stabilise l'auto et l'inertie. K5 clôt Kerr à qualité comparable.
-  R5 clôt le [modèle P4](docs/physics/P4.md). Prochaine action : C0.
+  R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
+  [contrat de comparaison](docs/physics/COMPARE.md). Prochaine action : C1.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -33,7 +34,7 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 | P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
 | P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
 | P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | C0–C5 ; M3 pour WebGPU matériel |
-| P5 — comparaison/pédagogie | Demi-images seulement | C0–C5 |
+| P5 — comparaison/pédagogie | Contrat C0 ; demi-images encore affichées | C1–C5 |
 | Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
 | WebGPU matériel | Non validé ; SwiftShader passe les tests actuels | M3 ; ne pas bloquer tous les autres lots |
 
@@ -55,7 +56,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0–K5, R0–R5 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0–K5, R0–R5 et C0 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
@@ -82,7 +83,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | Validé |
 | [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | Validé SDR / V1 |
 | [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | Validé |
-| [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | À faire |
+| [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | Validé |
 | [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | À faire |
 | [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | À faire |
 | [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | À faire |
@@ -173,16 +174,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : R5 terminé ; prochaine action C0
-Périmètre : modèle P4 versionné, preuves R0–R4/K5 citées, pas un rejeu GPU
-Candidat applicatif : inchangé (fc33679 / K5)
-Livraison : branche r5-p4-model (base K5 fc33679)
-Preuves : docs/physics/P4.md ; docs/validation/R5.md
+Lot : C0 terminé ; prochaine action C1
+Périmètre : état de frame commun, FOV/tuiles, géodésique référencée à Kerr, URL compare=1
+Candidat applicatif : inchangé (demi-frustums jusqu'à C1)
+Livraison : branche c0-compare-contract (base R5 ec9f563)
+Preuves : docs/physics/COMPARE.md ; tools/test-compare-contract.js
 Distribution : autonome, shaders embarqués
-Validation : documentation ; npm test inchangé
-Limites : pas une simulation astrophysique complète ; WebGPU matériel = M3 ;
-  48 inachevés Physique haut spin ; Cinéma Kerr artistique
-Suite : C0 contrat de comparaison
+Validation : npm test (contrat + preset expo)
+Limites : pas deux images complètes ; géodésique non verrouillée Sch+Kerr
+Suite : C1 deux images entières, historiques séparés
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

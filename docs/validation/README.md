@@ -199,6 +199,12 @@ Avant `b58b9e4`, après `19754a9`, medium identique. Loin GPU non concluant.
 [Modèle versionné](../physics/P4.md), [clôture](R5.md). Aucun nouveau harnais :
 les preuves sont celles de R0–R4 et K5. WebGPU matériel reste M3.
 
+## Contrat de comparaison C0
+
+[Contrat](../physics/COMPARE.md), [clôture](C0.md).
+`npm run test:compare-contract` est inclus dans `npm test`. C1 implémente
+les deux images ; le GPU actuel reste un split `vUv.x`.
+
 ## Transfert R1 et exposition R4 partielle
 
 [Décision et limites](R1.md), [rapport retenu](r1.json). `test:gpu` couvre

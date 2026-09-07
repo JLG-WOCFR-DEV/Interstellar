@@ -7,7 +7,10 @@ disque et affichage explicites. Budgets et dépendances : [index](../../ROADMAP.
 
 **Définir le contrat d'une paire de vues.**
 
-Lire `frame`, `viewUrl`, `kerrVisual`, `syncSplitUi` et `kerrOn` des shaders.
+Livré : [contrat](../physics/COMPARE.md), `tools/compare-contract.js`.
+Le rendu reste des demi-frustums jusqu'à C1.
+
+Entrées : `frame`, `viewUrl`, `kerrVisual`, `syncSplitUi` et `kerrOn`.
 
 1. Décrire un état commun immutable pour une frame : pose, orientation,
    convention de repère local, instant, vitesse du disque, FOV, exposition,
