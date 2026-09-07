@@ -39,7 +39,23 @@ assert.ok(!/settings\.expo\s*=/.test(toggle[0]), 'compare toggle must not assign
 assert.ok(html.includes("if(_qs.has('compare')) settings.compare = _qs.get('compare') === '1';"));
 assert.ok(html.includes('else if(viewLink) settings.compare = false;'));
 assert.ok(html.includes('settings.expoAuto && !settings.compare'));
-assert.ok(/if\(uCompare > 0\.5\) return \(vUv\.x >= 0\.5\)/.test(html));
+assert.ok(!/if\(uCompare > 0\.5\) return \(vUv\.x >= 0\.5\)/.test(html), 'C1: no UV metric split');
+assert.ok(/float kerrOn\(\)\{\s*return uPhys\.z;\s*\}/.test(html));
+
+const {compareLayout, compareCanvasRects, comparePanelSize} = require('./compare-contract');
+assert.equal(compareLayout(1280, 720).mode, 'side');
+assert.equal(compareLayout(360, 740).mode, 'stack');
+assert.equal(compareLayout(800, 900).mode, 'stack');
+const side = compareCanvasRects(641, 360, 'side');
+assert.equal(side[0].w + side[1].w, 641);
+assert.equal(side[0].h, 360);
+const stack = compareCanvasRects(360, 741, 'stack');
+assert.equal(stack[0].h + stack[1].h, 741);
+assert.deepStrictEqual(comparePanelSize(640, 360, 'side', 0.7), [224, 252]);
+assert.deepStrictEqual(comparePanelSize(360, 740, 'stack', 0.7), [252, 259]);
+const pxSide = 2 * comparePanelSize(640, 360, 'side', 0.7).reduce((a,b)=>a*b);
+const full = Math.max(2, Math.round(640*0.7)) * Math.max(2, Math.round(360*0.7));
+assert(pxSide <= full * 1.02, 'panel pixels must not silently double');
 
 console.log(JSON.stringify({
   ok: 'C0 compare contract',

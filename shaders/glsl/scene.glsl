@@ -123,7 +123,6 @@ float rPhoton(float astar){
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 float kerrOn(){
-  if(uCompare > 0.5) return (vUv.x >= 0.5) ? 1.0 : 0.0;
   return uPhys.z;
 }
 float coneWidth(){

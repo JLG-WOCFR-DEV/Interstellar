@@ -10,7 +10,8 @@ nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'histo
 Le jalon J1 est livré : [notes V1](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
 l’historique ; R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
-[contrat de comparaison](docs/physics/COMPARE.md). Suite : C1–C5.
+[contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
+complètes. Suite : C2–C5.
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 
@@ -64,7 +65,7 @@ couverts. P5 (deux vues complètes et repères) reste à développer.
 Les couleurs Cinéma, le beaming artistique et les jets restent des choix de
 look. R2 a remplacé la palette Physique par le polynôme log degré 7. R3 a
 démontré la quadrature du disque texturé. R5 documente le modèle. Restent
-ouvertes C1–C5 (deux images complètes) et M3 (WebGPU matériel).
+ouvertes C2–C5 (post, repères, presets) et M3 (WebGPU matériel).
 
 ## Contraintes à conserver
 

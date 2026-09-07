@@ -101,6 +101,8 @@
     background: rgba(207,200,184,.32); display: none; pointer-events: none;
   }
   #splitLine.on { display: block; }
+  #splitLine.stack { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
+  #splitLab.stack { flex-direction: column; justify-content: space-between; height: 100%; padding: 18px 16px 24px; }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
@@ -156,7 +158,7 @@
   <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
   <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
   <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
+  <div class="row tgl"><label><input type="checkbox" id="oCompare">Deux vues complètes S | K <small style="opacity:.8">(B)</small></label></div>
   <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
   <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
   <div class="row"><label for="oStyle">Style d'image</label>
@@ -203,7 +205,7 @@
       <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.</p>
+  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
@@ -215,7 +217,7 @@
 <script>
 /* Units: G=c=1, Rs=2M=1. Sch: adaptive u-φ Cash-Karp, RK4 retained as reference.
    Kerr: adaptive Kerr–Schild Cartesian Cash-Karp, spin +Y.
-   Disk Page–Thorne; compare = left Sch / right Kerr; HDR 0/1/2.
+   Disk Page–Thorne; compare = two complete images (Sch | Kerr); HDR 0/1/2.
    Shaders: edit shaders/ then `node tools/embed-shaders.js` (HTML stays drop-in). */
 
 const canvas = document.getElementById('c');
@@ -353,7 +355,6 @@ float rPhoton(float astar){
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 float kerrOn(){
-  if(uCompare > 0.5) return (vUv.x >= 0.5) ? 1.0 : 0.0;
   return uPhys.z;
 }
 float coneWidth(){
@@ -1366,7 +1367,6 @@ struct U {
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
-var<private> gUvX: f32 = 0.0;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -1469,7 +1469,6 @@ fn rPhoton(astar0: f32) -> f32 {
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
-  if (u.flags.x > 0.5) { return select(0.0, 1.0, gUvX >= 0.5); }
   return u.jitter_pad.z;
 }
 fn coneWidth() -> f32 {
@@ -2265,7 +2264,6 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
   let time = u.res_time_steps.z;
   let steps = u.res_time_steps.w;
@@ -2830,7 +2828,8 @@ function buildSchwarzschildTables(){
 
 /* ---------------- geodesic camera (timelike, equatorial in a rotated plane) ---------------- */
 const GEO_M = 0.5;
-function geoKerrA(){ return (settings.metric === 'kerr' ? settings.spin : 0) * GEO_M; }
+function geoUsesKerr(){ return settings.metric === 'kerr' || !!settings.compare; }
+function geoKerrA(){ return (geoUsesKerr() ? settings.spin : 0) * GEO_M; }
 function kerrHorizonRjs(astar){
   const a = Math.max(0, Math.min(0.998, astar))*GEO_M;
   return GEO_M + Math.sqrt(Math.max(0, GEO_M*GEO_M - a*a));
@@ -2899,11 +2898,11 @@ function kerrDtDtau(r, E, L, a){
   return (a*(L - a*E) + (r*r + a*a)*P/D) / (r*r);
 }
 function geoRmin(){
-  if(settings.metric === 'kerr') return kerrHorizonRjs(settings.spin) + 0.16;
+  if(geoUsesKerr()) return kerrHorizonRjs(settings.spin) + 0.16;
   return 1.6;
 }
 function geoIsco(){
-  return settings.metric === 'kerr' ? kerrIscoRjs(settings.spin) : 3;
+  return geoUsesKerr() ? kerrIscoRjs(settings.spin) : 3;
 }
 
 const geo = {
@@ -2913,7 +2912,7 @@ const geo = {
 };
 
 function geoBasisFromPos(pos){
-  if(settings.metric === 'kerr'){
+  if(geoUsesKerr()){
     let e1 = [pos[0], 0, pos[2]];
     const n = Math.hypot(e1[0], e1[2]) || 1e-6;
     e1 = [e1[0]/n, 0, e1[2]/n];
@@ -2941,7 +2940,7 @@ function geoInitFromPos(pos){
   const b = geoBasisFromPos(pos);
   geo.e1 = b.e1; geo.e2 = b.e2;
   geo.phi = 0; geo.ur = 0; geo.tau = 0; geo.captured = false;
-  if(settings.metric === 'kerr'){
+  if(geoUsesKerr()){
     geo.r = kerrBLRjs(pos, geoKerrA());
     const el = kerrCircEL(geo.r);
     geo.en = el.en; geo.l = el.l;
@@ -2961,7 +2960,7 @@ function geoInitFromPos(pos){
   }
 }
 function geoCircularize(){
-  if(settings.metric === 'kerr'){
+  if(geoUsesKerr()){
     if(geo.r < geoIsco()*1.02) return;
     const el = kerrCircEL(geo.r);
     geo.en = el.en; geo.l = el.l; geo.ur = 0; geo.captured = false;
@@ -3006,7 +3005,7 @@ function geoStepKerr(dtau){
 }
 function geoStep(dtau){
   if(geo.captured) return;
-  if(settings.metric === 'kerr'){ geoStepKerr(dtau); return; }
+  if(geoUsesKerr()){ geoStepKerr(dtau); return; }
   const sub = 8;
   const h = dtau/sub;
   for(let s=0;s<sub;s++){
@@ -3072,7 +3071,7 @@ function geoBetaAndUt(pos){
     ePh[2]*er[0]-ePh[0]*er[2],
     ePh[0]*er[1]-ePh[1]*er[0]
   ];
-  if(settings.metric === 'kerr'){
+  if(geoUsesKerr()){
     const a = geoKerrA();
     const dt = kerrDtDtau(geo.r, geo.en, geo.l, a);
     const dphi = kerrAzimuthDtau(geo.r, geo.ur, geo.en, geo.l, a);
@@ -3163,6 +3162,14 @@ function syncSplitUi(){
   const on = !!settings.compare;
   $('splitLab').classList.toggle('on', on);
   $('splitLine').classList.toggle('on', on);
+  if(on){
+    const stack = compareLayout(innerWidth, innerHeight).mode === 'stack';
+    $('splitLab').classList.toggle('stack', stack);
+    $('splitLine').classList.toggle('stack', stack);
+  } else {
+    $('splitLab').classList.remove('stack');
+    $('splitLine').classList.remove('stack');
+  }
 }
 function applyGlColorSpace(gl){
   const m = hdrMode();
@@ -3554,6 +3561,32 @@ function setCameraMode(mode){
   }
 }
 
+/* ---------------- comparison layout (C0/C1) ---------------- */
+function compareLayout(cssW, cssH){
+  const w = Math.max(1, cssW|0), h = Math.max(1, cssH|0);
+  return { mode: (w >= 720 && w >= h) ? 'side' : 'stack' };
+}
+function compareCanvasRects(canvasW, canvasH, mode){
+  const W = Math.max(1, canvasW|0), H = Math.max(1, canvasH|0);
+  if(mode === 'side'){
+    const w0 = Math.max(1, W >> 1);
+    return [{x:0,y:0,w:w0,h:H},{x:w0,y:0,w:W-w0,h:H}];
+  }
+  const h0 = Math.max(1, H >> 1);
+  return [{x:0,y:0,w:W,h:h0},{x:0,y:h0,w:W,h:H-h0}];
+}
+function comparePanelSize(canvasW, canvasH, mode, q){
+  const W = Math.max(1, canvasW|0), H = Math.max(1, canvasH|0);
+  const s = (q > 0 && q <= 2) ? q : 0.7;
+  if(mode === 'side')
+    return [Math.max(2, Math.round((W/2)*s)), Math.max(2, Math.round(H*s))];
+  return [Math.max(2, Math.round(W*s)), Math.max(2, Math.round((H/2)*s))];
+}
+function panelKerrOn(state, panel){
+  if(!state.compare) return !!state.kerr;
+  return panel ? state.rightKerr !== false : !!state.leftKerr;
+}
+
 /* ---------------- WebGL2 renderer ---------------- */
 function compileGL(gl, type, src){
   const s = gl.createShader(type);
@@ -3636,8 +3669,11 @@ function createGL2Renderer(canvas){
   let targets = {};
   let skyTexture = null, blackSky = null;
   let contextLost = false;
-  let accumI = 0;
-  function accumOf(i){ return i ? targets.accumB : targets.accumA; }
+  let accumI = [0, 0];
+  function accumOf(panel, i){
+    if(panel) return i ? targets.accum1B : targets.accum1A;
+    return i ? targets.accumB : targets.accumA;
+  }
 
   function makeTarget(w, h){
     w = Math.max(1, w); h = Math.max(1, h);
@@ -3667,6 +3703,7 @@ function createGL2Renderer(canvas){
     targets = {};
   }
   function bindTarget(t){
+    gl.disable(gl.SCISSOR_TEST);
     gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
     if(t) gl.viewport(0, 0, t.w, t.h);
     else gl.viewport(0, 0, canvas.width, canvas.height);
@@ -3676,12 +3713,21 @@ function createGL2Renderer(canvas){
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(loc, unit);
   }
-  function drawPass(pr, target, setup){
+  function drawPass(pr, target, setup, canvasRect){
     gl.useProgram(pr.prog);
     setup(pr.u);
-    bindTarget(target);
+    if(canvasRect){
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      const y = canvas.height - canvasRect.y - canvasRect.h;
+      gl.viewport(canvasRect.x, y, canvasRect.w, canvasRect.h);
+      gl.enable(gl.SCISSOR_TEST);
+      gl.scissor(canvasRect.x, y, canvasRect.w, canvasRect.h);
+    } else {
+      bindTarget(target);
+    }
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+    if(canvasRect) gl.disable(gl.SCISSOR_TEST);
   }
 
   function makePlaceholder(){
@@ -3760,18 +3806,31 @@ function createGL2Renderer(canvas){
       canvas.width  = Math.round(cssW*dpr);
       canvas.height = Math.round(cssH*dpr);
       const q = _q;
-      const sw = Math.max(2, Math.round(canvas.width*q));
-      const sh = Math.max(2, Math.round(canvas.height*q));
-      targets.scene  = makeTarget(sw, sh);
-      targets.accumA = makeTarget(sw, sh);
-      targets.accumB = makeTarget(sw, sh);
+      const compare = !!settings.compare;
+      const mode = compareLayout(cssW, cssH).mode;
+      let sw, sh;
+      if(compare){
+        [sw, sh] = comparePanelSize(canvas.width, canvas.height, mode, q);
+        targets.scene  = makeTarget(sw, sh);
+        targets.accumA = makeTarget(sw, sh);
+        targets.accumB = makeTarget(sw, sh);
+        targets.scene1  = makeTarget(sw, sh);
+        targets.accum1A = makeTarget(sw, sh);
+        targets.accum1B = makeTarget(sw, sh);
+      } else {
+        sw = Math.max(2, Math.round(canvas.width*q));
+        sh = Math.max(2, Math.round(canvas.height*q));
+        targets.scene  = makeTarget(sw, sh);
+        targets.accumA = makeTarget(sw, sh);
+        targets.accumB = makeTarget(sw, sh);
+      }
       targets.bloomA = makeTarget(sw>>1, sh>>1);
       targets.bloomB = makeTarget(sw>>1, sh>>1);
       targets.wideA  = makeTarget(sw>>2, sh>>2);
       targets.wideB  = makeTarget(sw>>2, sh>>2);
       targets.anamA  = makeTarget(sw>>2, sh>>2);
       targets.anamB  = makeTarget(sw>>2, sh>>2);
-      accumI = 0;
+      accumI = [0, 0];
       resetAccum();
     },
     setSky(levels){ uploadSky(levels); resetAccum(); },
@@ -3790,87 +3849,106 @@ function createGL2Renderer(canvas){
       resetAccum();
     },
     draw(state){
-      if(contextLost || !targets.scene) return;
-      const sc = targets.scene;
-      drawPass(progScene, sc, u=>{
-        gl.uniform2f(u.uRes, sc.w, sc.h);
-        gl.uniform1f(u.uTime, state.diskTime);
-        gl.uniform1f(u.uSteps, state.steps);
-        gl.uniform1f(u.uFocal, state.focal);
-        gl.uniform1f(u.uSkyGain, state.skyGain);
-        gl.uniform3fv(u.uCamPos, state.camPos);
-        gl.uniformMatrix3fv(u.uCamRot, false, state.camRot);
-        gl.uniform2f(u.uJitter, state.jx, state.jy);
-        gl.uniform4f(u.uPhys, state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0);
-        gl.uniform4f(u.uBeta, state.beta[0]||0, state.beta[1]||0, state.beta[2]||0, state.jets?1:0);
-        if(u.uCompare) gl.uniform1f(u.uCompare, state.compare?1:0);
-        if(u.uBundles) gl.uniform1f(u.uBundles, state.bundles?1:0);
-        if(u.uLook) gl.uniform1f(u.uLook, state.style === 'physics' ? 0 : 1);
-        if(u.uTable) gl.uniform1f(u.uTable, tableReady);
-        bindTex(0, state.stars ? skyTexture : blackSky, u.uSky);
-        if(u.uDefl) bindTex(1, deflTexture, u.uDefl);
-        if(u.uApsis) bindTex(2, apsisTexture, u.uApsis);
-        if(u.uInv) bindTex(3, invTexture, u.uInv);
-      });
-      const destI = state.sampleCount === 1 ? 0 : 1 - accumI;
-      const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(accumI).tex;
-      drawPass(progAccum, accumOf(destI), u=>{
-        bindTex(0, prevTex, u.uPrev);
-        bindTex(1, sc.tex, u.uCur);
-        gl.uniform1f(u.uW, state.historyWeight);
-      });
-      accumI = destI;
-      const acc = accumOf(accumI);
-      const aspect = canvas.width / canvas.height;
-      if(state.bloomOn){
-        drawPass(progBright, targets.bloomA, u=>{
-          bindTex(0, acc.tex, u.uTex);
-          gl.uniform2f(u.uTexel, 1/acc.w, 1/acc.h);
-        });
-        const blur = (src, dst, u, v)=>{
-          drawPass(progBlur, dst, loc=>{
-            bindTex(0, src.tex, loc.uTex);
-            gl.uniform2f(loc.uDir, u, v);
-          });
-        };
-        blur(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
-        blur(targets.bloomB, targets.bloomA, 0, 1/540);
-        blur(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
-        blur(targets.bloomB, targets.bloomA, 0, 2.2/540);
-        const wa = targets.wideA, wb = targets.wideB;
-        blur(targets.bloomA, wa, 1/(270*aspect), 0);
-        blur(wa, wb, 0, 1/270);
-        blur(wb, wa, 2.5/(270*aspect), 0);
-        blur(wa, wb, 0, 2.5/270);
-        const aa = targets.anamA, ab = targets.anamB;
-        blur(targets.bloomA, aa, 1.4/(270*aspect), 0);
-        blur(aa, ab, 3.0/(270*aspect), 0);
-        blur(ab, aa, 6.5/(270*aspect), 0);
-        blur(aa, ab, 14.0/(270*aspect), 0);
+      if(contextLost) return;
+      if(!!state.compare !== !!targets.scene1)
+        this.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
+      if(!targets.scene) return;
+      const compare = !!state.compare;
+      const n = compare ? 2 : 1;
+      const rects = compare
+        ? compareCanvasRects(canvas.width, canvas.height, compareLayout(innerWidth, innerHeight).mode)
+        : [null];
+      if(compare){
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.disable(gl.SCISSOR_TEST);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clearColor(0, 0, 0, 1);
+        gl.clear(gl.COLOR_BUFFER_BIT);
       }
-      drawPass(progFinal, null, u=>{
-        bindTex(0, acc.tex, u.uScene);
+      for(let p=0; p<n; p++){
+        const sc = p ? targets.scene1 : targets.scene;
+        const kerr = panelKerrOn(state, p);
+        const spin = kerr ? (state.spin||0) : 0;
+        drawPass(progScene, sc, u=>{
+          gl.uniform2f(u.uRes, sc.w, sc.h);
+          gl.uniform1f(u.uTime, state.diskTime);
+          gl.uniform1f(u.uSteps, state.steps);
+          gl.uniform1f(u.uFocal, state.focal);
+          gl.uniform1f(u.uSkyGain, state.skyGain);
+          gl.uniform3fv(u.uCamPos, state.camPos);
+          gl.uniformMatrix3fv(u.uCamRot, false, state.camRot);
+          gl.uniform2f(u.uJitter, state.jx, state.jy);
+          gl.uniform4f(u.uPhys, state.lensing?1:0, state.doppler?1:0, kerr?1:0, spin);
+          gl.uniform4f(u.uBeta, state.beta[0]||0, state.beta[1]||0, state.beta[2]||0, state.jets?1:0);
+          if(u.uCompare) gl.uniform1f(u.uCompare, 0);
+          if(u.uBundles) gl.uniform1f(u.uBundles, state.bundles?1:0);
+          if(u.uLook) gl.uniform1f(u.uLook, state.style === 'physics' ? 0 : 1);
+          if(u.uTable) gl.uniform1f(u.uTable, tableReady);
+          bindTex(0, state.stars ? skyTexture : blackSky, u.uSky);
+          if(u.uDefl) bindTex(1, deflTexture, u.uDefl);
+          if(u.uApsis) bindTex(2, apsisTexture, u.uApsis);
+          if(u.uInv) bindTex(3, invTexture, u.uInv);
+        });
+        const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
+        const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(p, accumI[p]).tex;
+        drawPass(progAccum, accumOf(p, destI), u=>{
+          bindTex(0, prevTex, u.uPrev);
+          bindTex(1, sc.tex, u.uCur);
+          gl.uniform1f(u.uW, state.historyWeight);
+        });
+        accumI[p] = destI;
+        const acc = accumOf(p, accumI[p]);
+        const aspect = sc.w / Math.max(sc.h, 1);
         if(state.bloomOn){
-          bindTex(1, targets.bloomA.tex, u.uBloom);
-          bindTex(2, targets.wideB.tex, u.uBloomWide);
-          bindTex(3, targets.anamB.tex, u.uAna);
-          bindTex(4, targets.bloomB.tex, u.uGhost);
-        } else {
-          bindTex(1, blackSky, u.uBloom);
-          bindTex(2, blackSky, u.uBloomWide);
-          bindTex(3, blackSky, u.uAna);
-          bindTex(4, blackSky, u.uGhost);
+          drawPass(progBright, targets.bloomA, u=>{
+            bindTex(0, acc.tex, u.uTex);
+            gl.uniform2f(u.uTexel, 1/acc.w, 1/acc.h);
+          });
+          const blur = (src, dst, ux, vy)=>{
+            drawPass(progBlur, dst, loc=>{
+              bindTex(0, src.tex, loc.uTex);
+              gl.uniform2f(loc.uDir, ux, vy);
+            });
+          };
+          blur(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
+          blur(targets.bloomB, targets.bloomA, 0, 1/540);
+          blur(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
+          blur(targets.bloomB, targets.bloomA, 0, 2.2/540);
+          const wa = targets.wideA, wb = targets.wideB;
+          blur(targets.bloomA, wa, 1/(270*aspect), 0);
+          blur(wa, wb, 0, 1/270);
+          blur(wb, wa, 2.5/(270*aspect), 0);
+          blur(wa, wb, 0, 2.5/270);
+          const aa = targets.anamA, ab = targets.anamB;
+          blur(targets.bloomA, aa, 1.4/(270*aspect), 0);
+          blur(aa, ab, 3.0/(270*aspect), 0);
+          blur(ab, aa, 6.5/(270*aspect), 0);
+          blur(aa, ab, 14.0/(270*aspect), 0);
         }
-        gl.uniform1f(u.uTime, state.t);
-        gl.uniform1f(u.uExpo, state.expo);
-        gl.uniform1f(u.uBloomStr, state.bloom);
-        gl.uniform4f(u.uFx, state.ana?1:0, state.ghost?1:0, state.ca?1:0, state.vig?1:0);
-        if(u.uHdr){
-          let h = state.hdr||0;
-          if(h >= 2 && gl.drawingBufferColorSpace !== 'rec2100-pq') h = 1;
-          gl.uniform1f(u.uHdr, h);
-        }
-      });
+        drawPass(progFinal, null, u=>{
+          bindTex(0, acc.tex, u.uScene);
+          if(state.bloomOn){
+            bindTex(1, targets.bloomA.tex, u.uBloom);
+            bindTex(2, targets.wideB.tex, u.uBloomWide);
+            bindTex(3, targets.anamB.tex, u.uAna);
+            bindTex(4, targets.bloomB.tex, u.uGhost);
+          } else {
+            bindTex(1, blackSky, u.uBloom);
+            bindTex(2, blackSky, u.uBloomWide);
+            bindTex(3, blackSky, u.uAna);
+            bindTex(4, blackSky, u.uGhost);
+          }
+          gl.uniform1f(u.uTime, state.t);
+          gl.uniform1f(u.uExpo, state.expo);
+          gl.uniform1f(u.uBloomStr, state.bloom);
+          gl.uniform4f(u.uFx, state.ana?1:0, state.ghost?1:0, state.ca?1:0, state.vig?1:0);
+          if(u.uHdr){
+            let h = state.hdr||0;
+            if(h >= 2 && gl.drawingBufferColorSpace !== 'rec2100-pq') h = 1;
+            gl.uniform1f(u.uHdr, h);
+          }
+        }, rects[p]);
+      }
     },
     get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; }
   };
@@ -3982,7 +4060,11 @@ async function createGPURenderer(canvas){
   let tableReady = 0;
 
   const ubUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
-  const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });
+  const sceneUBs = [
+    device.createBuffer({ size: 128, usage: ubUsage }),
+    device.createBuffer({ size: 128, usage: ubUsage })
+  ];
+  const sceneUB = sceneUBs[0];
   const wUB = device.createBuffer({ size: 16, usage: ubUsage });
   const brightUB = device.createBuffer({ size: 16, usage: ubUsage });
   const blurUBs = Array.from({length: 16}, () => device.createBuffer({ size: 16, usage: ubUsage }));
@@ -3994,58 +4076,50 @@ async function createGPURenderer(canvas){
   let targets = {};
   let skyTex = null;
   let blackTex = null;
-  let accumI = 0;
-  function accumOf(i){ return i ? targets.accumB : targets.accumA; }
+  let accumI = [0, 0];
+  function accumOf(panel, i){
+    if(panel) return i ? targets.accum1B : targets.accum1A;
+    return i ? targets.accumB : targets.accumA;
+  }
   const views = new WeakMap();
   function viewOf(tex){
     let v = views.get(tex);
     if(!v){ v = tex.createView(); views.set(tex, v); }
     return v;
   }
-  let bgSceneSky = null, bgSceneBlack = null;
-  function invalidateSkyBG(){ bgSceneSky = bgSceneBlack = null; }
-  function sceneBG(starsOn){
-    if(starsOn){
-      if(!bgSceneSky) bgSceneSky = device.createBindGroup({
-        layout: sceneLayout,
-        entries: [
-          { binding: 0, resource: { buffer: sceneUB } },
-          { binding: 1, resource: viewOf(skyTex) },
-          { binding: 2, resource: sampSky },
-          { binding: 3, resource: viewOf(deflTex) },
-          { binding: 4, resource: viewOf(apsisTex) },
-          { binding: 5, resource: viewOf(invTexGpu) }
-        ]
-      });
-      return bgSceneSky;
-    }
-    if(!bgSceneBlack) bgSceneBlack = device.createBindGroup({
+  let bgScene = [null, null, null, null];
+  function invalidateSkyBG(){ bgScene = [null, null, null, null]; }
+  function sceneBG(starsOn, ubI){
+    const k = (ubI ? 2 : 0) + (starsOn ? 1 : 0);
+    if(!bgScene[k]) bgScene[k] = device.createBindGroup({
       layout: sceneLayout,
       entries: [
-        { binding: 0, resource: { buffer: sceneUB } },
-        { binding: 1, resource: viewOf(blackTex) },
+        { binding: 0, resource: { buffer: sceneUBs[ubI||0] } },
+        { binding: 1, resource: viewOf(starsOn ? skyTex : blackTex) },
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(deflTex) },
         { binding: 4, resource: viewOf(apsisTex) },
         { binding: 5, resource: viewOf(invTexGpu) }
       ]
     });
-    return bgSceneBlack;
+    return bgScene[k];
   }
   const accBG = new WeakMap();
-  function accumBG(prevTex){
-    let g = accBG.get(prevTex);
+  function accumBG(prevTex, sceneTex){
+    let inner = accBG.get(prevTex);
+    if(!inner){ inner = new WeakMap(); accBG.set(prevTex, inner); }
+    let g = inner.get(sceneTex);
     if(!g){
       g = device.createBindGroup({
         layout: accumLayout,
         entries: [
           { binding: 0, resource: viewOf(prevTex) },
-          { binding: 1, resource: viewOf(targets.scene) },
+          { binding: 1, resource: viewOf(sceneTex) },
           { binding: 2, resource: sampClamp },
           { binding: 3, resource: { buffer: wUB } }
         ]
       });
-      accBG.set(prevTex, g);
+      inner.set(sceneTex, g);
     }
     return g;
   }
@@ -4145,15 +4219,21 @@ async function createGPURenderer(canvas){
     invalidateSkyBG();
   }
 
-  function pass(encoder, pipeline, view, bind){
+  function pass(encoder, pipeline, view, bind, opts){
+    const loadOp = (opts && opts.loadOp) || 'clear';
     const p = encoder.beginRenderPass({
       colorAttachments: [{
-        view, loadOp: 'clear', storeOp: 'store',
+        view, loadOp, storeOp: 'store',
         clearValue: { r:0, g:0, b:0, a:1 }
       }]
     });
     p.setPipeline(pipeline);
     p.setBindGroup(0, bind);
+    if(opts && opts.viewport){
+      const v = opts.viewport;
+      p.setViewport(v.x, v.y, v.w, v.h, 0, 1);
+      p.setScissorRect(v.x, v.y, v.w, v.h);
+    }
     p.draw(3);
     p.end();
   }
@@ -4171,7 +4251,7 @@ async function createGPURenderer(canvas){
       disposed = gpuLost = true;
       destroyTargets();
       for(const tex of new Set([skyTex, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();
-      for(const buffer of [sceneUB, wUB, brightUB, ...blurUBs, finalUB, fxUB]) buffer.destroy();
+      for(const buffer of [...sceneUBs, wUB, brightUB, ...blurUBs, finalUB, fxUB]) buffer.destroy();
       context.unconfigure(); device.destroy();
     },
     resize(cssW, cssH){
@@ -4181,13 +4261,21 @@ async function createGPURenderer(canvas){
       canvas.height = Math.round(cssH*dpr);
       configureSwap();
       const q = _q;
-      const sw = Math.max(2, Math.round(canvas.width*q));
-      const sh = Math.max(2, Math.round(canvas.height*q));
-      const names = ['scene','accumA','accumB'];
-      for(const n of names) targets[n] = makeTex(sw, sh, hdr);
-      for(const n of ['bloomA','bloomB']) targets[n] = makeTex(sw>>1, sh>>1, hdr);
+      const compare = !!settings.compare;
+      const mode = compareLayout(cssW, cssH).mode;
+      let sw, sh;
+      if(compare){
+        [sw, sh] = comparePanelSize(canvas.width, canvas.height, mode, q);
+        for(const n of ['scene','accumA','accumB','scene1','accum1A','accum1B'])
+          targets[n] = makeTex(sw, sh, hdr);
+      } else {
+        sw = Math.max(2, Math.round(canvas.width*q));
+        sh = Math.max(2, Math.round(canvas.height*q));
+        for(const n of ['scene','accumA','accumB']) targets[n] = makeTex(sw, sh, hdr);
+      }
+      for(const n of ['bloomA','bloomB']) targets[n] = makeTex(Math.max(1,sw>>1), Math.max(1,sh>>1), hdr);
       for(const n of ['wideA','wideB','anamA','anamB']) targets[n] = makeTex(Math.max(1,sw>>2), Math.max(1,sh>>2), hdr);
-      accumI = 0;
+      accumI = [0, 0];
       resetAccum();
     },
     setSky(levels){ uploadSky(levels); resetAccum(); },
@@ -4211,58 +4299,19 @@ async function createGPURenderer(canvas){
     },
     get sceneSize(){ return targets.scene ? [targets.scene.width, targets.scene.height] : [2,2]; },
     draw(state){
-      if(gpuLost || !targets.scene) return;
+      if(gpuLost) return;
+      if(!!state.compare !== !!targets.scene1)
+        this.resize(canvas.clientWidth || innerWidth, canvas.clientHeight || innerHeight);
+      if(!targets.scene) return;
       device.pushErrorScope('validation');
-      const sc = targets.scene;
-      const ub = sceneData;
-      ub[0]=sc.width; ub[1]=sc.height; ub[2]=state.diskTime; ub[3]=state.steps;
-      ub[4]=state.camPos[0]; ub[5]=state.camPos[1]; ub[6]=state.camPos[2]; ub[7]=state.focal;
-      ub[8]=state.camRot[0]; ub[9]=state.camRot[1]; ub[10]=state.camRot[2]; ub[11]=state.skyGain;
-      ub[12]=state.camRot[3]; ub[13]=state.camRot[4]; ub[14]=state.camRot[5]; ub[15]=state.lensing?1:0;
-      ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
-      ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
-      ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
-      ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=tableReady;
-      device.queue.writeBuffer(sceneUB, 0, ub);
-
-      const enc = device.createCommandEncoder();
-      pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars));
-
-      const w = state.historyWeight;
-      tmp4[0]=w; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
+      const compare = !!state.compare;
+      const n = compare ? 2 : 1;
+      const rects = compare
+        ? compareCanvasRects(canvas.width, canvas.height, compareLayout(innerWidth, innerHeight).mode)
+        : [null];
+      const swapView = context.getCurrentTexture().createView();
+      tmp4[0]=state.historyWeight; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
       device.queue.writeBuffer(wUB, 0, tmp4);
-      const destI = state.sampleCount === 1 ? 0 : 1 - accumI;
-      const prevTex = state.sampleCount === 1 ? sc : accumOf(accumI);
-      pass(enc, pAccum, viewOf(accumOf(destI)), accumBG(prevTex));
-      accumI = destI;
-      const acc = accumOf(accumI);
-
-      const aspect = canvas.width / canvas.height;
-      if(state.bloomOn){
-        tmp4[0]=1/acc.width; tmp4[1]=1/acc.height; tmp4[2]=0; tmp4[3]=0;
-        device.queue.writeBuffer(brightUB, 0, tmp4);
-        pass(enc, pBright, viewOf(targets.bloomA), getBrightBG(acc));
-        let blurI = 0;
-        const blurTo = (src, dst, u, v) => {
-          const i = blurI++ % blurUBs.length;
-          tmp4[0]=u; tmp4[1]=v; tmp4[2]=0; tmp4[3]=0;
-          device.queue.writeBuffer(blurUBs[i], 0, tmp4);
-          pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
-        };
-        blurTo(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
-        blurTo(targets.bloomB, targets.bloomA, 0, 1/540);
-        blurTo(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
-        blurTo(targets.bloomB, targets.bloomA, 0, 2.2/540);
-        blurTo(targets.bloomA, targets.wideA, 1/(270*aspect), 0);
-        blurTo(targets.wideA, targets.wideB, 0, 1/270);
-        blurTo(targets.wideB, targets.wideA, 2.5/(270*aspect), 0);
-        blurTo(targets.wideA, targets.wideB, 0, 2.5/270);
-        blurTo(targets.bloomA, targets.anamA, 1.4/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 3.0/(270*aspect), 0);
-        blurTo(targets.anamB, targets.anamA, 6.5/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 14.0/(270*aspect), 0);
-      }
-
       {
         let h = state.hdr||0;
         if(h >= 2 && !canvasPQ) h = canvasHdr ? 1 : 0;
@@ -4271,14 +4320,68 @@ async function createGPURenderer(canvas){
       }
       tmp4[0]=state.ana?1:0; tmp4[1]=state.ghost?1:0; tmp4[2]=state.ca?1:0; tmp4[3]=state.vig?1:0;
       device.queue.writeBuffer(fxUB, 0, tmp4);
-      const view = context.getCurrentTexture().createView();
-      const rp = enc.beginRenderPass({
-        colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store', clearValue: {r:0,g:0,b:0,a:1} }]
-      });
-      rp.setPipeline(pFinal);
-      rp.setBindGroup(0, getFinalBG(acc, !!state.bloomOn));
-      rp.draw(3);
-      rp.end();
+
+      const fillScene = (p) => {
+        const sc = p ? targets.scene1 : targets.scene;
+        const kerr = panelKerrOn(state, p);
+        const spin = kerr ? (state.spin||0) : 0;
+        const ub = sceneData;
+        ub[0]=sc.width; ub[1]=sc.height; ub[2]=state.diskTime; ub[3]=state.steps;
+        ub[4]=state.camPos[0]; ub[5]=state.camPos[1]; ub[6]=state.camPos[2]; ub[7]=state.focal;
+        ub[8]=state.camRot[0]; ub[9]=state.camRot[1]; ub[10]=state.camRot[2]; ub[11]=state.skyGain;
+        ub[12]=state.camRot[3]; ub[13]=state.camRot[4]; ub[14]=state.camRot[5]; ub[15]=state.lensing?1:0;
+        ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
+        ub[20]=state.jx; ub[21]=state.jy; ub[22]=kerr?1:0; ub[23]=spin;
+        ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
+        ub[28]=0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=tableReady;
+        device.queue.writeBuffer(sceneUBs[p], 0, ub);
+        return sc;
+      };
+      const scenes = [];
+      for(let p=0; p<n; p++) scenes.push(fillScene(p));
+
+      const sc0 = scenes[0];
+      const aspect = sc0.width / Math.max(sc0.height, 1);
+      if(state.bloomOn){
+        tmp4[0]=1/sc0.width; tmp4[1]=1/sc0.height; tmp4[2]=0; tmp4[3]=0;
+        device.queue.writeBuffer(brightUB, 0, tmp4);
+        const dirs = [
+          [1/(540*aspect), 0],[0, 1/540],[2.2/(540*aspect), 0],[0, 2.2/540],
+          [1/(270*aspect), 0],[0, 1/270],[2.5/(270*aspect), 0],[0, 2.5/270],
+          [1.4/(270*aspect), 0],[3.0/(270*aspect), 0],[6.5/(270*aspect), 0],[14.0/(270*aspect), 0]
+        ];
+        for(let i=0;i<dirs.length;i++){
+          tmp4[0]=dirs[i][0]; tmp4[1]=dirs[i][1]; tmp4[2]=0; tmp4[3]=0;
+          device.queue.writeBuffer(blurUBs[i], 0, tmp4);
+        }
+      }
+
+      const enc = device.createCommandEncoder();
+      for(let p=0; p<n; p++){
+        const sc = scenes[p];
+        pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars, p));
+        const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
+        const prevTex = state.sampleCount === 1 ? sc : accumOf(p, accumI[p]);
+        pass(enc, pAccum, viewOf(accumOf(p, destI)), accumBG(prevTex, sc));
+        accumI[p] = destI;
+        const acc = accumOf(p, accumI[p]);
+        if(state.bloomOn){
+          pass(enc, pBright, viewOf(targets.bloomA), getBrightBG(acc));
+          const chain = [
+            [targets.bloomA, targets.bloomB, 0],[targets.bloomB, targets.bloomA, 1],
+            [targets.bloomA, targets.bloomB, 2],[targets.bloomB, targets.bloomA, 3],
+            [targets.bloomA, targets.wideA, 4],[targets.wideA, targets.wideB, 5],
+            [targets.wideB, targets.wideA, 6],[targets.wideA, targets.wideB, 7],
+            [targets.bloomA, targets.anamA, 8],[targets.anamA, targets.anamB, 9],
+            [targets.anamB, targets.anamA, 10],[targets.anamA, targets.anamB, 11]
+          ];
+          for(const [src, dst, i] of chain) pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
+        }
+        pass(enc, pFinal, swapView, getFinalBG(acc, !!state.bloomOn), {
+          loadOp: (compare && p > 0) ? 'load' : 'clear',
+          viewport: rects[p] || undefined
+        });
+      }
       device.queue.submit([enc.finish()]);
       device.popErrorScope().then(err => {
         if(err){
@@ -4455,6 +4558,7 @@ function wireMenu(){
     syncKerrRows(); syncSplitUi();
     clampOrbitDist();
     saveSettings(); resetAccum();
+    resizeRenderer();
     syncViewUrl();
   });
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
@@ -4469,7 +4573,7 @@ function wireMenu(){
   });
   $('oSpin').addEventListener('input', e => {
     settings.spin = +e.target.value;
-    if(settings.cam === 'geodesic' && settings.metric === 'kerr' && !geo.playing) geoCircularize();
+    if(settings.cam === 'geodesic' && geoUsesKerr() && !geo.playing) geoCircularize();
     saveSettings(); resetAccum();
   });
   $('oSpin').addEventListener('change', () => syncViewUrl());
@@ -4623,6 +4727,7 @@ addEventListener('keydown', e => {
     syncKerrRows(); syncSplitUi();
     clampOrbitDist();
     saveSettings(); resetAccum();
+    resizeRenderer();
     syncViewUrl();
     toast(settings.compare ? 'Côte à côte S | K' : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
   }
@@ -4645,6 +4750,7 @@ addEventListener('resize', () => {
   clearTimeout(resizeTimer);
   resizeTimer = setTimeout(() => {
     resizeRenderer();
+    syncSplitUi();
     if(settings.cinema) syncCinemaBars();
   }, 120);
 });
@@ -4684,7 +4790,9 @@ function frame(now){
     beta = gb.beta;
     const isco = geoIsco();
     const st = geo.captured ? 'CAPTURE' : (geo.r < isco ? 'INSTABLE (r < ISCO)' : 'STABLE');
-    const met = settings.metric === 'kerr' ? 'KERR a*=' + settings.spin.toFixed(3) : 'SCHWARZSCHILD';
+    const met = geoUsesKerr()
+      ? 'KERR a*=' + settings.spin.toFixed(3) + (settings.compare ? '  réf. paire' : '')
+      : 'SCHWARZSCHILD';
     hud.textContent =
       'GEO  ' + met + '\n' +
       'r    ' + geo.r.toFixed(3) + ' Rs   τ ' + geo.tau.toFixed(2) + '   ISCO ' + isco.toFixed(2) + '\n' +
@@ -4706,12 +4814,12 @@ function frame(now){
     if(keys.KeyC){ freePos[1]-=speed; camMoved = true; }
     {
       let dKeep = Math.hypot(freePos[0], freePos[1], freePos[2]);
-      const rKeep = settings.metric === 'kerr' ? 2.2 : 1.65;
+      const rKeep = kerrVisual() ? 2.2 : 1.65;
       if(dKeep > 1e-6 && dKeep < rKeep){
         const s = rKeep / dKeep;
         freePos[0]*=s; freePos[1]*=s; freePos[2]*=s;
       }
-      if(settings.metric === 'kerr'){
+      if(kerrVisual()){
         const rho = Math.hypot(freePos[0], freePos[2]);
         if(rho < 9.2 && Math.abs(freePos[1]) < 0.12)
           freePos[1] = (freePos[1] >= 0 ? 1 : -1) * 0.12;
@@ -4782,6 +4890,7 @@ function frame(now){
     lensing: settings.lensing, doppler: settings.doppler,
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
+    leftKerr: false, rightKerr: true,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
     beta, stars: settings.stars, sampleCount,
     historyWeight: historyWeight(sampleCount, dtF, settings.paused ? 0 : settings.speed),

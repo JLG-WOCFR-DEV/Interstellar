@@ -8,7 +8,7 @@ disque et affichage explicites. Budgets et dépendances : [index](../../ROADMAP.
 **Définir le contrat d'une paire de vues.**
 
 Livré : [contrat](../physics/COMPARE.md), `tools/compare-contract.js`.
-Le rendu reste des demi-frustums jusqu'à C1.
+C1 rend deux images complètes.
 
 Entrées : `frame`, `viewUrl`, `kerrVisual`, `syncSplitUi` et `kerrOn`.
 
@@ -33,8 +33,11 @@ ou moteur physique supplémentaire. Un preset ne change pas l'exposition en cach
 
 **Rendre deux images entières avec historiques séparés.**
 
+Livré : [preuve](../validation/C1.md). Deux paires scene/accum, pose unique,
+WebGPU à deux `sceneUB`.
+
 Lire les renderers, leurs allocations `targets`, bind groups, uniform buffers
-et passes d'accumulation. L'implémentation commence une fois C0 stabilisé.
+et passes d'accumulation.
 
 1. Choisir deux jeux de cibles ou une composition dont chaque panneau dispose
    d'une projection complète et d'un historique propre. Ne pas garder deux

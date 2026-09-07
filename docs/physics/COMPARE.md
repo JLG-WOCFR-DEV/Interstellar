@@ -1,9 +1,8 @@
 # C0 — contrat d'une paire de vues
 
-Décision du 6 septembre 2026. Ce n'est **pas** encore deux images complètes :
-`compare=1` reste aujourd'hui deux moitiés d'un même frustum (`kerrOn` selon
-`vUv.x`). C1 changera le rendu ; ce fichier fige l'état commun et la
-sémantique. Aucun framework UI ni moteur physique supplémentaire.
+Décision du 6 septembre 2026, rendu C1 le 7 septembre 2026.
+`compare=1` affiche **deux images complètes** (pas un demi-frustum).
+C2 isolera encore pointeur, sentinelles de jointure et capture libellée.
 
 Équations du disque : [P4.md](P4.md). Preuve : [C0.md](../validation/C0.md).
 Objet machine : `tools/compare-contract.js`.
@@ -50,9 +49,8 @@ aux deux panneaux. L'aspect suit la tuile, pas le canvas entier.
 - Paysage et largeur CSS ≥ 720 px : côte à côte, chaque tuile `(W/2)×H`.
 - Portrait ou largeur < 720 px : **empilées**, chaque tuile `W×(H/2)`.
 
-Les moitiés actuelles (`vUv.x ≥ 0.5`) ne respectent pas ce contrat : chaque
-côté n'a que la moitié du champ horizontal. C1 rend deux projections
-complètes. Qualité : budget de pas = celui du panneau Kerr (comme
+Les moitiés historiques (`vUv.x ≥ 0.5`) sont retirées. C1 rend deux
+projections complètes. Qualité : budget de pas = celui du panneau Kerr (comme
 `kerrVisual()` aujourd'hui). Mode simple : pas de second rendu si `compare`
 est faux.
 

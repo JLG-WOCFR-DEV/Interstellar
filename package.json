@@ -23,6 +23,7 @@
     "test:quality-profiles": "node tools/test-quality-profiles.js",
     "test:quality-auto": "node tools/test-quality-auto.js",
     "test:compare-contract": "node tools/test-compare-contract.js",
+    "test:compare": "node tools/test-compare-images.js",
     "k5:status": "node tools/k5-status.js",
     "test:render": "node tools/test-render-contract.js",
     "test:v1": "node tools/test-v1.js",

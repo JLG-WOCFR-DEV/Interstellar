@@ -41,8 +41,8 @@ sont copiés dans `artifacts/gargantua-v1`, avec instructions et empreintes SHA-
   la couleur suit le polynôme R2 et la dalle R3 dans leur domaine.
 - En Kerr Cinéma medium, les rayons de la grille M2 finissent ; 48 rayons
   Physique haut spin restent inachevés. Aucun FPS global n'est revendiqué.
-- La comparaison affiche deux demi-images. Deux vues complètes synchronisées
-  et les repères pédagogiques appartiennent à la suite du développement.
+- La comparaison affiche deux vues complètes (C1). Repères pédagogiques et
+  presets de lecture restent à faire (C3–C5).
 - Tactile et DPR élevé sont contrôlés par émulation Chromium, sans certification
   sur téléphone matériel. Les mouvements libres restent principalement destinés
   au clavier ; le parcours contemplatif utilise l’orbite et le tour.

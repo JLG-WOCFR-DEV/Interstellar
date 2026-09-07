@@ -203,7 +203,7 @@ les preuves sont celles de R0–R4 et K5. WebGPU matériel reste M3.
 
 [Contrat](../physics/COMPARE.md), [clôture](C0.md).
 `npm run test:compare-contract` est inclus dans `npm test`. C1 implémente
-les deux images ; le GPU actuel reste un split `vUv.x`.
+les deux images ; [preuve](C1.md). `npm run test:compare` capture les panneaux.
 
 ## Transfert R1 et exposition R4 partielle
 

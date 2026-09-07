@@ -16,7 +16,6 @@ struct U {
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
-var<private> gUvX: f32 = 0.0;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -119,7 +118,6 @@ fn rPhoton(astar0: f32) -> f32 {
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
-  if (u.flags.x > 0.5) { return select(0.0, 1.0, gUvX >= 0.5); }
   return u.jitter_pad.z;
 }
 fn coneWidth() -> f32 {
@@ -915,7 +913,6 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
   let time = u.res_time_steps.z;
   let steps = u.res_time_steps.w;

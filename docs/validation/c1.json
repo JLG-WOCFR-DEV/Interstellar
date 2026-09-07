@@ -1,0 +1,22 @@
+{
+  "lot": "C1",
+  "date": "2026-09-07",
+  "viewport": [1280, 720],
+  "samples": 8,
+  "quality": "medium",
+  "panelPixels": 225792,
+  "pairPixels": 451584,
+  "fullPixels": 451584,
+  "comparisons": {
+    "webgl2": {
+      "twin-sch": { "rmse": 0.3700395296076113, "max": 1 },
+      "twin-kerr": { "rmse": 0.36996621467371854, "max": 1 },
+      "spin-zero-pair": { "rmse": 0.38038380653989173, "max": 11 }
+    },
+    "webgpu": {
+      "twin-sch": { "rmse": 0, "max": 0 },
+      "twin-kerr": { "rmse": 0, "max": 0 },
+      "spin-zero-pair": { "rmse": 0.15818935339578888, "max": 11 }
+    }
+  }
+}

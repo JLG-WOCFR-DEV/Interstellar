@@ -1,5 +1,26 @@
 'use strict';
-// C0: frozen pair-of-views contract. C1 implements complete images.
+// C0 contract + C1 layout. Panels are complete images, not UV halves.
+
+function compareLayout(cssW, cssH){
+  const w = Math.max(1, cssW|0), h = Math.max(1, cssH|0);
+  return { mode: (w >= 720 && w >= h) ? 'side' : 'stack' };
+}
+function compareCanvasRects(canvasW, canvasH, mode){
+  const W = Math.max(1, canvasW|0), H = Math.max(1, canvasH|0);
+  if(mode === 'side'){
+    const w0 = Math.max(1, W >> 1);
+    return [{x:0,y:0,w:w0,h:H},{x:w0,y:0,w:W-w0,h:H}];
+  }
+  const h0 = Math.max(1, H >> 1);
+  return [{x:0,y:0,w:W,h:h0},{x:0,y:h0,w:W,h:H-h0}];
+}
+function comparePanelSize(canvasW, canvasH, mode, q){
+  const W = Math.max(1, canvasW|0), H = Math.max(1, canvasH|0);
+  const s = (q > 0 && q <= 2) ? q : 0.7;
+  if(mode === 'side')
+    return [Math.max(2, Math.round((W/2)*s)), Math.max(2, Math.round(H*s))];
+  return [Math.max(2, Math.round(W*s)), Math.max(2, Math.round((H/2)*s))];
+}
 
 const FRAME_STATE_KEYS = [
   'camPos', 'camRot', 't', 'diskTime', 'paused',
@@ -39,7 +60,7 @@ const COMPARE_CONTRACT = {
     viewLinkWithoutFlagDisables: true,
     meaning: 'comparison mode, not half-frustum'
   },
-  currentRenderer: 'single-frustum-uv-split',
+  currentRenderer: 'two-complete-panels',
   frameStateKeys: FRAME_STATE_KEYS,
   scenarios: [
     {
@@ -85,4 +106,7 @@ const COMPARE_CONTRACT = {
   ]
 };
 
-module.exports = { COMPARE_CONTRACT, FRAME_STATE_KEYS };
+module.exports = {
+  COMPARE_CONTRACT, FRAME_STATE_KEYS,
+  compareLayout, compareCanvasRects, comparePanelSize
+};
