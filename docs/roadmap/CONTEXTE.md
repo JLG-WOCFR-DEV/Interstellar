@@ -11,7 +11,7 @@ K3 sépare les axes de qualité et gèle les pas des presets nommés.
 K4 rend l'inertie et l'auto indépendants du cadencement.
 K5 clôt le bilan Kerr à qualité medium identique.
 R5 clôt le [modèle P4](../physics/P4.md).
-C0 fige le [contrat de comparaison](../physics/COMPARE.md) ; C1 rend deux images complètes ; C2 isole le post-traitement ; C3 ajoute des repères optionnels ; C4 explique la région photonique.
+C0 fige le [contrat de comparaison](../physics/COMPARE.md) ; C1 rend deux images complètes ; C2 isole le post-traitement ; C3 ajoute des repères optionnels ; C4 explique la région photonique ; C5 partage presets et liens.
 R4 est validé en SDR pour la V1, avec S0/S1/S2.
 Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 
@@ -38,7 +38,7 @@ un lot identifié, sans refonte générale du dépôt.
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | R1 unifie la dalle ; R2 remplace la couleur thermique |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Tables et numérique partagent la quadrature R3 ; bande rasante sy < 0,02 publiée |
 | P4 | Flux Page–Thorne, couleur thermique R2, quadrature texturée R3, [modèle](../physics/P4.md) | Approximation documentée ; 48 inachevés Physique haut spin ; Cinéma artistique |
-| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 | Presets C5 |
+| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 ; presets C5 | WebGPU matériel = M3 |
 | Plateforme | Six vues et caméra cinématique testées sur les deux API | GTX 1070 en WebGL2 ; SwiftShader en WebGPU ; matériel WebGPU non validé |
 
 Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.
@@ -72,7 +72,7 @@ coût GPU ~53–68 % plus bas près/haut spin ; loin non concluant.
 | Trajectoires Kerr | `shaders/*/scene.*`, `tools/physics-reference.js` | `traceKerrSky`, `kerrTrial`, `kerrFlow`, `kerrDoomed`, `trace` |
 | Disque et spectre | mêmes shaders, `tools/disk-profile.js`, `tools/thermal-color.js` | `ntFlux`, `diskAt`, `thermalRgb`, `bbColor`, `hitPlane`, `hitKerrDisk` |
 | Tables Schwarzschild | `tools/schwarzschild-table.js`, shaders scène, JS de `index.html` | `buildSchwarzschildTables`, `tableSchwarzschildSky`, `schEquatorial` |
-| État et liens | JavaScript de `index.html`, `tools/compare-contract.js` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applySettings` |
+| État et liens | JavaScript de `index.html`, `tools/compare-contract.js`, `tools/view-link.js` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applyNamedPreset` |
 | Caméras | JavaScript de `index.html` | `frame`, `setCameraMode`, `updateCinematic`, `geoStep`, `geoBetaAndUt` |
 | Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGL2Renderer`, `createGPURenderer`, `draw`, `resize`, `historyWeight` |
 | Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `aces`, `uFx`, `uHdr` |

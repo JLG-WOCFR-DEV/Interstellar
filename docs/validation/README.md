@@ -207,6 +207,7 @@ les deux images ; [preuve](C1.md). `npm run test:compare` capture les panneaux.
 C2 isole le post-traitement ; [preuve](C2.md). `npm run test:compare-isolation`.
 C3 ajoute des repères optionnels ; [preuve](C3.md). `npm run test:horizon-guides`.
 C4 explique la région photonique ; [preuve](C4.md).
+C5 partage presets et liens ; [preuve](C5.md). `npm run test:view-link`.
 
 ## Transfert R1 et exposition R4 partielle
 

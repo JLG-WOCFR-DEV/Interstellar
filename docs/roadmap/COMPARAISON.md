@@ -134,8 +134,11 @@ et visuelle, sans batterie de tests créée pour des paragraphes statiques.
 
 **Partager des presets reproductibles et des captures utiles.**
 
-Lire `viewUrl`, `applyUrlPhysics`, `applyUrlCamera`, `copyViewLink`, stockage
-local et capture PNG. Aujourd'hui les liens ne sérialisent pas tout l'état de rendu.
+Livré : [preuve](../validation/C5.md). Schéma `v=1`, six vues, `snap=1` vs
+tour cinématique, repli presse-papiers, capture PNG nommée (SDR).
+
+Entrée : `viewUrl`, `applyUrlPhysics`, `applyUrlCamera`, `copyViewLink`,
+stockage local et capture PNG.
 
 1. Définir un petit schéma versionné ou une politique de compatibilité explicite.
 2. Sérialiser les paramètres nécessaires à l'intention du lien : métriques,

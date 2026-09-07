@@ -16,7 +16,8 @@ P4, sans achever toute la physique ni la comparaison P5.
   R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
   [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
   complètes. C2 isole post-traitement et capture. C3 ajoute des repères
-  horizon / ISCO. C4 explique la région photonique. Prochaine action : C5.
+  horizon / ISCO. C4 explique la région photonique. C5 partage presets et
+  liens. Prochaine action : M3.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -36,7 +37,7 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 | P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
 | P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
 | P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | C0–C5 ; M3 pour WebGPU matériel |
-| P5 — comparaison/pédagogie | C0–C4 : paire, repères, région photonique | C5 |
+| P5 — comparaison/pédagogie | C0–C5 : paire, repères, photons, presets | M3 pour WebGPU matériel |
 | Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
 | WebGPU matériel | Non validé ; SwiftShader passe les tests actuels | M3 ; ne pas bloquer tous les autres lots |
 
@@ -58,7 +59,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0–K5, R0–R5, C0 et C1 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
+M0, M1, M2, K0–K5, R0–R5 et C0–C5 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; M3 reste ouvert. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
@@ -90,7 +91,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | Validé |
 | [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | Validé |
 | [C4](docs/roadmap/COMPARAISON.md#c4) | Région photonique et explications | M | 5–9k | C3, R5 | Élevé | Validé |
-| [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | À faire |
+| [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | Validé |
 | [S0](docs/roadmap/LIVRAISON.md#s0) | Pannes et ressources GPU | M | 6–10k | M1 | Élevé | Validé V1 |
 | [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé mode simple |
 | [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
@@ -176,15 +177,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : C4 terminé ; prochaine action C5
-Périmètre : orbites photons pro/rét, ombre Sch vs r_ph, encadré pédagogique
-Candidat applicatif : c4-photon-region
-Livraison : branche c4-photon-region (base C3 75b65e0)
-Preuves : docs/validation/C4.md ; tools/horizon-guides.js
+Lot : C5 terminé ; prochaine action M3
+Périmètre : schéma v=1, 6 presets, snap vs tour, capture nommée, repli copie
+Candidat applicatif : c5-presets-links
+Livraison : branche c5-presets-links (base C4 e4a8c53)
+Preuves : docs/validation/C5.md ; tools/view-link.js
 Distribution : autonome, shaders embarqués
-Validation : npm test ; npm run test:horizon-overlay
-Limites : coupe sans lensing ; presets partageables = C5 ; WebGPU matériel = M3
-Suite : C5 presets, liens et captures
+Validation : npm test ; npm run test:view-link-app
+Limites : tour cinématique non frame-exact ; PNG SDR ; WebGPU matériel = M3
+Suite : M3 validation WebGPU matérielle
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

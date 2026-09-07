@@ -1,0 +1,18 @@
+{
+  "lot": "C5",
+  "date": "2026-09-07",
+  "schema": 1,
+  "presets": ["sch", "pair", "doppler", "high", "equator", "tour"],
+  "policy": {
+    "urlBeatsLocalStorage": true,
+    "legacyKerrYawDisablesCompare": true,
+    "cinematicTourNotFrameExact": true,
+    "pngSdrOnly": true,
+    "namedPresetsDoNotAssignExpo": true
+  },
+  "app": {
+    "pair": "gargantua-compare-a0.000-physics-snap.png",
+    "legacyCompare": false,
+    "tourSnap": null
+  }
+}
