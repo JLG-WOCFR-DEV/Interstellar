@@ -3284,7 +3284,7 @@ function saveSettings(){
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch(e){}
 }
 
-const RENDER_VER = 'v1.0.0';
+const RENDER_VER = 'v1.1.0';
 // Named quality: scale, geodesic steps, DPR. Samples stay a separate axis
 // (accumulation). Auto mutates `_steps`/`_q`; it must resetAccum when they change.
 const PRESETS = {

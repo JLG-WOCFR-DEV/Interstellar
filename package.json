@@ -32,10 +32,12 @@
     "test:webgpu-hardware": "node tools/webgpu-hardware.js",
     "test:s1-compare": "node tools/test-s1-compare.js",
     "test:s0-compare": "node tools/test-s0-compare.js",
+    "test:s2-package": "node tools/test-s2-package.js",
     "k5:status": "node tools/k5-status.js",
     "test:render": "node tools/test-render-contract.js",
     "test:v1": "node tools/test-v1.js",
     "test:v1-render": "node tools/test-v1-render.js",
-    "package:v1": "node tools/package-v1.js"
+    "package:v1": "node tools/package-v1.js",
+    "package:j3": "node tools/package-j3.js"
   }
 }

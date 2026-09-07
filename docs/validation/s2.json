@@ -1,0 +1,21 @@
+{
+  "lot": "S2",
+  "jalon": "J3",
+  "date": "2026-09-08",
+  "version": "1.1.0",
+  "base": "2df1234",
+  "package": "artifacts/gargantua-j3",
+  "files": {
+    "index.html": "5de919f73aa4fe02e8d449b45b3277c21f4aa6145c5967d5597b6235ac41c986",
+    "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a"
+  },
+  "matrix": {
+    "npmTest": true,
+    "check": true,
+    "lint": true,
+    "packageBoot": true,
+    "tag": false,
+    "mergedMain": false,
+    "githubActions": false
+  }
+}

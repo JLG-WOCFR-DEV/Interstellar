@@ -18,8 +18,9 @@ P4, sans achever toute la physique ni la comparaison P5.
   complètes. C2 isole post-traitement et capture. C3 ajoute des repères
   horizon / ISCO. C4 explique la région photonique. C5 partage presets et
   liens. C5 clôt P5. M3 identifie WebGPU Apple Metal 3. S1 revalide la
-  comparaison. S0 revalide pannes et ressources en paire. Prochaine action :
-  S2 pour J3, ou X0 optionnel.
+  comparaison. S0 revalide pannes et ressources en paire. S2 livre J3
+  (`v1.1.0`, dossier autonome). Prochaine action : X0 optionnel ; pas de
+  fusion `main` ni de tag.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -61,7 +62,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0–M3, K0–K5, R0–R5, C0–C5, S0 et S1 (comparaison) sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S2 (V1) restent ceux du jalon contemplatif. Les dépendances
+M0–M3, K0–K5, R0–R5, C0–C5 et S0–S2 (J3) sont **validés** ([preuve](docs/validation/README.md)). Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
@@ -96,7 +97,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | Validé |
 | [S0](docs/roadmap/LIVRAISON.md#s0) | Pannes et ressources GPU | M | 6–10k | M1 | Élevé | Validé comparaison |
 | [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé comparaison |
-| [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
+| [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J3 |
 
 ## Expériences optionnelles
 
@@ -155,7 +156,8 @@ agents. Les expériences X1/X2 attendent une limite démontrée par le socle.
 | J3 — pédagogique complète | J2 + C0–C5, S0/S1/S2 revalidés sur la comparaison | Deux vues comparables, repères corrects, liens/presets reproductibles | Limites scientifiques déclarées et éventuelles plateformes non testées |
 
 Choix utilisateur : livrer J1 comme V1, sans attendre J2/J3. J1 est terminé ;
-J2 et J3 restent des évolutions possibles, sans nouveau lancement implicite.
+J2 est documenté (R/K/M3) ; J3 est livré sur `s2-j3-delivery` (pas fusionné
+dans `main`, pas de tag).
 « WebGPU matériel validé » exige M3 effectivement réussi, quel que soit le jalon.
 Un résultat « bloqué matériel » permet une livraison WebGL2 annoncée comme telle.
 
@@ -179,17 +181,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : S0 comparaison revalidé ; S2 J3 encore ouvert
-Périmètre : cibles du second panneau, resize/ciel, perte, lien compare=1
-Candidat applicatif : s0-compare-revalidate
-Livraison : branche s0-compare-revalidate (base S1 26fc2be)
-Preuves : docs/validation/S0.md ; tools/test-s0-compare.js
-Distribution : autonome, shaders embarqués
-Validation : npm run test:s0-compare
-Limites : comptage d'objets JS, pas la mémoire pilote ; S2 non rejoué
-Suite : S2 pour J3, ou X0 optionnel
-vgpu : optionnel, aucun package installé
-Consommation IA : non mesurée
+Lot : S2 / J3 livré ; aucune suite obligatoire
+Périmètre : notes 1.1.0, paquet autonome, boot DISTRIBUTION_DIR, pas de tag
+Candidat applicatif : s2-j3-delivery
+Livraison : branche s2-j3-delivery (base S0 2df1234)
+Preuves : docs/validation/S2.md ; RELEASE_J3.md ; tools/package-j3.js
+Distribution : artifacts/gargantua-j3 (index.html + stars.js)
+Validation : npm test ; npm run check ; npm run test:s2-package
+Limites : pas de fusion main ; WebGPU non universel ; X0–X4 hors lot
+Suite : X0 optionnel ; pas de GitHub Actions
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

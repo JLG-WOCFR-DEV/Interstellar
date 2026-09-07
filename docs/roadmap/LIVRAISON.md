@@ -60,7 +60,8 @@ Ne pas refondre toutes les options : corriger les obstacles observés.
 ## S2
 
 J1 livré : [notes V1](../../RELEASE_V1.md), [preuve](../validation/V1.md).
-Distribution autonome et intégration Git ; pas de déploiement externe.
+J3 livré : [notes J3](../../RELEASE_J3.md), [preuve](../validation/S2.md).
+Distribution autonome ; pas de déploiement externe ni de tag dans ce lot.
 
 **Préparer, vérifier et publier la version correspondant au jalon choisi.**
 
