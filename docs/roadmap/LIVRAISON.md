@@ -7,6 +7,7 @@ Budgets et dépendances : [index](../../ROADMAP.md).
 ## S0
 
 Validé V1 : [preuve](../validation/V1.md), erreurs, pertes GPU, reprise et ressources.
+Revalidé sur la comparaison C1 : [preuve](../validation/S0.md).
 
 **Gérer proprement initialisation, perte de contexte et ressources.**
 

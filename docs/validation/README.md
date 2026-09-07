@@ -210,6 +210,7 @@ C4 explique la région photonique ; [preuve](C4.md).
 C5 partage presets et liens ; [preuve](C5.md). `npm run test:view-link`.
 M3 identifie WebGPU Apple Metal 3 ; [preuve](M3.md). `npm run test:webgpu-hardware`.
 S1 revalide la comparaison ; [preuve](S1.md). `npm run test:s1-compare`.
+S0 revalide pannes et ressources en paire ; [preuve](S0.md). `npm run test:s0-compare`.
 
 ## Transfert R1 et exposition R4 partielle
 

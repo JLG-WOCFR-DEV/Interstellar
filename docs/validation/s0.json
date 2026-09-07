@@ -1,0 +1,18 @@
+{
+  "lot": "S0-compare",
+  "date": "2026-09-08",
+  "quality": "low",
+  "viewport": [640, 360],
+  "webgl2": {
+    "on": { "glTexture": 17, "glFramebuffer": 12 },
+    "off": { "glTexture": 14, "glFramebuffer": 9 },
+    "compareKept": true,
+    "released": true
+  },
+  "webgpu": {
+    "on": { "gpuTexture": 17, "gpuBuffer": 22 },
+    "off": { "gpuTexture": 14, "gpuBuffer": 22 },
+    "compareKept": true,
+    "released": true
+  }
+}
