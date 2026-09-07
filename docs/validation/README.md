@@ -21,7 +21,7 @@ trajectoires complètes vont dans `artifacts/`, `docs/validation/raw/` (ignorés
 ou `/tmp` (éphémère). Les anciennes valeurs de HANDOFF_GROK sont historiques :
 leurs fichiers `/tmp` ne constituent pas une archive distribuée. Les suites
 CPU/GPU et les six vues passées à la reprise ne sont pas réexécutées pour M0.
-WebGPU matériel reste non exécuté ; SwiftShader ne le remplace pas.
+À M0, WebGPU matériel n'était pas exécuté. [M3](M3.md) identifie depuis Apple Metal 3.
 
 ## Seuils hérités, inchangés
 
@@ -197,7 +197,7 @@ Avant `b58b9e4`, après `19754a9`, medium identique. Loin GPU non concluant.
 ## Modèle P4 (R5)
 
 [Modèle versionné](../physics/P4.md), [clôture](R5.md). Aucun nouveau harnais :
-les preuves sont celles de R0–R4 et K5. WebGPU matériel reste M3.
+les preuves sont celles de R0–R4 et K5. WebGPU matériel : [M3](M3.md).
 
 ## Contrat de comparaison C0
 
@@ -208,6 +208,7 @@ C2 isole le post-traitement ; [preuve](C2.md). `npm run test:compare-isolation`.
 C3 ajoute des repères optionnels ; [preuve](C3.md). `npm run test:horizon-guides`.
 C4 explique la région photonique ; [preuve](C4.md).
 C5 partage presets et liens ; [preuve](C5.md). `npm run test:view-link`.
+M3 identifie WebGPU Apple Metal 3 ; [preuve](M3.md). `npm run test:webgpu-hardware`.
 
 ## Transfert R1 et exposition R4 partielle
 

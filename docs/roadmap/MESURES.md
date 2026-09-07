@@ -91,6 +91,9 @@ Rejouer des séries uniquement si bruit ou modification nouvelle le justifie.
 
 **Valider WebGPU sur matériel et déterminer le repli.**
 
+Livré : [preuve](../validation/M3.md). Adaptateur `apple` / `metal-3`,
+`isFallbackAdapter: false`, Apple M4. SwiftShader n'est pas substitué.
+
 Lire `createGPURenderer`, le démarrage de `index.html`, `browser-check.js` et
 les informations d'adaptateur effectivement exposées.
 

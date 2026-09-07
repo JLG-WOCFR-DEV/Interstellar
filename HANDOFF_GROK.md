@@ -12,7 +12,8 @@ R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
 l’historique ; R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
 [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
 complètes. C2 isole le post-traitement. C3 ajoute des repères horizon / ISCO.
-C4 explique la région photonique. C5 partage presets et liens. Suite : M3.
+C4 explique la région photonique. C5 partage presets et liens. M3 identifie
+WebGPU Apple Metal 3. Suite : aucune obligatoire (X0 optionnel).
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 
@@ -44,7 +45,7 @@ Grok avait commité P0–P3 et le profil de disque P4. Son dernier travail local
 retirait le bornage de l'opacité Schwarzschild et ajoutait des tests CPU, sans
 réintégrer les shaders dans `index.html`. P4 était coché trop largement :
 le chemin Kerr, les rayons parallèles et les extrémités partagées n'étaient pas
-couverts. P5 (C0–C5) est livré ; WebGPU matériel reste M3.
+couverts. P5 (C0–C5) est livré ; WebGPU matériel = [M3](docs/validation/M3.md).
 
 ## Corrections de reprise
 
@@ -65,8 +66,7 @@ couverts. P5 (C0–C5) est livré ; WebGPU matériel reste M3.
 
 Les couleurs Cinéma, le beaming artistique et les jets restent des choix de
 look. R2 a remplacé la palette Physique par le polynôme log degré 7. R3 a
-démontré la quadrature du disque texturé. R5 documente le modèle. Restent
-ouverte M3 (WebGPU matériel).
+démontré la quadrature du disque texturé. R5 documente le modèle. C0–C5 et M3 sont livrés.
 
 ## Contraintes à conserver
 

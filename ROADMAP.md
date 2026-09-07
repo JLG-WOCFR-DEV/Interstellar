@@ -17,7 +17,8 @@ P4, sans achever toute la physique ni la comparaison P5.
   [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
   complètes. C2 isole post-traitement et capture. C3 ajoute des repères
   horizon / ISCO. C4 explique la région photonique. C5 partage presets et
-  liens. Prochaine action : M3.
+  liens. C5 clôt P5. M3 identifie WebGPU Apple Metal 3. Prochaine action : aucune
+  obligatoire (X0 optionnel).
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -36,10 +37,10 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 | P1 — références/mesures | Livrées sur un domaine défini | M0–M3 pour répétabilité, radiance et couverture matérielle |
 | P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
 | P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
-| P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | C0–C5 ; M3 pour WebGPU matériel |
-| P5 — comparaison/pédagogie | C0–C5 : paire, repères, photons, presets | M3 pour WebGPU matériel |
+| P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | Expériences X optionnelles |
+| P5 — comparaison/pédagogie | C0–C5 : paire, repères, photons, presets | Expériences X optionnelles |
 | Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
-| WebGPU matériel | Non validé ; SwiftShader passe les tests actuels | M3 ; ne pas bloquer tous les autres lots |
+| WebGPU matériel | Apple Metal 3 identifié (M3) ; deux suites GPU hors seuil | X0 optionnel ; WebGL2 reste le défaut |
 
 Les corrections existantes ne sont pas à refaire. Le détail des seuils acquis
 et des preuves est dans CONTEXTE et la passation historique.
@@ -59,7 +60,7 @@ La colonne rendement est qualitative : bénéfice attendu par rapport à l'effor
 
 ## Lots du socle
 
-M0, M1, M2, K0–K5, R0–R5 et C0–C5 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; M3 reste ouvert. Les dépendances
+M0–M3, K0–K5, R0–R5 et C0–C5 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés. Les dépendances
 indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
 une référence ciblée peut précéder leur fermeture. K2 s'est fermé par une
 décision étayée (variante B retenue, A rejetée), sans gain de fluidité global.
@@ -73,7 +74,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [M0](docs/roadmap/MESURES.md#m0) | Référence et preuves | S | 3–5k | — | Très élevé | Validé |
 | [M1](docs/roadmap/MESURES.md#m1) | Fixtures et temps déterministes | M | 6–10k | M0 | Très élevé | Validé |
 | [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | Validé |
-| [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | À faire |
+| [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | Validé |
 | [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | Validé |
 | [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
 | [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | Validé |
@@ -177,15 +178,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : C5 terminé ; prochaine action M3
-Périmètre : schéma v=1, 6 presets, snap vs tour, capture nommée, repli copie
-Candidat applicatif : c5-presets-links
-Livraison : branche c5-presets-links (base C4 e4a8c53)
-Preuves : docs/validation/C5.md ; tools/view-link.js
+Lot : M3 terminé ; aucune suite obligatoire
+Périmètre : identité GPUAdapterInfo Apple Metal 3, smokes 640 et 1280, suites GPU
+Candidat applicatif : m3-webgpu-hardware
+Livraison : branche m3-webgpu-hardware (base C5 11eca9f)
+Preuves : docs/validation/M3.md ; tools/webgpu-hardware.js
 Distribution : autonome, shaders embarqués
-Validation : npm test ; npm run test:view-link-app
-Limites : tour cinématique non frame-exact ; PNG SDR ; WebGPU matériel = M3
-Suite : M3 validation WebGPU matérielle
+Validation : npm run test:webgpu-hardware ; API=webgpu npm run test:gpu (écarts documentés)
+Limites : physics cas 30 0,003097 rad ; kerr last-step plunge ; device masqué
+Suite : X0 optionnel ; pas de GitHub Actions
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

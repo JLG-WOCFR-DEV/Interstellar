@@ -29,6 +29,7 @@
     "test:horizon-overlay": "node tools/test-horizon-overlay.js",
     "test:view-link": "node tools/test-view-link.js",
     "test:view-link-app": "node tools/test-view-link-app.js",
+    "test:webgpu-hardware": "node tools/webgpu-hardware.js",
     "k5:status": "node tools/k5-status.js",
     "test:render": "node tools/test-render-contract.js",
     "test:v1": "node tools/test-v1.js",

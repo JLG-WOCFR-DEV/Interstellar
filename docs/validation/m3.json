@@ -1,0 +1,46 @@
+{
+  "lot": "M3",
+  "date": "2026-09-07",
+  "schema": "interstellar-m3-1",
+  "os": "Darwin 25.6.0 arm64",
+  "macos": "26.6.2",
+  "cpu": "Apple M4",
+  "browser": "151.0.7922.34",
+  "args": ["--no-sandbox", "--enable-unsafe-webgpu"],
+  "gpuArgsCopied": false,
+  "adapter": {
+    "vendor": "apple",
+    "architecture": "metal-3",
+    "device": "",
+    "description": "",
+    "subgroupMinSize": 32,
+    "subgroupMaxSize": 32,
+    "isFallbackAdapter": false
+  },
+  "webgl2": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+  "preferredFormat": "bgra8unorm",
+  "class": "hardware-candidate",
+  "smoke": {
+    "medium640": { "views": 6, "cinematic": true, "resizeTo": [1280, 720] },
+    "user1280": { "views": 6, "cinematic": true, "resizeTo": [1920, 1080] }
+  },
+  "gpuSuites": {
+    "disk": { "ok": true, "diskCases": 311, "maxAbsoluteError": 0.000018542086853867712 },
+    "orientation": { "ok": true, "adapter": "metal-3", "maxChannelError": 0 },
+    "physics": {
+      "ok": false,
+      "case": 30,
+      "impact": 2.599,
+      "steps": 80,
+      "escapeAngleRad": 0.0030970411319747302,
+      "thresholdRad": 0.003
+    },
+    "kerr": {
+      "ok": false,
+      "name": "high-spin-deep-plunge",
+      "assertion": "terminal event on last allowed step",
+      "actual": 0,
+      "expected": 1
+    }
+  }
+}
