@@ -119,6 +119,9 @@
     #gear, #pause { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
   }
+  @media (max-width: 720px) {
+    #menu .tgl, #menu .tgl label { min-height: 44px; }
+  }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -3171,6 +3174,22 @@ function syncSplitUi(){
     $('splitLine').classList.remove('stack');
   }
 }
+function setMetric(next){
+  settings.metric = next === 'kerr' ? 'kerr' : 'schwarzschild';
+  if($('oMetric')) $('oMetric').value = settings.metric;
+  syncKerrRows();
+  if(settings.compare){
+    saveSettings();
+    syncViewUrl();
+    return;
+  }
+  const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
+  clampOrbitDist();
+  if(p) geoInitFromPos(p);
+  saveSettings();
+  resetAccum();
+  syncViewUrl();
+}
 function applyGlColorSpace(gl){
   const m = hdrMode();
   if(!gl || !('drawingBufferColorSpace' in gl)) return m >= 1 ? 1 : 0;
@@ -3448,6 +3467,59 @@ function syncViewUrl(){
 
 let shotArmed = false;
 function armScreenshot(){ shotArmed = true; }
+function cinemaBarFrac(){
+  if(!settings.cinema) return 0;
+  const cine = 2.39;
+  const aspect = innerWidth / Math.max(innerHeight, 1);
+  return aspect < cine ? (1 - aspect / cine) / 2 : 0;
+}
+function paintCompareOverlay(ctx, pixelW, pixelH){
+  const frac = cinemaBarFrac();
+  if(frac > 0){
+    const bh = Math.round(pixelH * frac);
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, pixelW, bh);
+    ctx.fillRect(0, pixelH - bh, pixelW, bh);
+  }
+  if(!settings.compare) return;
+  const mode = compareLayout(innerWidth, innerHeight).mode;
+  const rects = compareCanvasRects(pixelW, pixelH, mode);
+  const names = ['Schwarzschild', 'Kerr'];
+  const fontPx = Math.max(11, Math.round(12 * pixelW / 900));
+  ctx.font = '600 ' + fontPx + 'px Georgia, serif';
+  ctx.textBaseline = 'top';
+  for(let i=0;i<2;i++){
+    const r = rects[i];
+    const text = names[i].toUpperCase();
+    const pad = Math.max(8, Math.round(Math.min(r.w, r.h) * 0.03));
+    const x = r.x + pad;
+    const y = r.y + pad;
+    const tw = ctx.measureText(text).width;
+    ctx.fillStyle = 'rgba(8,8,10,0.62)';
+    ctx.fillRect(x - 6, y - 4, tw + 12, fontPx + 10);
+    ctx.fillStyle = '#cfc8b8';
+    ctx.fillText(text, x, y);
+  }
+}
+function capturePairCanvas(){
+  // WebGPU: copy in the same turn as draw(); a later microtask can miss the swapchain.
+  const out = document.createElement('canvas');
+  out.width = canvas.width;
+  out.height = canvas.height;
+  const ctx = out.getContext('2d');
+  ctx.drawImage(canvas, 0, 0);
+  paintCompareOverlay(ctx, out.width, out.height);
+  return out;
+}
+function saveCaptureBlob(blob){
+  if(!blob) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'gargantua.png';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast('Capture enregistrée');
+}
 
 function lookMatrixToward(targetFwd){
   const f = targetFwd;
@@ -3869,6 +3941,12 @@ function createGL2Renderer(canvas){
         const sc = p ? targets.scene1 : targets.scene;
         const kerr = panelKerrOn(state, p);
         const spin = kerr ? (state.spin||0) : 0;
+        if(state.sentinel){
+          const c = state.sentinel[p] || state.sentinel[0];
+          bindTarget(sc);
+          gl.clearColor(c[0], c[1], c[2], 1);
+          gl.clear(gl.COLOR_BUFFER_BIT);
+        } else {
         drawPass(progScene, sc, u=>{
           gl.uniform2f(u.uRes, sc.w, sc.h);
           gl.uniform1f(u.uTime, state.diskTime);
@@ -3889,6 +3967,7 @@ function createGL2Renderer(canvas){
           if(u.uApsis) bindTex(2, apsisTexture, u.uApsis);
           if(u.uInv) bindTex(3, invTexture, u.uInv);
         });
+        }
         const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
         const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(p, accumI[p]).tex;
         drawPass(progAccum, accumOf(p, destI), u=>{
@@ -3950,7 +4029,8 @@ function createGL2Renderer(canvas){
         }, rects[p]);
       }
     },
-    get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; }
+    get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; },
+    snapshotReady(){ return Promise.resolve(); }
   };
   } catch(e){ gl.getExtension('WEBGL_lose_context')?.loseContext(); throw e; }
 }
@@ -4298,6 +4378,7 @@ async function createGPURenderer(canvas){
       resetAccum();
     },
     get sceneSize(){ return targets.scene ? [targets.scene.width, targets.scene.height] : [2,2]; },
+    snapshotReady(){ return device.queue.onSubmittedWorkDone(); },
     draw(state){
       if(gpuLost) return;
       if(!!state.compare !== !!targets.scene1)
@@ -4359,7 +4440,18 @@ async function createGPURenderer(canvas){
       const enc = device.createCommandEncoder();
       for(let p=0; p<n; p++){
         const sc = scenes[p];
-        pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars, p));
+        if(state.sentinel){
+          const c = state.sentinel[p] || state.sentinel[0];
+          const rp = enc.beginRenderPass({
+            colorAttachments: [{
+              view: viewOf(sc), loadOp: 'clear', storeOp: 'store',
+              clearValue: { r:c[0], g:c[1], b:c[2], a:1 }
+            }]
+          });
+          rp.end();
+        } else {
+          pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars, p));
+        }
         const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
         const prevTex = state.sampleCount === 1 ? sc : accumOf(p, accumI[p]);
         pass(enc, pAccum, viewOf(accumOf(p, destI)), accumBG(prevTex, sc));
@@ -4563,13 +4655,7 @@ function wireMenu(){
   });
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
   $('oMetric').addEventListener('change', e => {
-    const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
-    settings.metric = e.target.value;
-    syncKerrRows();
-    clampOrbitDist();
-    if(p) geoInitFromPos(p);
-    saveSettings(); resetAccum();
-    syncViewUrl();
+    setMetric(e.target.value);
   });
   $('oSpin').addEventListener('input', e => {
     settings.spin = +e.target.value;
@@ -4712,14 +4798,7 @@ addEventListener('keydown', e => {
   }
   if(e.code === 'KeyC' && !e.repeat && settings.cam === 'geodesic'){ geoCircularize(); resetAccum(); }
   if(e.code === 'KeyK' && !e.repeat){
-    const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
-    settings.metric = settings.metric === 'kerr' ? 'schwarzschild' : 'kerr';
-    $('oMetric').value = settings.metric;
-    syncKerrRows();
-    clampOrbitDist();
-    if(p) geoInitFromPos(p);
-    saveSettings(); resetAccum();
-    syncViewUrl();
+    setMetric(settings.metric === 'kerr' ? 'schwarzschild' : 'kerr');
   }
   if(e.code === 'KeyB' && !e.repeat){
     settings.compare = !settings.compare;
@@ -4896,21 +4975,11 @@ function frame(now){
     historyWeight: historyWeight(sampleCount, dtF, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo: expoEff, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
-    t
+    t, sentinel: window.testSentinel || null
   }); } catch(e){ failRendering(e.message); return; }
   if(shotArmed){
     shotArmed = false;
-    try {
-      canvas.toBlob(blob => {
-        if(!blob) return;
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(blob);
-        a.download = 'gargantua.png';
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(a.href), 2000);
-        toast('Capture enregistrée');
-      }, 'image/png');
-    } catch(err){}
+    capturePairCanvas().toBlob(saveCaptureBlob, 'image/png');
   }
   sampleCount++;
   frames++;

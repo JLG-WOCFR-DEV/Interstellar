@@ -1,8 +1,9 @@
 # C0 — contrat d'une paire de vues
 
-Décision du 6 septembre 2026, rendu C1 le 7 septembre 2026.
+Décision du 6 septembre 2026, rendu C1 le 7 septembre 2026, isolation C2
+le 7 septembre 2026.
 `compare=1` affiche **deux images complètes** (pas un demi-frustum).
-C2 isolera encore pointeur, sentinelles de jointure et capture libellée.
+La capture emporte les libellés ; la jointure est testée par sentinelles.
 
 Équations du disque : [P4.md](P4.md). Preuve : [C0.md](../validation/C0.md).
 Objet machine : `tools/compare-contract.js`.
@@ -61,7 +62,7 @@ est faux.
 | `?compare=1` | entre en comparaison ; pose, FOV, expo, style inchangés |
 | Lien de vue (`kerr`+`yaw`) **sans** `compare` | comparaison **off** (déjà `applyUrlPhysics`) |
 | B / case Options | bascule ; `resetAccum` ; n'écrit pas l'expo |
-| Capture (S) | le couple affiché, sans bouger la caméra ; libellés C2 |
+| Capture (S) | le couple affiché, sans bouger la caméra ; libellés Schwarzschild / Kerr |
 | Migration visuelle | un ancien lien `compare=1` garde le mode ; C1 remplace les demi-frustums par deux images complètes |
 
 Gauche = Schwarzschild, droite (ou bas si empilé) = Kerr. Le menu métrique

@@ -1,0 +1,119 @@
+{
+  "lot": "C2",
+  "date": "2026-09-07",
+  "viewport": [1280, 720],
+  "quality": "medium",
+  "isolation": [
+    {
+      "api": "webgl2",
+      "kind": "sentinel-side",
+      "leftBlueOnRed": 0.203125,
+      "rightRedOnBlue": 0.2734375,
+      "leftDom": 233.1328125,
+      "rightDom": 238.453125,
+      "leftM": [
+        233.3359375,
+        0.203125,
+        0.203125
+      ],
+      "rightM": [
+        0.2734375,
+        0.2734375,
+        238.7265625
+      ]
+    },
+    {
+      "api": "webgpu",
+      "kind": "sentinel-side",
+      "leftBlueOnRed": 0.3515625,
+      "rightRedOnBlue": 0.2109375,
+      "leftDom": 233.1875,
+      "rightDom": 238.4765625,
+      "leftM": [
+        233.5390625,
+        0.3515625,
+        0.3515625
+      ],
+      "rightM": [
+        0.2109375,
+        0.2109375,
+        238.6875
+      ]
+    }
+  ],
+  "layout": [
+    {
+      "kind": "stack-360",
+      "joinY": 370,
+      "leftBlueOnRed": 0.21875,
+      "rightRedOnBlue": 0.21875,
+      "leftDom": 233.234375,
+      "rightDom": 238.484375
+    },
+    {
+      "kind": "dpr2-resize",
+      "capture": {
+        "w": 1152,
+        "h": 648,
+        "cw": 1152,
+        "ch": 648
+      },
+      "after": {
+        "mode": "side",
+        "vw": 1280,
+        "vh": 720,
+        "cw": 1536,
+        "ch": 864
+      },
+      "joinX": 768
+    }
+  ],
+  "capture": [
+    {
+      "api": "webgl2",
+      "kind": "labels",
+      "lab": [
+        169.4734375,
+        24.50625,
+        23.265625
+      ]
+    },
+    {
+      "api": "webgl2",
+      "kind": "cinema",
+      "bar": 0.12807996280799633,
+      "mean": 0
+    },
+    {
+      "api": "webgpu",
+      "kind": "labels",
+      "lab": [
+        169.521875,
+        24.5546875,
+        23.3171875
+      ]
+    },
+    {
+      "api": "webgpu",
+      "kind": "cinema",
+      "bar": 0.12807996280799633,
+      "mean": 0
+    }
+  ],
+  "policy": [
+    {
+      "api": "webgl2",
+      "n": 5,
+      "after": 5,
+      "metric": "schwarzschild",
+      "yaw": true
+    },
+    {
+      "api": "webgpu",
+      "n": 5,
+      "after": 5,
+      "metric": "schwarzschild",
+      "yaw": true
+    }
+  ]
+}

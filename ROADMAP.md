@@ -15,7 +15,7 @@ P4, sans achever toute la physique ni la comparaison P5.
   K4 stabilise l'auto et l'inertie. K5 clôt Kerr à qualité comparable.
   R5 clôt le [modèle P4](docs/physics/P4.md). C0 fige le
   [contrat de comparaison](docs/physics/COMPARE.md). C1 rend deux images
-  complètes. Prochaine action : C2.
+  complètes. C2 isole post-traitement et capture. Prochaine action : C3.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -35,7 +35,7 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 | P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
 | P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
 | P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | C0–C5 ; M3 pour WebGPU matériel |
-| P5 — comparaison/pédagogie | C0–C1 : deux images complètes, historiques séparés | C2–C5 |
+| P5 — comparaison/pédagogie | C0–C2 : paire isolée, capture libellée | C3–C5 |
 | Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
 | WebGPU matériel | Non validé ; SwiftShader passe les tests actuels | M3 ; ne pas bloquer tous les autres lots |
 
@@ -86,7 +86,7 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 | [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | Validé |
 | [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | Validé |
 | [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | Validé |
-| [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | À faire |
+| [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | Validé |
 | [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | À faire |
 | [C4](docs/roadmap/COMPARAISON.md#c4) | Région photonique et explications | M | 5–9k | C3, R5 | Élevé | À faire |
 | [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | À faire |
@@ -175,15 +175,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : C1 terminé ; prochaine action C2
-Périmètre : deux images complètes, historiques séparés, pose unique, deux sceneUB WebGPU
-Candidat applicatif : c1-complete-images
-Livraison : branche c1-complete-images (base C0 251d3a3)
-Preuves : docs/validation/C1.md ; tools/test-compare-images.js
+Lot : C2 terminé ; prochaine action C3
+Périmètre : sentinelles de jointure, capture libellée, métrique sans reset, DPR/2,39:1
+Candidat applicatif : c2-panel-isolation
+Livraison : branche c2-panel-isolation (base C1 092145d)
+Preuves : docs/validation/C2.md ; tools/test-compare-isolation.js
 Distribution : autonome, shaders embarqués
-Validation : npm test ; npm run test:compare
-Limites : sentinelles de jointure / capture libellée = C2 ; WebGPU matériel = M3
-Suite : C2 post-traitement et navigation isolés
+Validation : npm test ; npm run test:compare-isolation
+Limites : repères horizon/ISCO = C3 ; WebGPU matériel = M3
+Suite : C3 repères horizon et ISCO
 vgpu : optionnel, aucun package installé
 Consommation IA : non mesurée
 ```

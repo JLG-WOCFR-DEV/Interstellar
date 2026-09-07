@@ -78,7 +78,7 @@ async function prepare(page,o,v){
         Object.assign(state,{steps:o.steps,expo:v.expo,beta:v.beta,
           diskTime:v.time+(v.animated?index*v.dt:0),t:v.time+(v.animated?index*v.dt:0),
           sampleCount:n,historyWeight:n===1?0:1-1/n,jx:n===1?0:(h[0]-.5)*1.25/sw,jy:n===1?0:(h[1]-.5)*1.25/sh,
-          leftKerr:!!v.leftKerr,rightKerr:v.rightKerr!==false});
+          leftKerr:!!v.leftKerr,rightKerr:v.rightKerr!==false,sentinel:v.sentinel||null});
         window.fixture.last={...state,camPos:Array.from(state.camPos),camRot:Array.from(state.camRot)};
         window.originalDraw(state);
       };

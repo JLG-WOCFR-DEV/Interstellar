@@ -65,6 +65,9 @@ fondée sur des panneaux de résolution inférieure non signalée.
 
 **Isoler post-traitement et interaction des panneaux.**
 
+Livré : [preuve](../validation/C2.md). Sentinelles, capture libellée,
+politique métrique, DPR et 2,39:1.
+
 Lire passes final/blur/bright, composition, gestion pointeur et capture.
 
 1. Appliquer bloom, vignette, aberration et exposition selon le contrat C0.
