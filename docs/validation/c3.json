@@ -1,0 +1,11 @@
+{
+  "lot": "C3",
+  "date": "2026-09-07",
+  "spinZero": { "horizonBL": 1, "iscoBL": 3 },
+  "highSpin": {
+    "astar": 0.998,
+    "horizonBL": 0.5316069612585582,
+    "iscoBL": 0.6184853275875923
+  },
+  "overlay": { "webgl2Lit": 8876, "webgpuLit": 8876 }
+}

@@ -87,6 +87,9 @@ cinématique. Pas de design system ou refonte générale des options dans ce lot
 
 **Ajouter des repères horizon et ISCO sans confusion visuelle.**
 
+Livré : [preuve](../validation/C3.md). Coupe équatoriale illustrative,
+légende en Rs, option H, absente par défaut.
+
 Lire `rHorizon`, `iscoR`, `kerrBLRjs`, caméras et composition des vues.
 
 1. Choisir et expliquer la représentation : rayon numérique dans une légende,

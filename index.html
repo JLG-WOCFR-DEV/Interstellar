@@ -103,6 +103,8 @@
   #splitLine.on { display: block; }
   #splitLine.stack { top: 50%; bottom: auto; left: 0; right: 0; width: auto; height: 1px; }
   #splitLab.stack { flex-direction: column; justify-content: space-between; height: 100%; padding: 18px 16px 24px; }
+  #guideCv { position: fixed; inset: 0; z-index: 7; pointer-events: none; display: none; width: 100vw; height: 100vh; }
+  #guideCv.on { display: block; }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
@@ -162,6 +164,7 @@
   <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
   <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
   <div class="row tgl"><label><input type="checkbox" id="oCompare">Deux vues complètes S | K <small style="opacity:.8">(B)</small></label></div>
+  <div class="row tgl"><label><input type="checkbox" id="oGuides">Repères horizon / ISCO <small style="opacity:.8">(H)</small></label></div>
   <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
   <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
   <div class="row"><label for="oStyle">Style d'image</label>
@@ -208,11 +211,12 @@
       <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.</p>
+  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale illustrative (rayons BL en Rs), pas l'ombre apparente.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
+<canvas id="guideCv" aria-hidden="true"></canvas>
 <div id="ui">Gargantua &mdash; glisser pour orbiter &middot; molette pour zoomer</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
@@ -3127,7 +3131,7 @@ const settings = Object.assign({
   stars: true, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
-  jets: false, cinema: false, compare: false, bundles: false,
+  jets: false, cinema: false, compare: false, bundles: false, guides: false,
   style: 'cinema', hdrMode: 0
 }, readStoredSettings());
 function clampNum(v, lo, hi, fallback){
@@ -3147,7 +3151,7 @@ if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','guides'])
   settings[k] = !!settings[k];
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
@@ -3352,6 +3356,8 @@ function applyUrlPhysics(){
   else if(viewLink) settings.bundles = false;
   if(_qs.has('compare')) settings.compare = _qs.get('compare') === '1';
   else if(viewLink) settings.compare = false;
+  if(_qs.has('guides')) settings.guides = _qs.get('guides') === '1';
+  else if(viewLink) settings.guides = false;
   if(_qs.get('style') === 'physics' || _qs.get('look') === 'physics') settings.style = 'physics';
   else if(_qs.get('style') === 'cinema' || _qs.get('look') === 'cinema' || viewLink) settings.style = 'cinema';
   if(_qs.has('hdr')){
@@ -3391,6 +3397,7 @@ function applyGargantuaPreset(){
   settings.style = 'cinema';
   settings.jets = false;
   settings.compare = false;
+  settings.guides = false;
   settings.fov = 46;
   settings.cam = 'orbit';
   $('oMetric').value = 'kerr';
@@ -3398,6 +3405,7 @@ function applyGargantuaPreset(){
   $('oSpin').value = '0.6';
   $('oJets').checked = false;
   $('oCompare').checked = false;
+  if($('oGuides')) $('oGuides').checked = false;
   $('oFov').value = '46';
   setCameraMode('orbit');
   yaw = 0.28; pitch = 0.060; dist = 17.5; vyaw = vpitch = 0;
@@ -3432,6 +3440,7 @@ function viewUrl(){
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
+  if(settings.guides) u.searchParams.set('guides', '1'); else u.searchParams.delete('guides');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
   if(settings.style === 'physics') u.searchParams.set('style', 'physics'); else u.searchParams.delete('style');
   u.searchParams.delete('look');
@@ -3509,6 +3518,7 @@ function capturePairCanvas(){
   const ctx = out.getContext('2d');
   ctx.drawImage(canvas, 0, 0);
   paintCompareOverlay(ctx, out.width, out.height);
+  paintGuides(ctx, out.width, out.height, lastGuideCam);
   return out;
 }
 function saveCaptureBlob(blob){
@@ -3519,6 +3529,97 @@ function saveCaptureBlob(blob){
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   toast('Capture enregistrée');
+}
+
+let lastGuideCam = { pos: [0, 0, 17.5], rot: new Float32Array([1,0,0, 0,1,0, 0,0,1]), focal: 1 };
+function equatorialRhoJs(rBL, astar){
+  const a = Math.max(0, Math.min(0.998, astar)) * GEO_M;
+  return Math.sqrt(rBL * rBL + a * a);
+}
+function projectGuidePoint(p, cam, rect){
+  const dx = p[0]-cam.pos[0], dy = p[1]-cam.pos[1], dz = p[2]-cam.pos[2];
+  const vx = cam.rot[0]*dx + cam.rot[1]*dy + cam.rot[2]*dz;
+  const vy = cam.rot[3]*dx + cam.rot[4]*dy + cam.rot[5]*dz;
+  const vz = cam.rot[6]*dx + cam.rot[7]*dy + cam.rot[8]*dz;
+  if(vz >= -1e-4) return null;
+  const aspect = rect.w / Math.max(rect.h, 1);
+  const uvx = vx * cam.focal / (-vz);
+  const uvy = vy * cam.focal / (-vz);
+  return { x: rect.x + (uvx/aspect + 1)*0.5*rect.w, y: rect.y + (1 - uvy)*0.5*rect.h };
+}
+function strokeEquatorialRing(ctx, cam, rect, rho, color){
+  const n = 96;
+  ctx.beginPath();
+  let prev = null, any = false;
+  for(let i=0;i<=n;i++){
+    const t = i / n * Math.PI * 2;
+    const s = projectGuidePoint([rho*Math.sin(t), 0, rho*Math.cos(t)], cam, rect);
+    if(!s || s.x < rect.x - 4 || s.x > rect.x + rect.w + 4 || s.y < rect.y - 4 || s.y > rect.y + rect.h + 4){
+      prev = null;
+      continue;
+    }
+    if(!prev) ctx.moveTo(s.x, s.y);
+    else ctx.lineTo(s.x, s.y);
+    prev = s;
+    any = true;
+  }
+  if(!any) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = Math.max(1.25, Math.round(Math.min(rect.w, rect.h) * 0.003));
+  ctx.stroke();
+}
+function paintGuides(ctx, pixelW, pixelH, cam){
+  if(!settings.guides || !cam) return;
+  const rects = settings.compare
+    ? compareCanvasRects(pixelW, pixelH, compareLayout(innerWidth, innerHeight).mode)
+    : [{ x:0, y:0, w:pixelW, h:pixelH }];
+  for(let p=0; p<rects.length; p++){
+    const r = rects[p];
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(r.x, r.y, r.w, r.h);
+    ctx.clip();
+    const spin = (settings.compare ? p === 1 : settings.metric === 'kerr') ? settings.spin : 0;
+    const rh = kerrHorizonRjs(spin);
+    const risco = kerrIscoRjs(spin);
+    strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(rh, spin), 'rgba(237,200,121,0.88)');
+    strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(risco, spin), 'rgba(159,212,159,0.82)');
+    const fontPx = Math.max(10, Math.round(11 * r.w / 700));
+    ctx.font = fontPx + 'px Georgia, serif';
+    ctx.textBaseline = 'bottom';
+    const lines = [
+      'Coupe équatoriale (sans lensing)',
+      'horizon r+ ' + rh.toFixed(3) + ' Rs  ·  ISCO ' + risco.toFixed(3) + ' Rs',
+      'a* ' + spin.toFixed(3) + ' — pas l\'ombre apparente'
+    ];
+    const pad = Math.max(8, Math.round(Math.min(r.w, r.h) * 0.03));
+    const bar = Math.round(pixelH * cinemaBarFrac());
+    const y0 = r.y + r.h - pad - bar;
+    for(let i=0;i<lines.length;i++){
+      const text = lines[lines.length - 1 - i];
+      const tw = ctx.measureText(text).width;
+      const y = y0 - i * (fontPx + 5);
+      ctx.fillStyle = 'rgba(8,8,10,0.62)';
+      ctx.fillRect(r.x + pad - 6, y - fontPx - 3, tw + 12, fontPx + 8);
+      ctx.fillStyle = i === 1 ? '#edc879' : '#cfc8b8';
+      ctx.fillText(text, r.x + pad, y);
+    }
+    ctx.restore();
+  }
+}
+function syncGuideOverlay(){
+  const el = $('guideCv');
+  if(!el) return;
+  if(!settings.guides){
+    el.classList.remove('on');
+    return;
+  }
+  el.classList.add('on');
+  el.width = canvas.width;
+  el.height = canvas.height;
+  const ctx = el.getContext('2d');
+  ctx.clearRect(0, 0, el.width, el.height);
+  paintGuides(ctx, el.width, el.height, lastGuideCam);
 }
 
 function lookMatrixToward(targetFwd){
@@ -4577,6 +4678,7 @@ function wireMenu(){
   if(settings.cinema) syncCinemaBars();
   $('oHdr').value = String(hdrMode());
   $('oCompare').checked = settings.compare;
+  $('oGuides').checked = settings.guides;
   $('oJets').checked = settings.jets;
   $('oBundles').checked = settings.bundles;
   $('oCam').value = settings.cam;
@@ -4652,6 +4754,12 @@ function wireMenu(){
     saveSettings(); resetAccum();
     resizeRenderer();
     syncViewUrl();
+  });
+  $('oGuides').addEventListener('change', e => {
+    settings.guides = e.target.checked;
+    saveSettings();
+    syncViewUrl();
+    syncGuideOverlay();
   });
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
   $('oMetric').addEventListener('change', e => {
@@ -4799,6 +4907,14 @@ addEventListener('keydown', e => {
   if(e.code === 'KeyC' && !e.repeat && settings.cam === 'geodesic'){ geoCircularize(); resetAccum(); }
   if(e.code === 'KeyK' && !e.repeat){
     setMetric(settings.metric === 'kerr' ? 'schwarzschild' : 'kerr');
+  }
+  if(e.code === 'KeyH' && !e.repeat){
+    settings.guides = !settings.guides;
+    if($('oGuides')) $('oGuides').checked = settings.guides;
+    saveSettings();
+    syncViewUrl();
+    syncGuideOverlay();
+    toast(settings.guides ? 'Repères horizon / ISCO' : 'Repères masqués');
   }
   if(e.code === 'KeyB' && !e.repeat){
     settings.compare = !settings.compare;
@@ -4963,6 +5079,7 @@ function frame(now){
     ? Math.min(300, _steps + extra)
     : Math.min(220, _steps + extra);
   const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  lastGuideCam = { pos: Array.from(camPos), rot: rot, focal };
   try { renderer.draw({
     diskTime, steps: effSteps, focal, skyGain: settings.sky,
     camPos, camRot: rot, jx, jy,
@@ -4977,6 +5094,7 @@ function frame(now){
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     t, sentinel: window.testSentinel || null
   }); } catch(e){ failRendering(e.message); return; }
+  syncGuideOverlay();
   if(shotArmed){
     shotArmed = false;
     capturePairCanvas().toBlob(saveCaptureBlob, 'image/png');
@@ -5032,6 +5150,7 @@ setInterval(()=>{
   $('oJets').checked = settings.jets;
   $('oBundles').checked = settings.bundles;
   $('oCompare').checked = settings.compare;
+  $('oGuides').checked = settings.guides;
   $('oStyle').value = settings.style;
   $('oHdr').value = String(hdrMode());
   $('oCam').value = settings.cam;

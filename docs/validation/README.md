@@ -205,6 +205,7 @@ les preuves sont celles de R0–R4 et K5. WebGPU matériel reste M3.
 `npm run test:compare-contract` est inclus dans `npm test`. C1 implémente
 les deux images ; [preuve](C1.md). `npm run test:compare` capture les panneaux.
 C2 isole le post-traitement ; [preuve](C2.md). `npm run test:compare-isolation`.
+C3 ajoute des repères optionnels ; [preuve](C3.md). `npm run test:horizon-guides`.
 
 ## Transfert R1 et exposition R4 partielle
 
