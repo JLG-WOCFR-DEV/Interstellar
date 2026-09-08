@@ -33,6 +33,8 @@
     "test:s1-compare": "node tools/test-s1-compare.js",
     "test:s0-compare": "node tools/test-s0-compare.js",
     "test:s2-package": "node tools/test-s2-package.js",
+    "test:x0-vgpu": "node experiments/x0-vgpu/probe.js",
+    "test:gpu-metal-cases": "node tools/test-gpu-metal-cases.js",
     "k5:status": "node tools/k5-status.js",
     "test:render": "node tools/test-render-contract.js",
     "test:v1": "node tools/test-v1.js",

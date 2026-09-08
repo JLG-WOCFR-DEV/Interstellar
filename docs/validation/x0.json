@@ -1,0 +1,434 @@
+{
+  "id": "X0",
+  "package": "vgpu@0.4.0",
+  "studiedCommit": "993d6db71aa8261705fd18a90fa2ab2ba99f0c51",
+  "platform": "darwin/arm64",
+  "node": "v26.5.1",
+  "mockUsed": false,
+  "cases": [
+    "flux spin-0 R=5",
+    "flux high-spin ISCO*1.1",
+    "flux a=0.6 R=5",
+    "Cinema Sch parallel outside n=16",
+    "Cinema Sch crossing n=16"
+  ],
+  "attempts": [
+    {
+      "n": 1,
+      "what": "npm install vgpu@0.4.0 --omit=peer",
+      "result": "packages installed; adapter-node/webgpu postinstall scripts blocked by npm allowScripts"
+    },
+    {
+      "n": 2,
+      "what": "stock webgpu@0.4.0 darwin-universal.dawn.node + vgpu/node init({adapter:\"hardware\"})",
+      "result": "hardware Metal 3 adapter; vgpu prebuild is Linux arm64 only"
+    }
+  ],
+  "dawn": {
+    "initMs": 49.350750000000005,
+    "coldMs": 40.47366600000004,
+    "hotMs": 37.685249999999996,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "apple-m4",
+      "description": "Metal driver on macOS Version 26.6.2 (Build 25G83)",
+      "adapterType": "",
+      "isFallbackAdapter": null,
+      "software": false
+    },
+    "check": {
+      "maxError": 0.000018542086853867712,
+      "rows": [
+        {
+          "name": "flux spin-0 R=5",
+          "ok": true,
+          "got": [
+            0.0009093864937312901,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.0009093866643040156,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            1.7057272554046182e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux high-spin ISCO*1.1",
+          "ok": true,
+          "got": [
+            0.20291747152805328,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.20289892944119942,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            0.000018542086853867712,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux a=0.6 R=5",
+          "ok": true,
+          "got": [
+            0.002092126989737153,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.002092126132664587,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            8.570725661301293e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch parallel outside n=16",
+          "ok": true,
+          "got": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "expected": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "err": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch crossing n=16",
+          "ok": true,
+          "got": [
+            0.07816645503044128,
+            0.07816645503044128,
+            0.07816645503044128,
+            0.9218335747718811
+          ],
+          "expected": [
+            0.07816635557271934,
+            0.07816635557271934,
+            0.07816635557271934,
+            0.9218336444272807
+          ],
+          "err": [
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            6.965539955938738e-8
+          ]
+        }
+      ]
+    }
+  },
+  "vgpu": {
+    "initMs": 16.790166999999997,
+    "rawDeviceMs": 29.425667000000004,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "apple-m4",
+      "description": "Metal driver on macOS Version 26.6.2 (Build 25G83)",
+      "adapterType": "",
+      "isFallbackAdapter": null,
+      "software": false
+    },
+    "described": {
+      "name": "Metal driver on macOS Version 26.6.2 (Build 25G83)",
+      "type": "gpu"
+    },
+    "check": {
+      "maxError": 0.000018542086853867712,
+      "rows": [
+        {
+          "name": "flux spin-0 R=5",
+          "ok": true,
+          "got": [
+            0.0009093864937312901,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.0009093866643040156,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            1.7057272554046182e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux high-spin ISCO*1.1",
+          "ok": true,
+          "got": [
+            0.20291747152805328,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.20289892944119942,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            0.000018542086853867712,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux a=0.6 R=5",
+          "ok": true,
+          "got": [
+            0.002092126989737153,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.002092126132664587,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            8.570725661301293e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch parallel outside n=16",
+          "ok": true,
+          "got": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "expected": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "err": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch crossing n=16",
+          "ok": true,
+          "got": [
+            0.07816645503044128,
+            0.07816645503044128,
+            0.07816645503044128,
+            0.9218335747718811
+          ],
+          "expected": [
+            0.07816635557271934,
+            0.07816635557271934,
+            0.07816635557271934,
+            0.9218336444272807
+          ],
+          "err": [
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            6.965539955938738e-8
+          ]
+        }
+      ]
+    },
+    "overlay": {
+      "ok": false,
+      "reason": "compute() accepted the production module but has no storage readback for the existing result buffer; unused for this proof",
+      "ms": 52.37766599999998
+    }
+  },
+  "chromium": {
+    "launchMs": 2211.972542,
+    "firstMs": 60.986417000000074,
+    "hotMs": 42.60729200000014,
+    "adapter": {
+      "vendor": "apple",
+      "architecture": "metal-3",
+      "device": "",
+      "description": ""
+    },
+    "check": {
+      "maxError": 0.000018542086853867712,
+      "rows": [
+        {
+          "name": "flux spin-0 R=5",
+          "ok": true,
+          "got": [
+            0.0009093864937312901,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.0009093866643040156,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            1.7057272554046182e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux high-spin ISCO*1.1",
+          "ok": true,
+          "got": [
+            0.20291747152805328,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.20289892944119942,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            0.000018542086853867712,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "flux a=0.6 R=5",
+          "ok": true,
+          "got": [
+            0.002092126989737153,
+            0,
+            0,
+            0
+          ],
+          "expected": [
+            0.002092126132664587,
+            0,
+            0,
+            0
+          ],
+          "err": [
+            8.570725661301293e-10,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch parallel outside n=16",
+          "ok": true,
+          "got": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "expected": [
+            0,
+            0,
+            0,
+            1
+          ],
+          "err": [
+            0,
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "name": "Cinema Sch crossing n=16",
+          "ok": true,
+          "got": [
+            0.07816645503044128,
+            0.07816645503044128,
+            0.07816645503044128,
+            0.9218335747718811
+          ],
+          "expected": [
+            0.07816635557271934,
+            0.07816635557271934,
+            0.07816635557271934,
+            0.9218336444272807
+          ],
+          "err": [
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            9.945772194708269e-8,
+            6.965539955938738e-8
+          ]
+        }
+      ]
+    }
+  },
+  "timing": {
+    "nodeColdInitPlusFive": 89.82441600000004,
+    "nodeWarmVgpuInitPlusFive": 46.215834,
+    "chromiumLaunchPlusFive": 2272.958959,
+    "reductionPctCold": 96.04812855752051,
+    "reductionPctWarm": 97.96671058150856,
+    "nodeHotFive": 37.685249999999996,
+    "chromiumHotFive": 42.60729200000014
+  },
+  "decision": {
+    "keep": "abandon",
+    "why": "Dawn/node (package webgpu) runs the production WGSL on this Mac; vgpu is only a bootstrap around that device and adds unused dependencies (MCP, reflection). The overlay did not replace the existing bind-group readback. Playwright remains required for WebGL2 and the full page. Retain neither vgpu nor a second Dawn test stack.",
+    "overlayUseful": false,
+    "reductionPctCold": 96.04812855752051
+  }
+}

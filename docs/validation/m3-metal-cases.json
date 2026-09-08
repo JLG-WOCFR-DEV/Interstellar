@@ -1,0 +1,273 @@
+{
+  "id": "M3-metal-cases",
+  "criticalB": 2.598076211353316,
+  "angleThreshold": 0.003,
+  "thresholdsUnchanged": true,
+  "physics": [
+    {
+      "name": "b=2.597 steps=80",
+      "api": "webgl2",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.597 steps=130",
+      "api": "webgl2",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.597 steps=260",
+      "api": "webgl2",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.599 steps=80",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.002592740188612713,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.599 steps=130",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.00218301025870822,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.599 steps=260",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.0004679148206363029,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.62 steps=80",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.00011276070915344693,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.62 steps=130",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.000044844469634606316,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.62 steps=260",
+      "api": "webgl2",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.000024376081744411883,
+      "overThreshold": false,
+      "hardware": "webgl2"
+    },
+    {
+      "name": "b=2.597 steps=80",
+      "api": "webgpu",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.597 steps=130",
+      "api": "webgpu",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.597 steps=260",
+      "api": "webgpu",
+      "status": 1,
+      "expectCapture": true,
+      "classOk": true,
+      "angle": null,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.599 steps=80",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.0030970411319747302,
+      "overThreshold": true,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.599 steps=130",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.001507888620876807,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.599 steps=260",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.0013860241680675258,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.62 steps=80",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.00009153826138328782,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.62 steps=130",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.000004271204132404386,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "b=2.62 steps=260",
+      "api": "webgpu",
+      "status": 2,
+      "expectCapture": false,
+      "classOk": true,
+      "angle": 0.000012002420538582674,
+      "overThreshold": false,
+      "hardware": "apple / metal-3"
+    }
+  ],
+  "lastStep": [
+    {
+      "name": "high-spin-deep-plunge",
+      "api": "webgl2",
+      "budget": 48,
+      "fullStatus": 1,
+      "exactStatus": 0,
+      "fullAttempts": 48,
+      "exactAttempts": 48,
+      "match": false,
+      "hardware": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+    },
+    {
+      "name": "near-budget-boundary",
+      "api": "webgl2",
+      "budget": 51,
+      "fullStatus": 1,
+      "exactStatus": 0,
+      "fullAttempts": 51,
+      "exactAttempts": 51,
+      "match": false,
+      "hardware": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+    },
+    {
+      "name": "far-critical-escape",
+      "api": "webgl2",
+      "budget": 95,
+      "fullStatus": 2,
+      "exactStatus": 0,
+      "fullAttempts": 95,
+      "exactAttempts": 95,
+      "match": false,
+      "hardware": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)"
+    },
+    {
+      "name": "high-spin-deep-plunge",
+      "api": "webgpu",
+      "budget": 48,
+      "fullStatus": 1,
+      "exactStatus": 0,
+      "fullAttempts": 48,
+      "exactAttempts": 48,
+      "match": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "near-budget-boundary",
+      "api": "webgpu",
+      "budget": 51,
+      "fullStatus": 1,
+      "exactStatus": 0,
+      "fullAttempts": 51,
+      "exactAttempts": 51,
+      "match": false,
+      "hardware": "apple / metal-3"
+    },
+    {
+      "name": "far-critical-escape",
+      "api": "webgpu",
+      "budget": 98,
+      "fullStatus": 2,
+      "exactStatus": 2,
+      "fullAttempts": 98,
+      "exactAttempts": 98,
+      "match": true,
+      "hardware": "apple / metal-3"
+    }
+  ],
+  "display": {
+    "resolution": "1920x1080",
+    "hdrReported": false
+  },
+  "summary": {
+    "physicsOverThreshold": [
+      "webgpu b=2.599 steps=80 0.0030970411319747302"
+    ],
+    "physicsClassMiss": [],
+    "lastStepMismatch": [
+      "webgl2 high-spin-deep-plunge exact=0 full=1",
+      "webgl2 near-budget-boundary exact=0 full=1",
+      "webgl2 far-critical-escape exact=0 full=2",
+      "webgpu high-spin-deep-plunge exact=0 full=1",
+      "webgpu near-budget-boundary exact=0 full=1"
+    ]
+  }
+}

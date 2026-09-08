@@ -44,13 +44,26 @@ amélioration de l'intégration géodésique dans une passe plein écran.
 
 ## X0
 
-**Essai borné : port d'un seul test de disque vers Node/Dawn.**
+**Essai borné livré le 8 septembre 2026 : abandonner vgpu.**
+Preuve : [X0.md](../validation/X0.md), [x0.json](../validation/x0.json).
 
-Budget et dépendances : [index](../../ROADMAP.md). Priorité optionnelle ; M3,
-Kerr et P4 peuvent avancer sans cet essai. L'évaluation documentaire ci-dessus
-est faite ; le prototype reste à lancer dans une future tâche autorisée.
+Package mesuré : `vgpu@0.4.0` (npm latest). La révision étudiée `993d6db`
+décrivait déjà Node/Dawn et le mock ; l’écart utile est que le prebuild Dawn
+de vgpu cible **Linux arm64** seulement. Sur ce Mac, le device matériel vient
+du paquet `webgpu@0.4.0`, pas du prebuild vgpu. `vgpu/node` n’est alors qu’un
+amorçage autour de `GPUDevice`.
 
-Travail prévu :
+Cinq cas de production (`ntFlux`, dalle parallèle, traversée) passent les
+seuils disque sur Dawn, sur `gpu.gpu` vgpu, et dans Chromium, sans mock.
+Le gain de temps est le lancement du navigateur (~2,3 s → ~0,09 s à froid
+pour cinq cas) ; à chaud les dispatches sont comparables. L’API `compute()`
+n’a pas remplacé le readback existant. Playwright reste nécessaire pour
+WebGL2 et la page. Aucune dépendance vgpu dans `index.html`.
+
+Décision : ne pas retenir vgpu, ne pas ajouter Dawn Node aux tests par défaut,
+ne pas migrer le moteur.
+
+Travail prévu (conservé comme protocole exécuté) :
 
 1. Fixer la version publiée installable et ses versions liées, comparer sa
    documentation à la révision étudiée et consigner les écarts éventuels.

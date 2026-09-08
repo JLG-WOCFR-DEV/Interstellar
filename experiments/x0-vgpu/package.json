@@ -1,0 +1,9 @@
+{
+  "name": "gargantua-x0-vgpu",
+  "private": true,
+  "description": "Bounded X0 trial: production disk WGSL on Node/Dawn via vgpu. Not shipped with the page.",
+  "type": "module",
+  "dependencies": {
+    "vgpu": "0.4.0"
+  }
+}

@@ -19,12 +19,13 @@ P4, sans achever toute la physique ni la comparaison P5.
   horizon / ISCO. C4 explique la région photonique. C5 partage presets et
   liens. C5 clôt P5. M3 identifie WebGPU Apple Metal 3. S1 revalide la
   comparaison. S0 revalide pannes et ressources en paire. S2 livre J3
-  (`v1.1.0`, dossier autonome). Prochaine action : X0 optionnel ; pas de
-  fusion `main` ni de tag.
+  (`v1.1.0`, dossier autonome). X0 abandonne vgpu. Complément M3 : les deux
+  échecs GPU Metal sont classés, seuils inchangés. X3 bloqué (1080p SDR).
+  Prochaine action : aucune obligatoire ; pas de fusion `main` ni de tag.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
-- `vgpu` : [avis et protocole X0](docs/roadmap/VGPU.md), optionnel, sans migration décidée.
+- `vgpu` : [essai X0 abandonné](docs/roadmap/VGPU.md), sans migration.
 - Historique P0–P4 : [archive](docs/roadmap/HISTORIQUE-2026-09-05.md), à ouvrir seulement si nécessaire.
 
 Ne pas charger toutes les fiches dans une session : lire l'ID actif et les
@@ -39,10 +40,10 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 | P1 — références/mesures | Livrées sur un domaine défini | M0–M3 pour répétabilité, radiance et couverture matérielle |
 | P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
 | P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
-| P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | Expériences X optionnelles |
-| P5 — comparaison/pédagogie | C0–C5 : paire, repères, photons, presets | Expériences X optionnelles |
+| P4 — disque/transfert | Modèle versionné ; spectre Physique et quadrature R3 | X1–X4 différés |
+| P5 — comparaison/pédagogie | C0–C5 : paire, repères, photons, presets | X0 abandonné ; X1–X4 différés |
 | Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
-| WebGPU matériel | Apple Metal 3 identifié (M3) ; deux suites GPU hors seuil | X0 optionnel ; WebGL2 reste le défaut |
+| WebGPU matériel | Apple Metal 3 identifié (M3) ; deux suites GPU hors seuil | X0 abandonné ; WebGL2 reste le défaut |
 
 Les corrections existantes ne sont pas à refaire. Le détail des seuils acquis
 et des preuves est dans CONTEXTE et la passation historique.
@@ -101,15 +102,16 @@ coasting par frame et l'auto sans hystérésis. K5 compare `b58b9e4` à `19754a9
 
 ## Expériences optionnelles
 
-X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
+X0 est **abandonné** (essai Node/Dawn fait). X3 est **bloqué** sur cet écran
+1080p SDR. X1, X2 et X4 restent **différés**.
 Leur budget concerne l’essai décrit, pas une intégration complète en production.
 
 | ID | Étude | Effort | Tokens estimés | Déclencheur/dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- | --- |
-| [X0](docs/roadmap/VGPU.md#x0) | Prototype de tests vgpu/Node | M | 4–8k | M1, M2 | À mesurer | Essai à faire |
+| [X0](docs/roadmap/VGPU.md#x0) | Prototype de tests vgpu/Node | M | 4–8k | M1, M2 | Faible | Abandonné |
 | [X1](docs/roadmap/EXPERIENCES.md#x1) | Autre chemin de calcul Kerr | XL | 25–45k | K5 ; limite démontrée | Incertain | Différé |
 | [X2](docs/roadmap/EXPERIENCES.md#x2) | Échantillonnage/reprojection temporelle | XL | 20–35k | K4, M2 | Incertain | Différé |
-| [X3](docs/roadmap/EXPERIENCES.md#x3) | Validation HDR/PQ | M | 6–12k | R4 ; écran adapté | Conditionnel | Différé |
+| [X3](docs/roadmap/EXPERIENCES.md#x3) | Validation HDR/PQ | M | 6–12k | R4 ; écran adapté | Conditionnel | Bloqué (1080p SDR) |
 | [X4](docs/roadmap/EXPERIENCES.md#x4) | CI minimale | M | 4–7k | M1, M2 | Selon fréquence | Différé |
 
 ## Enveloppes cumulées
@@ -141,8 +143,8 @@ aucune estimation actuelle ne justifie un changement sans validation.
 5. **S0/S1 → S2** : robustesse, parcours puis livraison du jalon choisi.
    S0 et la partie mode simple de S1 peuvent être traités dès M1.
 6. **M3** : essai matériel borné dès M0 ; si le matériel manque, conserver
-   le blocage sans suspendre les autres chantiers. **X0** après M1/M2 seulement
-   si les coûts de l'outillage justifient le test.
+   le blocage sans suspendre les autres chantiers. **X0** a été exécuté après
+   M1/M2 et abandonne vgpu.
 
 Cet ordre est une dépendance de travail, pas une demande de lancer plusieurs
 agents. Les expériences X1/X2 attendent une limite démontrée par le socle.
@@ -181,16 +183,15 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : S2 / J3 livré ; aucune suite obligatoire
-Périmètre : notes 1.1.0, paquet autonome, boot DISTRIBUTION_DIR, pas de tag
-Candidat applicatif : s2-j3-delivery
-Livraison : branche s2-j3-delivery (base S0 2df1234)
-Preuves : docs/validation/S2.md ; RELEASE_J3.md ; tools/package-j3.js
-Distribution : artifacts/gargantua-j3 (index.html + stars.js)
-Validation : npm test ; npm run check ; npm run test:s2-package
-Limites : pas de fusion main ; WebGPU non universel ; X0–X4 hors lot
-Suite : X0 optionnel ; pas de GitHub Actions
-vgpu : optionnel, aucun package installé
+Lot : X0 abandonné ; complément M3 (cas Metal isolés)
+Périmètre : essai vgpu/Node + mesure b=2.599 / last-step ; seuils inchangés ; pas de shader
+Candidat applicatif : inchangé
+Livraison : branche m3-metal-gpu-diag (base s2-j3-delivery)
+Preuves : docs/validation/M3.md ; m3-metal-cases.json ; tools/test-gpu-metal-cases.js
+Validation : npm run test:gpu-metal-cases (hors npm test)
+Limites : WebGPU 80 pas quasi-critique 0,003097 rad ; last-step 0 vs 1 aussi en ANGLE Metal
+Suite : aucune obligatoire ; X3 bloqué (1080p SDR) ; X1/X2/X4 différés
+vgpu : abandonné (X0)
 Consommation IA : non mesurée
 ```
 

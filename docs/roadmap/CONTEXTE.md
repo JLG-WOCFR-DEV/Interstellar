@@ -39,8 +39,8 @@ un lot identifié, sans refonte générale du dépôt.
 | P2 | Styles persistants et partageables, anneau peint et plusieurs artifices retirés en Physique | R1 unifie la dalle ; R2 remplace la couleur thermique |
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Tables et numérique partagent la quadrature R3 ; bande rasante sy < 0,02 publiée |
 | P4 | Flux Page–Thorne, couleur thermique R2, quadrature texturée R3, [modèle](../physics/P4.md) | Approximation documentée ; 48 inachevés Physique haut spin ; Cinéma artistique |
-| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 ; presets C5 | J3 livré hors `main` ; X0–X4 optionnels |
-| Plateforme | Six vues et caméra cinématique testées sur les deux API ; WebGPU Apple Metal 3 (M3) | `device` GPU masqué ; deux suites GPU Metal hors seuil historique |
+| P5 | Contrat C0 ; deux images C1 ; isolation C2 ; repères C3 ; photons C4 ; presets C5 | J3 livré hors `main` ; X0 abandonné ; X1–X4 différés |
+| Plateforme | Six vues et caméra cinématique testées sur les deux API ; WebGPU Apple Metal 3 (M3) | `device` GPU masqué ; WebGPU `b=2,599`/80 pas hors 0,003 rad ; last-step aussi en ANGLE Metal |
 
 Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.
 Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.
@@ -96,7 +96,7 @@ compte rendu de la décision concernée.
 - [AART](https://arxiv.org/abs/2211.07469) : piste de recherche Kerr, à consulter uniquement si X1 est retenu.
 - [Spécification WebGPU](https://gpuweb.github.io/gpuweb/) : capacités optionnelles, adaptateurs, formats et durée de vie des ressources.
 - [API GPUAdapterInfo](https://gpuweb.github.io/types/interfaces/GPUAdapterInfo.html) : identité et indicateur d'adaptateur de repli ; vérifier la disponibilité réelle dans le navigateur testé.
-- [Évaluation vgpu datée et épinglée](VGPU.md) : intérêt pour les outils, coûts de migration et protocole d'essai.
+- [Évaluation vgpu](VGPU.md) : essai X0 abandonné ; pas de migration du moteur.
 
 L'[historique archivé](HISTORIQUE-2026-09-05.md) conserve les anciennes mesures,
 y compris celles qui précèdent les corrections P4. Il n'est pas le contexte

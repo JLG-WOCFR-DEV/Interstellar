@@ -116,8 +116,8 @@ backend Vulkan fonctionne sur un GPU physique. Consulter le contrat actuel de
 
 Budget d'arrêt : une exploration bornée de l'environnement ; ensuite noter la
 machine nécessaire et poursuivre les lots indépendants. Ne pas migrer vers
-vgpu ni changer de pilote uniquement pour éviter ce statut. Le test Node/Dawn
-optionnel X0 ne remplace pas le test du navigateur.
+vgpu ni changer de pilote uniquement pour éviter ce statut. X0 a mesuré
+Node/Dawn puis abandonné vgpu ; le test navigateur reste l’autorité.
 
 ## Scènes de référence à partager
 

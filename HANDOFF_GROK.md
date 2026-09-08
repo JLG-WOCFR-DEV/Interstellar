@@ -15,7 +15,8 @@ complètes. C2 isole le post-traitement. C3 ajoute des repères horizon / ISCO.
 C4 explique la région photonique. C5 partage presets et liens. M3 identifie
 WebGPU Apple Metal 3. S1 revalide la comparaison (petit écran, clavier).
 S0 revalide pannes et ressources en paire. S2 livre J3 (`v1.1.0`).
-Suite : X0 optionnel ; pas de fusion `main` ni de tag.
+X0 abandonne vgpu. Complément M3 : cas Metal isolés, seuils inchangés.
+Suite : aucune obligatoire ; pas de fusion `main` ni de tag.
 
 ## Suite livrée : M0 → M1 → M2 → K0 → K1
 

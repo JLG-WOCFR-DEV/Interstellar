@@ -209,9 +209,11 @@ C3 ajoute des repères optionnels ; [preuve](C3.md). `npm run test:horizon-guide
 C4 explique la région photonique ; [preuve](C4.md).
 C5 partage presets et liens ; [preuve](C5.md). `npm run test:view-link`.
 M3 identifie WebGPU Apple Metal 3 ; [preuve](M3.md). `npm run test:webgpu-hardware`.
+Complément cas Metal : [m3-metal-cases.json](m3-metal-cases.json). `npm run test:gpu-metal-cases`.
 S1 revalide la comparaison ; [preuve](S1.md). `npm run test:s1-compare`.
 S0 revalide pannes et ressources en paire ; [preuve](S0.md). `npm run test:s0-compare`.
 S2 livre J3 ; [preuve](S2.md), [notes](../../RELEASE_J3.md). `npm run package:j3`.
+X0 abandonne vgpu ; [preuve](X0.md). `npm run test:x0-vgpu` (hors `npm test`).
 
 ## Transfert R1 et exposition R4 partielle
 

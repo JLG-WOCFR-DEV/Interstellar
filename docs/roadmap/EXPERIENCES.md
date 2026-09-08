@@ -50,6 +50,10 @@ Abandon si les vecteurs de reprojection fiables coûtent plus que les rayons
 
 **Auditer HDR/PQ et export uniquement sur une chaîne d'affichage adaptée.**
 
+Bloqué sur la machine M3/X0 : écran 1920×1080 @ 60 Hz, aucun HDR/PQ annoncé
+par le système. La V1 SDR n'en dépend pas. Reprendre seulement avec un écran
+dont la chaîne d'affichage HDR est identifiée.
+
 Entrées : R4 et pipeline final. La présence d'une option HDR n'atteste pas la
 luminance réellement affichée.
 
