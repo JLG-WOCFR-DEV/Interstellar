@@ -1,0 +1,41 @@
+{
+  "date": "2026-09-12",
+  "runtimeDependencies": [],
+  "development": {
+    "playwright": {
+      "previous": "undeclared",
+      "current": "1.63.0",
+      "chromium": "153.0.8010.12"
+    }
+  },
+  "experiment": {
+    "vgpu": {
+      "previous": "0.4.0",
+      "current": "0.4.1"
+    }
+  },
+  "outdated": {
+    "root": {},
+    "x0": {}
+  },
+  "audit": {
+    "root": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    },
+    "x0": {
+      "info": 0,
+      "low": 0,
+      "moderate": 0,
+      "high": 0,
+      "critical": 0,
+      "total": 0
+    }
+  },
+  "nativeInstallScripts": "npm policy preserved; native GPU smoke succeeds with available binaries",
+  "productionRendererChanged": false
+}

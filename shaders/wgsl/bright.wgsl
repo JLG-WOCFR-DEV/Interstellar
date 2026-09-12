@@ -18,11 +18,13 @@
   let l = textureSample(tex, samp, uv+t*vec2f( 0.0, 2.0)).rgb;
   let m = textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb;
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
+  col = clamp(col, vec3f(0.0), vec3f(32.0));
   let lum = max(col.r, max(col.g, col.b));
   let th = 6.8;
   let kn = 4.0;
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
+  col = clamp(col, vec3f(0.0), vec3f(32.0));
   return vec4f(col, 1.0);
 }

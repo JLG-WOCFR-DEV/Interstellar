@@ -1,0 +1,55 @@
+npm notice run test:v1-render
+npm notice run node tools/test-v1-render.js
+{"progress":"webgl2 schwarzschild-far 320x180"}
+{"progress":"webgl2 schwarzschild-far 640x360"}
+{"progress":"webgl2 schwarzschild-far 640x360"}
+{"progress":"webgl2 schwarzschild-near 320x180"}
+{"progress":"webgl2 schwarzschild-near 640x360"}
+{"progress":"webgl2 schwarzschild-near 640x360"}
+{"progress":"webgl2 kerr-far 320x180"}
+{"progress":"webgl2 kerr-far 640x360"}
+{"progress":"webgl2 kerr-far 640x360"}
+{"progress":"webgl2 kerr-near 320x180"}
+{"progress":"webgl2 kerr-near 640x360"}
+{"progress":"webgl2 kerr-near 640x360"}
+{"progress":"webgl2 kerr-high-spin 320x180"}
+{"progress":"webgl2 kerr-high-spin 640x360"}
+{"progress":"webgl2 kerr-high-spin 640x360"}
+{"progress":"webgl2 kerr-zero-physics 320x180"}
+{"progress":"webgl2 kerr-zero-physics 640x360"}
+{"progress":"webgl2 kerr-zero-physics 640x360"}
+{"progress":"webgl2 kerr-high-physics 320x180"}
+{"progress":"webgl2 kerr-high-physics 640x360"}
+{"progress":"webgl2 kerr-high-physics 640x360"}
+{"progress":"webgl2 schwarzschild-far 360x640"}
+{"progress":"webgpu schwarzschild-far 320x180"}
+{"progress":"webgpu schwarzschild-far 640x360"}
+{"progress":"webgpu schwarzschild-far 640x360"}
+{"progress":"webgpu schwarzschild-near 320x180"}
+{"progress":"webgpu schwarzschild-near 640x360"}
+{"progress":"webgpu schwarzschild-near 640x360"}
+{"progress":"webgpu kerr-far 320x180"}
+{"progress":"webgpu kerr-far 640x360"}
+{"progress":"webgpu kerr-far 640x360"}
+{"progress":"webgpu kerr-near 320x180"}
+{"progress":"webgpu kerr-near 640x360"}
+{"progress":"webgpu kerr-near 640x360"}
+{"progress":"webgpu kerr-high-spin 320x180"}
+{"progress":"webgpu kerr-high-spin 640x360"}
+{"progress":"webgpu kerr-high-spin 640x360"}
+{"progress":"webgpu kerr-zero-physics 320x180"}
+{"progress":"webgpu kerr-zero-physics 640x360"}
+{"progress":"webgpu kerr-zero-physics 640x360"}
+{"progress":"webgpu kerr-high-physics 320x180"}
+{"progress":"webgpu kerr-high-physics 640x360"}
+{"progress":"webgpu kerr-high-physics 640x360"}
+{"progress":"webgpu schwarzschild-far 360x640"}
+AssertionError [ERR_ASSERTION]: effects API parity schwarzschild-far{"rmse":9.247943027045608,"max":216,"hotFrac":0.011059027777777777,"mean":9.656053240740741}
+    at [90m/Volumes/Dev/Code/Interstellar/[39mtools/test-v1-render.js:33:118 {
+  generatedMessage: [33mfalse[39m,
+  code: [32m'ERR_ASSERTION'[39m,
+  actual: [33mfalse[39m,
+  expected: [33mtrue[39m,
+  operator: [32m'=='[39m,
+  diff: [32m'simple'[39m
+}

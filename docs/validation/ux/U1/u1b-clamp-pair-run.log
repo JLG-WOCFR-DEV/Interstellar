@@ -1,0 +1,17 @@
+{
+  "report": "docs/validation/ux/U1/u1a-clamp-report.json",
+  "cases": [
+    {
+      "id": "clamp-medium-1280x720-dpr1",
+      "hole": false,
+      "note": "no rectilinear center hole by this metric",
+      "errors": 0
+    },
+    {
+      "id": "clamp-medium-640x360-dpr1",
+      "hole": false,
+      "note": "no rectilinear center hole by this metric",
+      "errors": 0
+    }
+  ]
+}

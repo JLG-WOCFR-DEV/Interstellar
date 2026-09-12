@@ -1,0 +1,10 @@
+{
+  "name": "gargantua-x0-vgpu",
+  "dependencies": {
+    "vgpu": {
+      "version": "0.4.1",
+      "resolved": "https://registry.npmjs.org/vgpu/-/vgpu-0.4.1.tgz",
+      "overridden": false
+    }
+  }
+}

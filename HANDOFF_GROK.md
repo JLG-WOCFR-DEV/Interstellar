@@ -1,4 +1,26 @@
-# Reprise d'Interstellar après Grok
+# Passation à Grok — Gargantua
+
+**Reprise active du 12 septembre 2026 :** [roadmap UX/UI détaillée pour Grok](docs/roadmap/UX-UI-HANDOFF-GROK.md).
+Elle contient neuf lots U0–U8, les reproductions des bugs, les contrats à préserver,
+les fichiers concernés, les critères de validation et un
+[prompt prêt à transmettre](docs/roadmap/UX-UI-HANDOFF-GROK.md#prompt-grok).
+
+Commencer par U0, puis la reproduction minimale U1 et les corrections U2/U3.
+La [table U0–U8](ROADMAP.md#sequence-uxui-issue-de-laudit-du-12-septembre-2026)
+est la source unique des statuts. Le [bilan Impeccable](docs/audits/2026-09-12/BILAN.md)
+contient les preuves et la comparaison concurrentielle.
+
+À la rédaction, la branche est `m3-metal-gpu-diag`, HEAD `822019b5bce1236bd6be7490946328a8e7251603`,
+avec des mises à jour npm, du harnais et des preuves **non commitées à préserver**.
+Les huit bugs applicatifs restent ouverts ; la validation globale des images
+reste incomplète. Le setup courant utilise Playwright local et Portly ; les
+exports Linux de l'archive ci-dessous ne sont pas des prérequis actuels.
+
+## Archive de la reprise du 5–6 septembre 2026
+
+Les sections suivantes conservent les faits historiques. Les mentions de suite
+ou de configuration y décrivent cette ancienne étape ; pour exécuter le nouveau
+travail, suivre le handoff UX/UI et les statuts de ROADMAP.
 
 État du 5 septembre 2026. Cette passation décrit les corrections livrées au
 commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en lots

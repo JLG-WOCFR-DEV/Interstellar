@@ -15,6 +15,23 @@ assert.equal(old.guides, false);
 assert.equal(old.doppler, true);
 assert.equal(old.style, 'cinema');
 
+assert.equal(L.decodeView(new URLSearchParams('metric=kerr&kerr=0')).metric, 'schwarzschild', 'kerr=0 wins over leftover metric=kerr');
+assert.equal(L.decodeView(new URLSearchParams('metric=schwarzschild&kerr=1')).metric, 'kerr', 'kerr=1 wins over leftover metric=schwarzschild');
+assert.equal(L.decodeView(new URLSearchParams('metric=kerr&kerr=1')).metric, 'kerr');
+assert.equal(L.decodeView(new URLSearchParams('metric=schwarzschild&kerr=0')).metric, 'schwarzschild');
+assert.equal(L.decodeView(new URLSearchParams('metric=kerr')).metric, 'kerr', 'metric-only kerr still reads');
+assert.equal(L.decodeView(new URLSearchParams('metric=schwarzschild')).metric, 'schwarzschild', 'metric-only schwarzschild still reads');
+assert.equal(L.decodeView(new URLSearchParams('kerr=0')).metric, 'schwarzschild');
+
+const schEmit = L.encodeView({ metric: 'schwarzschild', yaw: 0.28, pitch: 0.068, dist: 17.5 });
+assert.equal(schEmit.get('kerr'), '0');
+assert.equal(schEmit.get('metric'), 'schwarzschild', 'emit kerr and metric together, never contradictory');
+const kerrEmit = L.encodeView({ metric: 'kerr', yaw: 0.28, pitch: 0.068, dist: 17.5, spin: 0.6 });
+assert.equal(kerrEmit.get('kerr'), '1');
+assert.equal(kerrEmit.get('metric'), 'kerr');
+assert.equal(L.decodeView(schEmit).metric, 'schwarzschild');
+assert.equal(L.decodeView(kerrEmit).metric, 'kerr');
+
 const pair = L.decodeView(new URLSearchParams('preset=pair'));
 assert.equal(pair.compare, true);
 assert.equal(pair.spin, 0);

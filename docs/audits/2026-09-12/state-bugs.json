@@ -1,0 +1,33 @@
+{
+  "method": "Node vm executing extracted production functions; BUG-01 also reproduced in live browser",
+  "findings": [
+    {
+      "id": "BUG-01",
+      "expected": "schwarzschild",
+      "actual": "kerr",
+      "query": "?metric=kerr&nointro=1&v=1&kerr=0&spin=0.6&yaw=0.2800&pitch=0.0680&dist=17.500&fov=46&expo=0.25&adapt=1&paused=1&cam=orbit&doppler=1&lensing=1&stars=1&bloom=1&speed=1&time=0.000&hdr=0&snap=1",
+      "reproduced": true
+    },
+    {
+      "id": "BUG-02",
+      "quality": "low",
+      "effective": {
+        "scale": 0.45,
+        "steps": 80
+      },
+      "controlsBoundTo": {
+        "scale": 0.7,
+        "steps": 130
+      },
+      "reproduced": true
+    },
+    {
+      "id": "BUG-03",
+      "initialUrlCamera": "geodesic",
+      "currentCamera": "orbit",
+      "actualMinApplied": 2,
+      "expectedMin": 4,
+      "reproduced": true
+    }
+  ]
+}

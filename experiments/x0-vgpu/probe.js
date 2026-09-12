@@ -202,12 +202,11 @@ async function modeChromium() {
   try {
     ({ chromium } = require('playwright'));
   } catch {
-    return { skipped: true, reason: 'playwright not resolvable (set NODE_PATH)' };
+    return { skipped: true, reason: 'playwright not installed (run npm ci at the repository root)' };
   }
   const cases = x0Cases();
   const src = productionComputeShader();
-  const executablePath = process.env.CHROMIUM_PATH
-    || '/Users/legoussejerome/Library/Caches/ms-playwright/chromium-1234/chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing';
+  const executablePath = process.env.CHROMIUM_PATH || undefined;
   const server = http.createServer((req, res) => res.end('<!doctype html><title>X0</title>'));
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   const cold0 = performance.now();
@@ -316,13 +315,13 @@ else if (mode === 'chromium') emit(await modeChromium());
 else {
   const report = {
     id: 'X0',
-    package: 'vgpu@0.4.0',
+    package: 'vgpu@' + JSON.parse(fs.readFileSync(path.join(here, 'node_modules', 'vgpu', 'package.json'), 'utf8')).version,
     studiedCommit: '993d6db71aa8261705fd18a90fa2ab2ba99f0c51',
     platform: `${process.platform}/${process.arch}`,
     node: process.version,
     mockUsed: false,
     cases: x0Cases().map((c) => c.name),
-    attempts: [
+    historicalSetupAttempts: [
       { n: 1, what: 'npm install vgpu@0.4.0 --omit=peer', result: 'packages installed; adapter-node/webgpu postinstall scripts blocked by npm allowScripts' },
       { n: 2, what: 'stock webgpu@0.4.0 darwin-universal.dawn.node + vgpu/node init({adapter:"hardware"})', result: 'hardware Metal 3 adapter; vgpu prebuild is Linux arm64 only' }
     ]

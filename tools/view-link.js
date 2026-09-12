@@ -82,10 +82,8 @@ function decodeView(qs, base){
   if(presetId && VIEW_PRESETS[presetId]) Object.assign(out, VIEW_PRESETS[presetId]);
   const legacyView = has('kerr') && has('yaw');
   const intent = legacyView || !!(presetId && VIEW_PRESETS[presetId]) || get('snap') === '1';
-  if(has('kerr') || has('metric')){
-    const k = get('kerr'), m = get('metric');
-    out.metric = (k === '1' || m === 'kerr') ? 'kerr' : 'schwarzschild';
-  }
+  if(has('kerr')) out.metric = get('kerr') === '1' ? 'kerr' : 'schwarzschild';
+  else if(has('metric')) out.metric = get('metric') === 'kerr' ? 'kerr' : 'schwarzschild';
   if(has('spin')) out.spin = clamp(get('spin'), 0, 0.998, out.spin);
   if(has('yaw')) out.yaw = clamp(get('yaw'), -1e3, 1e3, out.yaw);
   if(has('pitch')) out.pitch = clamp(get('pitch'), -1.35, 1.35, out.pitch);
@@ -140,6 +138,7 @@ function encodeView(state){
   qs.set('nointro', '1');
   qs.set('v', String(VIEW_LINK_VERSION));
   qs.set('kerr', s.metric === 'kerr' ? '1' : '0');
+  qs.set('metric', s.metric === 'kerr' ? 'kerr' : 'schwarzschild');
   qs.set('spin', String(s.spin));
   qs.set('yaw', Number(s.yaw).toFixed(4));
   qs.set('pitch', Number(s.pitch).toFixed(4));

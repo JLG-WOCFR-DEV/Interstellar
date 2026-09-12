@@ -73,7 +73,7 @@ for(const c of [
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let browser;
   try {
-    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || undefined,
       args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '').split(' ').filter(Boolean)] });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);

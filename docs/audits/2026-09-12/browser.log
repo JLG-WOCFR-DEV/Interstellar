@@ -1,0 +1,8 @@
+npm notice run test:browser
+npm notice run node tools/browser-check.js
+{"name":"schwarzschild-far","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":33,"lost":false}
+{"name":"kerr-far","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":22,"lost":false}
+{"name":"kerr-zero-physics","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":20,"lost":false}
+{"name":"kerr-high-physics","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":18,"lost":false}
+{"name":"sch-equatorial","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":20,"lost":false}
+{"name":"kerr-equatorial","api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360],"samples":18,"lost":false}

@@ -1,0 +1,11 @@
+{
+  "report": "docs/validation/ux/U1/u1a-metal-bloom-off-1280-report.json",
+  "cases": [
+    {
+      "id": "metal-bloomoff-1280x720-dpr1",
+      "hole": false,
+      "note": "no rectilinear center hole by this metric",
+      "errors": 0
+    }
+  ]
+}

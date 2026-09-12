@@ -52,11 +52,11 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const initial=await counts(page);
    await page.evaluate(()=>{for(let i=0;i<5;i++){renderer.resize(320+i*16,240+i*8);renderer.setSky(bakeSky(64));}renderer.resize(innerWidth,innerHeight);frame(performance.now());});
    assert.deepEqual(await counts(page),initial,'resource count stable across resize/sky replacements');
-   await page.locator('#gear').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'oCam');
+   await page.locator('#gear').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'oPreset');
    await page.locator('#oSpin').evaluate(el=>{el.value='.4';});
-   await page.locator('#oCam').press('KeyK');assert.equal(await page.evaluate(()=>settings.metric),'schwarzschild','widget does not activate shortcut');
+   await page.locator('#oPreset').press('KeyK');assert.equal(await page.evaluate(()=>settings.metric),'schwarzschild','widget does not activate shortcut');
    await page.locator('#oReset').click();assert.equal(await page.evaluate(()=>dist),17.5);
-   await page.locator('#oCam').press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'gear');
+   await page.locator('#oPreset').press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'gear');
    await page.locator('#c').focus();const yaw0=await page.evaluate(()=>yaw);await page.keyboard.press('ArrowRight');assert((await page.evaluate(()=>yaw))>yaw0);
    await page.evaluate(()=>{keys.KeyW=true;vyaw=.1;dispatchEvent(new Event('blur'));});assert.equal(await page.evaluate(()=>keys.KeyW||dragging||vyaw!==0),false);
    // Touch dispatch exercises the actual Pointer Events handlers, including cancellation.

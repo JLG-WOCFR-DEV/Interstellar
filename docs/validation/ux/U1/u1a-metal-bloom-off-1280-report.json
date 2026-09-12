@@ -1,0 +1,117 @@
+{
+  "lot": "U1.a",
+  "tag": "metal",
+  "gpuArgs": [
+    "--use-angle=metal"
+  ],
+  "protocol": "fresh context, WebGL2/SDR, simple view, live RAF, screenshot + app PNG; one factor per case",
+  "revision": {
+    "application": "822019b5bce1236bd6be7490946328a8e7251603",
+    "dirty": true,
+    "indexHtml": "b8182614dff779488d64c2f02e794625aa096d634244de5c26f2e2dacfcf201d",
+    "starsJs": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a"
+  },
+  "browser": "153.0.8010.12",
+  "fixtureQueryBase": "nointro=1&api=webgl2&hdr=0&metric=schwarzschild&kerr=0&cam=orbit&style=cinema&compare=0&guides=0&adapt=0&expo=0.25&bloom=1&stars=1&doppler=1&lensing=1&paused=1&snap=1",
+  "missingFromAuditA": [
+    "CUA embedded browser (this protocol uses Playwright Chromium)",
+    "exact CUA DPR",
+    "stored settings present during A (this protocol clears localStorage)",
+    "quality=auto (A options showed Auto; first cases pin medium)"
+  ],
+  "cases": [
+    {
+      "id": "metal-bloomoff-1280x720-dpr1",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "quality": "medium",
+      "bloom": 0,
+      "url": "/?nointro=1&api=webgl2&hdr=0&metric=schwarzschild&kerr=0&cam=orbit&style=cinema&compare=0&guides=0&adapt=0&expo=0.25&bloom=1&stars=1&doppler=1&lensing=1&paused=1&snap=1&quality=medium",
+      "diag": {
+        "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "canvasCss": [
+          1280,
+          720
+        ],
+        "canvasBuffer": [
+          1280,
+          720
+        ],
+        "drawingBuffer": [
+          1280,
+          720
+        ],
+        "sceneSize": [
+          896,
+          504
+        ],
+        "sampleCount": 8,
+        "q": 0.7,
+        "steps": 130,
+        "dprCap": 1.2,
+        "devicePixelRatio": 1,
+        "inner": [
+          1280,
+          720
+        ],
+        "quality": "medium",
+        "scale": 0.7,
+        "expo": 0.25,
+        "paused": true,
+        "vig": true,
+        "bloomOn": false,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "style": "cinema",
+        "metric": "schwarzschild",
+        "cam": "orbit",
+        "compare": false,
+        "guides": false,
+        "cinemaFormat": false,
+        "hdrMode": 0,
+        "autoQuality": false,
+        "recoveryHidden": true,
+        "barsOn": false,
+        "uiOpacity": "1"
+      },
+      "errors": [],
+      "analysis": {
+        "width": 1280,
+        "height": 720,
+        "full": {
+          "mean": 21.526202717892364,
+          "hotFrac": 0.11198893229166666,
+          "max": 246.61219999999997,
+          "n": 921600
+        },
+        "center": {
+          "mean": 78.62495491611755,
+          "hotFrac": 0.4024247551843318,
+          "max": 246.61219999999997,
+          "n": 111104
+        },
+        "left": {
+          "mean": 26.047968421679567,
+          "hotFrac": 0.16444312090530078,
+          "max": 231.77919999999997,
+          "n": 16790
+        },
+        "right": {
+          "mean": 17.960924347827042,
+          "hotFrac": 0.14163192376414532,
+          "max": 170.5858,
+          "n": 16790
+        },
+        "rectilinearHole": false,
+        "note": "no rectilinear center hole by this metric"
+      },
+      "files": {
+        "screenshot": "docs/validation/ux/U1/metal-bloomoff-1280x720-dpr1-screenshot.png",
+        "appPng": "docs/validation/ux/U1/metal-bloomoff-1280x720-dpr1-app.png"
+      }
+    }
+  ]
+}

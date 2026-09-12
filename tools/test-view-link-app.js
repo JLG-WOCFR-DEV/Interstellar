@@ -77,8 +77,73 @@ const L = require('./view-link');
     assert.equal(tour.hrefCam, 'cinematic');
     assert.equal(tour.snap, null, 'live tour is not a frozen instant');
 
+    await page.goto(run.url + '/?nointro=1&metric=kerr' + q);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    await page.click('#gear');
+    await page.locator('#advPhys summary').click();
+    await page.selectOption('#oMetric', 'schwarzschild');
+    const fromKerr = await page.evaluate(() => {
+      const u = new URL(viewUrl());
+      return {
+        settings: settings.metric,
+        kerr: u.searchParams.get('kerr'),
+        metric: u.searchParams.get('metric'),
+        href: u.pathname + u.search
+      };
+    });
+    assert.equal(fromKerr.settings, 'schwarzschild');
+    assert.equal(fromKerr.kerr, '0');
+    assert.equal(fromKerr.metric, 'schwarzschild');
+    await page.goto(run.url + fromKerr.href);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    assert.equal(await page.evaluate(() => settings.metric), 'schwarzschild', 'copied schwarzschild link survives a fresh load');
+
+    await page.goto(run.url + '/?nointro=1&metric=schwarzschild&kerr=0' + q);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    await page.click('#gear');
+    await page.locator('#advPhys summary').click();
+    await page.selectOption('#oMetric', 'kerr');
+    const fromSch = await page.evaluate(() => {
+      const u = new URL(viewUrl());
+      return { settings: settings.metric, kerr: u.searchParams.get('kerr'), metric: u.searchParams.get('metric'), href: u.pathname + u.search };
+    });
+    assert.equal(fromSch.settings, 'kerr');
+    assert.equal(fromSch.kerr, '1');
+    assert.equal(fromSch.metric, 'kerr');
+    await page.goto(run.url + fromSch.href);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    assert.equal(await page.evaluate(() => settings.metric), 'kerr', 'copied kerr link survives a fresh load');
+
+    await page.goto(run.url + '/?nointro=1&metric=schwarzschild&kerr=0&cam=geodesic&dist=2' + q);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    await page.click('#gear');
+    await page.locator('#advCam summary').click();
+    await page.selectOption('#oCam', 'orbit');
+    const schOrbit = await page.evaluate(() => {
+      dist = 2;
+      clampOrbitDist();
+      return { cam: settings.cam, dist, min: orbitDistMin() };
+    });
+    assert.equal(schOrbit.cam, 'orbit');
+    assert.equal(schOrbit.min, 4);
+    assert.ok(schOrbit.dist >= 4, 'Schwarzschild orbit clamps to 4 Rs after leaving a geodesic URL, got ' + schOrbit.dist);
+
+    await page.goto(run.url + '/?nointro=1&metric=kerr&kerr=1&cam=geodesic&dist=2&spin=0.6' + q);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    await page.click('#gear');
+    await page.locator('#advCam summary').click();
+    await page.selectOption('#oCam', 'orbit');
+    const kerrOrbit = await page.evaluate(() => {
+      dist = 2;
+      clampOrbitDist();
+      return { cam: settings.cam, dist, min: orbitDistMin() };
+    });
+    assert.equal(kerrOrbit.cam, 'orbit');
+    assert.equal(kerrOrbit.min, 2.55);
+    assert.ok(kerrOrbit.dist >= 2.55 - 1e-6, 'Kerr orbit keeps its 2.55 Rs bound, got ' + kerrOrbit.dist);
+
     H.check(page);
     await context.close();
-    console.log(JSON.stringify({ ok: 'C5 view link app', file: pair.file, presets: ['pair', 'tour'] }));
+    console.log(JSON.stringify({ ok: 'C5 view link app', file: pair.file, presets: ['pair', 'tour'], metricRoundtrip: true }));
   } finally { await run.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

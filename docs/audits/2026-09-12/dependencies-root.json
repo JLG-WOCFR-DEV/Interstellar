@@ -1,0 +1,10 @@
+{
+  "name": "gargantua",
+  "dependencies": {
+    "playwright": {
+      "version": "1.63.0",
+      "resolved": "https://registry.npmjs.org/playwright/-/playwright-1.63.0.tgz",
+      "overridden": false
+    }
+  }
+}

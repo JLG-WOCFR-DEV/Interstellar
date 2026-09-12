@@ -44,8 +44,8 @@ function overlap(a, b){
     assert.equal(on.checked, true);
 
     await page.locator('#gear').click();
-    assert.equal(await page.evaluate(() => document.activeElement.id), 'oCam');
-    await page.locator('#oCam').press('KeyB');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'oPreset');
+    await page.locator('#oPreset').press('KeyB');
     assert.equal(await page.evaluate(() => settings.compare), true, 'widget does not toggle compare');
     const boxes = await page.evaluate(() => {
       const lab = $('splitLab').getBoundingClientRect();
@@ -62,7 +62,7 @@ function overlap(a, b){
     assert.equal(overlap(boxes.gear, boxes.right), false, 'Options vs Kerr label');
     await page.locator('#oCompare').scrollIntoViewIfNeeded();
     assert.equal(await page.locator('#oCompare').isVisible(), true);
-    await page.locator('#oCam').press('Escape');
+    await page.locator('#oPreset').press('Escape');
     assert.equal(await page.evaluate(() => document.activeElement.id), 'gear');
 
     const yaw0 = await page.evaluate(() => yaw);
@@ -134,7 +134,7 @@ function overlap(a, b){
     assert(tglH >= 44, 'compare toggle 44px under 720px, got ' + tglH);
     await mpage.locator('#oPreset').scrollIntoViewIfNeeded();
     assert.equal(await mpage.locator('#oPreset').isVisible(), true);
-    await mpage.locator('#oCam').press('Escape');
+    await mpage.locator('#oPreset').press('Escape');
     const d0 = await mpage.evaluate(() => dist);
     const cdp = await mobile.newCDPSession(mpage);
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: 100, y: 400, id: 1 }, { x: 200, y: 400, id: 2 }] });

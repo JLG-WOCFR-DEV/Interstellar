@@ -1,0 +1,22 @@
+npm notice run check
+npm notice run node tools/check.js
+ok    inline JS syntax (5347 lines)
+ok    unique HTML ids (85)
+ok    viewport meta
+ok    button type attributes
+ok    stars.js catalog
+ok    development JavaScript syntax
+ok    ordered constant smoothstep bounds (42)
+ok    no unused top-level functions (120)
+ok    strict equality in JS
+ok    no eval / innerHTML concat
+ok    HTML shaders match shaders/ (12)
+ok    WGSL has no dpdx/dpdy helpers
+skip  glslangValidator not in PATH
+ok    GLSL/WGSL scene fns aligned (61)
+ok    Sch orbitRK4 present in both scenes
+ok    Sch photon ring rph=1.502 in both scenes
+ok    shared scene constants match
+ok    Karis bloom weights match GLSL/WGSL
+
+all checks passed

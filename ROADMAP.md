@@ -1,6 +1,7 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
+État : 12 septembre 2026. Nouvelle séquence UX/UI U0–U8 après audit Impeccable.
+Socle historique : V1 contemplative (J1), référence initiale `24d1e5b`.
 M0 → M1 → M2 → K0–K5 et R0–R5 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md),
 [modèle P4](docs/physics/P4.md), [preuve applicative V1](docs/validation/V1.md).
 La reprise a corrigé le profil et l'opacité
@@ -21,7 +22,12 @@ P4, sans achever toute la physique ni la comparaison P5.
   comparaison. S0 revalide pannes et ressources en paire. S2 livre J3
   (`v1.1.0`, dossier autonome). X0 abandonne vgpu. Complément M3 : les deux
   échecs GPU Metal sont classés, seuils inchangés. X3 bloqué (1080p SDR).
-  Prochaine action : aucune obligatoire ; pas de fusion `main` ni de tag.
+  Ces travaux constituent le socle historique ; leurs validations ne ferment
+  pas les défauts UX/UI observés le 12 septembre.
+- **Prochaine action : écart de parité WebGL2/WebGPU (Cinéma)** ou U8
+  partiel. U0, U2–U6 validés localement. U1.a/b : masque Metal corrigé.
+  U1.c : FAILED (parité API RMSE 9,25 ; 7 vues × 2 API résolution/répétition OK).
+  UX1 visuel non annoncé. U7 optionnel. Huit bugs d'audit clos localement.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -32,7 +38,35 @@ Ne pas charger toutes les fiches dans une session : lire l'ID actif et les
 résultats de ses dépendances. La roadmap entière sert à planifier, pas de prompt
 à recopier à chaque changement.
 
-## Ce qui est déjà fait et ce qui reste
+<a id="sequence-uxui-issue-de-laudit-du-12-septembre-2026"></a>
+
+## Séquence UX/UI issue de l'audit du 12 septembre 2026
+
+Cette table est la **source unique des statuts U0–U8**. Les contrats, fichiers,
+reproductions, critères d'acceptation, commandes et prompt de reprise sont dans
+le [handoff Grok](docs/roadmap/UX-UI-HANDOFF-GROK.md). Les constats sont étayés
+dans le [bilan Impeccable et concurrence](docs/audits/2026-09-12/BILAN.md).
+La préparation de cette roadmap n'exécute pas les lots applicatifs.
+
+| ID | Résultat attendu | Effort indicatif | Dépendances | Statut |
+| --- | --- | --- | --- | --- |
+| [U0](docs/roadmap/UX-UI-HANDOFF-GROK.md#u0) | Reprise exacte, changements locaux et preuves conservés | S | — | Validé localement |
+| [U1](docs/roadmap/UX-UI-HANDOFF-GROK.md#u1) | Masque noir expliqué/corrigé ; contrôle d'images terminé | M, à réestimer selon cause | U0 | En cours (masque 1280 corrigé ; U1.c FAILED parité API) |
+| [U2](docs/roadmap/UX-UI-HANDOFF-GROK.md#u2) | URLs, caméra et qualité cohérentes ; BUG-01/02/03 | M | U0 | Validé localement |
+| [U3](docs/roadmap/UX-UI-HANDOFF-GROK.md#u3) | Focus, aide et secours de copie accessibles ; BUG-04/05/08 | S/M | U0 | Validé localement |
+| [U4](docs/roadmap/UX-UI-HANDOFF-GROK.md#u4) | Réglages hiérarchisés et parcours essentiels simples | M | U2, U3 ; diagnostic initial U1 documenté | Validé localement |
+| [U5](docs/roadmap/UX-UI-HANDOFF-GROK.md#u5) | Comparaison et panneaux utilisables sur mobile ; BUG-06/07 | M | U4 | Validé localement |
+| [U6](docs/roadmap/UX-UI-HANDOFF-GROK.md#u6) | Trois explorations physiques courtes et réversibles | M | U5 | Validé localement |
+| [U7](docs/roadmap/UX-UI-HANDOFF-GROK.md#u7) | Coût au repos et fluidité mesurés, optimisation si justifiée | M/L | U1 clos, U2 stable | Optionnel, non engagé |
+| [U8](docs/roadmap/UX-UI-HANDOFF-GROK.md#u8) | Candidat local UX1, distribution vérifiée et manifeste des preuves | M | U1–U6 ; U7 si inclus | À faire |
+
+Commencer par U0 puis une passe U1 bornée. Une enquête de rendu plus longue
+ne bloque pas les corrections indépendantes U2/U3 ; elle reste une condition
+de clôture visuelle d'UX1. Les dépendances n'autorisent pas des tests GPU simultanés.
+UX1 est un jalon interne, sans changement automatique de version ni publication.
+Les efforts sont qualitatifs ; aucune durée ni consommation de tokens n'a été mesurée.
+
+## Ce qui est déjà fait et ce qui reste dans le socle historique
 
 | Ancienne priorité | État à `24d1e5b` | Suite précise |
 | --- | --- | --- |
@@ -183,15 +217,14 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : X0 abandonné ; complément M3 (cas Metal isolés)
-Périmètre : essai vgpu/Node + mesure b=2.599 / last-step ; seuils inchangés ; pas de shader
-Candidat applicatif : inchangé
-Livraison : branche m3-metal-gpu-diag (base s2-j3-delivery)
-Preuves : docs/validation/M3.md ; m3-metal-cases.json ; tools/test-gpu-metal-cases.js
-Validation : npm run test:gpu-metal-cases (hors npm test)
-Limites : WebGPU 80 pas quasi-critique 0,003097 rad ; last-step 0 vs 1 aussi en ANGLE Metal
-Suite : aucune obligatoire ; X3 bloqué (1080p SDR) ; X1/X2/X4 différés
-vgpu : abandonné (X0)
+Lot à démarrer : parité Cinéma WebGL2/WebGPU, ou U8 sans clore le visuel
+Fiche : docs/roadmap/UX-UI-HANDOFF-GROK.md ; statuts : table U0–U8 de cet index
+Base réelle : m3-metal-gpu-diag, working tree UX U0–U6 + U1.b/c
+U1.c : FAILED tmp_c4b68e80 ; résolution/répétition 7 vues × 2 API OK ; parité RMSE 9,25
+Masque Metal 1280 : corrigé (clamp bloom) ; UX1 visuel non validé
+Huit bugs d'audit clos localement ; U7 non engagé
+Suite : ne pas assouplir le seuil de parité ; aucune fusion main
+Socle : écarts Metal M3 conservés ; X0 abandonné ; X3 bloqué
 Consommation IA : non mesurée
 ```
 

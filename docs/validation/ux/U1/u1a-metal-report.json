@@ -1,0 +1,58 @@
+{
+  "lot": "U1.a",
+  "tag": "metal",
+  "gpuArgs": ["--use-angle=metal"],
+  "protocol": "fresh context, WebGL2/SDR, simple view, live RAF, screenshot + app PNG; one factor per case",
+  "revision": {
+    "application": "822019b5bce1236bd6be7490946328a8e7251603",
+    "dirty": true,
+    "indexHtml": "5de919f73aa4fe02e8d449b45b3277c21f4aa6145c5967d5597b6235ac41c986",
+    "starsJs": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a"
+  },
+  "browser": "153.0.8010.12",
+  "note": "Restored after a later high-1280 run overwrote this file. Images metal-medium-* were not overwritten. High-1280 lives in u1a-metal-high-1280-report.json.",
+  "cases": [
+    {
+      "id": "metal-medium-1280x720-dpr1",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "quality": "medium",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "sceneSize": [896, 504],
+      "sampleCount": 8,
+      "q": 0.7,
+      "steps": 130,
+      "analysis": {
+        "rectilinearHole": true,
+        "center": {"mean": 0, "hotFrac": 0, "max": 0},
+        "left": {"mean": 16.54625795116144, "hotFrac": 0.11816557474687314, "max": 219.82059999999998},
+        "right": {"mean": 11.385382989874955, "hotFrac": 0.09779630732578916, "max": 154.6556}
+      },
+      "files": {
+        "screenshot": "docs/validation/ux/U1/metal-medium-1280x720-dpr1-screenshot.png",
+        "appPng": "docs/validation/ux/U1/metal-medium-1280x720-dpr1-app.png"
+      }
+    },
+    {
+      "id": "metal-medium-640x360-dpr1",
+      "width": 640,
+      "height": 360,
+      "dpr": 1,
+      "quality": "medium",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "sceneSize": [448, 252],
+      "sampleCount": 8,
+      "q": 0.7,
+      "steps": 130,
+      "analysis": {
+        "rectilinearHole": false,
+        "center": {"mean": 84.75921045728417, "hotFrac": 0.44140625, "max": 247.7566}
+      },
+      "files": {
+        "screenshot": "docs/validation/ux/U1/metal-medium-640x360-dpr1-screenshot.png",
+        "appPng": "docs/validation/ux/U1/metal-medium-640x360-dpr1-app.png"
+      }
+    }
+  ]
+}

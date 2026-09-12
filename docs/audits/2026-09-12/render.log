@@ -1,0 +1,10 @@
+npm notice run test:v1-render
+npm notice run node tools/test-v1-render.js
+page.evaluate: Target page, context or browser has been closed
+    at Object.render [90m(/Volumes/Dev/Code/Interstellar/[39mtools/browser-harness.js:91:15[90m)[39m
+    at capture [90m(/Volumes/Dev/Code/Interstellar/[39mtools/test-v1-render.js:11:188[90m)[39m
+    at async [90m/Volumes/Dev/Code/Interstellar/[39mtools/test-v1-render.js:17:57 {
+  log: []
+}
+
+Audit runner: Portly job tmp_fee78e87 reached the shared 600-second lifecycle/render limit. test:v1 completed successfully; test:v1-render did not produce its final report. Status: INCOMPLETE, not a visual pass.

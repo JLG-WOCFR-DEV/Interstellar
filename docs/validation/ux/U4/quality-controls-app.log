@@ -1,0 +1,3 @@
+npm notice run test:quality-controls-app
+npm notice run node tools/test-quality-controls-app.js
+{"ok":"U2.c quality controls","low":[0.45,80],"customKeepsScale":0.45}

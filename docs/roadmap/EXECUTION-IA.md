@@ -105,13 +105,23 @@ Un contrôle « skip » faute d'outil doit rester marqué comme tel.
 
 ## 6. Commandes disponibles
 
-Configuration locale actuelle ; réexaminer uniquement si elle échoue :
+Depuis la mise à jour du 12 septembre 2026, Playwright est une dépendance locale
+verrouillée et le harnais utilise son Chromium par défaut. Suivre [AGENTS.md](../../AGENTS.md)
+et les [exemples Portly du handoff UX/UI](UX-UI-HANDOFF-GROK.md#commandes).
+Exécuter les commandes npm/Node ci-dessous dans des jobs Portly ; elles ne sont
+pas une invitation à lancer plusieurs contrôles GPU en parallèle.
+
+Installation seulement si nécessaire :
 
 ```bash
-export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
-export CHROMIUM_PATH=/usr/bin/chromium
-export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
+npm ci
+npx playwright install chromium
 ```
+
+Les anciens exports Linux ne sont plus requis. `CHROMIUM_PATH` reste une
+surcharge pour un navigateur explicitement choisi. Ne pas imposer des arguments
+OpenGL sur le poste Metal sans hypothèse justifiée. Réexaminer l'environnement
+réel au démarrage et conserver l'identité de l'adaptateur dans chaque preuve GPU.
 
 Boucle shaders et référence :
 

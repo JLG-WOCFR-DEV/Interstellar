@@ -1,0 +1,337 @@
+{
+  "schema": 2,
+  "revision": {
+    "application": "822019b5bce1236bd6be7490946328a8e7251603",
+    "dirty": true,
+    "harness": "822019b5bce1236bd6be7490946328a8e7251603",
+    "source": "working-tree",
+    "applicationHashes": {
+      "index.html": "5de919f73aa4fe02e8d449b45b3277c21f4aa6145c5967d5597b6235ac41c986",
+      "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+      "shaders/glsl/scene.glsl": "af9ac74b1a990d72bfe3e40783ca7acac79b5b4d3d548ff07ca34366dadb374f",
+      "shaders/wgsl/scene.wgsl": "5eee0a0a43a4e93888485a5f6ed79856cec9709a3acd32d184a3878ecdc2631e"
+    },
+    "harnessHash": "c2811e096794ce7dae82649911103953f4c3db027e5c1769f4e8a1886a2048a9"
+  },
+  "measuredAt": "2026-09-12T09:15:45.966Z",
+  "os": "Darwin 25.6.0 arm64",
+  "browser": "153.0.8010.12",
+  "args": [
+    "--no-sandbox",
+    "--enable-unsafe-webgpu"
+  ],
+  "viewport": [
+    640,
+    360
+  ],
+  "dpr": 1,
+  "quality": "medium",
+  "effectiveSteps": 130,
+  "samples": 24,
+  "table": true,
+  "fixtures": [
+    {
+      "name": "schwarzschild-far",
+      "metric": "schwarzschild",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-far",
+      "metric": "kerr",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0.6,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-zero-physics",
+      "metric": "kerr",
+      "dist": 17.5,
+      "pitch": 0.35,
+      "spin": 0,
+      "style": "physics",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-high-physics",
+      "metric": "kerr",
+      "dist": 3,
+      "pitch": 1,
+      "spin": 0.998,
+      "style": "physics",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "sch-equatorial",
+      "metric": "schwarzschild",
+      "dist": 17.5,
+      "pitch": 0,
+      "spin": 0,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    },
+    {
+      "name": "kerr-equatorial",
+      "metric": "kerr",
+      "dist": 17.5,
+      "pitch": 0,
+      "spin": 0.6,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 1,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": false,
+      "ghost": false,
+      "ca": false,
+      "vig": false,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    }
+  ],
+  "timing": "interactive, at least 18 accumulated samples; effective steps may increase at rest",
+  "results": [
+    {
+      "name": "schwarzschild-far",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 33,
+      "lost": false
+    },
+    {
+      "name": "kerr-far",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 22,
+      "lost": false
+    },
+    {
+      "name": "kerr-zero-physics",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 20,
+      "lost": false
+    },
+    {
+      "name": "kerr-high-physics",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 18,
+      "lost": false
+    },
+    {
+      "name": "sch-equatorial",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 20,
+      "lost": false
+    },
+    {
+      "name": "kerr-equatorial",
+      "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+      "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+      "software": false,
+      "sceneSize": [
+        448,
+        252
+      ],
+      "canvas": [
+        640,
+        360
+      ],
+      "samples": 18,
+      "lost": false
+    }
+  ]
+}

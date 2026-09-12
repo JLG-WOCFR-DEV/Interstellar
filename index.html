@@ -7,15 +7,36 @@
 <meta http-equiv="Pragma" content="no-cache"/>
 <title>Gargantua — Interstellar</title>
 <style>
+  :root {
+    --g-ink: #cfc8b8;
+    --g-ink-strong: #e8e2d4;
+    --g-gold: #edc879;
+    --g-line: rgba(207,200,184,.22);
+    --g-panel: #08080a;
+    --g-ctrl: rgba(30,30,34,.9);
+    --g-space: 8px;
+    --g-type: 13px;
+  }
   html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
+  ::selection { background: #edc879; color: #141318; }
   #ui {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    color: #cfc8b8; font-family: Georgia, serif; font-size: 12px;
-    letter-spacing: 3px; text-transform: uppercase; opacity: .4;
-    user-select: none; pointer-events: none; text-shadow: 0 0 8px #000;
-    transition: opacity 1s;
+    color: #e8e2d4; font-family: Georgia, serif; font-size: 13px;
+    letter-spacing: 0.4px; line-height: 1.35;
+    background: #141318; padding: 8px 14px; border-radius: 4px;
+    border: 1px solid rgba(207,200,184,.22);
+    user-select: none; pointer-events: none;
+    text-align: center;
+  }
+  #ui .hint-hold { display: none; }
+  #ui.settled .hint-start { display: none; }
+  #ui.settled .hint-hold { display: inline; }
+  #ui .hint-coarse { display: none; }
+  @media (pointer: coarse) {
+    #ui .hint-fine { display: none; }
+    #ui .hint-coarse { display: inline; }
   }
   #gear {
     position: fixed; top: 14px; right: 14px; z-index: 10;
@@ -27,45 +48,60 @@
   }
   #gear:hover { border-color: rgba(207,200,184,.6); }
   #menu {
-    position: fixed; top: 52px; right: 14px; z-index: 10; width: 270px;
+    position: fixed; top: 52px; right: 14px; z-index: 10;
     box-sizing: border-box; width: min(304px, calc(100vw - 28px));
     max-height: calc(100dvh - 70px); overflow-y: auto;
-    background: rgba(8,8,10,.96); border: 1px solid rgba(207,200,184,.22);
-    border-radius: 6px; padding: 14px 16px; color: #cfc8b8;
-    font-family: Georgia, serif; font-size: 12px;
-    backdrop-filter: blur(10px); display: none;
+    background: var(--g-panel); border: 1px solid var(--g-line);
+    border-radius: 6px; padding: 14px 16px; color: var(--g-ink);
+    font-family: Georgia, serif; font-size: var(--g-type);
+    display: none;
   }
   #menu.open { display: block; }
   #menu h3 {
-    margin: 12px 0 10px; font-size: 11px; font-weight: normal;
-    letter-spacing: 3px; text-transform: uppercase; opacity: .7;
-    border-bottom: 1px solid rgba(207,200,184,.15); padding-bottom: 8px;
+    margin: 16px 0 8px; font-size: 11px; font-weight: normal;
+    letter-spacing: 2px; text-transform: uppercase; color: var(--g-ink-strong);
+    border-bottom: 1px solid var(--g-line); padding-bottom: 6px;
   }
   #menu h3:first-child { margin-top: 0; }
-  #menu .row { display: flex; justify-content: space-between; align-items: center; margin: 9px 0; gap: 10px; }
+  #menu .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 10px; }
+  #menu .row > button:only-child { width: 100%; }
+  #menu #linkRow[hidden], #menu #scaleRow[hidden], #menu #stepsRow[hidden] { display: none; }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
   #menu #spinRow.open, #menu #jetRow.open, #menu #bundleRow.open { display: flex; }
   #menu select, #menu button {
-    background: rgba(30,30,34,.9); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 12px; padding: 3px 6px;
+    background: var(--g-ctrl); color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 3px;
+    font-family: Georgia, serif; font-size: 13px; padding: 5px 8px;
+    white-space: normal;
   }
+  #menu label { min-width: 0; }
   #menu input[type=text] {
-    flex: 1; min-width: 0; background: rgba(30,30,34,.9); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 11px; padding: 4px 6px;
+    flex: 1; min-width: 0; background: var(--g-ctrl); color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 3px;
+    font-family: Georgia, serif; font-size: 12px; padding: 4px 6px;
   }
   #menu input[type=range] { width: 110px; accent-color: #c8a05a; }
   #menu .tgl { cursor: pointer; }
   #menu .tgl label { display: flex; align-items: center; flex: 1; cursor: pointer; }
   #menu .tgl input { accent-color: #c8a05a; margin-right: 6px; }
-  #menu .api { opacity: .65; letter-spacing: 1px; font-size: 11px; }
-  #menu .help {
-    margin: 12px 0 0; opacity: .85; font-size: 10px; line-height: 1.5;
-    letter-spacing: 0.4px; text-transform: none;
+  #menu .api { opacity: .65; letter-spacing: 1px; font-size: 12px; }
+  #menu .hint, #menu .help {
+    margin: 0 0 8px; color: var(--g-ink-strong); font-size: 12px; line-height: 1.45;
+    letter-spacing: 0.2px; text-transform: none; opacity: 1;
   }
+  #menu details {
+    margin: 12px 0 0; padding-top: 8px;
+    border-top: 1px solid var(--g-line);
+  }
+  #menu details summary {
+    cursor: pointer; font-size: 11px; letter-spacing: 2px;
+    text-transform: uppercase; color: var(--g-ink-strong);
+    list-style: none;
+  }
+  #menu details summary::-webkit-details-marker { display: none; }
+  #menu details[open] summary { margin-bottom: 6px; }
   #boot {
     position: fixed; inset: 0; z-index: 20; background: #000;
     color: #cfc8b8; display: flex; align-items: center; justify-content: center;
@@ -115,28 +151,63 @@
   #guideCv { position: fixed; inset: 0; z-index: 7; pointer-events: none; display: none; width: 100vw; height: 100vh; }
   #guideCv.on { display: block; }
   #guideNote {
-    position: fixed; left: 14px; bottom: 16px; z-index: 10;
+    position: fixed; left: max(14px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom)); z-index: 10;
     width: min(28rem, calc(100vw - 28px)); box-sizing: border-box;
-    display: none; max-height: min(42vh, 22rem); overflow-y: auto;
-    background: rgba(8,8,10,.94); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.22); border-radius: 6px;
-    padding: 12px 14px; font-family: Georgia, serif; font-size: 12px;
-    line-height: 1.45;
+    display: none; max-height: min(36vh, 18rem); overflow-y: auto;
+    background: var(--g-panel); color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 6px;
+    padding: 12px 14px; font-family: Georgia, serif; font-size: 13px;
+    line-height: 1.45; touch-action: pan-y;
   }
   #guideNote.on { display: block; }
+  #guideNote.compare-stack { max-height: min(20vh, 10rem); }
+  @media (max-height: 500px) {
+    #guideNote { max-height: min(28vh, 8rem); }
+    #guideNote.compare-stack { max-height: min(18vh, 6.5rem); }
+  }
+  #guideNote .guide-head {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin: 0 0 8px;
+  }
   #guideNote h2 {
-    margin: 0 0 8px; font-size: 11px; font-weight: normal;
-    letter-spacing: 2px; text-transform: uppercase; opacity: .7;
+    margin: 0; font-size: 11px; font-weight: normal;
+    letter-spacing: 2px; text-transform: uppercase; color: var(--g-ink-strong);
+  }
+  #guideClose {
+    background: var(--g-ctrl); color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 3px;
+    font-family: Georgia, serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
   }
   #guideNote p { margin: 0 0 8px; }
   #guideNote p:last-of-type { margin-bottom: 0; }
   #guideNote .lessons { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 0; }
   #guideNote .lessons button {
-    background: rgba(30,30,34,.9); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 11px; padding: 5px 8px; cursor: pointer;
+    background: var(--g-ctrl); color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 3px;
+    font-family: Georgia, serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
   }
+  #guideDock {
+    position: fixed; left: max(14px, env(safe-area-inset-left));
+    bottom: max(16px, env(safe-area-inset-bottom)); z-index: 10;
+    display: flex; flex-wrap: wrap; gap: 8px; max-width: calc(100vw - 28px);
+  }
+  #guideDock button {
+    background: var(--g-panel); color: var(--g-ink-strong);
+    border: 1px solid var(--g-line); border-radius: 4px;
+    font-family: Georgia, serif; font-size: 12px; padding: 7px 12px; cursor: pointer;
+  }
+  #guideChip[hidden], #exploreBackChip[hidden], #exploreStart[hidden], #exploreRun[hidden] { display: none; }
+  #exploreQ { font-size: 14px; color: var(--g-ink-strong); margin: 0 0 6px; }
+  #exploreA { font-size: 13px; }
+  #guideNote details { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--g-line); }
+  #guideNote summary {
+    cursor: pointer; font-size: 11px; letter-spacing: 2px;
+    text-transform: uppercase; color: var(--g-ink-strong); list-style: none;
+  }
+  #guideNote summary::-webkit-details-marker { display: none; }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
+  canvas:focus-visible { outline-offset: -3px; }
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
@@ -148,10 +219,10 @@
   #recovery p { max-width: 40rem; }
   #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
-    #menu button, #menu select, #menu .tgl, #menu input[type=range] { min-height: 44px; }
+    #menu button, #menu select, #menu .tgl, #menu input[type=range], #menu summary { min-height: 44px; }
     #gear, #pause { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
-    #guideNote .lessons button { min-height: 44px; }
+    #guideNote .lessons button, #guideClose, #guideChip, #exploreBackChip { min-height: 44px; }
   }
   @media (max-width: 720px) {
     #menu .tgl, #menu .tgl label { min-height: 44px; }
@@ -160,7 +231,7 @@
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua"></canvas>
+<canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua. Glisser ou flèches pour orbiter, molette ou pincer pour zoomer, O options, R recentrer."></canvas>
 <button id="pause" type="button" aria-pressed="false">Pause</button>
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
@@ -168,20 +239,7 @@
 <div id="boot">Chargement…</div>
 <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
 <div id="menu" role="region" aria-label="Options de la visualisation">
-  <h3>Caméra</h3>
-  <div class="row"><label for="oCam">Mode</label>
-    <select id="oCam">
-      <option value="orbit">Orbitale</option>
-      <option value="cinematic">Tour cinématique</option>
-      <option value="free">Libre (F)</option>
-      <option value="geodesic">Géodésique</option>
-    </select></div>
-  <div class="row" id="geoRow">
-    <button id="oPlay" type="button">Lecture (P)</button>
-    <button id="oCirc" type="button">Circulariser</button>
-  </div>
-  <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
-  <div class="row"><button id="oGargantua" type="button">Preset Gargantua</button></div>
+  <h3>Vue</h3>
   <div class="row"><label for="oPreset">Vues</label>
     <select id="oPreset">
       <option value="">Choisir une vue</option>
@@ -192,30 +250,17 @@
       <option value="equator">Vue équatoriale</option>
       <option value="tour">Tour contemplatif</option>
     </select></div>
-  <div class="row">
-    <button id="oShot" type="button">Capture PNG (S)</button>
-    <button id="oLink" type="button">Lien (L)</button>
-  </div>
-  <div class="row" id="linkRow" hidden><input id="linkFallback" type="text" readonly aria-label="Lien de la vue"></div>
-  <h3>Physique</h3>
-  <div class="row"><label for="oMetric">Métrique</label>
-    <select id="oMetric">
-      <option value="schwarzschild">Schwarzschild</option>
-      <option value="kerr">Kerr</option>
-    </select></div>
-  <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
-  <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
-  <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCompare">Deux vues complètes S | K <small style="opacity:.8">(B)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oGuides">Repères horizon / ISCO <small style="opacity:.8">(H)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
-  <div class="row"><label for="oStyle">Style d'image</label>
+  <div class="row"><button id="oGargantua" type="button">Vue Gargantua (I)</button></div>
+  <div class="row"><button id="oReset" type="button">Recentrer (R)</button></div>
+
+  <h3>Image</h3>
+  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−2.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-2"></div>
+  <div class="row"><label for="oStyle">Style</label>
     <select id="oStyle">
       <option value="cinema">Cinéma</option>
       <option value="physics">Physique</option>
     </select></div>
-  <h3>Graphismes</h3>
+  <p class="hint" id="styleHint">Cinéma : look du film. Physique : couleur thermique à 6500 K, pas une température mesurée.</p>
   <div class="row"><label for="oQuality">Qualité</label>
     <select id="oQuality">
       <option value="auto">Auto</option>
@@ -226,54 +271,123 @@
       <option value="extreme">Extrême</option>
       <option value="custom">Perso</option>
     </select></div>
-  <div class="row"><label for="oScale">Échelle de rendu</label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
-  <div class="row"><label for="oSteps">Pas géodésiques</label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
-  <div class="row"><label for="oFov">Champ de vision</label><input type="range" id="oFov" min="35" max="80" step="1" value="46"></div>
-  <div class="row"><label for="oSkyRes">Taille du ciel</label>
-    <select id="oSkyRes">
-      <option value="1024" selected>1024</option>
-      <option value="2048">2048</option>
-      <option value="4096">4096</option>
-    </select></div>
-  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−2.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-2"></div>
-  <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
-  <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
-  <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
-  <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
-  <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oVig" checked>Vignettage</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCinema">Format cinéma 2,39:1</label></div>
-  <div class="row"><label for="oHdr">HDR</label>
-    <select id="oHdr">
-      <option value="0">SDR</option>
-      <option value="1">Étendu (expérimental)</option>
-      <option value="2">PQ (expérimental)</option>
-    </select></div>
-  <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.<br>Lien : pose, expo, Doppler et <code>snap=1</code> figent un instant ; un tour cinématique reprend au début. PNG SDR, pas un export HDR.</p>
+  <div class="row" id="scaleRow" hidden><label for="oScale">Échelle de rendu <output id="oScaleValue" for="oScale">0,70</output></label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
+  <div class="row" id="stepsRow" hidden><label for="oSteps">Pas géodésiques <output id="oStepsValue" for="oSteps">130</output></label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
+
+  <h3>Garder</h3>
+  <div class="row">
+    <button id="oShot" type="button">Capture PNG (S)</button>
+    <button id="oLink" type="button">Lien (L)</button>
+  </div>
+  <div class="row" id="linkRow" hidden><input id="linkFallback" type="text" readonly aria-label="Lien de la vue"></div>
+
+  <h3>Physique</h3>
+  <div class="row tgl"><label><input type="checkbox" id="oCompare">Deux vues complètes (B)</label></div>
+  <div class="row tgl"><label><input type="checkbox" id="oGuides">Repères horizon / ISCO (H)</label></div>
+
+  <details id="advCam">
+    <summary>Caméra</summary>
+    <div class="row"><label for="oCam">Mode</label>
+      <select id="oCam">
+        <option value="orbit">Orbitale</option>
+        <option value="cinematic">Tour cinématique</option>
+        <option value="free">Libre (F)</option>
+        <option value="geodesic">Géodésique</option>
+      </select></div>
+    <div class="row" id="geoRow">
+      <button id="oPlay" type="button">Lecture (P)</button>
+      <button id="oCirc" type="button">Circulariser</button>
+    </div>
+    <div class="row"><label for="oFov">Champ de vision <output id="oFovValue" for="oFov">46°</output></label><input type="range" id="oFov" min="35" max="80" step="1" value="46"></div>
+    <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
+  </details>
+
+  <details id="advPhys">
+    <summary>Modèle</summary>
+    <div class="row"><label for="oMetric">Métrique</label>
+      <select id="oMetric">
+        <option value="schwarzschild">Schwarzschild</option>
+        <option value="kerr">Kerr</option>
+      </select></div>
+    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small>(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
+    <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
+    <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small>(Kerr, 4 rayons)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
+  </details>
+
+  <details id="advGfx">
+    <summary>Graphismes</summary>
+    <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
+    <div class="row"><label for="oSkyRes">Taille du ciel</label>
+      <select id="oSkyRes">
+        <option value="1024" selected>1024</option>
+        <option value="2048">2048</option>
+        <option value="4096">4096</option>
+      </select></div>
+    <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
+    <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
+    <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oVig" checked>Vignettage</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCinema">Format cinéma 2,39:1</label></div>
+    <div class="row"><label for="oHdr">HDR</label>
+      <select id="oHdr">
+        <option value="0">SDR</option>
+        <option value="1">Étendu (expérimental)</option>
+        <option value="2">PQ (expérimental)</option>
+      </select></div>
+    <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
+  </details>
+
+  <details id="advHelp">
+    <summary>Aide</summary>
+    <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R recentrer · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.<br>Lien : pose, expo, Doppler et <code>snap=1</code> figent un instant ; un tour cinématique reprend au début. PNG SDR, pas un export HDR.</p>
+  </details>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
 <canvas id="guideCv" aria-hidden="true"></canvas>
 <aside id="guideNote">
-  <h2>Région photonique</h2>
-  <p id="guideNums"></p>
-  <p>Le disque se voit plusieurs fois : une partie de la lumière fait le tour avant d’atteindre la caméra. Le côté qui s’approche paraît plus clair (Doppler). Kerr entraîne les orbites ; Schwarzschild reste rond.</p>
-  <p>Schwarzschild : l’orbite des photons fait 1,50&nbsp;Rs. L’ombre apparente, pour un observateur lointain, correspond à un paramètre d’impact d’environ 2,60&nbsp;Rs — plus large que cette orbite. Ce n’est pas le cercle tracé, ni l’anneau peint du style Cinéma (repère visuel vers 1,502&nbsp;Rs).</p>
-  <p>Kerr : une famille d’orbites s’étend de l’orbite prograde (intérieure) à l’orbite rétrograde (extérieure). Un seul rayon équatorial ne représente pas toute la région. L’ombre n’est plus un cercle.</p>
-  <p>Le calcul s’arrête après un budget de pas ; ce n’est pas une simulation astrophysique complète. Réf. : Bardeen, Press &amp; Teukolsky 1972 ; Teo 2003.</p>
-  <div class="lessons">
-    <button type="button" id="gLessonSch">Schwarzschild</button>
-    <button type="button" id="gLessonPair">Paire spin nul</button>
-    <button type="button" id="gLessonHigh">Kerr a★=0,998</button>
+  <div class="guide-head">
+    <h2>Région photonique</h2>
+    <button type="button" id="guideClose">Fermer</button>
   </div>
+  <p id="guideNums"></p>
+  <div class="lessons" id="exploreStart">
+    <button type="button" id="gExploreDisk">Le disque au-dessus</button>
+    <button type="button" id="gExploreBright">Un côté plus lumineux</button>
+    <button type="button" id="gExploreSpin">La rotation</button>
+  </div>
+  <div id="exploreRun" hidden>
+    <p id="exploreQ"></p>
+    <p id="exploreA"></p>
+    <div class="lessons">
+      <button type="button" id="gExploreToggle"></button>
+      <button type="button" id="gExploreBack">Revenir à ma vue</button>
+    </div>
+  </div>
+  <details id="guideRefs">
+    <summary>Repères</summary>
+    <p>Le disque se voit plusieurs fois : une partie de la lumière fait le tour avant d’atteindre la caméra. Le côté qui s’approche paraît plus clair (Doppler). Kerr entraîne les orbites ; Schwarzschild reste rond.</p>
+    <p>Schwarzschild : l’orbite des photons fait 1,50&nbsp;Rs. L’ombre apparente, pour un observateur lointain, correspond à un paramètre d’impact d’environ 2,60&nbsp;Rs — plus large que cette orbite. Ce n’est pas le cercle tracé, ni l’anneau peint du style Cinéma (repère visuel vers 1,502&nbsp;Rs).</p>
+    <p>Kerr : une famille d’orbites s’étend de l’orbite prograde (intérieure) à l’orbite rétrograde (extérieure). Un seul rayon équatorial ne représente pas toute la région. L’ombre n’est plus un cercle.</p>
+    <p>Le calcul s’arrête après un budget de pas ; ce n’est pas une simulation astrophysique complète. Réf. : Bardeen, Press &amp; Teukolsky 1972 ; Teo 2003.</p>
+    <p>Style Cinéma : look du film. Style Physique : couleur thermique à 6500 K, pas une température mesurée.</p>
+  </details>
 </aside>
-<div id="ui">Gargantua &mdash; glisser pour orbiter &middot; molette pour zoomer</div>
+<div id="guideDock">
+  <button type="button" id="guideChip" hidden>Explication</button>
+  <button type="button" id="exploreBackChip" hidden>Revenir à ma vue</button>
+</div>
+<div id="ui">
+  <span class="hint-start">Glisser pour orbiter<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span> · O options</span>
+  <span class="hint-hold">O options · R recentrer<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span></span>
+</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <script src="stars.js"></script>
@@ -1293,11 +1407,13 @@ void main(){
   vec3 l = texture(uTex, vUv+t*vec2( 0., 2.)).rgb;
   vec3 m = texture(uTex, vUv+t*vec2( 2., 2.)).rgb;
   vec3 col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
+  col = clamp(col, 0.0, 32.0);
   float lum = max(col.r, max(col.g, col.b));
   float th = 6.8, kn = 4.0;
   float softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   float weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
+  col = clamp(col, 0.0, 32.0);
   fragColor = vec4(col, 1.0);
 }
 `;
@@ -2421,12 +2537,14 @@ const WGSL_BRIGHT = `
   let l = textureSample(tex, samp, uv+t*vec2f( 0.0, 2.0)).rgb;
   let m = textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb;
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
+  col = clamp(col, vec3f(0.0), vec3f(32.0));
   let lum = max(col.r, max(col.g, col.b));
   let th = 6.8;
   let kn = 4.0;
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
+  col = clamp(col, vec3f(0.0), vec3f(32.0));
   return vec4f(col, 1.0);
 }
 `;
@@ -3234,10 +3352,28 @@ function syncSplitUi(){
     const stack = compareLayout(innerWidth, innerHeight).mode === 'stack';
     $('splitLab').classList.toggle('stack', stack);
     $('splitLine').classList.toggle('stack', stack);
+    $('splitLab').removeAttribute('aria-hidden');
   } else {
     $('splitLab').classList.remove('stack');
     $('splitLine').classList.remove('stack');
+    $('splitLab').setAttribute('aria-hidden', 'true');
   }
+  syncCanvasDescription();
+}
+function syncCanvasDescription(){
+  if(!canvas || !canvas.setAttribute) return;
+  const metric = settings.compare
+    ? 'comparaison Schwarzschild et Kerr'
+    : (settings.metric === 'kerr' ? 'métrique Kerr' : 'métrique Schwarzschild');
+  const cam = settings.cam === 'geodesic' ? 'caméra géodésique'
+    : settings.cam === 'free' ? 'caméra libre'
+    : settings.cam === 'cinematic' ? 'tour cinématique'
+    : 'caméra orbitale';
+  const coarse = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches;
+  const zoom = coarse ? 'pincer pour zoomer' : 'molette pour zoomer';
+  canvas.setAttribute('aria-label',
+    'Visualisation de Gargantua, ' + metric + ', ' + cam +
+    '. Glisser ou flèches pour orbiter, ' + zoom + ', O options, R recentrer.');
 }
 function setMetric(next){
   settings.metric = next === 'kerr' ? 'kerr' : 'schwarzschild';
@@ -3246,6 +3382,7 @@ function setMetric(next){
   if(settings.compare){
     saveSettings();
     syncViewUrl();
+    syncCanvasDescription();
     return;
   }
   const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
@@ -3254,6 +3391,7 @@ function setMetric(next){
   saveSettings();
   resetAccum();
   syncViewUrl();
+  syncCanvasDescription();
 }
 function applyGlColorSpace(gl){
   const m = hdrMode();
@@ -3292,6 +3430,26 @@ const PRESETS = {
   high:{q:1.0,steps:150,dpr:1.25}, ultra:{q:1.0,steps:190,dpr:1.5},
   extreme:{q:1.0,steps:220,dpr:2.0}
 };
+function clampCustomSteps(steps){
+  steps = +steps;
+  return Number.isFinite(steps) ? Math.max(48, Math.min(220, steps)) : 130;
+}
+function formatQualityScale(q){
+  return Number(q).toFixed(2).replace('.', ',');
+}
+function qualityControlView(quality, storedScale, storedSteps, qEff, stepsEff){
+  const p = PRESETS[quality];
+  if(p) return {scale: p.q, steps: p.steps, moveSliders: true};
+  if(quality === 'custom') return {scale: storedScale, steps: storedSteps, moveSliders: true};
+  return {scale: qEff, steps: stepsEff, moveSliders: false};
+}
+function beginCustom(edited, next, qEff, stepsEff){
+  return {
+    quality: 'custom',
+    scale: edited === 'scale' ? next : qEff,
+    steps: clampCustomSteps(edited === 'steps' ? next : stepsEff)
+  };
+}
 
 let autoQuality = settings.quality === 'auto';
 let _dprCap = 1.25, _q = 0.7, _steps = 130;
@@ -3383,8 +3541,7 @@ let cinematicYaw0 = yaw, cinematicPitch0 = pitch, cinematicDist0 = dist;
 
 function orbitDistMin(){ return kerrVisual() ? 2.55 : 4.0; }
 function clampOrbitDist(){
-  const cam = _qs.get('cam') || settings.cam;
-  if(cam === 'geodesic'){
+  if(settings.cam === 'geodesic'){
     dist = Math.max(geoRmin(), Math.min(40, dist));
     return;
   }
@@ -3433,9 +3590,10 @@ function applyUrlPhysics(){
   }
   const viewLink = _qs.has('kerr') && _qs.has('yaw');
   const intentLink = viewLink || _qs.has('preset') || _qs.get('snap') === '1';
-  if(_qs.get('kerr') === '1' || _qs.get('metric') === 'kerr') settings.metric = 'kerr';
-  else if(_qs.get('kerr') === '0' || _qs.get('metric') === 'schwarzschild')
-    settings.metric = 'schwarzschild';
+  if(_qs.has('kerr'))
+    settings.metric = _qs.get('kerr') === '1' ? 'kerr' : 'schwarzschild';
+  else if(_qs.get('metric') === 'kerr') settings.metric = 'kerr';
+  else if(_qs.get('metric') === 'schwarzschild') settings.metric = 'schwarzschild';
   if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, 0, 0.998);
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
   if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
@@ -3510,7 +3668,7 @@ function applyNamedPreset(id){
   if($('oSpin')) $('oSpin').value = String(settings.spin);
   if($('oCompare')) $('oCompare').checked = settings.compare;
   if($('oGuides')) $('oGuides').checked = settings.guides;
-  if($('oFov')) $('oFov').value = String(settings.fov);
+  syncFov();
   if($('oDoppler')) $('oDoppler').checked = settings.doppler;
   if($('oLens')) $('oLens').checked = settings.lensing;
   if($('oJets')) $('oJets').checked = false;
@@ -3522,6 +3680,9 @@ function applyNamedPreset(id){
   resizeRenderer();
   syncViewUrl();
   syncGuideOverlay();
+  syncCanvasDescription();
+  const named = $('oPreset') && $('oPreset').selectedOptions[0];
+  toast(named && named.textContent ? named.textContent : 'Vue appliquée');
 }
 
 function applyGargantuaPreset(){
@@ -3540,7 +3701,7 @@ function applyGargantuaPreset(){
   $('oCompare').checked = false;
   if($('oGuides')) $('oGuides').checked = false;
   if($('oPreset')) $('oPreset').value = '';
-  $('oFov').value = '46';
+  syncFov();
   setCameraMode('orbit');
   yaw = 0.28; pitch = 0.060; dist = 17.5; vyaw = vpitch = 0;
   intro = false;
@@ -3548,6 +3709,8 @@ function applyGargantuaPreset(){
   syncSplitUi();
   saveSettings(); resetAccum();
   syncViewUrl();
+  syncCanvasDescription();
+  toast('Vue Gargantua');
 }
 
 function toast(msg){
@@ -3565,6 +3728,7 @@ function viewUrl(){
   u.searchParams.set('nointro', '1');
   u.searchParams.set('v', '1');
   u.searchParams.set('kerr', settings.metric === 'kerr' ? '1' : '0');
+  u.searchParams.set('metric', settings.metric === 'kerr' ? 'kerr' : 'schwarzschild');
   u.searchParams.set('spin', String(settings.spin));
   u.searchParams.set('yaw', yaw.toFixed(4));
   u.searchParams.set('pitch', pitch.toFixed(4));
@@ -3609,8 +3773,10 @@ function viewUrl(){
 function showLinkFallback(s){
   const row = $('linkRow'), inp = $('linkFallback');
   if(!row || !inp){ toast('Copie impossible'); return; }
+  setMenuOpen(true);
   row.hidden = false;
   inp.value = s;
+  inp.focus();
   inp.select();
   try { inp.setSelectionRange(0, s.length); } catch(e){}
   toast('Lien affiché — copier manuellement');
@@ -3780,10 +3946,23 @@ function paintGuides(ctx, pixelW, pixelH, cam){
     ctx.restore();
   }
 }
+let guideTextOpen = false;
+function setGuideTextOpen(on, focusTarget){
+  guideTextOpen = !!on && !!settings.guides;
+  if(guideTextOpen) setMenuOpen(false);
+  syncGuideNote();
+  if(focusTarget && $(focusTarget)) $(focusTarget).focus();
+}
 function syncGuideNote(){
   const el = $('guideNote');
+  const chip = $('guideChip');
   if(!el) return;
-  el.classList.toggle('on', !!settings.guides);
+  const stack = settings.compare && compareLayout(innerWidth, innerHeight).mode === 'stack';
+  el.classList.toggle('compare-stack', stack);
+  const showText = !!settings.guides && guideTextOpen;
+  el.classList.toggle('on', showText);
+  if(chip) chip.hidden = !(settings.guides && !guideTextOpen);
+  syncExploreUi();
   if(!settings.guides) return;
   const nums = $('guideNums');
   if(!nums) return;
@@ -3793,8 +3972,10 @@ function syncGuideNote(){
   if(settings.compare){
     const k = kerrPhotonRjs(settings.spin, false);
     const kr = kerrPhotonRjs(settings.spin, true);
-    nums.textContent = 'Gauche : photons 1,500 Rs, ombre lointaine b≈' + b.toFixed(3) +
-      ' Rs (~' + ang.toFixed(1) + '° à ' + d.toFixed(1) + ' Rs). Droite : photons ' +
+    const schWhere = stack ? ' (haut)' : '';
+    const kerrWhere = stack ? ' (bas)' : '';
+    nums.textContent = 'Schwarzschild' + schWhere + ' : photons 1,500 Rs, ombre lointaine b≈' + b.toFixed(3) +
+      ' Rs (~' + ang.toFixed(1) + '° à ' + d.toFixed(1) + ' Rs). Kerr' + kerrWhere + ' : photons ' +
       k.toFixed(3) + '–' + kr.toFixed(3) + ' Rs à a★=' + settings.spin.toFixed(3) + '.';
   } else if(settings.metric === 'kerr'){
     nums.textContent = 'Kerr a★=' + settings.spin.toFixed(3) + ' : photons prograde ' +
@@ -3805,34 +3986,119 @@ function syncGuideNote(){
       b.toFixed(3) + ' Rs, soit ~' + ang.toFixed(1) + '° à ' + d.toFixed(1) + ' Rs de la caméra (estimation euclidienne, pas le lentillage).';
   }
 }
-function applyGuideLesson(kind){
-  settings.guides = true;
-  if($('oGuides')) $('oGuides').checked = true;
-  const setCompare = on => {
-    if(!!settings.compare === !!on) return;
-    settings.compare = !!on;
-    if($('oCompare')) $('oCompare').checked = settings.compare;
-    syncKerrRows(); syncSplitUi();
-    clampOrbitDist();
-    saveSettings(); resetAccum();
-    resizeRenderer();
-  };
-  if(kind === 'sch'){
-    setCompare(false);
-    setMetric('schwarzschild');
-  } else if(kind === 'pair'){
-    settings.spin = 0;
-    if($('oSpin')) $('oSpin').value = '0';
-    setCompare(true);
-    saveSettings(); syncViewUrl();
-  } else if(kind === 'high'){
-    setCompare(false);
-    settings.spin = 0.998;
-    if($('oSpin')) $('oSpin').value = '0.998';
-    setMetric('kerr');
+const EXPLORE = {
+  disk: {
+    q: 'Pourquoi le disque apparaît-il au-dessus ?',
+    a: 'Ce n’est pas un second disque. La lumière du même anneau, passée derrière le trou noir, est déviée et se voit au-dessus.',
+    pose: { metric:'schwarzschild', spin:0, compare:false, guides:true, lensing:true, doppler:true, style:'cinema', cam:'orbit', yaw:0.28, pitch:0.35, dist:17.5, fov:46 },
+    flag: 'lensing', onLabel: 'Avec lentillage', offLabel: 'Sans lentillage'
+  },
+  bright: {
+    q: 'Pourquoi un côté est-il plus lumineux ?',
+    a: 'La matière s’approche d’un côté et s’éloigne de l’autre ; le décalage gravitationnel s’y ajoute. Le style Physique colore selon une échelle à 6500 K, ce n’est pas une température mesurée.',
+    pose: { metric:'kerr', spin:0.6, compare:false, guides:true, lensing:true, doppler:true, style:'physics', cam:'orbit', yaw:0.28, pitch:0, dist:17.5, fov:46 },
+    flag: 'doppler', onLabel: 'Doppler et décalage', offLabel: 'Sans Doppler'
+  },
+  spin: {
+    q: 'Que change la rotation ?',
+    a: 'Horizon, orbite interne (ISCO), orbites des photons et ombre sont des lieux distincts. Avec la rotation, l’ombre n’est plus un cercle.',
+    pose: { metric:'kerr', spin:0, compare:true, guides:true, lensing:true, doppler:true, style:'physics', cam:'orbit', yaw:0.28, pitch:0.35, dist:17.5, fov:46 },
+    flag: 'spin', onValue: 0.6, offValue: 0,
+    onLabel: 'Avec rotation (a★ = 0,6)', offLabel: 'Sans rotation (a★ = 0)'
   }
-  syncGuideOverlay();
+};
+let exploreId = null, exploreReturn = null;
+function snapshotView(){
+  return {
+    metric: settings.metric, spin: settings.spin, compare: settings.compare,
+    guides: settings.guides, doppler: settings.doppler, lensing: settings.lensing,
+    style: settings.style, cam: settings.cam, yaw, pitch, dist, fov: settings.fov,
+    jets: settings.jets, bundles: settings.bundles
+  };
 }
+function applyExplorePose(p){
+  settings.metric = p.metric === 'kerr' ? 'kerr' : 'schwarzschild';
+  settings.spin = p.spin;
+  settings.compare = !!p.compare;
+  settings.guides = p.guides !== false;
+  settings.doppler = !!p.doppler;
+  settings.lensing = !!p.lensing;
+  settings.style = p.style === 'physics' ? 'physics' : 'cinema';
+  settings.jets = !!p.jets;
+  settings.bundles = !!p.bundles;
+  if(p.fov) settings.fov = p.fov;
+  yaw = p.yaw; pitch = p.pitch; dist = p.dist; vyaw = vpitch = 0;
+  intro = false;
+  setCameraMode(p.cam || 'orbit');
+  if($('oMetric')) $('oMetric').value = settings.metric;
+  if($('oStyle')) $('oStyle').value = settings.style;
+  if($('oSpin')) $('oSpin').value = String(settings.spin);
+  if($('oCompare')) $('oCompare').checked = settings.compare;
+  if($('oGuides')) $('oGuides').checked = settings.guides;
+  if($('oDoppler')) $('oDoppler').checked = settings.doppler;
+  if($('oLens')) $('oLens').checked = settings.lensing;
+  if($('oJets')) $('oJets').checked = settings.jets;
+  if($('oPreset')) $('oPreset').value = '';
+  syncFov();
+  syncKerrRows();
+  syncSplitUi();
+  clampOrbitDist();
+  saveSettings(); resetAccum();
+  resizeRenderer();
+  syncViewUrl();
+  syncGuideOverlay();
+  syncCanvasDescription();
+}
+function syncExploreUi(){
+  const start = $('exploreStart'), run = $('exploreRun'), back = $('exploreBackChip');
+  const spec = exploreId && EXPLORE[exploreId];
+  if(start) start.hidden = !!spec;
+  if(run) run.hidden = !spec;
+  if(back) back.hidden = !spec || guideTextOpen;
+  if(!spec) return;
+  if($('exploreQ')) $('exploreQ').textContent = spec.q;
+  if($('exploreA')) $('exploreA').textContent = spec.a;
+  const tog = $('gExploreToggle');
+  if(!tog) return;
+  if(spec.flag === 'spin') tog.textContent = settings.spin > 0.05 ? spec.offLabel : spec.onLabel;
+  else tog.textContent = settings[spec.flag] ? spec.offLabel : spec.onLabel;
+}
+function startExplore(id){
+  const spec = EXPLORE[id];
+  if(!spec) return;
+  if(!exploreReturn) exploreReturn = snapshotView();
+  exploreId = id;
+  applyExplorePose(spec.pose);
+  setGuideTextOpen(true);
+  syncExploreUi();
+}
+function toggleExplore(){
+  const spec = exploreId && EXPLORE[exploreId];
+  if(!spec) return;
+  if(spec.flag === 'spin'){
+    settings.spin = settings.spin > 0.05 ? spec.offValue : spec.onValue;
+    if($('oSpin')) $('oSpin').value = String(settings.spin);
+  } else {
+    settings[spec.flag] = !settings[spec.flag];
+    if(spec.flag === 'lensing' && $('oLens')) $('oLens').checked = settings.lensing;
+    if(spec.flag === 'doppler' && $('oDoppler')) $('oDoppler').checked = settings.doppler;
+  }
+  saveSettings(); resetAccum();
+  syncViewUrl();
+  syncExploreUi();
+  syncCanvasDescription();
+}
+function exitExplore(){
+  const snap = exploreReturn;
+  exploreId = null;
+  exploreReturn = null;
+  if(snap){
+    guideTextOpen = !!snap.guides;
+    applyExplorePose(snap);
+  }
+  syncExploreUi();
+}
+
 function syncGuideOverlay(){
   const el = $('guideCv');
   if(!el) return;
@@ -3960,6 +4226,7 @@ function setCameraMode(mode){
     $('geoRow').classList.remove('open');
     resetAccum();
   }
+  syncCanvasDescription();
 }
 
 /* ---------------- comparison layout (C0/C1) ---------------- */
@@ -4862,6 +5129,42 @@ function syncExposure(){
   $('oExpoValue').textContent = ev.toFixed(1) + ' EV';
   $('oExpo').setAttribute('aria-valuetext', ev.toFixed(1) + ' EV');
 }
+function syncFov(){
+  if($('oFov')) $('oFov').value = settings.fov;
+  if($('oFovValue')) $('oFovValue').textContent = (settings.fov|0) + '°';
+}
+function syncQualityControls(){
+  const view = qualityControlView(settings.quality, settings.scale, settings.steps, _q, _steps);
+  if($('oQuality')) $('oQuality').value = settings.quality;
+  if(view.moveSliders){
+    if($('oScale')) $('oScale').value = view.scale;
+    if($('oSteps')) $('oSteps').value = clampCustomSteps(view.steps);
+  }
+  const custom = settings.quality === 'custom';
+  if($('scaleRow')) $('scaleRow').hidden = !custom;
+  if($('stepsRow')) $('stepsRow').hidden = !custom;
+  const scaleText = formatQualityScale(view.scale);
+  const stepsText = String(Math.round(view.steps));
+  if($('oScaleValue')) $('oScaleValue').textContent = scaleText;
+  if($('oStepsValue')) $('oStepsValue').textContent = stepsText;
+  if($('oScale')) $('oScale').setAttribute('aria-valuetext', scaleText);
+  if($('oSteps')) $('oSteps').setAttribute('aria-valuetext', stepsText);
+}
+function applyCustomEdit(edited, next){
+  const c = beginCustom(edited, next, _q, _steps);
+  const resize = Math.abs(c.scale - _q) > 1e-6;
+  settings.quality = c.quality;
+  settings.scale = c.scale;
+  settings.steps = c.steps;
+  _q = c.scale;
+  _steps = c.steps;
+  autoQuality = false;
+  if($('oQuality')) $('oQuality').value = 'custom';
+  saveSettings();
+  if(resize) resizeRenderer();
+  else resetAccum();
+  syncQualityControls();
+}
 function applySettings(){
   const p = PRESETS[settings.quality];
   if(p){
@@ -4881,13 +5184,13 @@ function applySettings(){
     frames = 0;
   }
   resetAccum();
+  syncQualityControls();
 }
 
 function wireMenu(){
   $('oQuality').value = settings.quality;
-  $('oScale').value = settings.scale;
-  $('oSteps').value = settings.steps;
-  $('oFov').value = settings.fov;
+  syncQualityControls();
+  syncFov();
   $('oSkyRes').value = settings.skyRes;
   syncExposure(); syncPause();
   $('oExpoAuto').checked = settings.expoAuto;
@@ -4920,25 +5223,16 @@ function wireMenu(){
   $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' ? 'block' : 'none';
 
   $('oQuality').addEventListener('change', e => {
-    settings.quality = e.target.value; saveSettings(); applySettings();
-  });
-  const toCustom = () => {
-    if(settings.quality !== 'custom'){
-      settings.quality = 'custom';
-      $('oQuality').value = 'custom';
-      autoQuality = false;
-      saveSettings();
+    const next = e.target.value;
+    if(next === 'custom' && settings.quality !== 'custom'){
+      settings.scale = _q;
+      settings.steps = clampCustomSteps(_steps);
     }
-  };
-  $('oScale').addEventListener('input', e => {
-    settings.scale = +e.target.value; toCustom();
-    _q = settings.scale; saveSettings(); resizeRenderer();
+    settings.quality = next; saveSettings(); applySettings();
   });
-  $('oSteps').addEventListener('input', e => {
-    settings.steps = +e.target.value; toCustom();
-    _steps = settings.steps; saveSettings(); resetAccum();
-  });
-  $('oFov').addEventListener('input', e => { settings.fov = +e.target.value; saveSettings(); resetAccum(); });
+  $('oScale').addEventListener('input', e => { applyCustomEdit('scale', +e.target.value); });
+  $('oSteps').addEventListener('input', e => { applyCustomEdit('steps', +e.target.value); });
+  $('oFov').addEventListener('input', e => { settings.fov = +e.target.value; if($('oFovValue')) $('oFovValue').textContent = (settings.fov|0) + '°'; saveSettings(); resetAccum(); });
   $('oFov').addEventListener('change', () => syncViewUrl());
   $('oSkyRes').addEventListener('change', e => {
     settings.skyRes = +e.target.value; saveSettings();
@@ -4985,13 +5279,25 @@ function wireMenu(){
   });
   $('oGuides').addEventListener('change', e => {
     settings.guides = e.target.checked;
+    guideTextOpen = !!settings.guides;
+    if(settings.guides) setMenuOpen(false);
     saveSettings();
     syncViewUrl();
     syncGuideOverlay();
   });
-  $('gLessonSch').addEventListener('click', () => applyGuideLesson('sch'));
-  $('gLessonPair').addEventListener('click', () => applyGuideLesson('pair'));
-  $('gLessonHigh').addEventListener('click', () => applyGuideLesson('high'));
+  $('guideClose').addEventListener('click', () => {
+    setGuideTextOpen(false, settings.guides ? 'guideChip' : 'oGuides');
+  });
+  $('guideChip').addEventListener('click', () => setGuideTextOpen(true, 'guideClose'));
+  $('guideNote').addEventListener('pointerdown', e => e.stopPropagation());
+  $('guideChip').addEventListener('pointerdown', e => e.stopPropagation());
+  $('gExploreDisk').addEventListener('click', () => startExplore('disk'));
+  $('gExploreBright').addEventListener('click', () => startExplore('bright'));
+  $('gExploreSpin').addEventListener('click', () => startExplore('spin'));
+  $('gExploreToggle').addEventListener('click', () => toggleExplore());
+  $('gExploreBack').addEventListener('click', () => exitExplore());
+  $('exploreBackChip').addEventListener('click', () => exitExplore());
+  $('exploreBackChip').addEventListener('pointerdown', e => e.stopPropagation());
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
   $('oMetric').addEventListener('change', e => {
     setMetric(e.target.value);
@@ -5021,8 +5327,11 @@ const menuEl = $('menu');
 function setMenuOpen(open){
   menuEl.classList.toggle('open', open);
   gearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if(open) $('oCam').focus();
-  else if(menuEl.contains(document.activeElement)) gearBtn.focus();
+  if(open){
+    guideTextOpen = false;
+    syncGuideNote();
+    $('oPreset').focus();
+  } else if(menuEl.contains(document.activeElement)) gearBtn.focus();
 }
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
 
@@ -5117,7 +5426,10 @@ canvas.addEventListener('dblclick', () => {
 addEventListener('keydown', e => {
   const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label');
   if(inWidget){
-    if(e.key === 'Escape') setMenuOpen(false);
+    if(e.key === 'Escape'){
+      if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+      else setMenuOpen(false);
+    }
     return;
   }
   if(e.ctrlKey || e.metaKey || e.altKey) return;
@@ -5145,6 +5457,8 @@ addEventListener('keydown', e => {
   if(e.code === 'KeyH' && !e.repeat){
     settings.guides = !settings.guides;
     if($('oGuides')) $('oGuides').checked = settings.guides;
+    guideTextOpen = !!settings.guides;
+    if(settings.guides) setMenuOpen(false);
     saveSettings();
     syncViewUrl();
     syncGuideOverlay();
@@ -5169,7 +5483,10 @@ addEventListener('keydown', e => {
     }
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
-  if(e.key === 'Escape') setMenuOpen(false);
+  if(e.key === 'Escape'){
+    if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+    else setMenuOpen(false);
+  }
   if(!e.repeat && (e.key === 'o' || e.key === 'O')) setMenuOpen(!menuEl.classList.contains('open'));
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -5360,11 +5677,11 @@ setInterval(()=>{
     lastAutoResize = now;
     resizeRenderer();
   } else resetAccum();
+  syncQualityControls();
 }, 1500);
 
 (async () => {
   applyUrlPhysics();
-  clampOrbitDist();
   wireMenu();
   const want = _qs.get('api');
   try {
@@ -5378,9 +5695,10 @@ setInterval(()=>{
   $('oApi').textContent = renderer.api + (_qs.get('api') === 'webgpu' ? ' · expérimental' : '');
   if(_qs.has('menu')) setMenuOpen(true);
   applyUrlCamera();
+  clampOrbitDist();
   $('oMetric').value = settings.metric;
   $('oSpin').value = settings.spin;
-  $('oFov').value = settings.fov;
+  syncFov();
   $('oJets').checked = settings.jets;
   $('oBundles').checked = settings.bundles;
   $('oCompare').checked = settings.compare;
@@ -5415,7 +5733,8 @@ setInterval(()=>{
   introT0 = performance.now();
   lastFrameT = performance.now();
   requestAnimationFrame(frame);
-  setTimeout(()=>{ $('ui').style.opacity = '0'; }, 8000);
+  syncCanvasDescription();
+  setTimeout(()=>{ const el = $('ui'); if(el) el.classList.add('settled'); }, 8000);
   } catch(e){ failRendering(e.message); }
 })();
 </script>

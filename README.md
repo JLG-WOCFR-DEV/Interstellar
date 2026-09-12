@@ -6,8 +6,11 @@ Voir les [notes de version et limites](RELEASE_V1.md) et la
 WebGPU et HDR restent expérimentaux. La physique approfondie et la comparaison
 pédagogique complète constituent la suite, pas des prérequis pour utiliser la V1.
 
-Pour reprendre le développement, lire la roadmap et sa fiche active.
-L’[historique de reprise](HANDOFF_GROK.md) conserve les étapes antérieures.
+Pour reprendre le développement, lire la roadmap et le
+[handoff UX/UI détaillé pour Grok](docs/roadmap/UX-UI-HANDOFF-GROK.md).
+La [passation](HANDOFF_GROK.md) conserve aussi les étapes antérieures.
+Le [bilan UX/UI, bugs et concurrence du 12 septembre 2026](docs/audits/2026-09-12/BILAN.md)
+rassemble les priorités produit, les preuves et la mise à jour des dépendances.
 
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
@@ -217,7 +220,24 @@ npm test
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
-temps de calcul. Le test GPU comprend 52 trajectoires et 299 cas de flux et
+temps de calcul. Installer les outils de développement et leur navigateur avec :
+
+```bash
+npm ci
+npx playwright install chromium
+```
+
+Node.js 20 ou plus récent est requis par Playwright. Le navigateur installé par
+Playwright est utilisé par défaut sur macOS, Linux et Windows ; `CHROMIUM_PATH`
+permet de sélectionner un autre exécutable. Pour ne vérifier que le périmètre
+stable WebGL2 : `API=webgl2 npm run test:browser`.
+
+L'expérience isolée X0 utilise son propre verrouillage :
+`npm ci --prefix experiments/x0-vgpu --omit=peer`.
+Ces dépendances servent aux outils de développement ; la page publiée reste
+autonome et sans dépendance npm à l'exécution.
+
+Le test GPU comprend 52 trajectoires et 299 cas de flux et
 d'opacité par API, puis les huit cas Kerr K1, les événements au dernier pas et
 six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, les
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de

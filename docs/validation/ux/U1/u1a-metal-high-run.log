@@ -1,0 +1,11 @@
+{
+  "report": "docs/validation/ux/U1/u1a-metal-report.json",
+  "cases": [
+    {
+      "id": "metal-high-1280x720-dpr1",
+      "hole": true,
+      "note": "center near-black while left/right mid-band stay hot — same class as audit A",
+      "errors": 0
+    }
+  ]
+}

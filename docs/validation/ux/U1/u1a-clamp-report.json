@@ -1,0 +1,208 @@
+{
+  "lot": "U1.a",
+  "tag": "clamp",
+  "gpuArgs": [
+    "--use-angle=metal"
+  ],
+  "protocol": "fresh context, WebGL2/SDR, simple view, live RAF, screenshot + app PNG; one factor per case",
+  "revision": {
+    "application": "822019b5bce1236bd6be7490946328a8e7251603",
+    "dirty": true,
+    "indexHtml": "de8fa95f8e227cc2b679cc0c123fe2fb9a18da682e7f55acb4eae3a0ecfcf6bc",
+    "starsJs": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a"
+  },
+  "browser": "153.0.8010.12",
+  "fixtureQueryBase": "nointro=1&api=webgl2&hdr=0&metric=schwarzschild&kerr=0&cam=orbit&style=cinema&compare=0&guides=0&adapt=0&expo=0.25&bloom=1&stars=1&doppler=1&lensing=1&paused=1&snap=1",
+  "missingFromAuditA": [
+    "CUA embedded browser (this protocol uses Playwright Chromium)",
+    "exact CUA DPR",
+    "stored settings present during A (this protocol clears localStorage)",
+    "quality=auto (A options showed Auto; first cases pin medium)"
+  ],
+  "cases": [
+    {
+      "id": "clamp-medium-1280x720-dpr1",
+      "width": 1280,
+      "height": 720,
+      "dpr": 1,
+      "quality": "medium",
+      "url": "/?nointro=1&api=webgl2&hdr=0&metric=schwarzschild&kerr=0&cam=orbit&style=cinema&compare=0&guides=0&adapt=0&expo=0.25&bloom=1&stars=1&doppler=1&lensing=1&paused=1&snap=1&quality=medium",
+      "diag": {
+        "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "canvasCss": [
+          1280,
+          720
+        ],
+        "canvasBuffer": [
+          1280,
+          720
+        ],
+        "drawingBuffer": [
+          1280,
+          720
+        ],
+        "sceneSize": [
+          896,
+          504
+        ],
+        "sampleCount": 8,
+        "q": 0.7,
+        "steps": 130,
+        "dprCap": 1.2,
+        "devicePixelRatio": 1,
+        "inner": [
+          1280,
+          720
+        ],
+        "quality": "medium",
+        "scale": 0.7,
+        "expo": 0.25,
+        "paused": true,
+        "vig": true,
+        "bloomOn": true,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "style": "cinema",
+        "metric": "schwarzschild",
+        "cam": "orbit",
+        "compare": false,
+        "guides": false,
+        "cinemaFormat": false,
+        "hdrMode": 0,
+        "autoQuality": false,
+        "recoveryHidden": true,
+        "barsOn": false,
+        "uiOpacity": "1"
+      },
+      "errors": [],
+      "analysis": {
+        "width": 1280,
+        "height": 720,
+        "full": {
+          "mean": 21.643830756953164,
+          "hotFrac": 0.11213975694444445,
+          "max": 247.7566,
+          "n": 921600
+        },
+        "center": {
+          "mean": 78.9688684385834,
+          "hotFrac": 0.402748775921659,
+          "max": 247.7566,
+          "n": 111104
+        },
+        "left": {
+          "mean": 26.1438071113759,
+          "hotFrac": 0.16474091721262657,
+          "max": 232.9236,
+          "n": 16790
+        },
+        "right": {
+          "mean": 17.970154091722204,
+          "hotFrac": 0.14175104228707563,
+          "max": 170.5858,
+          "n": 16790
+        },
+        "rectilinearHole": false,
+        "note": "no rectilinear center hole by this metric"
+      },
+      "files": {
+        "screenshot": "docs/validation/ux/U1/clamp-medium-1280x720-dpr1-screenshot.png",
+        "appPng": "docs/validation/ux/U1/clamp-medium-1280x720-dpr1-app.png"
+      }
+    },
+    {
+      "id": "clamp-medium-640x360-dpr1",
+      "width": 640,
+      "height": 360,
+      "dpr": 1,
+      "quality": "medium",
+      "url": "/?nointro=1&api=webgl2&hdr=0&metric=schwarzschild&kerr=0&cam=orbit&style=cinema&compare=0&guides=0&adapt=0&expo=0.25&bloom=1&stars=1&doppler=1&lensing=1&paused=1&snap=1&quality=medium",
+      "diag": {
+        "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "canvasCss": [
+          640,
+          360
+        ],
+        "canvasBuffer": [
+          640,
+          360
+        ],
+        "drawingBuffer": [
+          640,
+          360
+        ],
+        "sceneSize": [
+          448,
+          252
+        ],
+        "sampleCount": 9,
+        "q": 0.7,
+        "steps": 130,
+        "dprCap": 1.2,
+        "devicePixelRatio": 1,
+        "inner": [
+          640,
+          360
+        ],
+        "quality": "medium",
+        "scale": 0.7,
+        "expo": 0.25,
+        "paused": true,
+        "vig": true,
+        "bloomOn": true,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "style": "cinema",
+        "metric": "schwarzschild",
+        "cam": "orbit",
+        "compare": false,
+        "guides": false,
+        "cinemaFormat": false,
+        "hdrMode": 0,
+        "autoQuality": false,
+        "recoveryHidden": true,
+        "barsOn": false,
+        "uiOpacity": "1"
+      },
+      "errors": [],
+      "analysis": {
+        "width": 640,
+        "height": 360,
+        "full": {
+          "mean": 22.541439324655816,
+          "hotFrac": 0.11868489583333333,
+          "max": 247.7566,
+          "n": 230400
+        },
+        "center": {
+          "mean": 84.83381152523108,
+          "hotFrac": 0.44201548165137616,
+          "max": 247.7566,
+          "n": 27904
+        },
+        "left": {
+          "mean": 25.894510082256186,
+          "hotFrac": 0.163572267920094,
+          "max": 232.7792,
+          "n": 4255
+        },
+        "right": {
+          "mean": 17.748051938895394,
+          "hotFrac": 0.1398354876615746,
+          "max": 169.65800000000002,
+          "n": 4255
+        },
+        "rectilinearHole": false,
+        "note": "no rectilinear center hole by this metric"
+      },
+      "files": {
+        "screenshot": "docs/validation/ux/U1/clamp-medium-640x360-dpr1-screenshot.png",
+        "appPng": "docs/validation/ux/U1/clamp-medium-640x360-dpr1-app.png"
+      }
+    }
+  ]
+}

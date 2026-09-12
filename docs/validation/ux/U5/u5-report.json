@@ -1,0 +1,25 @@
+{
+  "ok": "U5 panels",
+  "cases": [
+    {
+      "id": "1280x720",
+      "mode": "side",
+      "stack": false
+    },
+    {
+      "id": "390x844",
+      "mode": "stack",
+      "stack": true
+    },
+    {
+      "id": "320x640",
+      "mode": "stack",
+      "stack": true
+    },
+    {
+      "id": "844x390",
+      "mode": "side",
+      "stack": false
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "lot": "U0",
+  "measuredAt": "2026-09-12",
+  "branch": "m3-metal-gpu-diag",
+  "head": "822019b5bce1236bd6be7490946328a8e7251603",
+  "dirty": true,
+  "applicationUnchangedByAudit": true,
+  "hashes": {
+    "index.html": "5de919f73aa4fe02e8d449b45b3277c21f4aa6145c5967d5597b6235ac41c986",
+    "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+    "package.json": "759e3914cb8ba21e1d894a4ddd89208603ce13c31e21b7bf5e67100720d87172",
+    "package-lock.json": "09b377e6a66a114d803eb7a356670dc089a822d59ef3d6e13a7f8d30f3c71337",
+    "tools/browser-harness.js": "ed0ccf55c39c852e334399c2d4b93445d244819152d03c442d458bea2e868ab6",
+    "audit/a-initial.png": "09f10c280f12f325a65c11bd6b555c6ddc3b6eed3cd76882134eb2dbb6d56982",
+    "audit/render-reference.png": "04a9070ae4450fbb33a98995a22f70c7272550fd71d041c382244a68ec447f6d"
+  },
+  "environment": {
+    "hw": "Mac16,10",
+    "cpu": "Apple M4",
+    "node": "v26.5.1",
+    "npm": "12.0.2",
+    "playwright": "1.63.0",
+    "chromium": "153.0.8010.12",
+    "chromiumPath": null,
+    "nodeModulesPresent": true,
+    "x0NodeModulesPresent": true,
+    "glslangValidator": "absent"
+  },
+  "portly": {
+    "interstellarProject": false,
+    "used": "temporary jobs",
+    "u0CheckJob": "tmp_69e2952d",
+    "u0CheckExit": 0,
+    "foreignServersLeftRunning": true
+  },
+  "targetedCheck": {
+    "command": "npm run check",
+    "exit": 0,
+    "log": "docs/validation/ux/U0/check.log",
+    "glslangValidator": "skipped"
+  },
+  "preservedLocal": {
+    "modified": [
+      "HANDOFF_GROK.md",
+      "README.md",
+      "ROADMAP.md",
+      "docs/roadmap/EXECUTION-IA.md",
+      "experiments/x0-vgpu/package-lock.json",
+      "experiments/x0-vgpu/package.json",
+      "experiments/x0-vgpu/probe.js",
+      "package.json",
+      "tools/browser-harness.js",
+      "tools/test-gpu-disk.js",
+      "tools/test-gpu-metal-cases.js",
+      "tools/test-gpu-physics.js"
+    ],
+    "untrackedEssential": [
+      "AGENTS.md",
+      "package-lock.json",
+      "docs/roadmap/UX-UI-HANDOFF-GROK.md",
+      "docs/audits/2026-09-12/",
+      ".impeccable/critique/2026-09-12T09-22-41Z__index-html.md"
+    ]
+  },
+  "openFromAudit": {
+    "bugs": ["BUG-01", "BUG-02", "BUG-03", "BUG-04", "BUG-05", "BUG-06", "BUG-07", "BUG-08"],
+    "blackMask": "observed, cause unknown",
+    "testV1Render": "incomplete",
+    "impeccableDetector": "degraded"
+  }
+}

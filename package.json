@@ -1,7 +1,7 @@
 {
   "name": "gargantua",
   "private": true,
-  "description": "Gargantua \u2014 Interstellar visualizer (drop-in index.html, no bundler)",
+  "description": "Gargantua — Interstellar visualizer (drop-in index.html, no bundler)",
   "scripts": {
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
@@ -22,6 +22,11 @@
     "test:kerr-termination": "node tools/test-kerr-termination.js",
     "test:quality-profiles": "node tools/test-quality-profiles.js",
     "test:quality-auto": "node tools/test-quality-auto.js",
+    "test:quality-controls-app": "node tools/test-quality-controls-app.js",
+    "test:u3-access": "node tools/test-u3-access.js",
+    "test:u4-menu": "node tools/test-u4-menu.js",
+    "test:u5-panels": "node tools/test-u5-panels.js",
+    "test:u6-explore": "node tools/test-u6-explore.js",
     "test:compare-contract": "node tools/test-compare-contract.js",
     "test:compare": "node tools/test-compare-images.js",
     "test:compare-isolation": "node tools/test-compare-isolation.js",
@@ -41,5 +46,8 @@
     "test:v1-render": "node tools/test-v1-render.js",
     "package:v1": "node tools/package-v1.js",
     "package:j3": "node tools/package-j3.js"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
   }
 }

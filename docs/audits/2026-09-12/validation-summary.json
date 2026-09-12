@@ -1,0 +1,36 @@
+{
+  "date": "2026-09-12",
+  "applicationModified": false,
+  "checks": {
+    "baselineCheckLintCpu15Suites": "passed",
+    "updatedCheck": "passed",
+    "externalGlslangValidator": "skipped: not installed",
+    "webgl2BrowserSixScenesAndCinematicExit": "passed",
+    "webgl2V1LifecycleControlsAndSyntheticTouch": "passed",
+    "vgpu041FiveMetalCases": "passed",
+    "webgl2MultiResolutionImageSuite": "incomplete: shared lifecycle/render job timed out after 600 seconds",
+    "npmOutdatedRoot": "empty",
+    "npmOutdatedExperiment": "empty",
+    "npmAuditRoot": "0 known vulnerabilities reported",
+    "npmAuditExperiment": "0 known vulnerabilities reported"
+  },
+  "browser": "Chromium 153.0.8010.12",
+  "hardware": "Apple M4 / ANGLE Metal; Node vgpu Metal 3",
+  "detector": {
+    "findings": 0,
+    "degraded": true,
+    "missingModules": ["htmlparser2", "css-select", "css-tree", "domutils"],
+    "overlay": "unavailable: read-only evaluation API"
+  },
+  "limits": [
+    "Observed black rectangular render anomaly remains unexplained",
+    "No complete WebGPU or HDR certification",
+    "No physical phone or screen-reader usability test"
+  ],
+  "cleanup": {
+    "previewServer": "stopped tmp_f77f0a04",
+    "imageSuiteProcessGroup": "stopped by Portly timeout tmp_fee78e87",
+    "temporaryCritiqueBody": "removed",
+    "browserViewports": "restored"
+  }
+}
