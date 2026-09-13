@@ -38,16 +38,19 @@
     #ui .hint-fine { display: none; }
     #ui .hint-coarse { display: inline; }
   }
-  #gear {
+  #chrome {
     position: fixed; top: 14px; right: 14px; z-index: 10;
+    display: flex; gap: 8px;
+  }
+  #chrome button {
     background: rgba(10,10,12,.55); color: #cfc8b8;
     border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
     font-family: Georgia, serif; font-size: 11px; letter-spacing: 2px;
     text-transform: uppercase; padding: 7px 12px; cursor: pointer;
     backdrop-filter: blur(6px);
   }
-  #gear:hover { border-color: rgba(207,200,184,.6); }
-  #menu {
+  #chrome button:hover { border-color: rgba(207,200,184,.6); }
+  #menu, #help, #export {
     position: fixed; top: 52px; right: 14px; z-index: 10;
     box-sizing: border-box; width: min(304px, calc(100vw - 28px));
     max-height: calc(100dvh - 70px); overflow-y: auto;
@@ -56,21 +59,22 @@
     font-family: Georgia, serif; font-size: var(--g-type);
     display: none;
   }
-  #menu.open { display: block; }
-  #menu h3 {
+  #menu.open, #help.open, #export.open { display: block; }
+  #menu h3, #help h3, #export h3 {
     margin: 16px 0 8px; font-size: 11px; font-weight: normal;
     letter-spacing: 2px; text-transform: uppercase; color: var(--g-ink-strong);
     border-bottom: 1px solid var(--g-line); padding-bottom: 6px;
   }
-  #menu h3:first-child { margin-top: 0; }
-  #menu .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 10px; }
-  #menu .row > button:only-child { width: 100%; }
+  #menu h3:first-child, #help h3:first-child, #export h3:first-child { margin-top: 0; }
+  #menu .row, #help .row, #export .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 10px; }
+  #menu .row > button:only-child, #export .row > button:only-child { width: 100%; }
+  #helpBtn { letter-spacing: 0; font-size: 15px; min-width: 36px; padding-left: 10px; padding-right: 10px; }
   #menu #linkRow[hidden], #menu #scaleRow[hidden], #menu #stepsRow[hidden] { display: none; }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
   #menu #spinRow.open, #menu #jetRow.open, #menu #bundleRow.open { display: flex; }
-  #menu select, #menu button {
+  #menu select, #menu button, #export button {
     background: var(--g-ctrl); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 3px;
     font-family: Georgia, serif; font-size: 13px; padding: 5px 8px;
@@ -87,9 +91,18 @@
   #menu .tgl label { display: flex; align-items: center; flex: 1; cursor: pointer; }
   #menu .tgl input { accent-color: #c8a05a; margin-right: 6px; }
   #menu .api { opacity: .65; letter-spacing: 1px; font-size: 12px; }
-  #menu .hint, #menu .help {
+  #menu .hint, #menu .help, #help .help, #export .hint {
     margin: 0 0 8px; color: var(--g-ink-strong); font-size: 12px; line-height: 1.45;
     letter-spacing: 0.2px; text-transform: none; opacity: 1;
+  }
+  #help .help { margin: 0; }
+  #stat {
+    position: fixed; left: 14px; bottom: 52px; z-index: 8;
+    color: #e8e2d4; font-family: Georgia, serif; font-size: 11px;
+    letter-spacing: 0.3px; line-height: 1.35;
+    background: #141318; padding: 6px 10px; border-radius: 4px;
+    border: 1px solid rgba(207,200,184,.22);
+    pointer-events: none; max-width: calc(100vw - 28px);
   }
   #menu details {
     margin: 12px 0 0; padding-top: 8px;
@@ -122,6 +135,12 @@
     opacity: 0; pointer-events: none; transition: opacity .25s;
   }
   #toast.show { opacity: 1; }
+  @media (max-width: 720px) {
+    #toast.over-menu {
+      bottom: auto; top: 62px; left: 14px; right: 14px;
+      transform: none; text-align: center;
+    }
+  }
   #hud {
     position: fixed; top: 14px; left: 14px; z-index: 10; display: none;
     font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.5;
@@ -132,7 +151,7 @@
   #splitLab {
     position: fixed; top: 16px; left: 0; right: 0; z-index: 6;
     display: none; pointer-events: none; justify-content: space-between;
-    padding: 0 108px 0 16px; color: #cfc8b8; font-family: Georgia, serif;
+    padding: 0 248px 0 16px; color: #cfc8b8; font-family: Georgia, serif;
     font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
     text-shadow: 0 0 8px #000;
   }
@@ -211,7 +230,7 @@
   #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
     background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
-  #splitLab { top: 55px; padding: 0 108px 0 16px; letter-spacing: 1px; font-size: 10px; }
+  #splitLab { top: 55px; padding: 0 248px 0 16px; letter-spacing: 1px; font-size: 10px; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
     color: #e3dfd5; padding: 24px; font: 16px/1.6 system-ui; }
   #recovery[hidden] { display: none; }
@@ -219,25 +238,32 @@
   #recovery p { max-width: 40rem; }
   #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
-    #menu button, #menu select, #menu .tgl, #menu input[type=range], #menu summary { min-height: 44px; }
-    #gear, #pause { min-height: 44px; }
-    #menu { top: 64px; max-height: calc(100dvh - 78px); }
+    #menu button, #menu select, #menu .tgl, #menu input[type=range], #menu summary, #export button { min-height: 44px; }
+    #chrome button, #pause { min-height: 44px; }
+    #menu, #help, #export { top: 64px; max-height: calc(100dvh - 78px); }
+    #stat { bottom: 64px; }
     #guideNote .lessons button, #guideClose, #guideChip, #exploreBackChip { min-height: 44px; }
   }
   @media (max-width: 720px) {
     #menu .tgl, #menu .tgl label { min-height: 44px; }
+    #ui { display: none; }
+    #stat { bottom: 16px; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
 <body>
-<canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua. Glisser ou flèches pour orbiter, molette ou pincer pour zoomer, O options, R recentrer."></canvas>
+<canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua. Glisser ou flèches pour orbiter, molette ou pincer pour zoomer, O options, ? raccourcis, S exporter, R recentrer."></canvas>
 <button id="pause" type="button" aria-pressed="false">Pause</button>
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
   <a id="fallback" href="?api=webgl2&nointro=1">Reprendre avec WebGL2</a></section>
 <div id="boot">Chargement…</div>
-<button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
+<div id="chrome">
+  <button id="helpBtn" type="button" aria-expanded="false" aria-controls="help" aria-label="Raccourcis">?</button>
+  <button id="oShot" type="button" aria-expanded="false" aria-controls="export" aria-label="Exporter (S)">Exporter</button>
+  <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
+</div>
 <div id="menu" role="region" aria-label="Options de la visualisation">
   <h3>Vue</h3>
   <div class="row"><label for="oPreset">Vues</label>
@@ -276,7 +302,6 @@
 
   <h3>Garder</h3>
   <div class="row">
-    <button id="oShot" type="button">Capture PNG (S)</button>
     <button id="oLink" type="button">Lien (L)</button>
   </div>
   <div class="row" id="linkRow" hidden><input id="linkFallback" type="text" readonly aria-label="Lien de la vue"></div>
@@ -345,8 +370,18 @@
 
   <details id="advHelp">
     <summary>Aide</summary>
-    <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R recentrer · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.<br>Lien : pose, expo, Doppler et <code>snap=1</code> figent un instant ; un tour cinématique reprend au début. PNG SDR, pas un export HDR.</p>
+    <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R recentrer · S exporter (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.<br>Lien : pose, expo, Doppler et <code>snap=1</code> figent un instant ; un tour cinématique reprend au début. PNG SDR, pas un export HDR. Kerr est plus lourd pour le GPU qu’une vue Schwarzschild.</p>
   </details>
+</div>
+<div id="help" role="region" aria-label="Raccourcis" tabindex="-1">
+  <h3>Raccourcis</h3>
+  <p class="help">Glisser ou flèches : orbiter.<br>Molette ou pincer : zoomer.<br>O options · S exporter · L lien<br>R recentrer · I Vue Gargantua<br>K Kerr · B côte à côte · H repères<br>F libre · G géodésique<br>Pause en haut à gauche. S ouvre l’export (libre : Maj+S capture). PNG SDR, pas un export HDR.</p>
+</div>
+<div id="export" role="region" aria-label="Exporter" tabindex="-1">
+  <h3>Exporter</h3>
+  <div class="row"><button id="expPng" type="button">Enregistrer un PNG</button></div>
+  <div class="row"><button id="expLink" type="button">Copier le lien</button></div>
+  <p class="hint">PNG SDR, pas un export HDR. Le lien reprend la pose, l’expo et Doppler.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
@@ -384,9 +419,10 @@
   <button type="button" id="guideChip" hidden>Explication</button>
   <button type="button" id="exploreBackChip" hidden>Revenir à ma vue</button>
 </div>
+<div id="stat" aria-label="État du rendu"><span id="statFps">— fps</span> · <span id="statMeta">…</span></div>
 <div id="ui">
-  <span class="hint-start">Glisser pour orbiter<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span> · O options</span>
-  <span class="hint-hold">O options · R recentrer<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span></span>
+  <span class="hint-start">Glisser pour orbiter<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span> · ? raccourcis</span>
+  <span class="hint-hold">? raccourcis · R recentrer<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span></span>
 </div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
@@ -3359,6 +3395,7 @@ function syncSplitUi(){
     $('splitLab').setAttribute('aria-hidden', 'true');
   }
   syncCanvasDescription();
+  syncStat();
 }
 function syncCanvasDescription(){
   if(!canvas || !canvas.setAttribute) return;
@@ -3373,16 +3410,20 @@ function syncCanvasDescription(){
   const zoom = coarse ? 'pincer pour zoomer' : 'molette pour zoomer';
   canvas.setAttribute('aria-label',
     'Visualisation de Gargantua, ' + metric + ', ' + cam +
-    '. Glisser ou flèches pour orbiter, ' + zoom + ', O options, R recentrer.');
+    '. Glisser ou flèches pour orbiter, ' + zoom + ', O options, ? raccourcis, S exporter, R recentrer.');
 }
 function setMetric(next){
+  const prev = settings.metric;
   settings.metric = next === 'kerr' ? 'kerr' : 'schwarzschild';
   if($('oMetric')) $('oMetric').value = settings.metric;
   syncKerrRows();
+  if(prev !== 'kerr' && settings.metric === 'kerr' && !settings.compare)
+    toast(autoQuality ? 'Kerr : plus lourd pour le GPU. Auto peut baisser la qualité.' : 'Kerr : plus lourd pour le GPU.', 2800);
   if(settings.compare){
     saveSettings();
     syncViewUrl();
     syncCanvasDescription();
+    syncStat();
     return;
   }
   const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
@@ -3392,6 +3433,7 @@ function setMetric(next){
   resetAccum();
   syncViewUrl();
   syncCanvasDescription();
+  syncStat();
 }
 function applyGlColorSpace(gl){
   const m = hdrMode();
@@ -3713,13 +3755,14 @@ function applyGargantuaPreset(){
   toast('Vue Gargantua');
 }
 
-function toast(msg){
+function toast(msg, ms){
   const el = $('toast');
   if(!el) return;
   el.textContent = msg;
+  el.classList.toggle('over-menu', !!$('menu') && $('menu').classList.contains('open'));
   el.classList.add('show');
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => el.classList.remove('show'), 1600);
+  toast._t = setTimeout(() => el.classList.remove('show', 'over-menu'), ms || 1600);
 }
 
 function viewUrl(){
@@ -5149,6 +5192,35 @@ function syncQualityControls(){
   if($('oStepsValue')) $('oStepsValue').textContent = stepsText;
   if($('oScale')) $('oScale').setAttribute('aria-valuetext', scaleText);
   if($('oSteps')) $('oSteps').setAttribute('aria-valuetext', stepsText);
+  syncStat();
+}
+function qualityLabel(){
+  const names = {low:'Basse', medium:'Moyenne', high:'Haute', ultra:'Ultra', extreme:'Extrême', custom:'Perso'};
+  if(settings.quality === 'auto'){
+    let nearest = 'Perso', best = 1e9;
+    for(const [k, p] of Object.entries(PRESETS)){
+      const d = Math.abs(p.q - _q) + Math.abs(p.steps - _steps) / 1000;
+      if(d < best){ best = d; nearest = names[k]; }
+    }
+    return 'Auto · ' + nearest;
+  }
+  if(settings.quality === 'custom') return 'Perso · ' + formatQualityScale(_q);
+  return names[settings.quality] || settings.quality;
+}
+function metricLabel(){
+  if(settings.compare) return 'S | K';
+  return settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild';
+}
+function apiLabel(){
+  const a = renderer && renderer.api ? String(renderer.api) : '';
+  if(/^WebGPU/i.test(a)) return 'WebGPU';
+  if(/^WebGL2/i.test(a)) return 'WebGL2';
+  return a.split('·')[0].trim() || '…';
+}
+let fpsShown = 0, fpsCount = 0, fpsT0 = performance.now();
+function syncStat(){
+  if($('statFps')) $('statFps').textContent = (fpsShown || '—') + ' fps';
+  if($('statMeta')) $('statMeta').textContent = qualityLabel() + ' · ' + metricLabel() + ' · ' + apiLabel();
 }
 function applyCustomEdit(edited, next){
   const c = beginCustom(edited, next, _q, _steps);
@@ -5318,22 +5390,52 @@ function wireMenu(){
   $('oPreset').addEventListener('change', e => {
     if(e.target.value) applyNamedPreset(e.target.value);
   });
-  $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
+  $('expPng').addEventListener('click', () => { armScreenshot(); setExportOpen(false); });
+  $('expLink').addEventListener('click', () => copyViewLink());
 }
 
 const gearBtn = $('gear');
 const menuEl = $('menu');
+const helpBtn = $('helpBtn');
+const helpEl = $('help');
+const exportEl = $('export');
+function setHelpOpen(open){
+  if(open){
+    if(menuEl.classList.contains('open')) setMenuOpen(false);
+    setExportOpen(false);
+  }
+  helpEl.classList.toggle('open', open);
+  helpBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) helpEl.focus();
+  else if(helpEl.contains(document.activeElement)) helpBtn.focus();
+}
+function setExportOpen(open){
+  if(open){
+    if(menuEl.classList.contains('open')) setMenuOpen(false);
+    setHelpOpen(false);
+  }
+  exportEl.classList.toggle('open', open);
+  $('oShot').setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) exportEl.focus();
+  else if(exportEl.contains(document.activeElement)) $('oShot').focus();
+}
 function setMenuOpen(open){
+  if(open){
+    setHelpOpen(false);
+    setExportOpen(false);
+    guideTextOpen = false;
+    syncGuideNote();
+  }
   menuEl.classList.toggle('open', open);
   gearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   if(open){
-    guideTextOpen = false;
-    syncGuideNote();
     $('oPreset').focus();
   } else if(menuEl.contains(document.activeElement)) gearBtn.focus();
 }
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
+helpBtn.addEventListener('click', () => setHelpOpen(!helpEl.classList.contains('open')));
+$('oShot').addEventListener('click', () => setExportOpen(!exportEl.classList.contains('open')));
 
 canvas.addEventListener('pointerdown', e => {
   if(settings.cam === 'cinematic') setCameraMode('orbit');
@@ -5428,6 +5530,8 @@ addEventListener('keydown', e => {
   if(inWidget){
     if(e.key === 'Escape'){
       if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+      else if(exportEl.classList.contains('open')) setExportOpen(false);
+      else if(helpEl.classList.contains('open')) setHelpOpen(false);
       else setMenuOpen(false);
     }
     return;
@@ -5477,17 +5581,22 @@ addEventListener('keydown', e => {
   if(e.code === 'KeyR' && !e.repeat) resetCamera();
   if(e.code === 'KeyI' && !e.repeat) applyGargantuaPreset();
   if(e.code === 'KeyS' && !e.repeat){
-    if(settings.cam !== 'free' || e.shiftKey){
+    if(settings.cam === 'free' && e.shiftKey){
       armScreenshot();
-      if(settings.cam === 'free') keys.KeyS = false;
+      keys.KeyS = false;
+    } else if(settings.cam !== 'free'){
+      setExportOpen(!exportEl.classList.contains('open'));
     }
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
   if(e.key === 'Escape'){
     if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+    else if(exportEl.classList.contains('open')) setExportOpen(false);
+    else if(helpEl.classList.contains('open')) setHelpOpen(false);
     else setMenuOpen(false);
   }
   if(!e.repeat && (e.key === 'o' || e.key === 'O')) setMenuOpen(!menuEl.classList.contains('open'));
+  if(!e.repeat && e.key === '?') setHelpOpen(!helpEl.classList.contains('open'));
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
 
@@ -5652,6 +5761,16 @@ function frame(now){
   }
   sampleCount++;
   frames++;
+  fpsCount++;
+  {
+    const nowF = performance.now();
+    if(nowF - fpsT0 >= 500){
+      fpsShown = Math.round(fpsCount * 1000 / Math.max(nowF - fpsT0, 1));
+      fpsCount = 0;
+      fpsT0 = nowF;
+      if($('statFps')) $('statFps').textContent = fpsShown + ' fps';
+    }
+  }
 }
 
 setInterval(()=>{
@@ -5713,6 +5832,7 @@ function warmGL2(){
   }
   try {
   $('oApi').textContent = renderer.api + (_qs.get('api') === 'webgpu' ? ' · expérimental' : '');
+  syncStat();
   if(_qs.has('menu')) setMenuOpen(true);
   applyUrlCamera();
   clampOrbitDist();

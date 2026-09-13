@@ -2,7 +2,7 @@
   "ok": "U8 package",
   "directory": "/Volumes/Dev/Code/Interstellar/artifacts/gargantua-ux1",
   "files": {
-    "index.html": "cc0dba0367f5f50c6388a10b53f3aa56d8e345501c9e098c6409240a89c233fd",
+    "index.html": "5317afd6a4c94bc325ea7c7874c352217cad2b1a2ddcc3a68a6d08b6b6e75b6d",
     "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a"
   },
   "boot": {
@@ -30,7 +30,7 @@
   "mobile": {
     "menuW": 304,
     "menuH": 694.171875,
-    "hintText": "\n  Glisser pour orbiter · molette pour zoomer · pincer pour zoomer · O options\n  O options · R recentrer · molette pour zoomer · pincer pour zoomer\n",
+    "hintText": "\n  Glisser pour orbiter · molette pour zoomer · pincer pour zoomer · ? raccourcis\n  ? raccourcis · R recentrer · molette pour zoomer · pincer pour zoomer\n",
     "linkHidden": true
   }
 }

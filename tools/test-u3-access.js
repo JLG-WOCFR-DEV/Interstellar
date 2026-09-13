@@ -147,7 +147,7 @@ function parseRgb(s){
     const ratio = contrast(parseRgb(ui.color), parseRgb(ui.background));
     assert.ok(ratio >= 4.5, 'BUG-08 contrast ' + ratio + ' fg ' + ui.color + ' bg ' + ui.background);
     assert.equal(ui.holdDisplay, 'inline');
-    assert.ok(ui.holdText.includes('O options'));
+    assert.ok(ui.holdText.includes('raccourcis'));
     assert.equal(ui.opacity, '1');
     assert.ok(ui.label.includes('métrique'));
     assert.ok(ui.label.includes('O options'));

@@ -46,7 +46,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    await page.locator('#gear').click();
    await page.locator('#oLink').click();
    const copied=await page.evaluate(()=>navigator.clipboard.readText());assert.equal(new URL(copied).searchParams.get('expo'),'0.25');
-   const downloading=page.waitForEvent('download');await page.locator('#oShot').click();await page.evaluate(()=>frame(lastFrameT+16));
+   const downloading=page.waitForEvent('download');await page.locator('#oShot').click();await page.locator('#expPng').click();await page.evaluate(()=>frame(lastFrameT+16));
    const download=await downloading;await download.saveAs(path.join(out,api+'-capture.png'));assert(fs.statSync(path.join(out,api+'-capture.png')).size>1000);
    await page.locator('#oShot').press('Escape');
    const initial=await counts(page);

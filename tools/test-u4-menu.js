@@ -35,21 +35,44 @@ fs.mkdirSync(outDir, {recursive: true});
         const r = el.getBoundingClientRect();
         return r.width > 0 && r.height > 0;
       };
+      const shot = document.getElementById('oShot');
+      const gear = document.getElementById('gear');
       return {
         preset: vis('oPreset'), expo: vis('oExpo'), shot: vis('oShot'), link: vis('oLink'),
         compare: vis('oCompare'), cam: vis('oCam'), bloom: vis('oBloom'), hdr: vis('oHdr'),
         help: vis('advHelp') && document.querySelector('#advHelp .help')?.getBoundingClientRect().height > 0,
-        detailsOpen: [...document.querySelectorAll('#menu details')].some(d => d.open)
+        detailsOpen: [...document.querySelectorAll('#menu details')].some(d => d.open),
+        shotOutsideMenu: shot && !document.getElementById('menu').contains(shot),
+        shotLeftOfGear: shot && gear && shot.getBoundingClientRect().right <= gear.getBoundingClientRect().left + 1
       };
     });
     assert.equal(first.preset, true);
     assert.equal(first.expo, true);
     assert.equal(first.shot, true);
+    assert.equal(first.shotOutsideMenu, true);
+    assert.equal(first.shotLeftOfGear, true);
+    await page.locator('#oShot').click();
+    const exportOpen = await page.evaluate(() => ({
+      panel: document.getElementById('export').classList.contains('open'),
+      armed: shotArmed,
+      menu: document.getElementById('menu').classList.contains('open')
+    }));
+    assert.equal(exportOpen.panel, true, 'Exporter opens options, does not capture');
+    assert.equal(exportOpen.armed, false);
+    assert.equal(exportOpen.menu, false);
+    await page.keyboard.press('Escape');
+    await page.locator('#gear').click();
     assert.equal(first.link, true);
     assert.equal(first.compare, true);
     assert.equal(first.cam, false, 'camera mode stays behind Caméra');
     assert.equal(first.bloom, false, 'bloom stays behind Graphismes');
     assert.equal(first.detailsOpen, false);
+
+    await page.locator('#advPhys').locator('summary').click();
+    await page.selectOption('#oMetric', 'kerr');
+    const kerrNote = await page.evaluate(() => document.getElementById('toast').textContent);
+    assert.ok(kerrNote.includes('plus lourd'), kerrNote);
+    await page.selectOption('#oMetric', 'schwarzschild');
 
     await page.selectOption('#oPreset', 'sch');
     const view = await page.evaluate(() => ({metric: settings.metric, toast: document.getElementById('toast').textContent}));
@@ -98,6 +121,18 @@ fs.mkdirSync(outDir, {recursive: true});
     await page.evaluate(() => { document.body.style.zoom = '1'; document.getElementById('advGfx').open = true; });
     assert.equal(await page.locator('#oHdr').isVisible(), true);
     assert.equal(await page.locator('#oJets').count(), 1);
+    await page.locator('#helpBtn').click();
+    const helpOpen = await page.evaluate(() => ({
+      help: document.getElementById('help').classList.contains('open'),
+      menu: document.getElementById('menu').classList.contains('open'),
+      text: document.querySelector('#help .help').textContent,
+      stat: document.getElementById('statMeta').textContent
+    }));
+    assert.equal(helpOpen.help, true);
+    assert.equal(helpOpen.menu, false);
+    assert.ok(helpOpen.text.includes('Kerr') && helpOpen.text.includes('orbiter'));
+    assert.ok(helpOpen.stat.includes('Schwarzschild') || helpOpen.stat.includes('Kerr'));
+    assert.ok(helpOpen.stat.includes('WebGL2') || helpOpen.stat.includes('WebGPU'));
 
     H.check(page);
     await context.close();
