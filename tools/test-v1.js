@@ -102,6 +102,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   await page.locator('#gear').click();await page.locator('#oExpo').scrollIntoViewIfNeeded();
   const bounds=await page.locator('#menu').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=360&&bounds.y+bounds.height<=740);
   await page.waitForTimeout(650);await page.screenshot({path:path.join(out,'mobile-options.png')});
+  await page.locator('#advGfx').locator('summary').click();
   await page.locator('#oHdr').scrollIntoViewIfNeeded();assert(await page.locator('#oHdr').isVisible());
   await page.locator('#oHdr').press('Escape');
   const cdp=await context.newCDPSession(page),d0=await page.evaluate(()=>dist);

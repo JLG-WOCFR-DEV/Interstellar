@@ -1,0 +1,11 @@
+Gargantua UX1 (candidat local)
+
+Dans ce dossier : python3 -m http.server 4173 --bind 127.0.0.1
+Puis ouvrir http://127.0.0.1:4173/
+
+WebGL2 : moteur livrable. WebGPU : expérimental, identifié Apple Metal
+sur la machine de preuve ; pas une certification universelle.
+Deux vues S | K (B), repères H, vues nommées, lien L, capture S.
+snap=1 fige un instant ; un tour cinématique reprend au début.
+PNG SDR, pas un export HDR. Physique approximative.
+Ce dossier n’est pas la livraison J3 et n’est pas un tag de version.

@@ -1,19 +1,19 @@
 {
   "schema": 2,
   "revision": {
-    "application": "822019b5bce1236bd6be7490946328a8e7251603",
+    "application": "127f60d4c4c0d06321230b43688ad8e62d6a33b6",
     "dirty": true,
-    "harness": "822019b5bce1236bd6be7490946328a8e7251603",
+    "harness": "127f60d4c4c0d06321230b43688ad8e62d6a33b6",
     "source": "working-tree",
     "applicationHashes": {
-      "index.html": "de8fa95f8e227cc2b679cc0c123fe2fb9a18da682e7f55acb4eae3a0ecfcf6bc",
+      "index.html": "6af004d782eefb473f8524c052b0ffcf91fc57763a2efc7e8b4adff3449eb055",
       "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
       "shaders/glsl/scene.glsl": "af9ac74b1a990d72bfe3e40783ca7acac79b5b4d3d548ff07ca34366dadb374f",
       "shaders/wgsl/scene.wgsl": "5eee0a0a43a4e93888485a5f6ed79856cec9709a3acd32d184a3878ecdc2631e"
     },
-    "harnessHash": "f253918439ab9291db1ebce16d0162ab6dc8f08d54c1ebe92099ab3b9075498a"
+    "harnessHash": "a5bafb2a049e25f2d14fc0a33301f23d6b0de246b6dd18614ebfb54d5ccb9d3c"
   },
-  "measuredAt": "2026-09-12T16:22:18.708Z",
+  "measuredAt": "2026-09-13T10:43:13.772Z",
   "os": "Darwin 25.6.0 arm64",
   "browser": "153.0.8010.12",
   "args": [
@@ -271,119 +271,119 @@
     }
   ],
   "protocol": "320x180 and 640x360; seven fixed views unless VIEW=; all photographic effects; exact repetition; displayed 8-bit RGB",
-  "status": "failed",
+  "status": "passed",
   "current": "webgpu schwarzschild-far 360x640",
   "results": [
     {
       "api": "webgl2",
       "name": "schwarzschild-far",
       "resolution": {
-        "rmse": 6.664975045798079,
-        "max": 209,
-        "hotFrac": 0.007760416666666666,
-        "mean": 9.656053240740741
+        "rmse": 2.3831269335646983,
+        "max": 114,
+        "hotFrac": 0.0030729166666666665,
+        "mean": 10.421834490740741
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 9.973726851851852
+        "mean": 10.463816550925927
       }
     },
     {
       "api": "webgl2",
       "name": "schwarzschild-near",
       "resolution": {
-        "rmse": 7.8543493936893425,
-        "max": 206,
-        "hotFrac": 0.017864583333333333,
-        "mean": 4.205491898148148
+        "rmse": 4.052849649046678,
+        "max": 141,
+        "hotFrac": 0.009739583333333333,
+        "mean": 4.935017361111111
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 4.533259548611111
+        "mean": 4.935831886574074
       }
     },
     {
       "api": "webgl2",
       "name": "kerr-far",
       "resolution": {
-        "rmse": 6.333093014446388,
-        "max": 239,
-        "hotFrac": 0.004201388888888889,
-        "mean": 14.800625
+        "rmse": 2.313195591080139,
+        "max": 101,
+        "hotFrac": 0.0016840277777777778,
+        "mean": 15.613680555555556
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 14.997556423611112
+        "mean": 15.494165219907407
       }
     },
     {
       "api": "webgl2",
       "name": "kerr-near",
       "resolution": {
-        "rmse": 4.775558068028396,
-        "max": 163,
-        "hotFrac": 0.005260416666666667,
-        "mean": 1.6893460648148149
+        "rmse": 1.5878881852601865,
+        "max": 58,
+        "hotFrac": 0.0008333333333333334,
+        "mean": 2.3004108796296294
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 1.8759910300925926
+        "mean": 2.3070746527777777
       }
     },
     {
       "api": "webgl2",
       "name": "kerr-high-spin",
       "resolution": {
-        "rmse": 10.540929925945989,
-        "max": 240,
-        "hotFrac": 0.009739583333333333,
-        "mean": 84.18009259259259
+        "rmse": 1.32212301215101,
+        "max": 47,
+        "hotFrac": 0.0006423611111111111,
+        "mean": 93.03761574074075
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 85.01986689814815
+        "mean": 93.00033998842592
       }
     },
     {
       "api": "webgl2",
       "name": "kerr-zero-physics",
       "resolution": {
-        "rmse": 0.6961867033532929,
+        "rmse": 0.6962033281118916,
         "max": 9,
         "hotFrac": 0,
-        "mean": 2.283616898148148
+        "mean": 2.283657407407407
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 2.298781828703704
+        "mean": 2.2988093171296295
       }
     },
     {
       "api": "webgl2",
       "name": "kerr-high-physics",
       "resolution": {
-        "rmse": 0.7336686417763307,
+        "rmse": 0.734263929740879,
         "max": 4,
         "hotFrac": 0,
-        "mean": 68.04094907407408
+        "mean": 68.04065972222222
       },
       "repeat": {
         "rmse": 0,
         "max": 0,
         "hotFrac": 0,
-        "mean": 68.03308449074073
+        "mean": 68.03297019675927
       }
     },
     {
@@ -497,6 +497,69 @@
         "hotFrac": 0,
         "mean": 68.03781394675926
       }
+    },
+    {
+      "name": "schwarzschild-far",
+      "crossAPI": {
+        "rmse": 0.6839428176227731,
+        "max": 2,
+        "hotFrac": 0,
+        "mean": 10.421834490740741
+      }
+    },
+    {
+      "name": "schwarzschild-near",
+      "crossAPI": {
+        "rmse": 0.6284534220638024,
+        "max": 2,
+        "hotFrac": 0,
+        "mean": 4.935017361111111
+      }
+    },
+    {
+      "name": "kerr-far",
+      "crossAPI": {
+        "rmse": 0.7696838275840571,
+        "max": 15,
+        "hotFrac": 0,
+        "mean": 15.613680555555556
+      }
+    },
+    {
+      "name": "kerr-near",
+      "crossAPI": {
+        "rmse": 0.6171403961162472,
+        "max": 3,
+        "hotFrac": 0,
+        "mean": 2.3004108796296294
+      }
+    },
+    {
+      "name": "kerr-high-spin",
+      "crossAPI": {
+        "rmse": 0.782372341971188,
+        "max": 2,
+        "hotFrac": 0,
+        "mean": 93.03761574074075
+      }
+    },
+    {
+      "name": "kerr-zero-physics",
+      "crossAPI": {
+        "rmse": 0.6939595529359842,
+        "max": 2,
+        "hotFrac": 0,
+        "mean": 2.283657407407407
+      }
+    },
+    {
+      "name": "kerr-high-physics",
+      "crossAPI": {
+        "rmse": 0.7810657190066707,
+        "max": 3,
+        "hotFrac": 0,
+        "mean": 68.04065972222222
+      }
     }
   ],
   "portrait": [
@@ -505,7 +568,7 @@
       "rmse": 0,
       "max": 0,
       "hotFrac": 0,
-      "mean": 20.27470341435185
+      "mean": 21.325465856481483
     },
     {
       "api": "webgpu",
@@ -515,6 +578,5 @@
       "mean": 21.32799045138889
     }
   ],
-  "failed": "effects API parity schwarzschild-far{\"rmse\":9.247943027045608,\"max\":216,\"hotFrac\":0.011059027777777777,\"mean\":9.656053240740741}",
-  "finishedAt": "2026-09-12T16:22:43.815Z"
+  "finishedAt": "2026-09-13T10:43:30.316Z"
 }

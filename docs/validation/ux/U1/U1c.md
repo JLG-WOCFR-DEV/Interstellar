@@ -6,8 +6,9 @@ Commande : `GPU_ARGS=--use-angle=metal REPORT=docs/validation/ux/U1/c-v1-render.
 Job Portly : `tmp_c4b68e80`, 26 s, exit 1
 Seuils : inchangés (résolution RMSE < 12 et hotFrac < 0,06 ; répétition RMSE ≤ 0,1 et max ≤ 1 ; parité API RMSE < 2)
 Filtrage `VIEW=` : ajouté, non utilisé pour cette batterie (7 vues par défaut)
-Statut final : **FAILED** — parité WebGL2/WebGPU `schwarzschild-far` RMSE 9,25 (seuil 2)
-UX1 visuel : **non validé**
+Statut final (premier passage) : **FAILED** — parité WebGL2/WebGPU `schwarzschild-far` RMSE 9,25 (seuil 2)
+
+Retest après `warmGL2()` : **passed**. Voir [U1c-parity.md](U1c-parity.md). Seuils inchangés. `c-v1-render.json` `status` = `passed`. `schwarzschild-far` cross-API RMSE 0,68 (max 2).
 
 ## Ce qui a passé
 
@@ -30,4 +31,4 @@ Ce n’est pas le masque Metal 1280 de U1.a. Les deux API montrent un disque ent
 
 - Batterie limitée à 320/180 et 640/360, comme le script (le 1280 Metal est U1.b)
 - PPM d’artefacts non commitées
-- Cause du écart Cinéma WebGL2/WebGPU non corrigée ici
+- Cause du écart Cinéma WebGL2/WebGPU : corrigée au retest, voir [U1c-parity.md](U1c-parity.md)

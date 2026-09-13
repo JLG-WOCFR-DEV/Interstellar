@@ -1,0 +1,47 @@
+npm notice run test:v1-render
+npm notice run node tools/test-v1-render.js
+{"progress":"webgl2 schwarzschild-far 320x180"}
+{"progress":"webgl2 schwarzschild-far 640x360"}
+{"progress":"webgl2 schwarzschild-far 640x360"}
+{"progress":"webgl2 schwarzschild-near 320x180"}
+{"progress":"webgl2 schwarzschild-near 640x360"}
+{"progress":"webgl2 schwarzschild-near 640x360"}
+{"progress":"webgl2 kerr-far 320x180"}
+{"progress":"webgl2 kerr-far 640x360"}
+{"progress":"webgl2 kerr-far 640x360"}
+{"progress":"webgl2 kerr-near 320x180"}
+{"progress":"webgl2 kerr-near 640x360"}
+{"progress":"webgl2 kerr-near 640x360"}
+{"progress":"webgl2 kerr-high-spin 320x180"}
+{"progress":"webgl2 kerr-high-spin 640x360"}
+{"progress":"webgl2 kerr-high-spin 640x360"}
+{"progress":"webgl2 kerr-zero-physics 320x180"}
+{"progress":"webgl2 kerr-zero-physics 640x360"}
+{"progress":"webgl2 kerr-zero-physics 640x360"}
+{"progress":"webgl2 kerr-high-physics 320x180"}
+{"progress":"webgl2 kerr-high-physics 640x360"}
+{"progress":"webgl2 kerr-high-physics 640x360"}
+{"progress":"webgl2 schwarzschild-far 360x640"}
+{"progress":"webgpu schwarzschild-far 320x180"}
+{"progress":"webgpu schwarzschild-far 640x360"}
+{"progress":"webgpu schwarzschild-far 640x360"}
+{"progress":"webgpu schwarzschild-near 320x180"}
+{"progress":"webgpu schwarzschild-near 640x360"}
+{"progress":"webgpu schwarzschild-near 640x360"}
+{"progress":"webgpu kerr-far 320x180"}
+{"progress":"webgpu kerr-far 640x360"}
+{"progress":"webgpu kerr-far 640x360"}
+{"progress":"webgpu kerr-near 320x180"}
+{"progress":"webgpu kerr-near 640x360"}
+{"progress":"webgpu kerr-near 640x360"}
+{"progress":"webgpu kerr-high-spin 320x180"}
+{"progress":"webgpu kerr-high-spin 640x360"}
+{"progress":"webgpu kerr-high-spin 640x360"}
+{"progress":"webgpu kerr-zero-physics 320x180"}
+{"progress":"webgpu kerr-zero-physics 640x360"}
+{"progress":"webgpu kerr-zero-physics 640x360"}
+{"progress":"webgpu kerr-high-physics 320x180"}
+{"progress":"webgpu kerr-high-physics 640x360"}
+{"progress":"webgpu kerr-high-physics 640x360"}
+{"progress":"webgpu schwarzschild-far 360x640"}
+[{"api":"webgl2","name":"schwarzschild-far","resolution":{"rmse":2.3831269335646983,"max":114,"hotFrac":0.0030729166666666665,"mean":10.421834490740741},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":10.463816550925927}},{"api":"webgl2","name":"schwarzschild-near","resolution":{"rmse":4.052849649046678,"max":141,"hotFrac":0.009739583333333333,"mean":4.935017361111111},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":4.935831886574074}},{"api":"webgl2","name":"kerr-far","resolution":{"rmse":2.313195591080139,"max":101,"hotFrac":0.0016840277777777778,"mean":15.613680555555556},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":15.494165219907407}},{"api":"webgl2","name":"kerr-near","resolution":{"rmse":1.5878881852601865,"max":58,"hotFrac":0.0008333333333333334,"mean":2.3004108796296294},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":2.3070746527777777}},{"api":"webgl2","name":"kerr-high-spin","resolution":{"rmse":1.32212301215101,"max":47,"hotFrac":0.0006423611111111111,"mean":93.03761574074075},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":93.00033998842592}},{"api":"webgl2","name":"kerr-zero-physics","resolution":{"rmse":0.6962033281118916,"max":9,"hotFrac":0,"mean":2.283657407407407},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":2.2988093171296295}},{"api":"webgl2","name":"kerr-high-physics","resolution":{"rmse":0.734263929740879,"max":4,"hotFrac":0,"mean":68.04065972222222},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":68.03297019675927}},{"api":"webgpu","name":"schwarzschild-far","resolution":{"rmse":2.37864608042599,"max":113,"hotFrac":0.0030208333333333333,"mean":10.425225694444444},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":10.466286168981481}},{"api":"webgpu","name":"schwarzschild-near","resolution":{"rmse":4.052137067624294,"max":141,"hotFrac":0.009722222222222222,"mean":4.938929398148148},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":4.9386328125}},{"api":"webgpu","name":"kerr-far","resolution":{"rmse":2.360714836026799,"max":102,"hotFrac":0.0017708333333333332,"mean":15.625607638888889},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":15.497045717592593}},{"api":"webgpu","name":"kerr-near","resolution":{"rmse":1.5924354600562136,"max":58,"hotFrac":0.0008506944444444444,"mean":2.3035995370370372},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":2.3095833333333333}},{"api":"webgpu","name":"kerr-high-spin","resolution":{"rmse":1.3249475880619244,"max":46,"hotFrac":0.000625,"mean":93.0399537037037},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":93.00425491898149}},{"api":"webgpu","name":"kerr-zero-physics","resolution":{"rmse":0.6949220579796461,"max":10,"hotFrac":0,"mean":2.2890219907407405},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":2.3020298032407407}},{"api":"webgpu","name":"kerr-high-physics","resolution":{"rmse":0.7326662053885921,"max":5,"hotFrac":0,"mean":68.04476273148148},"repeat":{"rmse":0,"max":0,"hotFrac":0,"mean":68.03781394675926}},{"name":"schwarzschild-far","crossAPI":{"rmse":0.6839428176227731,"max":2,"hotFrac":0,"mean":10.421834490740741}},{"name":"schwarzschild-near","crossAPI":{"rmse":0.6284534220638024,"max":2,"hotFrac":0,"mean":4.935017361111111}},{"name":"kerr-far","crossAPI":{"rmse":0.7696838275840571,"max":15,"hotFrac":0,"mean":15.613680555555556}},{"name":"kerr-near","crossAPI":{"rmse":0.6171403961162472,"max":3,"hotFrac":0,"mean":2.3004108796296294}},{"name":"kerr-high-spin","crossAPI":{"rmse":0.782372341971188,"max":2,"hotFrac":0,"mean":93.03761574074075}},{"name":"kerr-zero-physics","crossAPI":{"rmse":0.6939595529359842,"max":2,"hotFrac":0,"mean":2.283657407407407}},{"name":"kerr-high-physics","crossAPI":{"rmse":0.7810657190066707,"max":3,"hotFrac":0,"mean":68.04065972222222}}]

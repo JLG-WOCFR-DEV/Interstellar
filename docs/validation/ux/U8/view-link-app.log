@@ -1,0 +1,3 @@
+npm notice run test:view-link-app
+npm notice run node tools/test-view-link-app.js
+{"ok":"C5 view link app","file":"gargantua-compare-a0.000-physics-snap.png","presets":["pair","tour"],"metricRoundtrip":true}
