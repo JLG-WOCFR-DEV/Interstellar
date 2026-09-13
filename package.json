@@ -3,6 +3,7 @@
   "private": true,
   "description": "Gargantua — Interstellar visualizer (drop-in index.html, no bundler)",
   "scripts": {
+    "build": "node tools/build-site.js",
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
     "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-kerr-step-policy.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js && node tools/test-radiometry.js && node tools/test-thermal-color.js && node tools/test-disk-quadrature.js && node tools/test-kerr-termination.js && node tools/test-quality-profiles.js && node tools/test-quality-auto.js && node tools/test-compare-contract.js && node tools/test-horizon-guides.js && node tools/test-view-link.js",

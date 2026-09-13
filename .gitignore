@@ -1,4 +1,5 @@
 node_modules/
+dist/
 artifacts/
 docs/validation/raw/
 experiments/x0-vgpu/node_modules/
