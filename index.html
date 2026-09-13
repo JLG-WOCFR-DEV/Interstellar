@@ -359,6 +359,12 @@
 
   <details id="advGfx">
     <summary>Graphismes</summary>
+    <div class="row"><label for="oRenderer">Moteur</label>
+      <select id="oRenderer" aria-describedby="rendererHint" disabled>
+        <option value="webgl2">WebGL2</option>
+        <option value="webgpu">WebGPU (expérimental)</option>
+      </select></div>
+    <p class="hint" id="rendererHint">Changer de moteur recharge la page en conservant vos réglages et votre vue.</p>
     <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
     <div class="row"><label for="oSkyRes">Taille du ciel</label>
       <select id="oSkyRes">
@@ -5289,6 +5295,23 @@ function applySettings(){
 }
 
 function wireMenu(){
+  $('oRenderer').value = _qs.get('api') === 'webgpu' ? 'webgpu' : 'webgl2';
+  if(!navigator.gpu){
+    $('oRenderer').querySelector('[value="webgpu"]').disabled = true;
+    $('rendererHint').textContent = 'WebGPU n’est pas disponible dans ce navigateur. WebGL2 reste actif.';
+  }
+  $('oRenderer').addEventListener('change', e => {
+    const next = e.target.value;
+    if(next !== 'webgl2' && next !== 'webgpu') return;
+    const current = _qs.get('api') === 'webgpu' ? 'webgpu' : 'webgl2';
+    if(next === current) return;
+    saveSettings();
+    const url = viewUrl();
+    url.searchParams.set('api', next);
+    url.searchParams.set('quality', settings.quality);
+    url.searchParams.set('menu', 'graphics');
+    location.assign(url.href);
+  });
   $('oQuality').value = settings.quality;
   syncQualityControls();
   syncFov();
@@ -5883,8 +5906,15 @@ function warmGL2(){
   }
   try {
   $('oApi').textContent = renderer.api + (_qs.get('api') === 'webgpu' ? ' · expérimental' : '');
+  $('oRenderer').disabled = false;
   syncStat();
-  if(_qs.has('menu')) setMenuOpen(true);
+  if(_qs.has('menu')){
+    setMenuOpen(true);
+    if(_qs.get('menu') === 'graphics'){
+      $('advGfx').open = true;
+      $('oRenderer').focus();
+    }
+  }
   applyUrlCamera();
   clampOrbitDist();
   $('oMetric').value = settings.metric;
