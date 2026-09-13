@@ -1,0 +1,201 @@
+{
+  "lot": "U7",
+  "protocol": "WebGL2 timed draws + live rAF cadence; quality from fixture; no capture in timed frames",
+  "results": [
+    {
+      "label": "first-image",
+      "sampleCount": 2,
+      "paused": false,
+      "js": {
+        "n": 1,
+        "medianMs": 3.4000000953674316,
+        "p95Ms": 3.4000000953674316,
+        "minMs": 3.4000000953674316,
+        "maxMs": 3.4000000953674316
+      },
+      "completion": {
+        "n": 1,
+        "medianMs": 15.200000047683716,
+        "p95Ms": 15.200000047683716,
+        "minMs": 15.200000047683716,
+        "maxMs": 15.200000047683716
+      },
+      "gpu": {
+        "n": 1,
+        "medianMs": 6.387041,
+        "p95Ms": 6.387041,
+        "minMs": 6.387041,
+        "maxMs": 6.387041
+      },
+      "gpuReason": null
+    },
+    {
+      "label": "accumulating",
+      "sampleCount": 26,
+      "paused": false,
+      "js": {
+        "n": 24,
+        "medianMs": 0.10000014305114746,
+        "p95Ms": 0.2999999523162842,
+        "minMs": 0,
+        "maxMs": 0.5
+      },
+      "completion": {
+        "n": 24,
+        "medianMs": 5.900000095367432,
+        "p95Ms": 11.899999856948853,
+        "minMs": 2.299999952316284,
+        "maxMs": 13
+      },
+      "gpu": {
+        "n": 24,
+        "medianMs": 4.343749,
+        "p95Ms": 14.055208,
+        "minMs": 1.89325,
+        "maxMs": 15.678249
+      },
+      "gpuReason": null
+    },
+    {
+      "label": "rest-converged",
+      "sampleCount": 42,
+      "paused": false,
+      "js": {
+        "n": 16,
+        "medianMs": 0.09999990463256836,
+        "p95Ms": 0.10000014305114746,
+        "minMs": 0,
+        "maxMs": 0.10000014305114746
+      },
+      "completion": {
+        "n": 16,
+        "medianMs": 4.099999904632568,
+        "p95Ms": 7.800000190734863,
+        "minMs": 2.4000000953674316,
+        "maxMs": 7.800000190734863
+      },
+      "gpu": {
+        "n": 16,
+        "medianMs": 2.769833,
+        "p95Ms": 6.086291,
+        "minMs": 1.615625,
+        "maxMs": 6.086291
+      },
+      "gpuReason": null
+    },
+    {
+      "label": "paused",
+      "sampleCount": 58,
+      "paused": true,
+      "js": {
+        "n": 16,
+        "medianMs": 0.09999990463256836,
+        "p95Ms": 0.20000004768371582,
+        "minMs": 0,
+        "maxMs": 0.20000004768371582
+      },
+      "completion": {
+        "n": 16,
+        "medianMs": 4.599999904632568,
+        "p95Ms": 9.799999952316284,
+        "minMs": 2.4000000953674316,
+        "maxMs": 9.799999952316284
+      },
+      "gpu": {
+        "n": 16,
+        "medianMs": 3.428625,
+        "p95Ms": 12.411541,
+        "minMs": 2.339,
+        "maxMs": 12.411541
+      },
+      "gpuReason": null
+    },
+    {
+      "label": "resumed",
+      "sampleCount": 66,
+      "paused": false,
+      "js": {
+        "n": 8,
+        "medianMs": 0.10000014305114746,
+        "p95Ms": 0.20000004768371582,
+        "minMs": 0,
+        "maxMs": 0.20000004768371582
+      },
+      "completion": {
+        "n": 8,
+        "medianMs": 4.299999952316284,
+        "p95Ms": 5.400000095367432,
+        "minMs": 3.299999952316284,
+        "maxMs": 5.400000095367432
+      },
+      "gpu": {
+        "n": 8,
+        "medianMs": 3.380124,
+        "p95Ms": 4.334249,
+        "minMs": 2.4075,
+        "maxMs": 4.334249
+      },
+      "gpuReason": null
+    },
+    {
+      "label": "menu-open",
+      "sampleCount": 74,
+      "paused": false,
+      "js": {
+        "n": 8,
+        "medianMs": 0.10000014305114746,
+        "p95Ms": 0.20000004768371582,
+        "minMs": 0.09999990463256836,
+        "maxMs": 0.20000004768371582
+      },
+      "completion": {
+        "n": 8,
+        "medianMs": 6.1000001430511475,
+        "p95Ms": 8.100000143051147,
+        "minMs": 2.6999998092651367,
+        "maxMs": 8.100000143051147
+      },
+      "gpu": {
+        "n": 8,
+        "medianMs": 3.695624,
+        "p95Ms": 13.062875,
+        "minMs": 2.356,
+        "maxMs": 13.062875
+      },
+      "gpuReason": null
+    }
+  ],
+  "hardware": {
+    "api": "WebGL2 · RGBA16F · ANGLE · v1.1.0",
+    "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+    "software": false,
+    "sceneSize": [
+      896,
+      504
+    ],
+    "canvas": [
+      1280,
+      720
+    ]
+  },
+  "cadence": {
+    "running": {
+      "ms": 800,
+      "frames": 49,
+      "paused": false,
+      "hidden": false,
+      "sampleCount": 50
+    },
+    "paused": {
+      "ms": 800,
+      "frames": 48,
+      "paused": true,
+      "hidden": false,
+      "sampleCount": 98
+    },
+    "hiddenPaused": {
+      "error": "cdpSession.send: Protocol error (Page.setWebLifecycleState): Unidentified lifecycle state"
+    },
+    "note": "Live rAF; frames = sampleCount delta. Hidden uses CDP Page.setWebLifecycleState."
+  }
+}

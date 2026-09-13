@@ -24,9 +24,9 @@ P4, sans achever toute la physique ni la comparaison P5.
   échecs GPU Metal sont classés, seuils inchangés. X3 bloqué (1080p SDR).
   Ces travaux constituent le socle historique ; leurs validations ne ferment
   pas les défauts UX/UI observés le 12 septembre.
-- **Prochaine action : U7 optionnel** (mesurer d’abord ; n’optimiser que si
-  le coût le justifie). U0–U8 validés localement. Huit bugs d’audit clos
-  localement. Pas de fusion `main`, pas de tag.
+- **Prochaine action : arrêt.** U0–U8 validés localement. U7 mesuré, optimisation
+  **non retenue**. Huit bugs d’audit clos localement. Pas de fusion `main`,
+  pas de tag.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
 - Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
 - Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
@@ -56,7 +56,7 @@ La préparation de cette roadmap n'exécute pas les lots applicatifs.
 | [U4](docs/roadmap/UX-UI-HANDOFF-GROK.md#u4) | Réglages hiérarchisés et parcours essentiels simples | M | U2, U3 ; diagnostic initial U1 documenté | Validé localement |
 | [U5](docs/roadmap/UX-UI-HANDOFF-GROK.md#u5) | Comparaison et panneaux utilisables sur mobile ; BUG-06/07 | M | U4 | Validé localement |
 | [U6](docs/roadmap/UX-UI-HANDOFF-GROK.md#u6) | Trois explorations physiques courtes et réversibles | M | U5 | Validé localement |
-| [U7](docs/roadmap/UX-UI-HANDOFF-GROK.md#u7) | Coût au repos et fluidité mesurés, optimisation si justifiée | M/L | U1 clos, U2 stable | Optionnel, non engagé |
+| [U7](docs/roadmap/UX-UI-HANDOFF-GROK.md#u7) | Coût au repos et fluidité mesurés, optimisation si justifiée | M/L | U1 clos, U2 stable | Validé localement (non retenu) |
 | [U8](docs/roadmap/UX-UI-HANDOFF-GROK.md#u8) | Candidat local UX1, distribution vérifiée et manifeste des preuves | M | U1–U6 ; U7 si inclus | Validé localement |
 
 Commencer par U0 puis une passe U1 bornée. Une enquête de rendu plus longue
@@ -216,13 +216,13 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot à démarrer : U7 optionnel (mesures, sans optimisation a priori)
+Lot à démarrer : aucun (séquence U0–U8 close ; U7 non retenu)
 Fiche : docs/roadmap/UX-UI-HANDOFF-GROK.md ; statuts : table U0–U8 de cet index
-Base réelle : m3-metal-gpu-diag, candidat UX1 (warmGL2 + paquet autonome)
-U8 : validé localement ; dist artifacts/gargantua-ux1 ; test:v1-render passed RMSE 0,68
+Base réelle : m3-metal-gpu-diag, UX1 poussé f1ff121 + étude U7
+U8 : validé localement ; U7 : pause ≈ 60 Hz, GPU 1,5–3,4 ms, optimisation non retenue
 Masque Metal 1280 corrigé ; premier contexte WebGL2 Metal échauffé
-Huit bugs d'audit clos localement ; U7 non encore mesuré
-Suite : U7 ou arrêt ; pas de fusion main, pas de tag
+Huit bugs d'audit clos localement
+Suite : pas de fusion main, pas de tag
 Socle : écarts Metal M3 conservés ; X0 abandonné ; X3 bloqué
 Consommation IA : non mesurée
 ```

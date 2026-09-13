@@ -1,0 +1,8 @@
+{"label":"first-image","sampleCount":2,"paused":false,"jsMedian":2,"gpuMedian":2.818041,"gpuReason":null}
+{"label":"accumulating","sampleCount":26,"paused":false,"jsMedian":0.10000014305114746,"gpuMedian":1.630624,"gpuReason":null}
+{"label":"rest-converged","sampleCount":42,"paused":false,"jsMedian":0.09999990463256836,"gpuMedian":1.498708,"gpuReason":null}
+{"label":"paused","sampleCount":58,"paused":true,"jsMedian":0.09999990463256836,"gpuMedian":2.236875,"gpuReason":null}
+{"label":"resumed","sampleCount":66,"paused":false,"jsMedian":0.09999990463256836,"gpuMedian":1.578041,"gpuReason":null}
+{"label":"menu-open","sampleCount":74,"paused":false,"jsMedian":0.10000014305114746,"gpuMedian":1.771374,"gpuReason":null}
+{"cadence":{"running":{"ms":800,"frames":48,"paused":false,"hidden":false,"sampleCount":50},"paused":{"ms":800,"frames":48,"paused":true,"hidden":false,"sampleCount":98},"hiddenPaused":{"error":"cdpSession.send: Protocol error (Page.setWebLifecycleState): Unidentified lifecycle state"},"note":"Live rAF; frames = sampleCount delta. Hidden uses CDP Page.setWebLifecycleState."}}
+{"hardware":{"api":"WebGL2 · RGBA16F · ANGLE · v1.1.0","adapter":"ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)","software":false,"sceneSize":[448,252],"canvas":[640,360]},"file":"/Volumes/Dev/Code/Interstellar/docs/validation/ux/U7/cost.json"}
