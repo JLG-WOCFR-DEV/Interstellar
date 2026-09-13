@@ -7,4 +7,5 @@ fs.mkdirSync(output, { recursive: true });
 for (const name of ['index.html', 'stars.js']) {
   fs.copyFileSync(path.join(root, name), path.join(output, name));
 }
+fs.cpSync(path.join(root, 'fonts'), path.join(output, 'fonts'), { recursive: true });
 console.log('Static site ready in dist/');

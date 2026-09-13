@@ -6,7 +6,16 @@
 <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate"/>
 <meta http-equiv="Pragma" content="no-cache"/>
 <title>Gargantua — Interstellar</title>
+<link rel="preload" href="fonts/noto-sans-regular.ttf" as="font" type="font/ttf" crossorigin>
 <style>
+  @font-face {
+    font-family: 'Noto Sans'; font-style: normal; font-weight: 400;
+    font-display: swap; src: url('fonts/noto-sans-regular.ttf') format('truetype');
+  }
+  @font-face {
+    font-family: 'Noto Sans'; font-style: normal; font-weight: 600;
+    font-display: swap; src: url('fonts/noto-sans-semibold.ttf') format('truetype');
+  }
   :root {
     --g-ink: #cfc8b8;
     --g-ink-strong: #e8e2d4;
@@ -17,27 +26,11 @@
     --g-space: 8px;
     --g-type: 13px;
   }
-  html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%; }
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%; font-family: "Noto Sans", sans-serif; }
+  button, input, select, textarea { font-family: inherit; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
   ::selection { background: #edc879; color: #141318; }
-  #ui {
-    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    color: #e8e2d4; font-family: Georgia, serif; font-size: 13px;
-    letter-spacing: 0.4px; line-height: 1.35;
-    background: #141318; padding: 8px 14px; border-radius: 4px;
-    border: 1px solid rgba(207,200,184,.22);
-    user-select: none; pointer-events: none;
-    text-align: center;
-  }
-  #ui .hint-hold { display: none; }
-  #ui.settled .hint-start { display: none; }
-  #ui.settled .hint-hold { display: inline; }
-  #ui .hint-coarse { display: none; }
-  @media (pointer: coarse) {
-    #ui .hint-fine { display: none; }
-    #ui .hint-coarse { display: inline; }
-  }
   #chrome {
     position: fixed; top: 14px; right: 14px; z-index: 10;
     display: flex; gap: 8px;
@@ -45,21 +38,21 @@
   #chrome button {
     background: rgba(10,10,12,.55); color: #cfc8b8;
     border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
-    font-family: Georgia, serif; font-size: 11px; letter-spacing: 2px;
+    font-family: "Noto Sans", sans-serif; font-size: 11px; letter-spacing: 2px;
     text-transform: uppercase; padding: 7px 12px; cursor: pointer;
     backdrop-filter: blur(6px);
   }
   #chrome button:hover { border-color: rgba(207,200,184,.6); }
-  #menu, #help, #export {
+  #menu, #help, #export, #explanations {
     position: fixed; top: 52px; right: 14px; z-index: 10;
     box-sizing: border-box; width: min(304px, calc(100vw - 28px));
     max-height: calc(100dvh - 70px); overflow-y: auto;
     background: var(--g-panel); border: 1px solid var(--g-line);
     border-radius: 6px; padding: 14px 16px; color: var(--g-ink);
-    font-family: Georgia, serif; font-size: var(--g-type);
+    font-family: "Noto Sans", sans-serif; font-size: var(--g-type);
     display: none;
   }
-  #menu.open, #help.open, #export.open { display: block; }
+  #menu.open, #help.open, #export.open, #explanations.open { display: block; }
   #menu h3, #help h3, #export h3 {
     margin: 16px 0 8px; font-size: 11px; font-weight: normal;
     letter-spacing: 2px; text-transform: uppercase; color: var(--g-ink-strong);
@@ -68,7 +61,22 @@
   #menu h3:first-child, #help h3:first-child, #export h3:first-child { margin-top: 0; }
   #menu .row, #help .row, #export .row { display: flex; justify-content: space-between; align-items: center; margin: 8px 0; gap: 10px; }
   #menu .row > button:only-child, #export .row > button:only-child { width: 100%; }
-  #helpBtn { letter-spacing: 0; font-size: 15px; min-width: 36px; padding-left: 10px; padding-right: 10px; }
+  #chrome .icon-button {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 36px; min-height: 36px; padding: 0; letter-spacing: 0; flex-shrink: 0;
+  }
+  #chrome svg, #explanationsClose svg { width: 18px; height: 18px; display: block; }
+  #chrome button[aria-expanded="true"] { border-color: var(--g-gold); color: var(--g-gold); }
+  #chrome #explanationsBtn { font-size: 14px; letter-spacing: 0; text-transform: none; }
+  #explanations { width: min(440px, calc(100vw - 28px)); padding: 20px; font-size: 16px; line-height: 1.6; }
+  #explanations .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  #explanations h2 { margin: 0; color: var(--g-ink-strong); font-size: 20px; font-weight: 600; }
+  #explanations h3 { margin: 24px 0 6px; color: var(--g-ink-strong); font-size: 16px; font-weight: 600; }
+  #explanations p { margin: 10px 0 0; }
+  #explanationsClose { display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    width: 36px; height: 36px; padding: 0; background: transparent; color: var(--g-ink);
+    border: 1px solid var(--g-line); border-radius: 4px; cursor: pointer; }
+  #explanationsClose:hover { color: var(--g-ink-strong); border-color: var(--g-ink); }
   #menu #linkRow[hidden], #menu #scaleRow[hidden], #menu #stepsRow[hidden] { display: none; }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
@@ -77,14 +85,14 @@
   #menu select, #menu button, #export button {
     background: var(--g-ctrl); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 13px; padding: 5px 8px;
+    font-family: "Noto Sans", sans-serif; font-size: 13px; padding: 5px 8px;
     white-space: normal;
   }
   #menu label { min-width: 0; }
   #menu input[type=text] {
     flex: 1; min-width: 0; background: var(--g-ctrl); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 12px; padding: 4px 6px;
+    font-family: "Noto Sans", sans-serif; font-size: 12px; padding: 4px 6px;
   }
   #menu input[type=range] { width: 110px; accent-color: #c8a05a; }
   #menu .tgl { cursor: pointer; }
@@ -98,7 +106,7 @@
   #help .help { margin: 0; }
   #stat {
     position: fixed; left: 14px; bottom: 52px; z-index: 8;
-    color: #e8e2d4; font-family: Georgia, serif; font-size: 11px;
+    color: #e8e2d4; font-family: "Noto Sans", sans-serif; font-size: 11px;
     letter-spacing: 0.3px; line-height: 1.35;
     background: #141318; padding: 6px 10px; border-radius: 4px;
     border: 1px solid rgba(207,200,184,.22);
@@ -118,7 +126,7 @@
   #boot {
     position: fixed; inset: 0; z-index: 20; background: #000;
     color: #cfc8b8; display: flex; align-items: center; justify-content: center;
-    font-family: Georgia, serif; letter-spacing: 4px; text-transform: uppercase;
+    font-family: "Noto Sans", sans-serif; letter-spacing: 4px; text-transform: uppercase;
     font-size: 13px; pointer-events: none;
   }
   #boot.hide { opacity: 0; transition: opacity .6s; }
@@ -129,7 +137,7 @@
   #bars i:last-child { bottom: 0; }
   #toast {
     position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%);
-    z-index: 12; color: #cfc8b8; font-family: Georgia, serif; font-size: 12px;
+    z-index: 12; color: #cfc8b8; font-family: "Noto Sans", sans-serif; font-size: 12px;
     letter-spacing: 1px; background: rgba(8,8,10,.75); padding: 8px 14px;
     border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
     opacity: 0; pointer-events: none; transition: opacity .25s;
@@ -143,7 +151,7 @@
   }
   #hud {
     position: fixed; top: 14px; left: 14px; z-index: 10; display: none;
-    font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.5;
+    font-family: "Noto Sans", sans-serif; font-size: 11px; line-height: 1.5;
     color: #9fd49f; background: rgba(0,0,0,.5); padding: 8px 10px;
     border: 1px solid rgba(159,212,159,.25); border-radius: 4px;
     white-space: pre; pointer-events: none; text-shadow: 0 0 4px #000;
@@ -151,7 +159,7 @@
   #splitLab {
     position: fixed; top: 16px; left: 0; right: 0; z-index: 6;
     display: none; pointer-events: none; justify-content: space-between;
-    padding: 0 248px 0 16px; color: #cfc8b8; font-family: Georgia, serif;
+    padding: 0 248px 0 16px; color: #cfc8b8; font-family: "Noto Sans", sans-serif;
     font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
     text-shadow: 0 0 8px #000;
   }
@@ -176,7 +184,7 @@
     display: none; max-height: min(36vh, 18rem); overflow-y: auto;
     background: var(--g-panel); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 6px;
-    padding: 12px 14px; font-family: Georgia, serif; font-size: 13px;
+    padding: 12px 14px; font-family: "Noto Sans", sans-serif; font-size: 13px;
     line-height: 1.45; touch-action: pan-y;
   }
   #guideNote.on { display: block; }
@@ -196,7 +204,7 @@
   #guideClose {
     background: var(--g-ctrl); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
+    font-family: "Noto Sans", sans-serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
   }
   #guideNote p { margin: 0 0 8px; }
   #guideNote p:last-of-type { margin-bottom: 0; }
@@ -204,7 +212,7 @@
   #guideNote .lessons button {
     background: var(--g-ctrl); color: var(--g-ink);
     border: 1px solid var(--g-line); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
+    font-family: "Noto Sans", sans-serif; font-size: 12px; padding: 5px 8px; cursor: pointer;
   }
   #guideDock {
     position: fixed; left: max(14px, env(safe-area-inset-left));
@@ -214,7 +222,7 @@
   #guideDock button {
     background: var(--g-panel); color: var(--g-ink-strong);
     border: 1px solid var(--g-line); border-radius: 4px;
-    font-family: Georgia, serif; font-size: 12px; padding: 7px 12px; cursor: pointer;
+    font-family: "Noto Sans", sans-serif; font-size: 12px; padding: 7px 12px; cursor: pointer;
   }
   #guideChip[hidden], #exploreBackChip[hidden], #exploreStart[hidden], #exploreRun[hidden] { display: none; }
   #exploreQ { font-size: 14px; color: var(--g-ink-strong); margin: 0 0 6px; }
@@ -232,22 +240,29 @@
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
   #splitLab { top: 55px; padding: 0 248px 0 16px; letter-spacing: 1px; font-size: 10px; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
-    color: #e3dfd5; padding: 24px; font: 16px/1.6 system-ui; }
+    color: #e3dfd5; padding: 24px; font: 16px/1.6 "Noto Sans", sans-serif; }
   #recovery[hidden] { display: none; }
   #recovery a { color: #edc879; display: inline-block; padding: 12px; }
   #recovery p { max-width: 40rem; }
-  #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
+  #toast { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
     #menu button, #menu select, #menu .tgl, #menu input[type=range], #menu summary, #export button { min-height: 44px; }
     #chrome button, #pause { min-height: 44px; }
-    #menu, #help, #export { top: 64px; max-height: calc(100dvh - 78px); }
+    #menu, #help, #export, #explanations { top: 64px; max-height: calc(100dvh - 78px); }
     #stat { bottom: 64px; }
     #guideNote .lessons button, #guideClose, #guideChip, #exploreBackChip { min-height: 44px; }
   }
   @media (max-width: 720px) {
     #menu .tgl, #menu .tgl label { min-height: 44px; }
-    #ui { display: none; }
     #stat { bottom: 16px; }
+  }
+  @media (pointer: coarse) {
+    #chrome .icon-button, #explanationsClose { width: 44px; min-height: 44px; }
+  }
+  @media (max-width: 480px) {
+    #chrome { max-width: calc(100vw - 110px); flex-wrap: wrap; justify-content: flex-end; }
+    #chrome #explanationsBtn { order: 1; flex-basis: 100%; }
+    #menu, #help, #export, #explanations { top: 118px; max-height: calc(100dvh - 132px); }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -260,9 +275,10 @@
   <a id="fallback" href="?api=webgl2&nointro=1">Reprendre avec WebGL2</a></section>
 <div id="boot">Chargement…</div>
 <div id="chrome">
-  <button id="helpBtn" type="button" aria-expanded="false" aria-controls="help" aria-label="Raccourcis">?</button>
-  <button id="oShot" type="button" aria-expanded="false" aria-controls="export" aria-label="Exporter (S)">Exporter</button>
-  <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
+  <button id="explanationsBtn" type="button" aria-expanded="false" aria-controls="explanations">Explications</button>
+  <button id="helpBtn" class="icon-button" title="Raccourcis (?)" type="button" aria-expanded="false" aria-controls="help" aria-label="Raccourcis">?</button>
+  <button id="oShot" class="icon-button" type="button" aria-expanded="false" aria-controls="export" aria-label="Exporter (S)" title="Exporter (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M5 15v5h14v-5"/></svg></button>
+  <button id="gear" class="icon-button" type="button" aria-expanded="false" aria-controls="menu" aria-label="Options (O)" title="Options (O)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h6m4 0h6M4 17h10m4 0h2"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg></button>
 </div>
 <div id="menu" role="region" aria-label="Options de la visualisation">
   <h3>Vue</h3>
@@ -373,6 +389,23 @@
     <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R recentrer · S exporter (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer.<br>Style Physique : couleur thermique calibrée à 6500 K, pas une température mesurée. Les effets photographiques restent optionnels.<br>Comparaison : deux images complètes, même pose ; la géodésique est référencée à Kerr.<br>Repères H : coupe équatoriale (horizon, ISCO, orbites des photons), pas l'ombre ni l'anneau Cinéma.<br>Lien : pose, expo, Doppler et <code>snap=1</code> figent un instant ; un tour cinématique reprend au début. PNG SDR, pas un export HDR. Kerr est plus lourd pour le GPU qu’une vue Schwarzschild.</p>
   </details>
 </div>
+<section id="explanations" role="region" aria-labelledby="explanationsTitle" tabindex="-1">
+  <div class="panel-head"><h2 id="explanationsTitle">Comprendre Gargantua</h2>
+    <button id="explanationsClose" type="button" aria-label="Fermer les explications" title="Fermer"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+  <p>Explorez ce que l’on verrait près d’un trou noir. L’image se calcule en direct : quand vous bougez la caméra, l’application recalcule le trajet de la lumière jusqu’à vous.</p>
+  <h3>Pourquoi le centre est-il noir ?</h3>
+  <p>Un trou noir possède une frontière, l’horizon, au-delà de laquelle même la lumière ne peut plus s’échapper. La zone sombre à l’écran est son ombre apparente, agrandie par la déviation de la lumière.</p>
+  <h3>Un seul disque, plusieurs images</h3>
+  <p>La matière chaude qui tourne autour du trou noir forme un disque lumineux. La gravité courbe le trajet de sa lumière : une partie du disque située derrière le trou noir semble passer au-dessus et au-dessous. Vous voyez plusieurs images du même disque.</p>
+  <h3>Pourquoi un côté brille-t-il davantage ?</h3>
+  <p>La matière qui vient vers vous paraît plus lumineuse et plus bleue ; celle qui s’éloigne, plus sombre et plus rouge. C’est l’effet Doppler appliqué à la lumière. La gravité modifie aussi sa couleur.</p>
+  <h3>Et si le trou noir tourne ?</h3>
+  <p>Schwarzschild décrit un trou noir sans rotation. Kerr décrit un trou noir qui tourne et entraîne l’espace-temps autour de lui. Dans les options, changez sa rotation ou comparez les deux vues côte à côte.</p>
+  <h3>À vous d’explorer</h3>
+  <p>Glissez pour tourner autour du trou noir, utilisez la molette ou pincez pour zoomer. Pause fige les mouvements. Les options proposent des vues prédéfinies, l’exposition et la qualité ; l’icône d’export permet d’enregistrer une image ou de partager votre vue.</p>
+  <h3>Une visualisation, avec des simplifications</h3>
+  <p>Le trajet de la lumière s’appuie sur la relativité générale, mais le disque et la matière restent simplifiés. Le style Cinéma privilégie une ambiance inspirée du film ; le style Physique retire certains effets artistiques. Ce n’est ni une photographie ni une simulation astrophysique complète.</p>
+</section>
 <div id="help" role="region" aria-label="Raccourcis" tabindex="-1">
   <h3>Raccourcis</h3>
   <p class="help">Glisser ou flèches : orbiter.<br>Molette ou pincer : zoomer.<br>O options · S exporter · L lien<br>R recentrer · I Vue Gargantua<br>K Kerr · B côte à côte · H repères<br>F libre · G géodésique<br>Pause en haut à gauche. S ouvre l’export (libre : Maj+S capture). PNG SDR, pas un export HDR.</p>
@@ -420,10 +453,6 @@
   <button type="button" id="exploreBackChip" hidden>Revenir à ma vue</button>
 </div>
 <div id="stat" aria-label="État du rendu"><span id="statFps">— fps</span> · <span id="statMeta">…</span></div>
-<div id="ui">
-  <span class="hint-start">Glisser pour orbiter<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span> · ? raccourcis</span>
-  <span class="hint-hold">? raccourcis · R recentrer<span class="hint-fine"> · molette pour zoomer</span><span class="hint-coarse"> · pincer pour zoomer</span></span>
-</div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <script src="stars.js"></script>
@@ -3857,7 +3886,7 @@ function paintCompareOverlay(ctx, pixelW, pixelH){
   const rects = compareCanvasRects(pixelW, pixelH, mode);
   const names = ['Schwarzschild', 'Kerr'];
   const fontPx = Math.max(11, Math.round(12 * pixelW / 900));
-  ctx.font = '600 ' + fontPx + 'px Georgia, serif';
+  ctx.font = '600 ' + fontPx + 'px "Noto Sans", sans-serif';
   ctx.textBaseline = 'top';
   for(let i=0;i<2;i++){
     const r = rects[i];
@@ -3963,7 +3992,7 @@ function paintGuides(ctx, pixelW, pixelH, cam){
     if(Math.abs(rphR - rph) > 0.02)
       strokeEquatorialRing(ctx, cam, r, equatorialRhoJs(rphR, spin), 'rgba(186,220,255,0.45)', [6, 4]);
     const fontPx = Math.max(10, Math.round(11 * r.w / 700));
-    ctx.font = fontPx + 'px Georgia, serif';
+    ctx.font = fontPx + 'px "Noto Sans", sans-serif';
     ctx.textBaseline = 'bottom';
     const photon = spin === 0
       ? 'photons 1.500 Rs · ombre b≈' + (1.5 * Math.sqrt(3)).toFixed(3) + ' Rs'
@@ -3992,7 +4021,7 @@ function paintGuides(ctx, pixelW, pixelH, cam){
 let guideTextOpen = false;
 function setGuideTextOpen(on, focusTarget){
   guideTextOpen = !!on && !!settings.guides;
-  if(guideTextOpen) setMenuOpen(false);
+  if(guideTextOpen){ setMenuOpen(false); setExplanationsOpen(false); }
   syncGuideNote();
   if(focusTarget && $(focusTarget)) $(focusTarget).focus();
 }
@@ -5400,8 +5429,24 @@ const menuEl = $('menu');
 const helpBtn = $('helpBtn');
 const helpEl = $('help');
 const exportEl = $('export');
+const explanationsEl = $('explanations');
+const explanationsBtn = $('explanationsBtn');
+function setExplanationsOpen(open){
+  if(open){
+    setMenuOpen(false);
+    setHelpOpen(false);
+    setExportOpen(false);
+    guideTextOpen = false;
+    syncGuideNote();
+  }
+  explanationsEl.classList.toggle('open', open);
+  explanationsBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  if(open) explanationsEl.focus();
+  else if(explanationsEl.contains(document.activeElement)) explanationsBtn.focus();
+}
 function setHelpOpen(open){
   if(open){
+    setExplanationsOpen(false);
     if(menuEl.classList.contains('open')) setMenuOpen(false);
     setExportOpen(false);
   }
@@ -5412,6 +5457,7 @@ function setHelpOpen(open){
 }
 function setExportOpen(open){
   if(open){
+    setExplanationsOpen(false);
     if(menuEl.classList.contains('open')) setMenuOpen(false);
     setHelpOpen(false);
   }
@@ -5422,6 +5468,7 @@ function setExportOpen(open){
 }
 function setMenuOpen(open){
   if(open){
+    setExplanationsOpen(false);
     setHelpOpen(false);
     setExportOpen(false);
     guideTextOpen = false;
@@ -5433,6 +5480,8 @@ function setMenuOpen(open){
     $('oPreset').focus();
   } else if(menuEl.contains(document.activeElement)) gearBtn.focus();
 }
+explanationsBtn.addEventListener('click', () => setExplanationsOpen(!explanationsEl.classList.contains('open')));
+$('explanationsClose').addEventListener('click', () => setExplanationsOpen(false));
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
 helpBtn.addEventListener('click', () => setHelpOpen(!helpEl.classList.contains('open')));
 $('oShot').addEventListener('click', () => setExportOpen(!exportEl.classList.contains('open')));
@@ -5526,10 +5575,11 @@ canvas.addEventListener('dblclick', () => {
 });
 
 addEventListener('keydown', e => {
-  const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label');
+  const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label,#explanations');
   if(inWidget){
     if(e.key === 'Escape'){
-      if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+      if(explanationsEl.classList.contains('open')) setExplanationsOpen(false);
+      else if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
       else if(exportEl.classList.contains('open')) setExportOpen(false);
       else if(helpEl.classList.contains('open')) setHelpOpen(false);
       else setMenuOpen(false);
@@ -5590,7 +5640,8 @@ addEventListener('keydown', e => {
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
   if(e.key === 'Escape'){
-    if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
+    if(explanationsEl.classList.contains('open')) setExplanationsOpen(false);
+    else if(guideTextOpen) setGuideTextOpen(false, settings.guides ? 'guideChip' : 'gear');
     else if(exportEl.classList.contains('open')) setExportOpen(false);
     else if(helpEl.classList.contains('open')) setHelpOpen(false);
     else setMenuOpen(false);
@@ -5874,7 +5925,6 @@ function warmGL2(){
   lastFrameT = performance.now();
   requestAnimationFrame(frame);
   syncCanvasDescription();
-  setTimeout(()=>{ const el = $('ui'); if(el) el.classList.add('settled'); }, 8000);
   } catch(e){ failRendering(e.message); }
 })();
 </script>
