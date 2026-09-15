@@ -54,6 +54,29 @@ assert.equal(Q.autoWindowReady(9, 1.5), false);
 assert.equal(Q.autoWindowReady(12, 0.4), false);
 assert.equal(Q.autoWindowReady(12, 1.5), true);
 
+const floor = Q.autoQualityDecide({...base, q:0.45, steps:80, fps:20, streakDown:1});
+assert.equal(floor.reason, 'down');
+assert(Math.abs(floor.q - 0.3) < 1e-12);
+assert.equal(floor.steps, 55);
+const pinned = Q.autoQualityDecide({...base, q:0.3, steps:48, fps:20, streakDown:1});
+assert.equal(pinned.q, 0.3);
+assert.equal(pinned.steps, 48);
+assert.equal(pinned.reset, false);
+
+assert.equal(Q.classifyCapability({software:true}).tier, 'ultralow');
+assert.equal(Q.classifyCapability({fallback:true}).tier, 'ultralow');
+assert.equal(Q.classifyCapability({renderer:'Google SwiftShader'}).tier, 'ultralow');
+assert.equal(Q.classifyCapability({deviceMemory:2, cores:2}).tier, 'ultralow');
+assert.equal(Q.classifyCapability({deviceMemory:4, cores:4, renderer:'Intel HD Graphics 620'}).tier, 'ultralow');
+assert.equal(Q.classifyCapability({}).tier, 'low');
+assert.equal(Q.classifyCapability({deviceMemory:8, cores:8}).tier, 'low', 'unknown GPU stays at low');
+assert.equal(Q.classifyCapability({
+  deviceMemory:16, cores:10, renderer:'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
+}).tier, 'medium');
+assert.equal(Q.autoStartProfile('ultralow').steps, 48);
+assert.equal(Q.autoStartProfile('low').q, 0.45);
+assert.equal(Q.autoStartProfile('medium').steps, 130);
+
 const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 function extract(name){
   const src = html.match(new RegExp('^function ' + name + '\\([^]*?^}\\n', 'm'));
@@ -62,6 +85,8 @@ function extract(name){
 }
 const htmlInertia = extract('inertiaAdvance');
 const htmlAuto = extract('autoQualityDecide');
+const htmlClassify = extract('classifyCapability');
+const htmlStart = extract('autoStartProfile');
 const s60 = Q.inertiaAdvance(0, 0, 0.08, 0, 1/60);
 const h60 = htmlInertia(0, 0, 0.08, 0, 1/60);
 assert.equal(h60.yaw, s60.yaw);
@@ -70,8 +95,12 @@ assert.equal(h60.vyaw, s60.vyaw);
 assert.equal(h60.vpitch, s60.vpitch);
 const d = {q:0.7, steps:130, fps:20, moving:false, kerr:true, ageMs:8000, sinceChangeMs:8000, sinceResizeMs:8000, streakDown:1, streakUp:0};
 assert.equal(JSON.stringify(htmlAuto(d)), JSON.stringify(Q.autoQualityDecide(d)));
+assert.equal(JSON.stringify(htmlClassify({deviceMemory:2, cores:2})), JSON.stringify(Q.classifyCapability({deviceMemory:2, cores:2})));
+assert.equal(JSON.stringify(htmlStart('ultralow')), JSON.stringify(Q.autoStartProfile('ultralow')));
 assert(html.includes('autoWindowReady(frames'), 'interval must keep a short window');
 assert(html.includes("qParam === 'auto'"), 'URL quality=auto must enable auto');
+assert(html.includes('collectCapabilityHints'), 'boot must probe the machine before first resize');
+assert(html.includes("value=\"ultralow\""), 'ultralow must be a named preset');
 
 console.log(JSON.stringify({
   ok:'K4 auto quality',

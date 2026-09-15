@@ -84,6 +84,19 @@ const H = require('./browser-harness');
     assert.equal(high.scaleSlider, 1);
     assert.equal(high.stepsSlider, 150);
 
+    const ultraLow = await page.evaluate(() => {
+      settings.quality = 'ultralow'; applySettings();
+      return {
+        q: _q, steps: _steps, dpr: _dprCap, label: qualityLabel(),
+        options: [...$('oQuality').options].map(o => o.value)
+      };
+    });
+    assert.equal(ultraLow.q, 0.3);
+    assert.equal(ultraLow.steps, 48);
+    assert.equal(ultraLow.dpr, 1);
+    assert.equal(ultraLow.label, 'Très basse');
+    assert.equal(ultraLow.options.includes('ultralow'), true);
+
     const autoTakeover = await page.evaluate(() => {
       _q = 0.55; _steps = 260; settings.quality = 'auto'; autoQuality = true;
       syncQualityControls();
@@ -102,8 +115,46 @@ const H = require('./browser-harness');
     assert.equal(autoTakeover.q, 0.6);
     assert.equal(autoTakeover.steps, 220);
 
+    await page.goto(run.url + '/?nointro=1&quality=auto' + q);
+    await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
+    const autoBoot = await page.evaluate(() => {
+      const start = autoStartProfile(machineTier);
+      return {
+        quality: settings.quality,
+        tier: machineTier,
+        q: _q,
+        steps: _steps,
+        dpr: _dprCap,
+        auto: autoQuality,
+        start,
+        software: isSoftwareGL,
+        renderer: gpuRendererName,
+        options: [...$('oQuality').options].map(o => [o.value, o.textContent])
+      };
+    });
+    assert.equal(autoBoot.quality, 'auto');
+    assert.equal(['ultralow', 'low', 'medium'].includes(autoBoot.tier), true, 'unexpected tier ' + autoBoot.tier);
+    assert.equal(autoBoot.options.some(o => o[0] === 'ultralow' && o[1] === 'Très basse'), true);
+    if(autoBoot.software){
+      assert.equal(autoBoot.auto, false);
+      assert.equal(autoBoot.q, 0.3);
+      assert.equal(autoBoot.steps, 36);
+      assert.equal(autoBoot.dpr, 1);
+    } else {
+      assert.equal(autoBoot.auto, true);
+      assert.equal(autoBoot.q, autoBoot.start.q);
+      assert.equal(autoBoot.steps, autoBoot.start.steps);
+      assert.equal(autoBoot.dpr, autoBoot.start.dpr);
+    }
+
     H.check(page);
     await context.close();
-    console.log(JSON.stringify({ ok: 'U2.c quality controls', low: [low.scaleSlider, low.stepsSlider], customKeepsScale: afterSteps.q }));
+    console.log(JSON.stringify({
+      ok: 'U2.c quality controls',
+      low: [low.scaleSlider, low.stepsSlider],
+      customKeepsScale: afterSteps.q,
+      ultraLow: [ultraLow.q, ultraLow.steps],
+      autoBoot: {tier: autoBoot.tier, q: autoBoot.q, steps: autoBoot.steps, software: autoBoot.software, renderer: autoBoot.renderer}
+    }));
   } finally { await run.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

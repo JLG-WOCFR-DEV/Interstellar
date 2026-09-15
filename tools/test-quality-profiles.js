@@ -6,7 +6,7 @@ const path = require('node:path');
 const Q = require('./quality-profiles');
 const F = require('./fixtures');
 
-assert.deepEqual(Q.NAMES, ['low', 'medium', 'high', 'ultra', 'extreme']);
+assert.deepEqual(Q.NAMES, ['ultralow', 'low', 'medium', 'high', 'ultra', 'extreme']);
 for(const name of Q.NAMES){
   const p = Q.PROFILES[name], f = F.qualities[name];
   assert.equal(p.steps, f.steps, name + ' steps');
@@ -40,6 +40,7 @@ assert(!/sampleCount > 8 \? 48/.test(html), 'Sch rest-step bump must stay remove
 assert(html.includes('id="oScaleValue"'), 'scale output');
 assert(html.includes('id="oStepsValue"'), 'steps output');
 assert.equal(Q.formatQualityScale(0.45), '0,45');
+assert.equal(Q.formatQualityScale(0.3), '0,30');
 assert.equal(Q.formatQualityScale(0.7), '0,70');
 assert.equal(Q.clampCustomSteps(260), 220);
 assert.equal(Q.clampCustomSteps(10), 48);
@@ -48,6 +49,10 @@ const lowView = Q.qualityControlView('low', 0.7, 130, 0.9, 200);
 assert.equal(lowView.scale, 0.45);
 assert.equal(lowView.steps, 80);
 assert.equal(lowView.moveSliders, true);
+const ultraLowView = Q.qualityControlView('ultralow', 0.7, 130, 0.9, 200);
+assert.equal(ultraLowView.scale, 0.3);
+assert.equal(ultraLowView.steps, 48);
+assert.equal(ultraLowView.moveSliders, true);
 const autoView = Q.qualityControlView('auto', 0.7, 130, 0.55, 260);
 assert.equal(autoView.scale, 0.55);
 assert.equal(autoView.steps, 260);
@@ -74,6 +79,7 @@ const htmlBegin = htmlFn('beginCustom', 'function clampCustomSteps(steps){ steps
 assert.equal(htmlFormat(0.45), Q.formatQualityScale(0.45));
 assert.equal(htmlClamp(260), 220);
 assert.equal(JSON.stringify(htmlView('low', 0.7, 130, 0.9, 200)), JSON.stringify({scale:0.45, steps:80, moveSliders:true}));
+assert.equal(JSON.stringify(htmlView('ultralow', 0.7, 130, 0.9, 200)), JSON.stringify({scale:0.3, steps:48, moveSliders:true}));
 assert.equal(JSON.stringify(htmlView('auto', 0.7, 130, 0.55, 260)), JSON.stringify({scale:0.55, steps:260, moveSliders:false}));
 assert.equal(JSON.stringify(htmlBegin('steps', 90, 0.45, 80)), JSON.stringify(fromLow));
 assert.equal(JSON.stringify(htmlBegin('scale', 0.6, 0.55, 260)), JSON.stringify(fromAuto));

@@ -306,6 +306,7 @@
   <div class="row"><label for="oQuality">Qualité</label>
     <select id="oQuality">
       <option value="auto">Auto</option>
+      <option value="ultralow">Très basse</option>
       <option value="low">Basse</option>
       <option value="medium">Moyenne</option>
       <option value="high">Haute</option>
@@ -313,7 +314,7 @@
       <option value="extreme">Extrême</option>
       <option value="custom">Perso</option>
     </select></div>
-  <div class="row" id="scaleRow" hidden><label for="oScale">Échelle de rendu <output id="oScaleValue" for="oScale">0,70</output></label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
+  <div class="row" id="scaleRow" hidden><label for="oScale">Échelle de rendu <output id="oScaleValue" for="oScale">0,70</output></label><input type="range" id="oScale" min="0.25" max="1" step="0.05" value="0.70"></div>
   <div class="row" id="stepsRow" hidden><label for="oSteps">Pas géodésiques <output id="oStepsValue" for="oSteps">130</output></label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
 
   <h3>Garder</h3>
@@ -3388,8 +3389,8 @@ function clampNum(v, lo, hi, fallback){
   v = +v;
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 }
-if(!['auto','low','medium','high','ultra','extreme','custom'].includes(settings.quality)) settings.quality = 'auto';
-settings.scale = clampNum(settings.scale, 0.35, 1, 0.70);
+if(!['auto','ultralow','low','medium','high','ultra','extreme','custom'].includes(settings.quality)) settings.quality = 'auto';
+settings.scale = clampNum(settings.scale, 0.25, 1, 0.70);
 settings.steps = clampNum(settings.steps, 48, 220, 130);
 settings.fov = clampNum(settings.fov, 35, 80, 46);
 settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : 1024;
@@ -3503,9 +3504,9 @@ const RENDER_VER = 'v1.1.0';
 // Named quality: scale, geodesic steps, DPR. Samples stay a separate axis
 // (accumulation). Auto mutates `_steps`/`_q`; it must resetAccum when they change.
 const PRESETS = {
-  low:{q:0.45,steps:80,dpr:1.0}, medium:{q:0.7,steps:130,dpr:1.2},
-  high:{q:1.0,steps:150,dpr:1.25}, ultra:{q:1.0,steps:190,dpr:1.5},
-  extreme:{q:1.0,steps:220,dpr:2.0}
+  ultralow:{q:0.3,steps:48,dpr:1.0}, low:{q:0.45,steps:80,dpr:1.0},
+  medium:{q:0.7,steps:130,dpr:1.2}, high:{q:1.0,steps:150,dpr:1.25},
+  ultra:{q:1.0,steps:190,dpr:1.5}, extreme:{q:1.0,steps:220,dpr:2.0}
 };
 function clampCustomSteps(steps){
   steps = +steps;
@@ -3529,9 +3530,11 @@ function beginCustom(edited, next, qEff, stepsEff){
 }
 
 let autoQuality = settings.quality === 'auto';
-let _dprCap = 1.25, _q = 0.7, _steps = 130;
+let _dprCap = 1.0, _q = 0.45, _steps = 80;
 let lastAutoResize = 0;
 let isSoftwareGL = false;
+let gpuRendererName = '';
+let machineTier = 'low';
 let sampleCount = 1, wasMoving = false, expoAdapt = 0;
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
 function resetAccum(){ sampleCount = 1; }
@@ -3566,8 +3569,8 @@ function autoQualityDecide(input){
   const blocked = input.sinceChangeMs < 4000;
   let nq = q, ns = steps, reason = 'hold';
   if(!blocked && down >= 2){
-    nq = Math.max(0.45, q - 0.15);
-    ns = Math.max(50, steps - 25);
+    nq = Math.max(0.3, q - 0.15);
+    ns = Math.max(48, steps - 25);
     reason = 'down';
   } else if(!blocked && up >= 2){
     if(q < 1 && input.sinceResizeMs >= 2500){
@@ -3585,6 +3588,75 @@ function autoQualityDecide(input){
 }
 function autoWindowReady(frames, elapsedS){
   return frames >= 10 && elapsedS >= 0.5;
+}
+function classifyCapability(input){
+  input = input || {};
+  const reasons = [];
+  const blob = String(input.renderer || '').toLowerCase();
+  if(input.software === true || input.fallback === true){
+    return {tier:'ultralow', score:0, reasons:['software-or-fallback']};
+  }
+  if(/swiftshader|llvmpipe|softpipe|lavapipe|software rasterizer|basic render/.test(blob)){
+    return {tier:'ultralow', score:0, reasons:['software-renderer']};
+  }
+  let score = 40;
+  let canMedium = false;
+  const mem = +input.deviceMemory;
+  if(Number.isFinite(mem)){
+    if(mem <= 2){ score -= 25; reasons.push('ram<=2'); }
+    else if(mem <= 4){ score -= 12; reasons.push('ram<=4'); }
+    else if(mem >= 16){ score += 15; reasons.push('ram>=16'); }
+    else if(mem >= 8){ score += 8; reasons.push('ram>=8'); }
+  } else {
+    reasons.push('ram-unknown');
+  }
+  const cores = +input.cores;
+  if(Number.isFinite(cores)){
+    if(cores <= 2){ score -= 20; reasons.push('cores<=2'); }
+    else if(cores <= 4){ score -= 8; reasons.push('cores<=4'); }
+    else if(cores >= 8){ score += 5; reasons.push('cores>=8'); }
+  }
+  if(input.saveData){ score -= 12; reasons.push('save-data'); }
+  if(/intel(\s+|-)(hd|uhd)|hd graphics|intel iris/.test(blob)){
+    score -= 18; reasons.push('intel-integrated');
+  } else if(/\b(mali|adreno|powervr|videocore)\b/.test(blob)){
+    score -= 18; reasons.push('mobile-gpu');
+  } else if(/apple m[2-9]|geforce rtx|radeon rx/.test(blob)){
+    score += 18; canMedium = true; reasons.push('discrete-or-apple-m2+');
+  } else if(/apple m1|apple gpu|geforce|nvidia|radeon/.test(blob)){
+    score += 10; canMedium = true; reasons.push('capable-gpu');
+  } else if(/\bintel\b/.test(blob) && !/\barc\b/.test(blob)){
+    score -= 10; reasons.push('intel');
+  }
+  const dpr = +input.dpr || 1;
+  const css = +input.cssPixels;
+  if(Number.isFinite(css) && css * dpr * dpr >= 1920 * 1080 * 1.25){
+    score -= 6; reasons.push('large-framebuffer');
+  }
+  let tier = 'low';
+  if(score <= 18) tier = 'ultralow';
+  else if(canMedium && score > 48) tier = 'medium';
+  return {tier, score, reasons};
+}
+function autoStartProfile(tier){
+  if(tier === 'ultralow') return {name:'ultralow', q:0.3, steps:48, dpr:1};
+  if(tier === 'medium') return {name:'medium', q:0.7, steps:130, dpr:1.2};
+  return {name:'low', q:0.45, steps:80, dpr:1};
+}
+function collectCapabilityHints(extra){
+  extra = extra || {};
+  let saveData = false;
+  try { saveData = !!(navigator.connection && navigator.connection.saveData); } catch(e){}
+  return {
+    deviceMemory: 'deviceMemory' in extra ? extra.deviceMemory : navigator.deviceMemory,
+    cores: 'cores' in extra ? extra.cores : navigator.hardwareConcurrency,
+    saveData: 'saveData' in extra ? extra.saveData : saveData,
+    dpr: 'dpr' in extra ? extra.dpr : (devicePixelRatio || 1),
+    cssPixels: 'cssPixels' in extra ? extra.cssPixels : ((innerWidth || 0) * (innerHeight || 0)),
+    software: extra.software,
+    fallback: extra.fallback,
+    renderer: extra.renderer || gpuRendererName || ''
+  };
 }
 
 const _qs = new URLSearchParams(location.search);
@@ -4528,6 +4600,7 @@ function createGL2Renderer(canvas){
   try {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     glRendererName = String(dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    gpuRendererName = glRendererName;
     isSoftwareGL = /swiftshader|llvmpipe|softpipe|software|basic render/i.test(glRendererName);
   } catch(e){}
 
@@ -4714,6 +4787,13 @@ async function createGPURenderer(canvas){
   if(!navigator.gpu) throw new Error('WebGPU indisponible');
   const adapter = await navigator.gpu.requestAdapter();
   if(!adapter) throw new Error('Pas d’adaptateur WebGPU');
+  try {
+    const info = adapter.info || {};
+    gpuRendererName = [info.vendor, info.architecture, info.device, info.description].filter(Boolean).join(' ');
+    if(info.isFallbackAdapter === true) isSoftwareGL = true;
+  } catch(e){}
+  if(/swiftshader|llvmpipe|softpipe|lavapipe|software rasterizer|basic render/i.test(gpuRendererName))
+    isSoftwareGL = true;
   const device = await adapter.requestDevice();
   let gpuLost = false, disposed = false;
   try {
@@ -5230,7 +5310,7 @@ function syncQualityControls(){
   syncStat();
 }
 function qualityLabel(){
-  const names = {low:'Basse', medium:'Moyenne', high:'Haute', ultra:'Ultra', extreme:'Extrême', custom:'Perso'};
+  const names = {ultralow:'Très basse', low:'Basse', medium:'Moyenne', high:'Haute', ultra:'Ultra', extreme:'Extrême', custom:'Perso'};
   if(settings.quality === 'auto'){
     let nearest = 'Perso', best = 1e9;
     for(const [k, p] of Object.entries(PRESETS)){
@@ -5284,11 +5364,15 @@ function applySettings(){
     resizeRenderer();
   } else {
     autoQuality = true;
+    const start = autoStartProfile(machineTier);
+    const resize = Math.abs(_q - start.q) > 0.01 || Math.abs(_dprCap - start.dpr) > 0.01;
+    _q = start.q; _steps = start.steps; _dprCap = start.dpr;
     autoBorn = performance.now();
     lastAutoChange = -1e9;
     streakDown = streakUp = 0;
     lastQ = performance.now();
     frames = 0;
+    if(resize) resizeRenderer();
   }
   resetAccum();
   syncQualityControls();
@@ -5935,8 +6019,31 @@ function warmGL2(){
     settings.quality = qParam;
     $('oQuality').value = qParam;
   }
-  if(isSoftwareGL){ _q = 0.4; _steps = 36; autoQuality = false; }
+  machineTier = classifyCapability(collectCapabilityHints({
+    software: isSoftwareGL,
+    renderer: gpuRendererName
+  })).tier;
+  if(settings.quality === 'auto' && machineTier === 'ultralow'){
+    if(settings.skyRes > 1024){
+      settings.skyRes = 1024;
+      if($('oSkyRes')) $('oSkyRes').value = 1024;
+    }
+    if(!_qs.has('hdr')){
+      settings.hdrMode = 0;
+      applyCanvasHdr();
+      if($('oHdr')) $('oHdr').value = '0';
+    }
+  }
   applySettings();
+  if(isSoftwareGL && settings.quality === 'auto'){
+    _q = PRESETS.ultralow.q;
+    _steps = 36;
+    _dprCap = 1;
+    autoQuality = false;
+    syncQualityControls();
+  }
+  if(settings.quality === 'auto' && machineTier === 'ultralow' && _qs.get('nointro') !== '1')
+    toast('Qualité très basse : machine limitée détectée.', 2800);
   renderer.resize(innerWidth, innerHeight);
   if(renderState === 'failed') return;
   try { renderer.setSky(bakeSky(settings.skyRes)); }
