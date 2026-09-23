@@ -22,6 +22,10 @@ async function start(o){
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     if(p==='/favicon.ico'){res.writeHead(204).end();return;}
+    if(/^\/fonts\/[a-zA-Z0-9_-]+\.(?:woff2|ttf)$/.test(p)){
+      const font=path.join(root,p.slice(1));
+      if(fs.existsSync(font)){res.setHeader('Content-Type',p.endsWith('.ttf')?'font/ttf':'font/woff2');res.end(fs.readFileSync(font));return;}
+    }
     if(!(p in files)){res.writeHead(404).end();return;}
     res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':'text/html');res.end(files[p]);
   });
@@ -117,7 +121,7 @@ async function render(page,count,capture=false,timing=false){
       const query=ext?gl.createQuery():null;
       if(window.gpuTimer)window.gpuTimer.count=0;
       if(query)gl.beginQuery(ext.TIME_ELAPSED_EXT,query);
-      const start=performance.now();frame(t);
+      const start=performance.now();frame(t,false);
       if(query)gl.endQuery(ext.TIME_ELAPSED_EXT);
       const submitted=performance.now();
       if(capture&&i===count-1){

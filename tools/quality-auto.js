@@ -6,23 +6,24 @@ const INERTIA_PER_FRAME = 0.85;
 const INERTIA_STOP = 2e-4;
 const PITCH_MIN = -1.35, PITCH_MAX = 1.35;
 const AUTO = {
-  warmupMs: 3000,
-  minFrames: 10,
+  warmupMs: 1000,
+  minFrames: 1,
   minWindowS: 0.5,
-  fpsDown: 28,
-  fpsUp: 52,
+  fpsDown: 24,
+  fpsUp: 27,
   consecutive: 2,
-  minChangeMs: 4000,
+  minChangeMs: 1500,
   minResizeMs: 2500,
-  qMin: 0.3,
-  qMax: 1,
-  qDown: 0.15,
-  qUp: 0.1,
+  qMin: 0.1,
+  qMax: 0.7,
+  qDownFactor: 0.8,
+  qUrgentFactor: 0.65,
+  qUp: 0.05,
   sMin: 48,
-  sDown: 25,
-  sUp: 15,
-  sMaxSch: 200,
-  sMaxKerr: 260
+  sDown: 20,
+  sUp: 10,
+  sMaxSch: 130,
+  sMaxKerr: 130
 };
 function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
   if(!(dt > 0)) return {yaw, pitch, vyaw, vpitch};
@@ -38,38 +39,40 @@ function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
 }
 function autoQualityDecide(input){
   const q = input.q, steps = input.steps, fps = input.fps;
-  const sMax = input.kerr ? AUTO.sMaxKerr : AUTO.sMaxSch;
-  if(input.ageMs < AUTO.warmupMs){
+  const qMax = input.qMax || 0.7, sMax = input.sMax || 130;
+  if(input.ageMs < 1000 && fps >= 12){
     return {q, steps, resize:false, reset:false, streakDown:0, streakUp:0, reason:'warmup'};
   }
   let down = 0, up = 0;
-  if(fps < AUTO.fpsDown){ down = input.streakDown + 1; }
-  else if(!input.moving && fps > AUTO.fpsUp){ up = input.streakUp + 1; }
-  const blocked = input.sinceChangeMs < AUTO.minChangeMs;
+  if(fps < 24){ down = input.streakDown + 1; }
+  else if(!input.moving && fps >= 27 && input.renderMs < 14){ up = input.streakUp + 1; }
+  const urgent = fps < 12;
+  const blocked = input.sinceChangeMs < (urgent ? 500 : 1500);
   let nq = q, ns = steps, reason = 'hold';
-  if(!blocked && down >= AUTO.consecutive){
-    nq = Math.max(AUTO.qMin, q - AUTO.qDown);
-    ns = Math.max(AUTO.sMin, steps - AUTO.sDown);
+  if(!blocked && (urgent || down >= 2)){
+    nq = Math.max(0.1, q * (urgent ? 0.65 : 0.8));
+    // Reduce pixel count before reducing ray integration accuracy.
+    if(q <= 0.2) ns = Math.max(48, steps - 20);
     reason = 'down';
-  } else if(!blocked && up >= AUTO.consecutive){
-    if(q < AUTO.qMax && input.sinceResizeMs >= AUTO.minResizeMs){
-      nq = Math.min(AUTO.qMax, q + AUTO.qUp);
+  } else if(!blocked && up >= 8 && input.sinceChangeMs >= 15000){
+    if(q < qMax && input.sinceResizeMs >= 2500){
+      nq = Math.min(qMax, q + 0.05);
       reason = 'up-q';
     } else if(steps < sMax){
-      ns = Math.min(sMax, steps + AUTO.sUp);
+      ns = Math.min(sMax, steps + 10);
       reason = 'up-s';
     }
   }
-  const resize = Math.abs(nq - q) > 0.01;
+  const resize = Math.abs(nq - q) > 1e-4;
   const reset = resize || Math.abs(ns - steps) > 1;
   if(!reset) return {q, steps, resize:false, reset:false, streakDown:down, streakUp:up, reason};
   return {q:nq, steps:ns, resize, reset, streakDown:0, streakUp:0, reason};
 }
 function autoWindowReady(frames, elapsedS){
-  return frames >= AUTO.minFrames && elapsedS >= AUTO.minWindowS;
+  return frames >= 1 && elapsedS >= 0.5;
 }
-// Conservative probe used only to pick Auto's first scale/steps. Named URL
-// presets are left alone. Unknown GPUs start at low, never high.
+// Hardware hints only bound calibration candidates. Auto always starts in
+// Economy and promotes after measuring real frames. Named presets stay manual.
 function classifyCapability(input){
   input = input || {};
   const reasons = [];
@@ -120,8 +123,20 @@ function classifyCapability(input){
   return {tier, score, reasons};
 }
 function autoStartProfile(tier){
+  if(tier === 'economy') return {name:'economy', q:0.25, steps:48, dpr:1};
   if(tier === 'ultralow') return {name:'ultralow', q:0.3, steps:48, dpr:1};
   if(tier === 'medium') return {name:'medium', q:0.7, steps:130, dpr:1.2};
   return {name:'low', q:0.45, steps:80, dpr:1};
 }
-module.exports = {INERTIA_REF_HZ, INERTIA_PER_FRAME, INERTIA_STOP, PITCH_MIN, PITCH_MAX, AUTO, inertiaAdvance, autoQualityDecide, autoWindowReady, classifyCapability, autoStartProfile};
+// Round down to keep the output budget on ultrawide / high-DPI screens.
+function outputSize(cssW, cssH, dpr, budget){
+  const w = Math.max(2, cssW * dpr), h = Math.max(2, cssH * dpr);
+  const ratio = Math.min(1, Math.sqrt(budget / (w * h)));
+  return [Math.max(2, Math.floor(w * ratio)), Math.max(2, Math.floor(h * ratio))];
+}
+function probeAccept(samples){
+  if(samples.length < 3 || samples.some(ms => !Number.isFinite(ms) || ms <= 0)) return false;
+  const sorted = samples.slice().sort((a,b) => a-b);
+  return sorted[Math.floor(sorted.length / 2)] <= 20 && sorted[sorted.length - 1] <= 32;
+}
+module.exports = {INERTIA_REF_HZ, INERTIA_PER_FRAME, INERTIA_STOP, PITCH_MIN, PITCH_MAX, AUTO, inertiaAdvance, autoQualityDecide, autoWindowReady, classifyCapability, autoStartProfile, outputSize, probeAccept};

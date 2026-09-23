@@ -1,0 +1,230 @@
+{
+  "metadata": {
+    "schema": 2,
+    "revision": {
+      "application": "ba163ea90a5aafbae32d4cc1ac595e19e78cdf2e",
+      "dirty": true,
+      "harness": "ba163ea90a5aafbae32d4cc1ac595e19e78cdf2e",
+      "source": "working-tree",
+      "applicationHashes": {
+        "index.html": "a35da5a61a69c7e8905dd28ba4ebb13973a0e5fbae4b86e4188fa9fd607ba492",
+        "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+        "shaders/glsl/scene.glsl": "af9ac74b1a990d72bfe3e40783ca7acac79b5b4d3d548ff07ca34366dadb374f",
+        "shaders/wgsl/scene.wgsl": "5eee0a0a43a4e93888485a5f6ed79856cec9709a3acd32d184a3878ecdc2631e"
+      },
+      "harnessHash": "caf44f05bac042254fad313a6a3ea098ee57ed015940c9fac0eacbeac7382a0b"
+    },
+    "measuredAt": "2026-09-23T13:16:13.721Z",
+    "os": "Darwin 27.0.0 arm64",
+    "browser": "153.0.8010.12",
+    "args": [
+      "--no-sandbox",
+      "--enable-unsafe-webgpu",
+      "--use-angle=metal"
+    ],
+    "viewport": [
+      1280,
+      720
+    ],
+    "dpr": 1,
+    "quality": "economy",
+    "effectiveSteps": 48,
+    "samples": 24,
+    "table": true,
+    "fixtures": [
+      {
+        "name": "schwarzschild-far",
+        "metric": "schwarzschild",
+        "dist": 17.5,
+        "pitch": 0.068,
+        "spin": 0,
+        "style": "cinema",
+        "yaw": 0.28,
+        "fov": 46,
+        "beta": [
+          0,
+          0,
+          0
+        ],
+        "animated": false,
+        "time": 2,
+        "dt": 0.016666666666666666,
+        "speed": 0,
+        "expo": 1,
+        "skyGain": 1.25,
+        "bloomOn": true,
+        "bloom": 0.28,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "vig": false,
+        "stars": true,
+        "jets": false,
+        "hdr": 0,
+        "compare": false,
+        "bundles": false,
+        "lensing": true,
+        "doppler": true
+      },
+      {
+        "name": "kerr-far",
+        "metric": "kerr",
+        "dist": 17.5,
+        "pitch": 0.068,
+        "spin": 0.6,
+        "style": "cinema",
+        "yaw": 0.28,
+        "fov": 46,
+        "beta": [
+          0,
+          0,
+          0
+        ],
+        "animated": false,
+        "time": 2,
+        "dt": 0.016666666666666666,
+        "speed": 0,
+        "expo": 1,
+        "skyGain": 1.25,
+        "bloomOn": true,
+        "bloom": 0.28,
+        "ana": false,
+        "ghost": false,
+        "ca": false,
+        "vig": false,
+        "stars": true,
+        "jets": false,
+        "hdr": 0,
+        "compare": false,
+        "bundles": false,
+        "lensing": true,
+        "doppler": true
+      }
+    ]
+  },
+  "note": "Headless raw completion latency including CPU submission and GPU completion, not presented FPS or a low-end device guarantee. Economy normally caps at 30 fps; pacing is bypassed for this measurement.",
+  "parity": [
+    {
+      "api": "webgl2",
+      "view": "schwarzschild-far",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 30.92959056712963,
+      "beforeMs": 1.6000000000931323,
+      "afterMs": 1.2999999998137355
+    },
+    {
+      "api": "webgl2",
+      "view": "kerr-far",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 37.74019097222222,
+      "beforeMs": 3.7000000001862645,
+      "afterMs": 5.800000000279397
+    },
+    {
+      "api": "webgpu",
+      "view": "schwarzschild-far",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 30.931145833333332,
+      "beforeMs": 1.3000000002793968,
+      "afterMs": 1.2999999998137355
+    },
+    {
+      "api": "webgpu",
+      "view": "kerr-far",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 37.74270109953704,
+      "beforeMs": 4.5,
+      "afterMs": 3.7000000001862645
+    }
+  ],
+  "rows": [
+    {
+      "api": "webgl2",
+      "view": "schwarzschild-far",
+      "hardware": {
+        "api": "WebGL2 · RGBA16F · ANGLE · v1.2.0",
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "software": false,
+        "sceneSize": [
+          320,
+          180
+        ],
+        "canvas": [
+          1280,
+          720
+        ]
+      },
+      "standardMs": 2.7000000001862645,
+      "economyMs": 1.3999999999068677,
+      "ratio": 1.928571428832769
+    },
+    {
+      "api": "webgl2",
+      "view": "kerr-far",
+      "hardware": {
+        "api": "WebGL2 · RGBA16F · ANGLE · v1.2.0",
+        "adapter": "ANGLE (Apple, ANGLE Metal Renderer: Apple M4, Unspecified Version)",
+        "software": false,
+        "sceneSize": [
+          320,
+          180
+        ],
+        "canvas": [
+          1280,
+          720
+        ]
+      },
+      "standardMs": 14.100000000093132,
+      "economyMs": 2.6999999997206032,
+      "ratio": 5.222222222797113
+    },
+    {
+      "api": "webgpu",
+      "view": "schwarzschild-far",
+      "hardware": {
+        "api": "WebGPU · RGBA16F · v1.2.0",
+        "adapter": "apple / metal-3",
+        "software": false,
+        "sceneSize": [
+          320,
+          180
+        ],
+        "canvas": [
+          1280,
+          720
+        ]
+      },
+      "standardMs": 1.7999999998137355,
+      "economyMs": 1.5,
+      "ratio": 1.1999999998758237
+    },
+    {
+      "api": "webgpu",
+      "view": "kerr-far",
+      "hardware": {
+        "api": "WebGPU · RGBA16F · v1.2.0",
+        "adapter": "apple / metal-3",
+        "software": false,
+        "sceneSize": [
+          320,
+          180
+        ],
+        "canvas": [
+          1280,
+          720
+        ]
+      },
+      "standardMs": 10.400000000372529,
+      "economyMs": 2.599999999627471,
+      "ratio": 4.000000000716402
+    }
+  ]
+}

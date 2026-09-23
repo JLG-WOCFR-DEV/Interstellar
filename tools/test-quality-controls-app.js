@@ -118,7 +118,7 @@ const H = require('./browser-harness');
     await page.goto(run.url + '/?nointro=1&quality=auto' + q);
     await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
     const autoBoot = await page.evaluate(() => {
-      const start = autoStartProfile(machineTier);
+      const start = calibratedProfile;
       return {
         quality: settings.quality,
         tier: machineTier,
@@ -135,17 +135,11 @@ const H = require('./browser-harness');
     assert.equal(autoBoot.quality, 'auto');
     assert.equal(['ultralow', 'low', 'medium'].includes(autoBoot.tier), true, 'unexpected tier ' + autoBoot.tier);
     assert.equal(autoBoot.options.some(o => o[0] === 'ultralow' && o[1] === 'Très basse'), true);
-    if(autoBoot.software){
-      assert.equal(autoBoot.auto, false);
-      assert.equal(autoBoot.q, 0.3);
-      assert.equal(autoBoot.steps, 36);
-      assert.equal(autoBoot.dpr, 1);
-    } else {
-      assert.equal(autoBoot.auto, true);
-      assert.equal(autoBoot.q, autoBoot.start.q);
-      assert.equal(autoBoot.steps, autoBoot.start.steps);
-      assert.equal(autoBoot.dpr, autoBoot.start.dpr);
-    }
+    assert.equal(autoBoot.auto, true, 'software rendering must still adapt');
+    assert.equal(autoBoot.q, autoBoot.start.q);
+    assert.equal(autoBoot.steps, autoBoot.start.steps);
+    assert.equal(autoBoot.dpr, 1);
+
 
     H.check(page);
     await context.close();

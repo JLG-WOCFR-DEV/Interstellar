@@ -3,6 +3,7 @@
 // fixtures.qualities must match this table. Named presets do not add rest
 // steps; auto quality may change `_steps` itself (K4).
 const PROFILES = {
+  economy: {scale: 0.25, steps: 48, dpr: 1.0},
   ultralow: {scale: 0.3, steps: 48, dpr: 1.0},
   low: {scale: 0.45, steps: 80, dpr: 1.0},
   medium: {scale: 0.7, steps: 130, dpr: 1.2},

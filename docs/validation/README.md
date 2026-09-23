@@ -1,5 +1,8 @@
 # Preuves de validation
 
+La calibration préalable et le nouveau mode Économie sont décrits dans
+[Économie — septembre 2026](economy/README.md), avec mesures et limites.
+
 La référence initiale est `24d1e5b` ; [K1](K1.md) décrit la correction applicative
 courante et ses preuves. Le [manifeste M0](baseline-24d1e5b.json)
 conserve une nouvelle exécution WebGL2, avec SHA applicatif et harnais, machine,
@@ -44,7 +47,7 @@ la soumission et l'achèvement. Les mesures synchrones ne sont pas des FPS.
 ## Harnais commun (M1)
 
 `tools/fixtures.js` définit les vues des quatre harnais et du test de répétabilité.
-`VIEW=nom[,nom]`, `API=webgl2|webgpu`, `QUALITY=ultralow|low|medium|high|ultra|extreme`,
+`VIEW=nom[,nom]`, `API=webgl2|webgpu`, `QUALITY=economy|ultralow|low|medium|high|ultra|extreme`,
 `WIDTH`, `HEIGHT`, `STEPS=48..300`, `SAMPLES=1..256`, `TABLE=0|1`,
 `BASELINE=<SHA>` (`1` = HEAD) sont validés avant le démarrage. Sans `API`, les
 captures, le benchmark et le smoke test exécutent les deux API successivement.

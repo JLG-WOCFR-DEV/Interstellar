@@ -273,7 +273,7 @@
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
   <a id="fallback" href="?api=webgl2&nointro=1">Reprendre avec WebGL2</a></section>
-<div id="boot">Chargement…</div>
+<div id="boot" role="status" aria-live="polite">Chargement…</div>
 <div id="chrome">
   <button id="explanationsBtn" type="button" aria-expanded="false" aria-controls="explanations">Explications</button>
   <button id="helpBtn" class="icon-button" title="Raccourcis (?)" type="button" aria-expanded="false" aria-controls="help" aria-label="Raccourcis">?</button>
@@ -304,8 +304,9 @@
     </select></div>
   <p class="hint" id="styleHint">Cinéma : look du film. Physique : couleur thermique à 6500 K, pas une température mesurée.</p>
   <div class="row"><label for="oQuality">Qualité</label>
-    <select id="oQuality">
-      <option value="auto">Auto</option>
+    <select id="oQuality" aria-describedby="qualityHint">
+      <option value="auto">Auto · adapté à cet appareil</option>
+      <option value="economy">Économie</option>
       <option value="ultralow">Très basse</option>
       <option value="low">Basse</option>
       <option value="medium">Moyenne</option>
@@ -314,7 +315,8 @@
       <option value="extreme">Extrême</option>
       <option value="custom">Perso</option>
     </select></div>
-  <div class="row" id="scaleRow" hidden><label for="oScale">Échelle de rendu <output id="oScaleValue" for="oScale">0,70</output></label><input type="range" id="oScale" min="0.25" max="1" step="0.05" value="0.70"></div>
+  <p class="hint" id="qualityHint">Auto mesure le rendu au démarrage et ajuste la qualité. Économie limite la résolution et vise 30 images/s pour les appareils modestes.</p>
+  <div class="row" id="scaleRow" hidden><label for="oScale">Échelle de rendu <output id="oScaleValue" for="oScale">0,70</output></label><input type="range" id="oScale" min="0.10" max="1" step="0.01" value="0.70"></div>
   <div class="row" id="stepsRow" hidden><label for="oSteps">Pas géodésiques <output id="oStepsValue" for="oSteps">130</output></label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
 
   <h3>Garder</h3>
@@ -3389,8 +3391,8 @@ function clampNum(v, lo, hi, fallback){
   v = +v;
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
 }
-if(!['auto','ultralow','low','medium','high','ultra','extreme','custom'].includes(settings.quality)) settings.quality = 'auto';
-settings.scale = clampNum(settings.scale, 0.25, 1, 0.70);
+if(!['auto','economy','ultralow','low','medium','high','ultra','extreme','custom'].includes(settings.quality)) settings.quality = 'auto';
+settings.scale = clampNum(settings.scale, 0.1, 1, 0.70);
 settings.steps = clampNum(settings.steps, 48, 220, 130);
 settings.fov = clampNum(settings.fov, 35, 80, 46);
 settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : 1024;
@@ -3500,10 +3502,11 @@ function saveSettings(){
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch(e){}
 }
 
-const RENDER_VER = 'v1.1.0';
+const RENDER_VER = 'v1.2.0';
 // Named quality: scale, geodesic steps, DPR. Samples stay a separate axis
 // (accumulation). Auto mutates `_steps`/`_q`; it must resetAccum when they change.
 const PRESETS = {
+  economy:{q:0.25,steps:48,dpr:1.0},
   ultralow:{q:0.3,steps:48,dpr:1.0}, low:{q:0.45,steps:80,dpr:1.0},
   medium:{q:0.7,steps:130,dpr:1.2}, high:{q:1.0,steps:150,dpr:1.25},
   ultra:{q:1.0,steps:190,dpr:1.5}, extreme:{q:1.0,steps:220,dpr:2.0}
@@ -3534,7 +3537,11 @@ let _dprCap = 1.0, _q = 0.45, _steps = 80;
 let lastAutoResize = 0;
 let isSoftwareGL = false;
 let gpuRendererName = '';
-let machineTier = 'low';
+let machineTier = 'economy';
+let calibratedProfile = null, calibrating = false, gpuPending = false;
+let renderCostMs = 0, lastPacedFrame = -1e9, pausedKey = '';
+let performanceProbe = {status:'pending', trials:[]};
+function economical(){ return settings.quality === 'auto' || settings.quality === 'economy'; }
 let sampleCount = 1, wasMoving = false, expoAdapt = 0;
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
 function resetAccum(){ sampleCount = 1; }
@@ -3559,35 +3566,37 @@ function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
 }
 function autoQualityDecide(input){
   const q = input.q, steps = input.steps, fps = input.fps;
-  const sMax = input.kerr ? 260 : 200;
-  if(input.ageMs < 3000){
+  const qMax = input.qMax || 0.7, sMax = input.sMax || 130;
+  if(input.ageMs < 1000 && fps >= 12){
     return {q, steps, resize:false, reset:false, streakDown:0, streakUp:0, reason:'warmup'};
   }
   let down = 0, up = 0;
-  if(fps < 28){ down = input.streakDown + 1; }
-  else if(!input.moving && fps > 52){ up = input.streakUp + 1; }
-  const blocked = input.sinceChangeMs < 4000;
+  if(fps < 24){ down = input.streakDown + 1; }
+  else if(!input.moving && fps >= 27 && input.renderMs < 14){ up = input.streakUp + 1; }
+  const urgent = fps < 12;
+  const blocked = input.sinceChangeMs < (urgent ? 500 : 1500);
   let nq = q, ns = steps, reason = 'hold';
-  if(!blocked && down >= 2){
-    nq = Math.max(0.3, q - 0.15);
-    ns = Math.max(48, steps - 25);
+  if(!blocked && (urgent || down >= 2)){
+    nq = Math.max(0.1, q * (urgent ? 0.65 : 0.8));
+    // Reduce pixel count before reducing ray integration accuracy.
+    if(q <= 0.2) ns = Math.max(48, steps - 20);
     reason = 'down';
-  } else if(!blocked && up >= 2){
-    if(q < 1 && input.sinceResizeMs >= 2500){
-      nq = Math.min(1, q + 0.1);
+  } else if(!blocked && up >= 8 && input.sinceChangeMs >= 15000){
+    if(q < qMax && input.sinceResizeMs >= 2500){
+      nq = Math.min(qMax, q + 0.05);
       reason = 'up-q';
     } else if(steps < sMax){
-      ns = Math.min(sMax, steps + 15);
+      ns = Math.min(sMax, steps + 10);
       reason = 'up-s';
     }
   }
-  const resize = Math.abs(nq - q) > 0.01;
+  const resize = Math.abs(nq - q) > 1e-4;
   const reset = resize || Math.abs(ns - steps) > 1;
   if(!reset) return {q, steps, resize:false, reset:false, streakDown:down, streakUp:up, reason};
   return {q:nq, steps:ns, resize, reset, streakDown:0, streakUp:0, reason};
 }
 function autoWindowReady(frames, elapsedS){
-  return frames >= 10 && elapsedS >= 0.5;
+  return frames >= 1 && elapsedS >= 0.5;
 }
 function classifyCapability(input){
   input = input || {};
@@ -3639,9 +3648,20 @@ function classifyCapability(input){
   return {tier, score, reasons};
 }
 function autoStartProfile(tier){
+  if(tier === 'economy') return {name:'economy', q:0.25, steps:48, dpr:1};
   if(tier === 'ultralow') return {name:'ultralow', q:0.3, steps:48, dpr:1};
   if(tier === 'medium') return {name:'medium', q:0.7, steps:130, dpr:1.2};
   return {name:'low', q:0.45, steps:80, dpr:1};
+}
+function outputSize(cssW, cssH, dpr, budget){
+  const w = Math.max(2, cssW * dpr), h = Math.max(2, cssH * dpr);
+  const ratio = Math.min(1, Math.sqrt(budget / (w * h)));
+  return [Math.max(2, Math.floor(w * ratio)), Math.max(2, Math.floor(h * ratio))];
+}
+function probeAccept(samples){
+  if(samples.length < 3 || samples.some(ms => !Number.isFinite(ms) || ms <= 0)) return false;
+  const sorted = samples.slice().sort((a,b) => a-b);
+  return sorted[Math.floor(sorted.length / 2)] <= 20 && sorted[sorted.length - 1] <= 32;
 }
 function collectCapabilityHints(extra){
   extra = extra || {};
@@ -4622,8 +4642,7 @@ function createGL2Renderer(canvas){
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
-      canvas.width  = Math.round(cssW*dpr);
-      canvas.height = Math.round(cssH*dpr);
+      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, economical() ? 921600 : Infinity);
       const q = _q;
       const compare = !!settings.compare;
       const mode = compareLayout(cssW, cssH).mode;
@@ -4745,11 +4764,13 @@ function createGL2Renderer(canvas){
           blur(wa, wb, 0, 1/270);
           blur(wb, wa, 2.5/(270*aspect), 0);
           blur(wa, wb, 0, 2.5/270);
+          if(state.ana){
           const aa = targets.anamA, ab = targets.anamB;
           blur(targets.bloomA, aa, 1.4/(270*aspect), 0);
           blur(aa, ab, 3.0/(270*aspect), 0);
           blur(ab, aa, 6.5/(270*aspect), 0);
           blur(aa, ab, 14.0/(270*aspect), 0);
+          }
         }
         drawPass(progFinal, null, u=>{
           bindTex(0, acc.tex, u.uScene);
@@ -4777,7 +4798,22 @@ function createGL2Renderer(canvas){
       }
     },
     get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; },
-    snapshotReady(){ return Promise.resolve(); }
+    snapshotReady(){ return Promise.resolve(); },
+    waitForGpu(){
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if(!fence) return Promise.reject(new Error('GPU indisponible'));
+      gl.flush();
+      const started = performance.now();
+      return new Promise((resolve, reject) => {
+        const poll = () => {
+          const status = gl.clientWaitSync(fence, 0, 0);
+          if(status === gl.ALREADY_SIGNALED || status === gl.CONDITION_SATISFIED){ gl.deleteSync(fence); resolve(); }
+          else if(contextLost || status === gl.WAIT_FAILED || performance.now()-started > 2000){ gl.deleteSync(fence); reject(new Error('GPU trop lent')); }
+          else setTimeout(poll, 4);
+        };
+        setTimeout(poll, 0);
+      });
+    }
   };
   } catch(e){ gl.getExtension('WEBGL_lose_context')?.loseContext(); throw e; }
 }
@@ -5091,8 +5127,7 @@ async function createGPURenderer(canvas){
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
-      canvas.width  = Math.round(cssW*dpr);
-      canvas.height = Math.round(cssH*dpr);
+      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, economical() ? 921600 : Infinity);
       configureSwap();
       const q = _q;
       const compare = !!settings.compare;
@@ -5133,6 +5168,7 @@ async function createGPURenderer(canvas){
     },
     get sceneSize(){ return targets.scene ? [targets.scene.width, targets.scene.height] : [2,2]; },
     snapshotReady(){ return device.queue.onSubmittedWorkDone(); },
+    waitForGpu(){ return device.queue.onSubmittedWorkDone(); },
     draw(state){
       if(gpuLost) return;
       if(!!state.compare !== !!targets.scene1)
@@ -5185,7 +5221,7 @@ async function createGPURenderer(canvas){
           [1/(270*aspect), 0],[0, 1/270],[2.5/(270*aspect), 0],[0, 2.5/270],
           [1.4/(270*aspect), 0],[3.0/(270*aspect), 0],[6.5/(270*aspect), 0],[14.0/(270*aspect), 0]
         ];
-        for(let i=0;i<dirs.length;i++){
+        for(let i=0;i<(state.ana ? dirs.length : 8);i++){
           tmp4[0]=dirs[i][0]; tmp4[1]=dirs[i][1]; tmp4[2]=0; tmp4[3]=0;
           device.queue.writeBuffer(blurUBs[i], 0, tmp4);
         }
@@ -5221,7 +5257,10 @@ async function createGPURenderer(canvas){
             [targets.bloomA, targets.anamA, 8],[targets.anamA, targets.anamB, 9],
             [targets.anamB, targets.anamA, 10],[targets.anamA, targets.anamB, 11]
           ];
-          for(const [src, dst, i] of chain) pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
+          for(const [src, dst, i] of chain){
+            if(i >= 8 && !state.ana) continue;
+            pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
+          }
         }
         pass(enc, pFinal, swapView, getFinalBG(acc, !!state.bloomOn), {
           loadOp: (compare && p > 0) ? 'load' : 'clear',
@@ -5310,7 +5349,7 @@ function syncQualityControls(){
   syncStat();
 }
 function qualityLabel(){
-  const names = {ultralow:'Très basse', low:'Basse', medium:'Moyenne', high:'Haute', ultra:'Ultra', extreme:'Extrême', custom:'Perso'};
+  const names = {economy:'Économie', ultralow:'Très basse', low:'Basse', medium:'Moyenne', high:'Haute', ultra:'Ultra', extreme:'Extrême', custom:'Perso'};
   if(settings.quality === 'auto'){
     let nearest = 'Perso', best = 1e9;
     for(const [k, p] of Object.entries(PRESETS)){
@@ -5339,7 +5378,6 @@ function syncStat(){
 }
 function applyCustomEdit(edited, next){
   const c = beginCustom(edited, next, _q, _steps);
-  const resize = Math.abs(c.scale - _q) > 1e-6;
   settings.quality = c.quality;
   settings.scale = c.scale;
   settings.steps = c.steps;
@@ -5348,8 +5386,7 @@ function applyCustomEdit(edited, next){
   autoQuality = false;
   if($('oQuality')) $('oQuality').value = 'custom';
   saveSettings();
-  if(resize) resizeRenderer();
-  else resetAccum();
+  resizeRenderer();
   syncQualityControls();
 }
 function applySettings(){
@@ -5357,23 +5394,22 @@ function applySettings(){
   if(p){
     _q = p.q; _steps = p.steps; _dprCap = p.dpr;
     autoQuality = false;
-    resizeRenderer();
   } else if(settings.quality === 'custom'){
     autoQuality = false;
     _q = settings.scale; _steps = settings.steps;
-    resizeRenderer();
   } else {
     autoQuality = true;
-    const start = autoStartProfile(machineTier);
-    const resize = Math.abs(_q - start.q) > 0.01 || Math.abs(_dprCap - start.dpr) > 0.01;
+    const start = calibratedProfile || autoStartProfile('economy');
     _q = start.q; _steps = start.steps; _dprCap = start.dpr;
     autoBorn = performance.now();
     lastAutoChange = -1e9;
     streakDown = streakUp = 0;
     lastQ = performance.now();
     frames = 0;
-    if(resize) resizeRenderer();
   }
+  // Pixel budgets can change even when scale and DPR stay equal.
+  resizeRenderer();
+  lastPacedFrame = -1e9;
   resetAccum();
   syncQualityControls();
 }
@@ -5430,13 +5466,22 @@ function wireMenu(){
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
   $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' ? 'block' : 'none';
 
-  $('oQuality').addEventListener('change', e => {
+  $('oQuality').addEventListener('change', async e => {
     const next = e.target.value;
     if(next === 'custom' && settings.quality !== 'custom'){
       settings.scale = _q;
       settings.steps = clampCustomSteps(_steps);
     }
     settings.quality = next; saveSettings(); applySettings();
+    if(next === 'auto' && !calibratedProfile && renderState === 'ready'){
+      const boot = $('boot');
+      boot.style.display = 'flex'; boot.classList.remove('hide');
+      await calibratePerformance();
+      if(renderState === 'failed') return;
+      boot.classList.add('hide'); boot.style.display = 'none';
+      lastFrameT = lastQ = fpsT0 = autoBorn = performance.now();
+      frames = fpsCount = 0;
+    }
   });
   $('oScale').addEventListener('input', e => { applyCustomEdit('scale', +e.target.value); });
   $('oSteps').addEventListener('input', e => { applyCustomEdit('steps', +e.target.value); });
@@ -5682,6 +5727,7 @@ canvas.addEventListener('dblclick', () => {
 });
 
 addEventListener('keydown', e => {
+  if(calibrating) return;
   const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label,#explanations');
   if(inWidget){
     if(e.key === 'Escape'){
@@ -5769,8 +5815,27 @@ addEventListener('resize', () => {
 });
 
 let visualTime = 0;
-function frame(now){
-  requestAnimationFrame(frame);
+function frame(now, schedule = true){
+  if(schedule) requestAnimationFrame(frame);
+  if(schedule && calibrating) return;
+  if(document.hidden){ lastFrameT = now; return; }
+  if(!calibrating && economical()){
+    if(gpuPending || now-lastPacedFrame < 1000/30 - 1) return;
+    const interval = 1000/30;
+    lastPacedFrame = lastPacedFrame < 0 ? now
+      : lastPacedFrame + Math.max(1, Math.floor((now-lastPacedFrame+1)/interval)) * interval;
+  }
+  if(settings.paused && !calibrating){
+    const key = JSON.stringify([settings, yaw, pitch, dist, lookYaw, lookPitch, freePos]);
+    if(key !== pausedKey){ pausedKey = key; resetAccum(); }
+    // Eight jitter positions, repeated to converge the frozen scene.
+    if(sampleCount > 256 && !shotArmed && !dragging){
+      const gap = Math.max(0, now-lastFrameT);
+      cinematicT0 += gap; introT0 += gap; lastFrameT = now;
+      return;
+    }
+  }
+  const renderStarted = performance.now();
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
   const delta = Math.max(0, now-lastFrameT);
   const dtF = settings.paused ? 0 : Math.min(0.1, delta/1000);
@@ -5912,6 +5977,14 @@ function frame(now){
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     t, sentinel: window.testSentinel || null
   }); } catch(e){ failRendering(e.message); return; }
+  if(!calibrating && economical()){
+    gpuPending = true;
+    // Only one frame in flight: a slow GPU must not accumulate a work queue.
+    renderer.waitForGpu().then(() => {
+      const cost = performance.now() - renderStarted;
+      renderCostMs = renderCostMs ? renderCostMs * 0.7 + cost * 0.3 : cost;
+    }).catch(() => { renderCostMs = 2000; }).finally(() => { gpuPending = false; });
+  }
   syncGuideOverlay();
   if(shotArmed){
     shotArmed = false;
@@ -5932,7 +6005,7 @@ function frame(now){
 }
 
 setInterval(()=>{
-  if(renderState !== 'ready' || !autoQuality || isSoftwareGL) return;
+  if(renderState !== 'ready' || calibrating || !autoQuality || document.hidden || (settings.paused && sampleCount > 256)) return;
   const now = performance.now();
   const elapsed = (now-lastQ)/1000;
   if(!autoWindowReady(frames, elapsed)) return;
@@ -5941,6 +6014,7 @@ setInterval(()=>{
   frames = 0;
   const out = autoQualityDecide({
     q:_q, steps:_steps, fps, moving:lastMoving, kerr:kerrVisual(),
+    renderMs:renderCostMs, qMax:calibratedProfile?.q || 0.25, sMax:calibratedProfile?.steps || 48,
     ageMs:now-autoBorn, sinceChangeMs:now-lastAutoChange, sinceResizeMs:now-lastAutoResize,
     streakDown, streakUp
   });
@@ -5955,7 +6029,68 @@ setInterval(()=>{
     resizeRenderer();
   } else resetAccum();
   syncQualityControls();
-}, 1500);
+}, 1000);
+
+document.addEventListener('visibilitychange', () => {
+  const now = performance.now();
+  const gap = Math.max(0, now - lastFrameT);
+  if(!document.hidden){ introT0 += gap; cinematicT0 += gap; }
+  lastFrameT = lastQ = fpsT0 = now;
+  frames = fpsCount = streakDown = streakUp = 0;
+  lastPacedFrame = -1e9;
+});
+
+async function calibratePerformance(){
+  const original = {intro, yaw, pitch, dist, diskTime, visualTime, expoAdapt};
+  let selected = autoStartProfile('economy');
+  const trials = [];
+  calibrating = true;
+  intro = false;
+  menuEl.inert = canvas.inert = true;
+  $('gear').disabled = $('pause').disabled = true;
+  $('boot').textContent = 'Adaptation à votre appareil…';
+  const deadline = performance.now() + 3500;
+  let status = 'measured';
+  try {
+    const candidates = isSoftwareGL ? ['economy'] : ['economy','ultralow','low', ...(machineTier === 'medium' ? ['medium'] : [])];
+    for(const name of candidates){
+      if(document.hidden || performance.now() > deadline){ status = 'conservative'; break; }
+      const candidate = autoStartProfile(name);
+      _q = candidate.q; _steps = candidate.steps; _dprCap = 1;
+      resizeRenderer();
+      const samples = [];
+      for(let i=0; i<4; i++){
+        if(document.hidden) throw new Error('hidden');
+        await new Promise(resolve => setTimeout(resolve, 0));
+        const start = performance.now();
+        frame(start, false);
+        if(renderState === 'failed') return;
+        let timeout;
+        try {
+          await Promise.race([
+            renderer.waitForGpu(),
+            new Promise((_, reject) => { timeout = setTimeout(() => reject(new Error('timeout')), 2000); })
+          ]);
+        } finally { clearTimeout(timeout); }
+        if(i > 0) samples.push(performance.now() - start);
+        if(performance.now() > deadline) break;
+      }
+      trials.push({name, samples});
+      if(!probeAccept(samples)) break;
+      selected = {...candidate, dpr:1};
+    }
+  } catch(e){ status = 'conservative'; selected = autoStartProfile('economy'); }
+  finally {
+    calibrating = false;
+    ({intro, yaw, pitch, dist, diskTime, visualTime, expoAdapt} = original);
+    calibratedProfile = selected;
+    performanceProbe = {status, selected:selected.name, trials};
+    applySettings();
+    menuEl.inert = canvas.inert = renderState === 'failed';
+    $('gear').disabled = $('pause').disabled = renderState === 'failed';
+    renderCostMs = 0;
+  }
+}
 
 // ANGLE Metal: the first WebGL2 context in the process draws the cinema
 // disk without wrap. A discarded probe context makes the visible one the second.
@@ -5981,7 +6116,7 @@ function warmGL2(){
   try {
     if(want === 'webgpu') renderer = await createGPURenderer(canvas);
     else {
-      warmGL2();
+      if(/Mac/.test(navigator.platform || '')) warmGL2();
       renderer = createGL2Renderer(canvas);
     }
   } catch(e){
@@ -6035,15 +6170,6 @@ function warmGL2(){
     }
   }
   applySettings();
-  if(isSoftwareGL && settings.quality === 'auto'){
-    _q = PRESETS.ultralow.q;
-    _steps = 36;
-    _dprCap = 1;
-    autoQuality = false;
-    syncQualityControls();
-  }
-  if(settings.quality === 'auto' && machineTier === 'ultralow' && _qs.get('nointro') !== '1')
-    toast('Qualité très basse : machine limitée détectée.', 2800);
   renderer.resize(innerWidth, innerHeight);
   if(renderState === 'failed') return;
   try { renderer.setSky(bakeSky(settings.skyRes)); }
@@ -6052,6 +6178,8 @@ function warmGL2(){
     try { renderer.setTables(buildSchwarzschildTables()); }
     catch(e){ console.warn('tables', e); }
   }
+  if(settings.quality === 'auto') await calibratePerformance();
+  if(renderState === 'failed') return;
   const boot = $('boot');
   if(boot){
     boot.classList.add('hide');
@@ -6060,6 +6188,9 @@ function warmGL2(){
   renderState = 'ready';
   introT0 = performance.now();
   lastFrameT = performance.now();
+  autoBorn = lastQ = fpsT0 = performance.now();
+  frames = fpsCount = 0;
+  lastPacedFrame = -1e9;
   requestAnimationFrame(frame);
   syncCanvasDescription();
   } catch(e){ failRendering(e.message); }

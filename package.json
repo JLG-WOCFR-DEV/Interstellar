@@ -23,6 +23,8 @@
     "test:kerr-termination": "node tools/test-kerr-termination.js",
     "test:quality-profiles": "node tools/test-quality-profiles.js",
     "test:quality-auto": "node tools/test-quality-auto.js",
+    "test:economy": "node tools/test-economy-app.js",
+    "benchmark:economy": "node tools/benchmark-economy.js",
     "test:quality-controls-app": "node tools/test-quality-controls-app.js",
     "test:u3-access": "node tools/test-u3-access.js",
     "test:u4-menu": "node tools/test-u4-menu.js",

@@ -6,7 +6,7 @@ const path = require('node:path');
 const Q = require('./quality-profiles');
 const F = require('./fixtures');
 
-assert.deepEqual(Q.NAMES, ['ultralow', 'low', 'medium', 'high', 'ultra', 'extreme']);
+assert.deepEqual(Q.NAMES, ['economy', 'ultralow', 'low', 'medium', 'high', 'ultra', 'extreme']);
 for(const name of Q.NAMES){
   const p = Q.PROFILES[name], f = F.qualities[name];
   assert.equal(p.steps, f.steps, name + ' steps');
