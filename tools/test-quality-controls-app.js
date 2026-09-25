@@ -133,12 +133,12 @@ const H = require('./browser-harness');
       };
     });
     assert.equal(autoBoot.quality, 'auto');
-    assert.equal(['ultralow', 'low', 'medium'].includes(autoBoot.tier), true, 'unexpected tier ' + autoBoot.tier);
+    assert.equal(['ultralow', 'low', 'medium', 'high'].includes(autoBoot.tier), true, 'unexpected tier ' + autoBoot.tier);
     assert.equal(autoBoot.options.some(o => o[0] === 'ultralow' && o[1] === 'Très basse'), true);
     assert.equal(autoBoot.auto, true, 'software rendering must still adapt');
     assert.equal(autoBoot.q, autoBoot.start.q);
     assert.equal(autoBoot.steps, autoBoot.start.steps);
-    assert.equal(autoBoot.dpr, 1);
+    assert.equal(autoBoot.dpr, autoBoot.start.dpr);
 
 
     H.check(page);

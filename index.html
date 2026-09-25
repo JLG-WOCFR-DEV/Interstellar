@@ -3502,7 +3502,7 @@ function saveSettings(){
   try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch(e){}
 }
 
-const RENDER_VER = 'v1.2.0';
+const RENDER_VER = 'v1.2.1';
 // Named quality: scale, geodesic steps, DPR. Samples stay a separate axis
 // (accumulation). Auto mutates `_steps`/`_q`; it must resetAccum when they change.
 const PRESETS = {
@@ -3542,6 +3542,7 @@ let calibratedProfile = null, calibrating = false, gpuPending = false;
 let renderCostMs = 0, lastPacedFrame = -1e9, pausedKey = '';
 let performanceProbe = {status:'pending', trials:[]};
 function economical(){ return settings.quality === 'auto' || settings.quality === 'economy'; }
+function autoFrameMs(){ return settings.quality === 'auto' && _q >= 0.95 && renderCostMs < 14 ? 1000/60 : 1000/30; }
 let sampleCount = 1, wasMoving = false, expoAdapt = 0;
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
 function resetAccum(){ sampleCount = 1; }
@@ -3566,7 +3567,7 @@ function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
 }
 function autoQualityDecide(input){
   const q = input.q, steps = input.steps, fps = input.fps;
-  const qMax = input.qMax || 0.7, sMax = input.sMax || 130;
+  const qMax = input.qMax || 1, sMax = input.sMax || 150;
   if(input.ageMs < 1000 && fps >= 12){
     return {q, steps, resize:false, reset:false, streakDown:0, streakUp:0, reason:'warmup'};
   }
@@ -3581,9 +3582,9 @@ function autoQualityDecide(input){
     // Reduce pixel count before reducing ray integration accuracy.
     if(q <= 0.2) ns = Math.max(48, steps - 20);
     reason = 'down';
-  } else if(!blocked && up >= 8 && input.sinceChangeMs >= 15000){
+  } else if(!blocked && up >= 4 && input.sinceChangeMs >= 8000){
     if(q < qMax && input.sinceResizeMs >= 2500){
-      nq = Math.min(qMax, q + 0.05);
+      nq = Math.min(qMax, q + (input.renderMs < 12 ? 0.12 : 0.05));
       reason = 'up-q';
     } else if(steps < sMax){
       ns = Math.min(sMax, steps + 10);
@@ -3609,7 +3610,7 @@ function classifyCapability(input){
     return {tier:'ultralow', score:0, reasons:['software-renderer']};
   }
   let score = 40;
-  let canMedium = false;
+  let canMedium = false, canHigh = false;
   const mem = +input.deviceMemory;
   if(Number.isFinite(mem)){
     if(mem <= 2){ score -= 25; reasons.push('ram<=2'); }
@@ -3626,7 +3627,9 @@ function classifyCapability(input){
     else if(cores >= 8){ score += 5; reasons.push('cores>=8'); }
   }
   if(input.saveData){ score -= 12; reasons.push('save-data'); }
-  if(/intel(\s+|-)(hd|uhd)|hd graphics|intel iris/.test(blob)){
+  if(/\b(?:geforce\s*)?rtx\s*(?:4070|4080|4090|5070|5080|5090)\b|\bradeon\s*rx\s*(?:7800|7900|8800|8900|9070)\b/.test(blob)){
+    score += 30; canMedium = canHigh = true; reasons.push('high-end-gpu');
+  } else if(/intel(\s+|-)(hd|uhd)|hd graphics|intel iris/.test(blob)){
     score -= 18; reasons.push('intel-integrated');
   } else if(/\b(mali|adreno|powervr|videocore)\b/.test(blob)){
     score -= 18; reasons.push('mobile-gpu');
@@ -3644,6 +3647,7 @@ function classifyCapability(input){
   }
   let tier = 'low';
   if(score <= 18) tier = 'ultralow';
+  else if(canHigh && score >= 50) tier = 'high';
   else if(canMedium && score > 48) tier = 'medium';
   return {tier, score, reasons};
 }
@@ -3651,7 +3655,22 @@ function autoStartProfile(tier){
   if(tier === 'economy') return {name:'economy', q:0.25, steps:48, dpr:1};
   if(tier === 'ultralow') return {name:'ultralow', q:0.3, steps:48, dpr:1};
   if(tier === 'medium') return {name:'medium', q:0.7, steps:130, dpr:1.2};
+  if(tier === 'high') return {name:'high', q:1, steps:150, dpr:1.25};
   return {name:'low', q:0.45, steps:80, dpr:1};
+}
+function autoCandidates(tier, software){
+  if(software || tier === 'ultralow') return ['economy'];
+  if(tier === 'high') return ['high','medium','low','economy'];
+  if(tier === 'medium') return ['high','medium','low','economy'];
+  // Adapter names may be hidden; measurements can still reveal a fast GPU.
+  return ['economy','ultralow','low','medium','high'];
+}
+function autoPixelBudget(quality, q, steps){
+  if(quality === 'economy') return 921600;
+  if(quality !== 'auto') return Infinity;
+  if(q >= 0.95 && steps >= 145) return 3000000;
+  if(q >= 0.65 && steps >= 110) return 2000000;
+  return 921600;
 }
 function outputSize(cssW, cssH, dpr, budget){
   const w = Math.max(2, cssW * dpr), h = Math.max(2, cssH * dpr);
@@ -3661,7 +3680,8 @@ function outputSize(cssW, cssH, dpr, budget){
 function probeAccept(samples){
   if(samples.length < 3 || samples.some(ms => !Number.isFinite(ms) || ms <= 0)) return false;
   const sorted = samples.slice().sort((a,b) => a-b);
-  return sorted[Math.floor(sorted.length / 2)] <= 20 && sorted[sorted.length - 1] <= 32;
+  // One incidental browser or OS scheduling spike should not veto the GPU.
+  return sorted[Math.floor(sorted.length / 2)] <= 28;
 }
 function collectCapabilityHints(extra){
   extra = extra || {};
@@ -4642,7 +4662,7 @@ function createGL2Renderer(canvas){
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
-      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, economical() ? 921600 : Infinity);
+      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, autoPixelBudget(settings.quality, _q, _steps));
       const q = _q;
       const compare = !!settings.compare;
       const mode = compareLayout(cssW, cssH).mode;
@@ -5127,7 +5147,7 @@ async function createGPURenderer(canvas){
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
-      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, economical() ? 921600 : Infinity);
+      [canvas.width, canvas.height] = outputSize(cssW, cssH, dpr, autoPixelBudget(settings.quality, _q, _steps));
       configureSwap();
       const q = _q;
       const compare = !!settings.compare;
@@ -5820,8 +5840,8 @@ function frame(now, schedule = true){
   if(schedule && calibrating) return;
   if(document.hidden){ lastFrameT = now; return; }
   if(!calibrating && economical()){
-    if(gpuPending || now-lastPacedFrame < 1000/30 - 1) return;
-    const interval = 1000/30;
+    const interval = autoFrameMs();
+    if(gpuPending || now-lastPacedFrame < interval - 1) return;
     lastPacedFrame = lastPacedFrame < 0 ? now
       : lastPacedFrame + Math.max(1, Math.floor((now-lastPacedFrame+1)/interval)) * interval;
   }
@@ -6014,7 +6034,7 @@ setInterval(()=>{
   frames = 0;
   const out = autoQualityDecide({
     q:_q, steps:_steps, fps, moving:lastMoving, kerr:kerrVisual(),
-    renderMs:renderCostMs, qMax:calibratedProfile?.q || 0.25, sMax:calibratedProfile?.steps || 48,
+    renderMs:renderCostMs, qMax:isSoftwareGL ? 0.3 : 1, sMax:isSoftwareGL ? 48 : 150,
     ageMs:now-autoBorn, sinceChangeMs:now-lastAutoChange, sinceResizeMs:now-lastAutoResize,
     streakDown, streakUp
   });
@@ -6052,11 +6072,12 @@ async function calibratePerformance(){
   const deadline = performance.now() + 3500;
   let status = 'measured';
   try {
-    const candidates = isSoftwareGL ? ['economy'] : ['economy','ultralow','low', ...(machineTier === 'medium' ? ['medium'] : [])];
+    const candidates = autoCandidates(machineTier, isSoftwareGL);
+    const descending = machineTier === 'high' || machineTier === 'medium';
     for(const name of candidates){
       if(document.hidden || performance.now() > deadline){ status = 'conservative'; break; }
       const candidate = autoStartProfile(name);
-      _q = candidate.q; _steps = candidate.steps; _dprCap = 1;
+      _q = candidate.q; _steps = candidate.steps; _dprCap = candidate.dpr;
       resizeRenderer();
       const samples = [];
       for(let i=0; i<4; i++){
@@ -6076,8 +6097,10 @@ async function calibratePerformance(){
         if(performance.now() > deadline) break;
       }
       trials.push({name, samples});
-      if(!probeAccept(samples)) break;
-      selected = {...candidate, dpr:1};
+      if(probeAccept(samples)){
+        selected = candidate;
+        if(descending) break;
+      } else if(!descending) break;
     }
   } catch(e){ status = 'conservative'; selected = autoStartProfile('economy'); }
   finally {

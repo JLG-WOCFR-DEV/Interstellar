@@ -24,6 +24,7 @@
     "test:quality-profiles": "node tools/test-quality-profiles.js",
     "test:quality-auto": "node tools/test-quality-auto.js",
     "test:economy": "node tools/test-economy-app.js",
+    "test:rtx-auto": "node tools/test-rtx-auto-app.js",
     "benchmark:economy": "node tools/benchmark-economy.js",
     "test:quality-controls-app": "node tools/test-quality-controls-app.js",
     "test:u3-access": "node tools/test-u3-access.js",

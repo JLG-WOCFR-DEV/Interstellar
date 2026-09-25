@@ -45,11 +45,20 @@ assert.equal(Q.autoQualityDecide({...headroom, moving:true}).reset, false);
 assert.equal(Q.autoQualityDecide({...headroom, sinceChangeMs:5000}).reset, false, 'slow recovery avoids oscillation');
 assert.equal(Q.autoQualityDecide({...headroom, q:0.3}).reset, false, 'never exceed the measured startup profile');
 assert(Q.probeAccept([10, 18, 24]));
-for(const sample of [[10, 18, 80], [30, 32, 34], [2], [NaN, 3, 4]]) assert(!Q.probeAccept(sample));
+assert(Q.probeAccept([10, 18, 80]), 'one unrelated scheduling spike must not demote a capable GPU');
+for(const sample of [[30, 32, 34], [2], [NaN, 3, 4]]) assert(!Q.probeAccept(sample));
 assert.deepEqual(Q.outputSize(3840,2160,2,921600), [1280,720]);
 assert.deepEqual(Q.outputSize(390,844,1,921600), [390,844]);
 assert.deepEqual(Q.outputSize(1920,1080,2,Infinity), [3840,2160]);
 assert.deepEqual(Q.autoStartProfile('economy'), {name:'economy',q:0.25,steps:48,dpr:1});
+assert.deepEqual(Q.autoStartProfile('high'), {name:'high',q:1,steps:150,dpr:1.25});
+assert.deepEqual(Q.autoCandidates('high',false), ['high','medium','low','economy']);
+assert.deepEqual(Q.autoCandidates('medium',false), ['high','medium','low','economy']);
+assert.deepEqual(Q.autoCandidates('low',false), ['economy','ultralow','low','medium','high']);
+assert.deepEqual(Q.autoCandidates('ultralow',true), ['economy']);
+assert.equal(Q.autoPixelBudget('auto',1,150),3000000);
+assert.equal(Q.autoPixelBudget('auto',0.7,130),2000000);
+assert.equal(Q.autoPixelBudget('economy',1,150),921600);
 
 assert.equal(Q.classifyCapability({software:true}).tier, 'ultralow');
 assert.equal(Q.classifyCapability({fallback:true}).tier, 'ultralow');
@@ -61,6 +70,10 @@ assert.equal(Q.classifyCapability({deviceMemory:8, cores:8}).tier, 'low', 'unkno
 assert.equal(Q.classifyCapability({
   deviceMemory:16, cores:10, renderer:'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'
 }).tier, 'medium');
+assert.equal(Q.classifyCapability({
+  deviceMemory:16, cores:16, dpr:2, cssPixels:2560*1440,
+  renderer:'ANGLE (NVIDIA Corporation, NVIDIA GeForce RTX 4080 Direct3D11 vs_5_0 ps_5_0)'
+}).tier, 'high', 'RTX 4080 must be eligible for a high-resolution Auto candidate');
 assert.equal(Q.autoStartProfile('ultralow').steps, 48);
 assert.equal(Q.autoStartProfile('low').q, 0.45);
 assert.equal(Q.autoStartProfile('medium').steps, 130);
@@ -75,7 +88,7 @@ const htmlInertia = extract('inertiaAdvance');
 const htmlAuto = extract('autoQualityDecide');
 const htmlClassify = extract('classifyCapability');
 const htmlStart = extract('autoStartProfile');
-for(const name of ['outputSize','probeAccept']) assert.equal(extract(name).toString(), Q[name].toString());
+for(const name of ['outputSize','probeAccept','autoCandidates','autoPixelBudget']) assert.equal(extract(name).toString(), Q[name].toString());
 const s60 = Q.inertiaAdvance(0, 0, 0.08, 0, 1/60);
 const h60 = htmlInertia(0, 0, 0.08, 0, 1/60);
 assert.equal(h60.yaw, s60.yaw);

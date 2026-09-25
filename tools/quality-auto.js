@@ -15,15 +15,15 @@ const AUTO = {
   minChangeMs: 1500,
   minResizeMs: 2500,
   qMin: 0.1,
-  qMax: 0.7,
+  qMax: 1,
   qDownFactor: 0.8,
   qUrgentFactor: 0.65,
-  qUp: 0.05,
+  qUp: 0.12,
   sMin: 48,
   sDown: 20,
   sUp: 10,
-  sMaxSch: 130,
-  sMaxKerr: 130
+  sMaxSch: 150,
+  sMaxKerr: 150
 };
 function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
   if(!(dt > 0)) return {yaw, pitch, vyaw, vpitch};
@@ -39,7 +39,7 @@ function inertiaAdvance(yaw, pitch, vyaw, vpitch, dt){
 }
 function autoQualityDecide(input){
   const q = input.q, steps = input.steps, fps = input.fps;
-  const qMax = input.qMax || 0.7, sMax = input.sMax || 130;
+  const qMax = input.qMax || 1, sMax = input.sMax || 150;
   if(input.ageMs < 1000 && fps >= 12){
     return {q, steps, resize:false, reset:false, streakDown:0, streakUp:0, reason:'warmup'};
   }
@@ -54,9 +54,9 @@ function autoQualityDecide(input){
     // Reduce pixel count before reducing ray integration accuracy.
     if(q <= 0.2) ns = Math.max(48, steps - 20);
     reason = 'down';
-  } else if(!blocked && up >= 8 && input.sinceChangeMs >= 15000){
+  } else if(!blocked && up >= 4 && input.sinceChangeMs >= 8000){
     if(q < qMax && input.sinceResizeMs >= 2500){
-      nq = Math.min(qMax, q + 0.05);
+      nq = Math.min(qMax, q + (input.renderMs < 12 ? 0.12 : 0.05));
       reason = 'up-q';
     } else if(steps < sMax){
       ns = Math.min(sMax, steps + 10);
@@ -84,7 +84,7 @@ function classifyCapability(input){
     return {tier:'ultralow', score:0, reasons:['software-renderer']};
   }
   let score = 40;
-  let canMedium = false;
+  let canMedium = false, canHigh = false;
   const mem = +input.deviceMemory;
   if(Number.isFinite(mem)){
     if(mem <= 2){ score -= 25; reasons.push('ram<=2'); }
@@ -101,7 +101,9 @@ function classifyCapability(input){
     else if(cores >= 8){ score += 5; reasons.push('cores>=8'); }
   }
   if(input.saveData){ score -= 12; reasons.push('save-data'); }
-  if(/intel(\s+|-)(hd|uhd)|hd graphics|intel iris/.test(blob)){
+  if(/\b(?:geforce\s*)?rtx\s*(?:4070|4080|4090|5070|5080|5090)\b|\bradeon\s*rx\s*(?:7800|7900|8800|8900|9070)\b/.test(blob)){
+    score += 30; canMedium = canHigh = true; reasons.push('high-end-gpu');
+  } else if(/intel(\s+|-)(hd|uhd)|hd graphics|intel iris/.test(blob)){
     score -= 18; reasons.push('intel-integrated');
   } else if(/\b(mali|adreno|powervr|videocore)\b/.test(blob)){
     score -= 18; reasons.push('mobile-gpu');
@@ -119,6 +121,7 @@ function classifyCapability(input){
   }
   let tier = 'low';
   if(score <= 18) tier = 'ultralow';
+  else if(canHigh && score >= 50) tier = 'high';
   else if(canMedium && score > 48) tier = 'medium';
   return {tier, score, reasons};
 }
@@ -126,7 +129,22 @@ function autoStartProfile(tier){
   if(tier === 'economy') return {name:'economy', q:0.25, steps:48, dpr:1};
   if(tier === 'ultralow') return {name:'ultralow', q:0.3, steps:48, dpr:1};
   if(tier === 'medium') return {name:'medium', q:0.7, steps:130, dpr:1.2};
+  if(tier === 'high') return {name:'high', q:1, steps:150, dpr:1.25};
   return {name:'low', q:0.45, steps:80, dpr:1};
+}
+function autoCandidates(tier, software){
+  if(software || tier === 'ultralow') return ['economy'];
+  if(tier === 'high') return ['high','medium','low','economy'];
+  if(tier === 'medium') return ['high','medium','low','economy'];
+  // Adapter names may be hidden; measurements can still reveal a fast GPU.
+  return ['economy','ultralow','low','medium','high'];
+}
+function autoPixelBudget(quality, q, steps){
+  if(quality === 'economy') return 921600;
+  if(quality !== 'auto') return Infinity;
+  if(q >= 0.95 && steps >= 145) return 3000000;
+  if(q >= 0.65 && steps >= 110) return 2000000;
+  return 921600;
 }
 // Round down to keep the output budget on ultrawide / high-DPI screens.
 function outputSize(cssW, cssH, dpr, budget){
@@ -137,6 +155,7 @@ function outputSize(cssW, cssH, dpr, budget){
 function probeAccept(samples){
   if(samples.length < 3 || samples.some(ms => !Number.isFinite(ms) || ms <= 0)) return false;
   const sorted = samples.slice().sort((a,b) => a-b);
-  return sorted[Math.floor(sorted.length / 2)] <= 20 && sorted[sorted.length - 1] <= 32;
+  // One incidental browser or OS scheduling spike should not veto the GPU.
+  return sorted[Math.floor(sorted.length / 2)] <= 28;
 }
-module.exports = {INERTIA_REF_HZ, INERTIA_PER_FRAME, INERTIA_STOP, PITCH_MIN, PITCH_MAX, AUTO, inertiaAdvance, autoQualityDecide, autoWindowReady, classifyCapability, autoStartProfile, outputSize, probeAccept};
+module.exports = {INERTIA_REF_HZ, INERTIA_PER_FRAME, INERTIA_STOP, PITCH_MIN, PITCH_MAX, AUTO, inertiaAdvance, autoQualityDecide, autoWindowReady, classifyCapability, autoStartProfile, autoCandidates, autoPixelBudget, outputSize, probeAccept};
