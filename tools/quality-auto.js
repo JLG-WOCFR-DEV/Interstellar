@@ -45,7 +45,7 @@ function autoQualityDecide(input){
   }
   let down = 0, up = 0;
   if(fps < 24){ down = input.streakDown + 1; }
-  else if(!input.moving && fps >= 27 && input.renderMs < 14){ up = input.streakUp + 1; }
+  else if(!input.moving && fps >= 27 && input.renderMs < 24){ up = input.streakUp + 1; }
   const urgent = fps < 12;
   const blocked = input.sinceChangeMs < (urgent ? 500 : 1500);
   let nq = q, ns = steps, reason = 'hold';
@@ -109,8 +109,10 @@ function classifyCapability(input){
     score -= 18; reasons.push('mobile-gpu');
   } else if(/apple m[2-9]|geforce rtx|radeon rx/.test(blob)){
     score += 18; canMedium = true; reasons.push('discrete-or-apple-m2+');
-  } else if(/apple m1|apple gpu|geforce|nvidia|radeon/.test(blob)){
+  } else if(/apple m1|apple gpu|\bapple\b|geforce|nvidia|radeon/.test(blob)){
     score += 10; canMedium = true; reasons.push('capable-gpu');
+  } else if(input.webgpu && /mac/i.test(input.platform || '') && (+input.cores || 0) >= 6){
+    score += 10; canMedium = true; reasons.push('mac-webgpu');
   } else if(/\bintel\b/.test(blob) && !/\barc\b/.test(blob)){
     score -= 10; reasons.push('intel');
   }
@@ -135,15 +137,15 @@ function autoStartProfile(tier){
 function autoCandidates(tier, software){
   if(software || tier === 'ultralow') return ['economy'];
   if(tier === 'high') return ['high','medium','low','economy'];
-  if(tier === 'medium') return ['high','medium','low','economy'];
-  // Adapter names may be hidden; measurements can still reveal a fast GPU.
-  return ['economy','ultralow','low','medium','high'];
+  if(tier === 'medium') return ['medium','low','economy'];
+  return ['medium','low','economy'];
 }
 function autoPixelBudget(quality, q, steps){
   if(quality === 'economy') return 921600;
   if(quality !== 'auto') return Infinity;
-  if(q >= 0.95 && steps >= 145) return 3000000;
-  if(q >= 0.65 && steps >= 110) return 2000000;
+  // Canvas sharpness follows scene scale; ray steps control a different cost.
+  if(q >= 0.9) return 3000000;
+  if(q >= 0.6) return 2000000;
   return 921600;
 }
 // Round down to keep the output budget on ultrawide / high-DPI screens.
