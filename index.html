@@ -235,8 +235,21 @@
   #guideNote summary::-webkit-details-marker { display: none; }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
   canvas:focus-visible { outline-offset: -3px; }
-  #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
-    background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
+  #pause { position: fixed; top: 14px; left: 14px; z-index: 11; width: 44px; height: 44px;
+    padding: 0; border: 0; border-radius: 50%; background: transparent; color: #8ff0b8;
+    display: grid; place-items: center; cursor: pointer; isolation: isolate; }
+  #pause::before, #pause::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
+  #pause::before { inset: 0; background: conic-gradient(#8ff0b8 0deg, #8ff0b8 95deg,
+    #245b40 205deg, #8ff0b8 360deg); animation: pause-live-ring 1.8s linear infinite; }
+  #pause::after { inset: 3px; background: #111; }
+  #pause svg { position: relative; z-index: 1; width: 20px; height: 20px; fill: currentColor; }
+  #pause .glyph-play { display: none; }
+  #pause[aria-pressed="true"] { color: #f2ac59; }
+  #pause[aria-pressed="true"]::before { background: #f2ac59; animation: none; }
+  #pause[aria-pressed="true"] .glyph-pause { display: none; }
+  #pause[aria-pressed="true"] .glyph-play { display: block; }
+  #pause:disabled { opacity: .45; cursor: default; }
+  @keyframes pause-live-ring { to { transform: rotate(1turn); } }
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
   #splitLab { top: 55px; padding: 0 248px 0 16px; letter-spacing: 1px; font-size: 10px; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
@@ -264,12 +277,16 @@
     #chrome #explanationsBtn { order: 1; flex-basis: 100%; }
     #menu, #help, #export, #explanations { top: 118px; max-height: calc(100dvh - 132px); }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+    #pause::before { animation: none; background: #8ff0b8; }
+    #pause[aria-pressed="true"]::before { background: #f2ac59; }
+  }
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua. Glisser ou flèches pour orbiter, molette ou pincer pour zoomer, O options, ? raccourcis, S exporter, R recentrer."></canvas>
-<button id="pause" type="button" aria-pressed="false">Pause</button>
+<button id="pause" type="button" aria-pressed="false" aria-label="Mettre en pause" title="Mettre en pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="glyph-pause" d="M7 5h3v14H7zm7 0h3v14h-3z"/><path class="glyph-play" d="M8 5.5 19 12 8 18.5z"/></svg></button>
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
   <a id="fallback" href="?api=webgl2&nointro=1">Reprendre avec WebGL2</a></section>
@@ -5330,8 +5347,11 @@ function resetCamera(){
   resetAccum(); syncViewUrl();
 }
 function syncPause(){
-  $('pause').textContent = settings.paused ? 'Reprendre' : 'Pause';
-  $('pause').setAttribute('aria-pressed', String(settings.paused));
+  const button = $('pause');
+  const label = settings.paused ? 'Reprendre la lecture' : 'Mettre en pause';
+  button.setAttribute('aria-pressed', String(settings.paused));
+  button.setAttribute('aria-label', label);
+  button.title = label;
 }
 $('pause').addEventListener('click', () => {
   settings.paused = !settings.paused; vyaw = vpitch = 0;
