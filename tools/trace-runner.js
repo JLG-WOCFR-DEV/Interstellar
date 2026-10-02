@@ -1,7 +1,7 @@
 'use strict';
 const F=require('./fixtures'),H=require('./browser-harness'),I=require('./trace-instrumentation'),T=require('./schwarzschild-table'),P=require('./physics-reference');
 const invariants=require('./kerr-invariants');
-let cachedTables;
+let cachedTables, cachedMaterial;
 function tables(){
   if(cachedTables)return cachedTables;
   const pack=(src,w,h,ch)=>{const data=new Float32Array(w*h*4);for(let i=0;i<w*h;i++){for(let j=0;j<ch;j++)data[i*4+j]=Number.isFinite(src[i*ch+j])?src[i*ch+j]:0;data[i*4+3]=1;}return {w,h,data:Array.from(data)};};
@@ -13,8 +13,10 @@ function rays(o,W,Hh){const out=[];for(let y=0;y<Hh;y++)for(let x=0;x<W;x++)out.
 // min attempted step/max step/last scaled trial error/last attempted step.
 async function trace(page,o,api,view,inputs,variant={}){
   const src=I.instrument(H.source(o,'shaders/'+(api==='webgl2'?'glsl/scene.glsl':'wgsl/scene.wgsl')),api,variant);
+  const materialEnabled = src.includes('uDiskMaterial') || src.includes('var diskMaterial:');
+  if(materialEnabled && !cachedMaterial) cachedMaterial=require('./disk-material').bake().map(lv=>({...lv,data:Array.from(lv.data)}));
   const cam=F.camera(view),W=Math.min(64,inputs.length),height=Math.ceil(inputs.length/W);
-  const data=await page.evaluate(async({api,src,o,view,cam,inputs,tables,W,height})=>{
+  const data=await page.evaluate(async({api,src,o,view,cam,inputs,tables,materialEnabled,materialLevels,emission,W,height})=>{
     const slots=9,N=W*height,dirs=new Float32Array(N*4);
     inputs.forEach((r,i)=>dirs.set(r.direction,i*4));
     const focal=1/Math.tan(view.fov*Math.PI/360),errors=[];
@@ -32,8 +34,8 @@ void main(){
  vec3 n=normalize(texelFetch(testInputs,cell,0).xyz);
  vec4 photon=launchPhoton(n);
  TraceResult ray;
- if(kerrOn()>0.5)ray=traceKerrSky(uCamPos,photon,0.0,true);
- else ray=traceSchwarzschildSky(uCamPos,photon,true);
+ if(kerrOn()>0.5)ray=traceKerrSky(uCamPos,photon,0.0,${emission});
+ else ray=traceSchwarzschildSky(uCamPos,photon,${emission});
  float a=kerrOn()>0.5?uPhys.w*0.5:0.0;
  float Q=kerrCarterQ(ray.x,ray.p,photon.w,a,photon.w,-cross(uCamPos,photon.xyz).y);
  if(dTransfer.x<0.0)dSky=ray.color;
@@ -47,6 +49,14 @@ void main(){
       texture(0,'uSky',1,1,new Uint8Array([255,255,255,255]),true);
       for(const [i,key,name] of [[1,'defl','uDefl'],[2,'apsis','uApsis'],[3,'inv','uInv']]){const t=tables[key];texture(i,name,t.w,t.h,new Float32Array(t.data));}
       texture(4,'testInputs',W,height,dirs);
+      if(materialEnabled){
+        const first=materialLevels[0];texture(5,'uDiskMaterial',first.w,first.h,new Uint8Array(first.data),true);
+        for(const [i,lv] of materialLevels.entries())
+          gl.texImage2D(gl.TEXTURE_2D,i,gl.RGBA8,lv.w,lv.h,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(lv.data));
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+      }
       const loc=n=>gl.getUniformLocation(program,n),f=(n,x)=>gl.uniform1f(loc(n),x);
       gl.uniform2fv(loc('uRes'),o.sceneSize);gl.uniform3fv(loc('uCamPos'),cam.pos);gl.uniformMatrix3fv(loc('uCamRot'),false,cam.rot);
       gl.uniform4fv(loc('uPhys'),[1,view.doppler?1:0,view.metric==='kerr'?1:0,view.spin]);gl.uniform4fv(loc('uBeta'),[...view.beta,view.jets?1:0]);
@@ -60,14 +70,14 @@ void main(){
       try{
         const main=`
 @group(0) @binding(6) var<storage,read_write> output:array<vec4f>;
-@group(0) @binding(7) var<storage,read> inputs:array<vec4f>;
+@group(0) @binding(8) var<storage,read> inputs:array<vec4f>;
 @compute @workgroup_size(32) fn test(@builtin(global_invocation_id) id:vec3u){
  let i=id.x;if(i>=${inputs.length}u){return;}
  let rot=mat3x3f(u.rot0_sky.xyz,u.rot1_physx.xyz,u.rot2_physy.xyz);
  let photon=launchPhoton(normalize(inputs[i].xyz),rot,u.camPos_focal.xyz,u.beta_pad.xyz);
  var ray:TraceResult;
- if(u.jitter_pad.z>0.5){ray=traceKerrSky(u.camPos_focal.xyz,photon,0.0,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,u.beta_pad.w,true);}
- else{ray=traceSchwarzschildSky(u.camPos_focal.xyz,photon,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,true);}
+ if(u.jitter_pad.z>0.5){ray=traceKerrSky(u.camPos_focal.xyz,photon,0.0,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,u.beta_pad.w,${emission});}
+ else{ray=traceSchwarzschildSky(u.camPos_focal.xyz,photon,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,${emission});}
  let a=select(0.0,u.jitter_pad.w*0.5,u.jitter_pad.z>0.5);
  let Q=kerrCarterQ(ray.x,ray.p,photon.w,a,photon.w,-cross(u.camPos_focal.xyz,photon.xyz).y);
  if(dTransfer.x<0.0){dSky=ray.color;}
@@ -82,13 +92,23 @@ void main(){
         device.queue.writeBuffer(ub,0,u);device.queue.writeBuffer(ib,0,dirs);
         const tex=(w,h,data,byte=false)=>{const t=device.createTexture({size:[w,h],format:byte?'rgba8unorm':'rgba32float',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:t},data,{bytesPerRow:w*(byte?4:16)},{width:w,height:h});return t;};
         const sky=tex(1,1,new Uint8Array([255,255,255,255]),true),samp=device.createSampler(),ts=['defl','apsis','inv'].map(k=>tex(tables[k].w,tables[k].h,new Float32Array(tables[k].data)));
-        const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},...ts.map((t,i)=>({binding:i+3,resource:t.createView()})),{binding:6,resource:{buffer:out}},{binding:7,resource:{buffer:ib}}]});
+        const entries=[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},
+          {binding:2,resource:materialEnabled?device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat'}):samp},
+          ...ts.map((t,i)=>({binding:i+3,resource:t.createView()})),{binding:6,resource:{buffer:out}},{binding:8,resource:{buffer:ib}}];
+        if(materialEnabled){
+          const first=materialLevels[0],material=device.createTexture({size:[first.w,first.h],format:'rgba8unorm',
+            mipLevelCount:materialLevels.length,usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+          for(const [i,lv] of materialLevels.entries())
+            device.queue.writeTexture({texture:material,mipLevel:i},new Uint8Array(lv.data),{bytesPerRow:lv.w*4},{width:lv.w,height:lv.h});
+          entries.push({binding:7,resource:material.createView()});
+        }
+        const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries});
         const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(Math.ceil(inputs.length/32));pass.end();enc.copyBufferToBuffer(out,0,read,0,N*144);device.queue.submit([enc.finish()]);
         await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
       }finally{device.destroy();}
     }
     return {hardware,software:hardware?/swiftshader|llvmpipe|lavapipe|software/i.test(hardware):null,values:Array.from(values).slice(0,inputs.length*36)};
-  },{api,src,o,view,cam,inputs,tables:tables(),W,height});
+  },{api,src,o,view,cam,inputs,tables:tables(),materialEnabled,materialLevels:materialEnabled?cachedMaterial:null,emission:variant.emission!==false,W,height});
   const records=inputs.map((input,i)=>{
     const v=data.values.slice(i*36,(i+1)*36),x=v.slice(4,7),p=v.slice(8,11),pt=v[7],spin=view.metric==='kerr'?view.spin/2:0;
     const n=P.norm(input.direction),world=[0,1,2].map(k=>cam.rot[k]*n[0]+cam.rot[k+3]*n[1]+cam.rot[k+6]*n[2]);

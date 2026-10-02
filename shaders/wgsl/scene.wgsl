@@ -15,6 +15,7 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+@group(0) @binding(7) var diskMaterial: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
 
 const PI = 3.14159265358979;
@@ -57,6 +58,11 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   var lod = pole * 4.2;
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
+  if(cinemaLook() > 0.5){
+    let size = vec2f(textureDimensions(skyTex,0));
+    let texels = pixAng()*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
+    lod = max(lod,log2(max(texels,1.0)));
+  }
   var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
@@ -64,6 +70,15 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
 fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
   let phi = atan2(xz.y, xz.x);
   let lr = log(max(r, 1.0));
+  if (cinemaLook() > 0.5) {
+    // Periodic mipmapped polar field, advected without rebuilding the texture.
+    let phase = phi - t*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
+    let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
+    let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
+    let field = textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0))).rgb;
+    return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+         * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
+  }
   var arm = pow(0.5 + 0.5*sin(2.0*phi + 6.4*lr - t*0.90), 2.4);
   let ang = phi - 0.85*lr;
   let q = vec2f(1.65*cos(ang), 1.65*sin(ang) + r*0.20 - t*0.07);
@@ -142,14 +157,18 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
   let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   let pix = pixAng();
   var lod = pole * 4.2;
-  lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
+  if(cinemaLook() > 0.5){
+    let size = vec2f(textureDimensions(skyTex,0));
+    let texels = foot*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
+    lod = max(lod,log2(max(texels,1.0)));
+  } else { lod = max(lod,log2(max(foot/max(pix,1e-6),1.0))); }
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   lod = min(lod, 8.0);
   var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
   let t = clamp(foot / 0.052, 0.0, 1.0);
   if (t > 0.08) {
     let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
-    cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
+    cat = mix(cat,meanC,smoothstep(0.08,1.0,t)*mix(1.0,0.35,cinemaLook()));
   }
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain;
@@ -207,15 +226,11 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if (env < 0.001) { return vec4f(0.0); }
   var lod = 0.0;
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
+  if (cinemaLook() > 0.5) {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
+    lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
   var n = diskNoise(R, pos.xz, time, lod);
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
-    let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    n = mix(n, 1.05, close*0.45);
-  }
   var g = 1.0;
   var denom = 1.0;
   if (doppler > 0.5) {
@@ -240,13 +255,14 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var emis: vec3f;
   if (cinemaLook() > 0.5) {
     c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-    if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
+    if (g > 1.08) { c = mix(c, vec3f(1.00, 0.78, 0.34), smoothstep(1.08, 2.0, g)*0.35); }
     if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     dens = env * n * (0.32 + 0.95*temp);
-    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+    let surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
   } else {
     dens = env * n;
     var theta = pow(max(F / NT_PEAK, 0.0), 0.25);
@@ -591,9 +607,12 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
       let rho = length(st.x.xz);
-      let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
-      let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
-      col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+      let height = abs(st.x.y);
+      let width = 0.075 + 0.035*height;
+      let qJet = rho*rho/(width*width);
+      let spine = exp(-0.5*qJet) + 0.08*exp(-0.08*qJet);
+      let along = smoothstep(0.65,2.0,height)*exp(-0.15*height);
+      col += Tr * vec3f(0.48,0.68,0.94) * spine * along * 1.7 * h;
     }
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
@@ -952,16 +971,17 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   } else if (kerrOn() > 0.5) {
     {
       let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
+      if (u.flags.y > 1.5) {
         let px = 2.0 / max(res.y, 8.0);
         var acc = vec3f(0.0);
         for (var k = 0u; k < 4u; k++) {
+          if(f32(k) >= u.flags.y){ break; }
           let ox = select(-0.25, 0.25, (k & 1u) != 0u);
-          let oy = select(-0.25, 0.25, (k & 2u) != 0u);
+          let oy = select(-0.25,0.25,select((k & 2u) != 0u,k == 1u,u.flags.y < 3.0));
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
         }
-        col = acc * 0.25;
+        col = acc / u.flags.y;
       } else {
         col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
       }

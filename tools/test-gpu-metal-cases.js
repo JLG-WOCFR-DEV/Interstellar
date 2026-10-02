@@ -151,7 +151,8 @@ void main(){
         { binding: 3, resource: dummy.createView() },
         { binding: 4, resource: dummy.createView() },
         { binding: 5, resource: dummy.createView() },
-        { binding: 6, resource: { buffer: out } }
+        { binding: 6, resource: { buffer: out } },
+        { binding: 7, resource: sky.createView() }
       ]
     });
     const values = [];

@@ -49,9 +49,10 @@ function metrics(p){let white=0,clipped=0,sum=0;for(let i=0;i<p.length;i+=3){if(
    const diff=H.imageStats(frames['webgl2-'+name],frames['webgpu-'+name]);
    assert(diff.rmse<2,'API image agreement '+name+' '+JSON.stringify(diff));report.comparisons.push({name,kind:'cross-API',...diff});
   }
-  // Isolate the exposure change from the Cinema source, on the unchanged API.
-  if(o.apis.includes('webgl2')){
-   const beforeOptions={...o,baseline:'b3b4550'},before=await H.start(beforeOptions);
+  // Optional same-look reference for exposure-only work. Authored Cinema
+  // changes deliberately invalidate the old exposure candidate's appearance.
+  if(process.env.CINEMA_BASELINE && o.apis.includes('webgl2')){
+   const beforeOptions={...o,baseline:process.env.CINEMA_BASELINE},before=await H.start(beforeOptions);
    try{const page=await H.openApp(before,beforeOptions,'webgl2');
     for(const name of ['schwarzschild-far','kerr-high-spin']){
      await H.prepare(page,beforeOptions,{...base(name),expo:.6});const r=await H.render(page,o.samples,true);

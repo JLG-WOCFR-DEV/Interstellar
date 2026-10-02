@@ -10,6 +10,7 @@ function revision(o){
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
 function source(o,file){
+  if(o.sourceDir) return fs.readFileSync(path.resolve(o.sourceDir,file),'utf8');
   if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
@@ -35,7 +36,7 @@ async function start(o){
   try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||undefined,args});}
   catch(e){await new Promise(r=>server.close(r));throw e;}
   return {browser,url:'http://127.0.0.1:'+server.address().port,
-    metadata:{schema:2,revision:rev,measuredAt:new Date().toISOString(),os:[os.type(),os.release(),os.arch()].join(' '),browser:browser.version(),args,
+    metadata:{schema:2,revision:rev,sourceDir:o.sourceDir||null,measuredAt:new Date().toISOString(),os:[os.type(),os.release(),os.arch()].join(' '),browser:browser.version(),args,
       viewport:[o.width,o.height],dpr:o.dpr,quality:o.quality,effectiveSteps:o.steps,samples:o.samples,table:o.table,fixtures:o.views},
     async close(){await browser.close();await new Promise(r=>server.close(r));}};
 }
@@ -54,6 +55,12 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   },{manual,timestamps:!!o.timestamps});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+  if(manual) await page.evaluate(()=>{
+    // A deterministic step is not a scheduled animation frame. Native rAF
+    // tests keep the production queue guard; fixture draws bypass scheduling.
+    const productionFrame = frame;
+    frame = now => productionFrame(now,false);
+  });
   const hardware=await page.evaluate(()=>{
     const gl=window.testGL,info=window.testAdapter?.info;
     const ext=gl?.getExtension('WEBGL_debug_renderer_info');
@@ -72,6 +79,7 @@ async function prepare(page,o,v){
     Object.assign(settings,v,{quality:o.quality,cam:'orbit',sky:v.skyGain,hdrMode:v.hdr});
     yaw=v.yaw;pitch=v.pitch;dist=v.dist;vyaw=vpitch=0;intro=false;autoQuality=false;_steps=o.steps;
     applySettings();resetAccum();diskTime=v.time;expoAdapt=0;introT0=0;lastFrameT=0;wasMoving=false;lastInteract=-1e9;
+    if(typeof detailRestT !== 'undefined'){ detailRestT=-1e9;lastBundleSamples=0; }
     window.fixture={o,v,index:0,last:null};
     if(!window.originalDraw){
       window.originalDraw=renderer.draw.bind(renderer);
@@ -98,15 +106,15 @@ async function render(page,count,capture=false,timing=false){
     const gl=window.testGL,ext=timing?gl?.getExtension('EXT_disjoint_timer_query_webgl2'):null;
     const device=window.testGPU;
     if(timing&&device?.features.has('timestamp-query')&&!window.gpuTimer){
-      const q=device.createQuerySet({type:'timestamp',count:32});
-      const resolve=device.createBuffer({size:256,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
-      const read=device.createBuffer({size:256,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const q=device.createQuerySet({type:'timestamp',count:128});
+      const resolve=device.createBuffer({size:1024,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+      const read=device.createBuffer({size:1024,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
       window.gpuTimer={q,resolve,read,count:0};
       const create=device.createCommandEncoder.bind(device);
       device.createCommandEncoder=(...args)=>{
         const encoder=create(...args),begin=encoder.beginRenderPass.bind(encoder),finish=encoder.finish.bind(encoder);
         encoder.beginRenderPass=desc=>{const t=window.gpuTimer;
-          if(t.count+2>32)throw new Error('GPU timer pass capacity');
+          if(t.count+2>128)throw new Error('GPU timer pass capacity');
           const n=t.count;t.count+=2;
           return begin({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
         };

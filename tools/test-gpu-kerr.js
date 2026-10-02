@@ -24,22 +24,39 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
         const view=F.catalog.find(v=>v.name===name),selected=cases.filter(c=>c.view===name);
         const legacy=await R.trace(page,{...o,baseline:'b58b9e4'},api,view,selected,{budget:4096});
         const now=await R.trace(page,o,api,view,selected),extended=await R.trace(page,o,api,view,selected,{budget:4096});
+        // Cinema's authored density may absorb a ray that previously escaped.
+        // Check the historical capture/escape contract with transfer disabled,
+        // then verify real material absorption independently below.
+        const oldGeometry=await R.trace(page,{...o,baseline:'b58b9e4'},api,view,selected,{budget:4096,emission:false});
+        const geometry=await R.trace(page,o,api,view,selected,{budget:4096,emission:false});
         selected.forEach((c,i)=>{
-          const b=now.records[i],e=extended.records[i],old=legacy.records[i];
-          assert.notEqual(b.status,4,'invalid production ray');assert.equal(e.status,old.status,'extended terminal status changed');
+          const b=now.records[i],e=extended.records[i],old=legacy.records[i],g=geometry.records[i];
+          assert.notEqual(b.status,4,'invalid production ray '+c.name);
+          assert.equal(g.status,oldGeometry.records[i].status,'extended geometric terminal status '+c.name);
+          assert([1,2].includes(g.status),'geometry must terminate '+c.name);
+          assert.equal(g.transmission,1,'disabled transfer '+c.name);
+          assert(g.reconstructedInvariants.angularMomentumRelativeDrift<3e-4,'geometric Lz '+c.name);
+          assert(g.reconstructedInvariants.carterRelativeDrift<3e-4,'geometric Q '+c.name);
+          assert([1,2,3].includes(e.status),'extended material ray must terminate '+c.name);
+          for(const s of [b,e])if(s.status===3)assert(s.transmission<.012,'material absorption threshold '+c.name);
+          if(e.status!==3)assert.equal(e.status,g.status,'material must preserve geometric outcome '+c.name);
           assert(b.reconstructedInvariants.angularMomentumRelativeDrift<3e-4,'production Lz');
           assert(b.reconstructedInvariants.carterRelativeDrift<3e-4,'production reconstructed Q');
           assert(e.reconstructedInvariants.angularMomentumRelativeDrift<3e-4,'extended Lz');
           for(const s of [b,e])if(s.status===1)assert.deepEqual(s.art,[0,0,0],'captured ray must not paint the high-spin shadow');
           if(c.name==='high-spin-slow-plunge'||c.name==='high-spin-emitting-unresolved')assert(e.attempts<old.attempts*.5,'slow plunge cost');
           result.cases.push({name:c.name,oldAttempts:old.attempts,newAttempts:e.attempts,productionStatus:b.status,
+            geometricStatus:g.status,geometricInvariants:g.reconstructedInvariants,
             productionInvariants:b.reconstructedInvariants,extendedInvariants:e.reconstructedInvariants});
         });
       }
       for(const name of ['high-spin-deep-plunge','near-budget-boundary','far-critical-escape']){
         const c=cases.find(c=>c.name===name),view=F.catalog.find(v=>v.name===c.view);
         const full=(await R.trace(page,o,api,view,[c],{budget:1024})).records[0];
-        const budget=full.accepted+full.rejected;
+        // The K2 radial-potential capture check occupies its own attempt before
+        // integration. Escape can also be recognized after the last accepted
+        // step; keep excluding its next-iteration check to exercise that path.
+        const budget=full.accepted+full.rejected+(full.status===1?full.terminalChecks:0);
         const exact=(await R.trace(page,o,api,view,[c],{budget})).records[0];
         assert.equal(exact.status,full.status,'terminal event on last allowed step '+name);
         assert.equal(exact.attempts,budget,'no extra integration attempt');
@@ -49,13 +66,15 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
       const old=(await R.trace(page,{...o,baseline:'b58b9e4'},api,view,[c],{budget:1024})).records[0];
       assert(old.status===3&&old.transmission>=.012,'legacy artistic absorption witness');
       let witness=false;
-      for(const budget of [0,64,128,260,320,1024]){
+      // K2 terminates this plunge at about 110 attempts instead of thousands.
+      // Sample its unresolved, emitting interval as well as the old budgets.
+      for(const budget of [0,64,80,96,108,128,260,320,1024]){
         const s=(await R.trace(page,o,api,view,[c],{budget})).records[0];
         assert(!(s.status===3&&s.transmission>=.012),'art must not turn budget exhaustion into absorption');
         if(s.status===0){assert.deepEqual(s.art,[0,0,0],'unresolved ray has no painted ring');if(s.transmission>=.012&&s.transmission<.012/.28)witness=true;}
         result.physicalStops.push({budget,status:s.status,transmission:s.transmission});
       }
-      assert(witness,'unfinished ray with transmission in the artistic-threshold interval');
+      assert(witness,'unfinished ray with transmission in the artistic-threshold interval '+JSON.stringify(result.physicalStops));
       report.results.push(result);console.log(JSON.stringify(result));
     }
     H.writeReport(report);

@@ -9,6 +9,7 @@ const assert = require('node:assert/strict');
 const D = require('./disk-profile');
 const Q = require('./disk-quadrature');
 const root = path.join(__dirname, '..');
+const materialLevels = require('./disk-material').bake().map(lv=>({...lv,data:Array.from(lv.data)}));
 const cases = [];
 for(const spin of [0, 1e-5, 1e-4, 0.001, 0.01, 0.6, 0.998]){
   for(const R of [D.iscoR(spin) * 1.1, 3.5, 5, 9, 1000]){
@@ -54,6 +55,14 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
     cases.push({name:'local Physique '+pair,mode:3,style:0,metric,cam,R,y0:E,y1:Lz,thick:phase,n:1,doppler:1,pair});
 }
 const T=require('./thermal-color');
+// Exercise the actual authored Cinema material, including the azimuth seam,
+// its animation and the spin-zero agreement between the two metrics.
+for(const R of [3.2,4.775,7.5])for(const phase of [0,.7,Math.PI-1e-7,-Math.PI+1e-7]){
+  for(const metric of [0,1]) cases.push({name:'local Cinema R='+R+' phi='+phase,mode:3,style:1,metric,
+    cam:[0,0,17],R,y0:1,y1:.4,thick:phase,n:1,doppler:1,pair:'cinema '+R+' '+phase,texture:true});
+}
+for(const time of [0,2]) cases.push({name:'animated Cinema '+time,mode:3,style:1,metric:0,
+  cam:[0,0,17],R:4.775,y0:1,y1:.4,thick:.7,n:1,doppler:1,time,texture:true});
 for(const R of [3.02,4.775,8.5])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
   cases.push({name:'thermal Physique R='+R+' E='+E,mode:3,style:0,metric:0,cam:[0,0,17],R,y0:E,y1:Lz,thick:0,n:1,doppler:1,
     expected:T.diskSourceRgb(R,E,Lz,0,true),thermal:true});
@@ -77,8 +86,10 @@ for(const c of [
       args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '').split(' ').filter(Boolean)] });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
+    const textureReference=new Map();
     for(const api of process.env.API ? [process.env.API] : ['webgl2', 'webgpu']){
-      let src = fs.readFileSync(path.join(root, 'shaders', api === 'webgl2' ? 'glsl/scene.glsl' : 'wgsl/scene.wgsl'), 'utf8');
+      let src = fs.readFileSync(path.join(process.env.SHADER_DIR || path.join(root,'shaders'), api === 'webgl2' ? 'glsl/scene.glsl' : 'wgsl/scene.wgsl'), 'utf8');
+      const materialEnabled = src.includes('diskMaterial') || src.includes('uDiskMaterial');
       if(api === 'webgl2'){
         src = src.slice(0, src.indexOf('void main(){'));
         src = src.replace('uniform vec4 uPhys;', 'uniform vec4 uPhys;\nuniform vec4 testRay;\nuniform vec2 testModeRadius;');
@@ -96,6 +107,9 @@ void main(){
   for(int i=0; i<64; i++){
     if(float(i) >= testRay.w) break;
     vec3 a = start + delta*(float(i)/testRay.w), b = start + delta*(float(i+1)/testRay.w);
+    // Preserve the requested endpoint exactly. Fused Metal arithmetic can put
+    // start + delta*1 a fraction above the plane when the fixture ends at y=0.
+    if(float(i+1) >= testRay.w) b.y = testRay.y;
     if(testModeRadius.x < 1.5) hitPlane(col,T,a,b,1.0,0.0,0.0,testRay.z);
     else hitKerrDisk(col,T,a,b,delta,1.0/testRay.w,1.0,0.0,1.0,testRay.z);
   }
@@ -112,20 +126,21 @@ void main(){
   let ray = u.rot0_sky; let mode = u.rot1_physx.x; let R = u.rot1_physx.y;
   if(mode > 3.5 && mode < 4.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
   if(abs(mode-5.0) < 0.25){ result=hitPlane(vec3f(0),1.0,vec3f(R,ray.x,0.0),vec3f(ray.w,ray.y,0.0),1.0,0.0,2.0,u.rot2_physy.w,0.0,ray.z); return; }
-  if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
+  if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,u.res_time_steps.z,u.rot2_physy.w); return; }
   if(mode < 0.5){ result = vec4f(ntFlux(R,iscoR(u.jitter_pad.w)),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
   let start = vec3f(5.0,ray.x,0.0); let delta = vec3f(0.03,ray.y-ray.x,0.0);
   for(var i=0; i<64; i++){
     if(f32(i) >= ray.w){ break; }
-    let a = start + delta*(f32(i)/ray.w); let b = start + delta*(f32(i+1)/ray.w);
+    let a = start + delta*(f32(i)/ray.w); var b = start + delta*(f32(i+1)/ray.w);
+    if(f32(i+1) >= ray.w){ b.y = ray.y; }
     if(mode < 1.5){ acc = hitPlane(acc.xyz,acc.w,a,b,1.0,0.0,0.0,0.0,0.0,ray.z); }
     else { acc = hitKerrDisk(acc.xyz,acc.w,a,b,delta,1.0/ray.w,1.0,0.0,0.0,0.0,1.0,ray.z); }
   }
   result = acc;
 }`;
       }
-      const values = await page.evaluate(async ({ api, src, cases }) => {
+      const values = await page.evaluate(async ({ api, src, cases, materialLevels, materialEnabled }) => {
         if(api === 'webgl2'){
           const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
           const gl = canvas.getContext('webgl2');
@@ -146,10 +161,20 @@ void main(){
           gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
           if(gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('float framebuffer');
           const loc = name => gl.getUniformLocation(p, name);
+          const material = gl.createTexture(); gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D,material);
+          for(const [i,lv] of materialLevels.entries())
+            gl.texImage2D(gl.TEXTURE_2D,i,gl.RGBA8,lv.w,lv.h,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(lv.data));
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+          gl.uniform1i(loc('uDiskMaterial'),1);
           gl.uniform3f(loc('uCamPos'), 0, 0, 17); gl.viewport(0, 0, 1, 1);
           const values = cases.map(c => {
             gl.uniform4f(loc('uPhys'), 1, c.doppler||0, c.metric??1, c.spin || 0);
-            gl.uniform1f(loc('uLook'),c.style??1);gl.uniform1f(loc('uTime'),2);
+            gl.uniform1f(loc('uLook'),c.style??1);gl.uniform1f(loc('uTime'),c.time??2);
+            gl.uniform2f(loc('uRes'),c.texture?1280:0,c.texture?720:0);
+            gl.uniform1f(loc('uFocal'),c.texture?2.35:0);
             gl.uniform3fv(loc('uCamPos'),c.cam||[0,0,17]);
             gl.uniform4f(loc('testRay'), c.y0 || 0, c.y1 || 0, c.thick || 0, c.n || 1);
             gl.uniform2f(loc('testModeRadius'), c.mode, c.R || 5);
@@ -172,12 +197,18 @@ void main(){
           const ub = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
           const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
-          const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
-            { binding: 0, resource: { buffer: ub } }, { binding: 6, resource: { buffer: output } }
-          ] });
+          const material = device.createTexture({size:[materialLevels[0].w,materialLevels[0].h],format:'rgba8unorm',
+            mipLevelCount:materialLevels.length,usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+          for(const [i,lv] of materialLevels.entries())
+            device.queue.writeTexture({texture:material,mipLevel:i},new Uint8Array(lv.data),{bytesPerRow:lv.w*4},{width:lv.w,height:lv.h});
+          const sampler = device.createSampler({magFilter:'linear',minFilter:'linear',mipmapFilter:'linear',addressModeU:'repeat',addressModeV:'clamp-to-edge'});
+          const entries = [{binding:0,resource:{buffer:ub}},{binding:6,resource:{buffer:output}}];
+          if(materialEnabled) entries.push({binding:2,resource:sampler},{binding:7,resource:material.createView()});
+          const group = device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries});
           const values = [];
           for(const c of cases){
-            const u = new Float32Array(32); u.set(c.cam||[0,0,17],4);u[2]=2;
+            const u = new Float32Array(32); u.set(c.cam||[0,0,17],4);u[2]=c.time??2;
+            if(c.texture){ u[0]=1280;u[1]=720;u[7]=2.35; }
             u.set([c.y0 || 0, c.y1 || 0, c.thick || 0, c.n || 1], 8);
             u[12] = c.mode; u[13] = c.R || 5; u[19]=c.doppler||0;u[22] = c.metric??1; u[23] = c.spin || 0;u[30]=c.style??1;
             device.queue.writeBuffer(ub, 0, u);
@@ -189,10 +220,21 @@ void main(){
           }
           return values;
         } finally { device.destroy(); }
-      }, { api, src, cases });
-      let maxError = 0,maxMaterialError=0;const paired=new Map();
+      }, { api, src, cases, materialLevels, materialEnabled });
+      let maxError = 0,maxMaterialError=0,maxTextureError=0;const paired=new Map(),animated=[];
       for(let i = 0; i < cases.length; i++){
         const c = cases[i];
+        if(c.texture){
+          values[i].forEach(v=>assert(Number.isFinite(v)&&v>=0,'finite Cinema material '+api));
+          const key=c.name+' metric='+c.metric,reference=textureReference.get(key);
+          if(reference) values[i].forEach((v,j)=>{
+            const err=Math.abs(v-reference[j])/Math.max(1,Math.abs(reference[j]));
+            maxTextureError=Math.max(maxTextureError,err);assert(err<.003,'Cinema API material parity '+key+' '+err);
+          });
+          else textureReference.set(key,values[i]);
+          if(c.time!==undefined) animated.push(values[i]);
+          if(!c.pair) continue;
+        }
         if(c.pair){
           const reference=paired.get(c.pair);if(!reference)paired.set(c.pair,values[i]);
           else values[i].forEach((v,j)=>{const err=Math.abs(v-reference[j])/Math.max(1,Math.abs(reference[j]));maxMaterialError=Math.max(maxMaterialError,err);assert(err<3e-5,api+' local material mismatch '+c.name+' '+err);});
@@ -206,7 +248,12 @@ void main(){
           assert(err < tolerance, api + ' ' + c.name + ' component ' + j + ': ' + values[i][j] + ' vs ' + v);
         });
       }
-      console.log(JSON.stringify({ api, diskCases: cases.length, maxAbsoluteError: maxError, materialCases:cases.filter(c=>c.pair).length,maxMaterialRelativeError:maxMaterialError }));
+      assert(animated.length===2&&animated[0].some((v,j)=>Math.abs(v-animated[1][j])>1e-3),'Cinema material moves with time '+api);
+      for(const R of [3.2,4.775,7.5]){
+        const a=paired.get('cinema '+R+' '+(Math.PI-1e-7)),b=paired.get('cinema '+R+' '+(-Math.PI+1e-7));
+        a.forEach((v,j)=>assert(Math.abs(v-b[j])/Math.max(1,Math.abs(v))<3e-5,'Cinema azimuth wraps '+api));
+      }
+      console.log(JSON.stringify({ api, diskCases: cases.length, maxAbsoluteError: maxError, materialCases:cases.filter(c=>c.pair).length,maxMaterialRelativeError:maxMaterialError,maxTextureRelativeError:maxTextureError }));
     }
   } finally { if(browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

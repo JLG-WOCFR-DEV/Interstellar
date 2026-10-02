@@ -8,6 +8,7 @@ uniform float uSteps;
 uniform vec3 uCamPos;
 uniform mat3 uCamRot;
 uniform sampler2D uSky;
+uniform sampler2D uDiskMaterial;
 uniform sampler2D uDefl;
 uniform sampler2D uApsis;
 uniform sampler2D uInv;
@@ -53,6 +54,7 @@ float fbm(vec2 x){
   for(int i=0;i<3;i++){ v += a*vnoise(x); x = m*x; a *= 0.5; }
   return v;
 }
+float pixAng();
 vec3 background(vec3 dir, float rMin){
   float pole = smoothstep(0.82, 0.995, abs(dir.y));
   float lon = atan(dir.z, dir.x);
@@ -61,6 +63,11 @@ vec3 background(vec3 dir, float rMin){
   vec2 uv = vec2(lon/(2.0*PI), 0.5 - lat/PI);
   float lod = pole * 4.2;
   if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
+  if(cinemaLook() > 0.5){
+    vec2 size = vec2(textureSize(uSky,0));
+    float texels = pixAng()*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
+    lod = max(lod,log2(max(texels,1.0)));
+  }
   vec3 cat = textureLod(uSky, uv, lod).rgb;
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain * 1.0;
@@ -68,6 +75,15 @@ vec3 background(vec3 dir, float rMin){
 float diskNoise(float r, vec2 xz, float lod){
   float phi = atan(xz.y, xz.x);
   float lr = log(max(r, 1.0));
+  if(cinemaLook() > 0.5){
+    // A periodic, mipmapped polar field replaces repeated procedural noise.
+    float phase = phi - uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
+    vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
+    float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
+    vec3 field = textureLod(uDiskMaterial,uv,log2(max(texels,1.0))).rgb;
+    return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+         * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
+  }
   float arm = pow(0.5 + 0.5*sin(2.0*phi + 6.4*lr - uTime*0.90), 2.4);
   float ang = phi - 0.85*lr;
   vec2 q = vec2(1.65*cos(ang), 1.65*sin(ang) + r*0.20 - uTime*0.07);
@@ -147,14 +163,18 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
   vec2 uv = vec2(lon/(2.0*PI), 0.5 - lat/PI);
   float pix = pixAng();
   float lod = pole * 4.2;
-  lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
+  if(cinemaLook() > 0.5){
+    vec2 size = vec2(textureSize(uSky,0));
+    float texels = foot*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
+    lod = max(lod,log2(max(texels,1.0)));
+  } else lod = max(lod,log2(max(foot/max(pix,1e-6),1.0)));
   if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   lod = min(lod, 8.0);
   vec3 cat = textureLod(uSky, uv, lod).rgb;
   float t = clamp(foot / 0.052, 0.0, 1.0);
   if(t > 0.08){
     vec3 meanC = textureLod(uSky, uv, min(lod + 2.4, 8.0)).rgb;
-    cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
+    cat = mix(cat,meanC,smoothstep(0.08,1.0,t)*mix(1.0,0.35,cinemaLook()));
   }
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain;
@@ -214,15 +234,11 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if(env < 0.001) return o;
   float lod = 0.0;
-  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
+  if(cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
-    lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
+    lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
   float n = diskNoise(R, pos.xz, lod);
-  if(kerrOn() > 0.5 && cinemaLook() > 0.5){
-    float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
-    n = mix(n, 1.05, close*0.45);
-  }
   float g = 1.0;
   float denom = 1.0;
   if(uPhys.y > 0.5){
@@ -246,13 +262,14 @@ Disk diskAt(vec3 pos, float E, float Lz){
   float beam;
   if(cinemaLook() > 0.5){
     c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-    if(g > 1.08) c = mix(c, vec3(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35);
+    if(g > 1.08) c = mix(c, vec3(1.00, 0.78, 0.34), smoothstep(1.08, 2.0, g)*0.35);
     if(g < 0.90) c = mix(c, vec3(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90);
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     o.dens = env * n * (0.32 + 0.95*temp);
-    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+    float surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
+    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
   } else {
     o.dens = env * n;
     float theta = pow(max(F / NT_PEAK, 0.0), 0.25);
@@ -613,9 +630,12 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     if(emission) hitKerrDisk(col, T, x, x1, dxp, h, E, Lz, fade, thick);
     if(emission && cinemaLook() > 0.5 && uBeta.w > 0.5 && r > rp+0.08){
       float rho = length(x1.xz);
-      float spine = exp(-rho*rho / max(0.05 + 0.014*abs(x1.y), 0.02));
-      float along = smoothstep(0.50, 1.9, abs(x1.y)) * exp(-0.065*abs(x1.y));
-      col += T * vec3(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+      float height = abs(x1.y);
+      float width = 0.075 + 0.035*height;
+      float qJet = rho*rho/(width*width);
+      float spine = exp(-0.5*qJet) + 0.08*exp(-0.08*qJet);
+      float along = smoothstep(0.65,2.0,height)*exp(-0.15*height);
+      col += T * vec3(0.48,0.68,0.94) * spine * along * 1.7 * h;
     }
     if(crossed) nHit += 1;
     x = x1; p = p1;
@@ -938,15 +958,16 @@ void main(){
   } else if(kerrOn() > 0.5){
     {
       float dither0 = fract(dot(vUv*uRes + uJitter*37.0, vec2(0.06711, 0.005837)));
-      if(uBundles > 0.5){
+      if(uBundles > 1.5){
         float px = 2.0 / max(uRes.y, 8.0);
         vec3 acc = vec3(0.0);
         for(int k=0;k<4;k++){
-          vec2 o = vec2((k==1||k==3) ? 0.25 : -0.25, (k>=2) ? 0.25 : -0.25);
+          if(float(k) >= uBundles) break;
+          vec2 o = vec2((k==1||k==3) ? 0.25 : -0.25, (uBundles < 3.0 ? k==1 : k>=2) ? 0.25 : -0.25);
           vec4 pk = launchPhoton(normalize(vec3(uv + o*px, -uFocal)));
           acc += traceKerrSky(pos, pk, fract(dither0 + float(k)*0.37),true).color;
         }
-        col = acc * 0.25;
+        col = acc / uBundles;
       } else {
         col = traceKerrSky(pos, photon, dither0,true).color;
       }

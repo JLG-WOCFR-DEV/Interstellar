@@ -189,6 +189,31 @@ position, une magnitude et un indice de couleur. Au démarrage, le navigateur
 transforme ces données en texture céleste et y ajoute un fond procédural pour la
 Voie lactée.
 
+Le ciel utilise les 41 411 étoiles du catalogue, jusqu'à la magnitude 8,1.
+Les cœurs stellaires conservent leur flux angulaire lorsque la résolution du
+ciel change. Les nuages, la poussière et le halo diffus de la Voie lactée sont
+procéduraux, orientés en coordonnées galactiques ; le fond et ses mipmaps sont
+calculés au chargement. Le ciel de secours est reproductible si le catalogue
+est absent.
+
+En style **Cinéma**, la matière du disque forme des filaments irréguliers qui
+évoluent avec la rotation différentielle. Leur texture module aussi l'émission,
+ce qui conserve du détail dans les zones opaques. Il s'agit d'une direction
+artistique ; le profil, la couleur thermique et le transfert du disque
+**Physique** conservent leur modèle existant.
+
+La matière Cinéma est précalculée dans une texture polaire périodique de
+1024×256 pixels avec mipmaps (environ 1,4 Mo). Elle tourne sans être reconstruite
+à chaque image. Les hautes lumières sont plus contenues, le bloom utilise quatre
+flous à demi/quart résolution, et les jets ont un cœur fin qui s'élargit puis
+s'atténue. Le filtrage du ciel tient compte de sa résolution et de la latitude.
+
+Lorsque la finesse Kerr est activée, les gestes utilisent un rayon par pixel,
+puis deux pendant la stabilisation et quatre au repos. Les pas d'intégration et
+la résolution du preset sont conservés. La file GPU est bornée aussi avec les
+presets manuels. Un geste effectué en pause retrouve maintenant la convergence
+au lieu de rester classé comme un mouvement d'inertie.
+
 ## Organisation du projet
 
 ```text
@@ -217,6 +242,24 @@ avec :
 ```bash
 npm test
 ```
+
+`npm run test:sky` contrôle l'orientation galactique, la continuité du fond,
+les étoiles faibles et la répétabilité. `node tools/scene-detail-proof.js`
+produit les captures avant/après de `HEAD` et du travail local dans
+`artifacts/scene-detail`, avec contrôle du disque Physique et du rendu figé.
+Le moteur stable WebGL2 est utilisé par défaut ; `API=both` demande aussi WebGPU.
+Pour contrôler une modification d'exposition sans modifier le look,
+`CINEMA_BASELINE=<commit> npm run test:render` active la comparaison avec cette
+référence ; une retouche artistique demande sa propre inspection avant/après.
+
+`npm run test:disk-material` contrôle la texture et sa couture périodique ;
+`npm run test:fluidity` contrôle les vrais gestes, la file GPU, la pause et la
+reprise sur les deux moteurs. `npm run proof:visual-fluidity` compare le travail
+local à un dossier `BEFORE_DIR` contenant le snapshot précédent (index, catalogue
+et shaders). Captures et mesures sont écrites dans `artifacts/visual-fluidity`.
+Sur macOS, `GPU_ARGS=--use-angle=metal` demande ANGLE Metal ; le rapport indique
+l'adaptateur effectivement utilisé. Voir la
+[validation du 2 octobre](docs/validation/VISUAL-FLUIDITY-2026-10-02.md).
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
