@@ -4,6 +4,12 @@
 const VIEW_LINK_VERSION = 1;
 
 const VIEW_PRESETS = {
+  film: {
+    id: 'film', label: 'Film — Gargantua',
+    metric: 'kerr', spin: 0.6, compare: false, guides: false,
+    cam: 'orbit', yaw: 0.28, pitch: 0.060, dist: 17.5, fov: 46,
+    style: 'cinema', doppler: false, lensing: true, stars: true, bloomOn: true, paused: false, snap: false
+  },
   sch: {
     id: 'sch', label: 'Sans rotation',
     metric: 'schwarzschild', spin: 0, compare: false, guides: false,
@@ -109,7 +115,7 @@ function decodeView(qs, base){
   if(has('bundles')) out.bundles = flag(get('bundles'), false);
   else if(legacyView) out.bundles = false;
   if(has('doppler')) out.doppler = flag(get('doppler'), true);
-  else if(intent) out.doppler = true;
+  else if(intent) out.doppler = VIEW_PRESETS[presetId]?.doppler !== false;
   if(has('lensing')) out.lensing = flag(get('lensing'), true);
   else if(intent) out.lensing = true;
   if(has('paused')) out.paused = flag(get('paused'), false);

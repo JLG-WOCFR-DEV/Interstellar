@@ -320,6 +320,7 @@
     <select id="oPreset">
       <option value="">Choisir une vue</option>
       <option value="sch">Sans rotation</option>
+      <option value="film">Film — Gargantua</option>
       <option value="pair">Spin nul comparé</option>
       <option value="doppler">Doppler équatorial</option>
       <option value="high">Haut spin</option>
@@ -589,15 +590,18 @@ vec3 background(vec3 dir, float rMin){
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain * 1.0;
 }
+vec4 diskField(float r, vec2 xz, float lod){
+  float lr = log(max(r,1.0));
+  float phase = atan(xz.y,xz.x)-uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
+  vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
+  float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
+  return textureLod(uDiskMaterial,uv,log2(max(texels,1.0)));
+}
 float diskNoise(float r, vec2 xz, float lod){
   float phi = atan(xz.y, xz.x);
   float lr = log(max(r, 1.0));
   if(cinemaLook() > 0.5){
-    // A periodic, mipmapped polar field replaces repeated procedural noise.
-    float phase = phi - uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
-    vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
-    float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
-    vec3 field = textureLod(uDiskMaterial,uv,log2(max(texels,1.0))).rgb;
+    vec3 field = diskField(r,xz,lod).rgb;
     return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
   }
@@ -616,7 +620,11 @@ vec3 bbColor(float t){
   c = mix(c, vec3(1.00, 0.38, 0.04), smoothstep(0.18, 0.42, t));
   c = mix(c, vec3(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   c = mix(c, vec3(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
-  return c;
+  float blend = smoothstep(0.52, 1.0, t);
+  float luminance = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // Luminance is linear; 0.95984 is the ivory luminance. Both endpoints
+  // are positive, so the same normalization needs one dot and no guard.
+  return mix(c, vec3(1.00, 0.96, 0.84), blend) * (luminance / mix(luminance, 0.95984, blend));
 }
 const float THERMAL_MIN = 0.05;
 const float THERMAL_MAX = 16.0;
@@ -755,7 +763,6 @@ Disk diskAt(vec3 pos, float E, float Lz){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
-  float n = diskNoise(R, pos.xz, lod);
   float g = 1.0;
   float denom = 1.0;
   if(uPhys.y > 0.5){
@@ -784,10 +791,17 @@ Disk diskAt(vec3 pos, float E, float Lz){
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    // Sample after the Doppler/thermal calculations to keep the extra surface
+    // value out of their live register set. Cinema still reads one texture.
+    vec4 field = diskField(R,pos.xz,lod);
+    float n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+            * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     o.dens = env * n * (0.32 + 0.95*temp);
     float surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
+    float detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
+    float n = diskNoise(R,pos.xz,lod);
     o.dens = env * n;
     float theta = pow(max(F / NT_PEAK, 0.0), 0.25);
     float gPhys = 1.0;
@@ -1182,7 +1196,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     float peak = (s0*s0) / max(s*s, 1e-8);
     float d = rMin - rph;
     float pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += T * vec3(1.00, 0.68, 0.22) * pr * 1.12;
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if(escaped && T > 0.008){
     vec3 D = normalize(vel);
@@ -1361,7 +1375,7 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
   }
   if(cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985){
     float pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.95;
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if(captured) return TraceResult(col, pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
   if(T < 0.012) return TraceResult(col, pos, photon.xyz, vec4(3.0, 0.0, 0.0, 0.0));
@@ -1575,6 +1589,8 @@ uniform float uExpo;
 uniform float uBloomStr;
 uniform vec4 uFx;
 uniform float uHdr;
+uniform float uLook;
+uniform float uCanvasHeight;
 
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx)*0.1031);
@@ -1593,7 +1609,9 @@ void main(){
   col.r = texture(uScene, uv-off).r;
   col.g = texture(uScene, uv).g;
   col.b = texture(uScene, uv+off).b;
-  col += (texture(uBloom, uv).rgb*0.38 + texture(uBloomWide, uv).rgb*0.16)*uBloomStr;
+  bool cinema = uLook > 0.5;
+  float saturation = cinema ? 1.00 : 1.18;
+  col += (texture(uBloom, uv).rgb*(cinema ? 0.32 : 0.38) + texture(uBloomWide, uv).rgb*(cinema ? 0.24 : 0.16))*uBloomStr;
   col += texture(uAna, uv).rgb*vec3(0.40,0.56,1.00)*0.18*uBloomStr*uFx.x;
   vec3 ghosts = vec3(0.0);
   if(uFx.y > 0.5){
@@ -1621,17 +1639,17 @@ void main(){
   if(uHdr > 1.5){
     col = max(col, 0.0);
     float luma0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma0), col, 1.18);
+    col = mix(vec3(luma0), col, saturation);
     vec3 Y = pow(clamp(col*220.0/10000.0, 0.0, 1.0), vec3(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3(78.84375));
   } else if(uHdr > 0.5){
     col = max(col, 0.0);
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, 1.18);
+    col = mix(vec3(luma), col, saturation);
   } else {
     col = clamp(col, 0.0, 1.0);
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, 1.18);
+    col = mix(vec3(luma), col, saturation);
     col = pow(max(col, 0.0), vec3(1.03));
   }
   col *= mix(1.0, 1.0 - 0.38*smoothstep(0.18, 0.68, r2), uFx.w);
@@ -1639,7 +1657,9 @@ void main(){
     float lumaG = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float gAmp = mix(0.0036, 0.0008, smoothstep(0.50, 1.4, lumaG));
     gAmp += 0.004*uFx.z;
-    col += (hash12(gl_FragCoord.xy + fract(uTime)*371.0)-0.5)*gAmp;
+    // Match WebGPU's global top-left pixel coordinates, including split views.
+    vec2 grainPixel = cinema ? vec2(gl_FragCoord.x,uCanvasHeight-gl_FragCoord.y) : gl_FragCoord.xy;
+    col += (hash12(grainPixel + fract(uTime)*371.0)-0.5)*gAmp;
   }
   fragColor = vec4(col, 1.0);
 }
@@ -1726,15 +1746,18 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
 }
+fn diskField(r: f32, xz: vec2f, t: f32, lod0: f32) -> vec4f {
+  let lr = log(max(r,1.0));
+  let phase = atan2(xz.y,xz.x)-t*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
+  let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
+  let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
+  return textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0)));
+}
 fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
   let phi = atan2(xz.y, xz.x);
   let lr = log(max(r, 1.0));
   if (cinemaLook() > 0.5) {
-    // Periodic mipmapped polar field, advected without rebuilding the texture.
-    let phase = phi - t*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
-    let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
-    let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
-    let field = textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0))).rgb;
+    let field = diskField(r,xz,t,lod0).rgb;
     return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
   }
@@ -1752,7 +1775,12 @@ fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
   c = mix(c, vec3f(1.00, 0.38, 0.04), smoothstep(0.18, 0.42, t));
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
-  return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
+  c = mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
+  let blend = smoothstep(0.52, 1.0, t);
+  let luminance = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+  // Luminance is linear; 0.95984 is the ivory luminance. Both endpoints
+  // are positive, so the same normalization needs one dot and no guard.
+  return mix(c, vec3f(1.00, 0.96, 0.84), blend) * (luminance / mix(luminance, 0.95984, blend));
 }
 const THERMAL_MIN = 0.05;
 const THERMAL_MAX = 16.0;
@@ -1889,7 +1917,6 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
-  var n = diskNoise(R, pos.xz, time, lod);
   var g = 1.0;
   var denom = 1.0;
   if (doppler > 0.5) {
@@ -1919,10 +1946,17 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    // Late sampling keeps the extra surface value out of the preceding
+    // Doppler/thermal live register set, with one texture read in Cinema.
+    let field = diskField(R,pos.xz,time,lod);
+    let n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     dens = env * n * (0.32 + 0.95*temp);
     let surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
+    let detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
+    let n = diskNoise(R,pos.xz,time,lod);
     dens = env * n;
     var theta = pow(max(F / NT_PEAK, 0.0), 0.25);
     var gPhys = 1.0;
@@ -2301,7 +2335,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let peak = (s0*s0) / max(s*s, 1e-8);
     let d = rMin - rph;
     let pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 1.12;
+    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
@@ -2498,7 +2532,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   }
   if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
     let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
   if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
@@ -2717,7 +2751,8 @@ const WGSL_FINAL = `
 @group(0) @binding(3) var anaT: texture_2d<f32>;
 @group(0) @binding(4) var ghostT: texture_2d<f32>;
 @group(0) @binding(5) var samp: sampler;
-@group(0) @binding(6) var<uniform> u: vec4f;
+struct FinalUniforms { params: vec4f, look: vec4f }
+@group(0) @binding(6) var<uniform> post: FinalUniforms;
 @group(0) @binding(7) var<uniform> fx: vec4f;
 fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
@@ -2727,7 +2762,10 @@ fn hash12(p: vec2f) -> f32 {
 fn aces(x: vec3f) -> vec3f {
   return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
 }
-@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+@fragment fn fs(@location(0) uv: vec2f, @builtin(position) pixel: vec4f) -> @location(0) vec4f {
+  let u = post.params;
+  let cinema = post.look.x > 0.5;
+  let saturation = select(1.18, 1.00, cinema);
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
   let off = cc*r2*0.015*fx.z;
@@ -2736,7 +2774,7 @@ fn aces(x: vec3f) -> vec3f {
     textureSample(sceneT, samp, uv).g,
     textureSample(sceneT, samp, uv+off).b
   );
-  col += (textureSample(bloomT, samp, uv).rgb*0.38 + textureSample(wideT, samp, uv).rgb*0.16)*u.y;
+  col += (textureSample(bloomT, samp, uv).rgb*select(0.38,0.32,cinema) + textureSample(wideT, samp, uv).rgb*select(0.16,0.24,cinema))*u.y;
   col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
   var ghosts = vec3f(0.0);
   if (fx.y > 0.5) {
@@ -2765,17 +2803,17 @@ fn aces(x: vec3f) -> vec3f {
   if (u.w > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    col = mix(vec3f(luma0), col, 1.18);
+    col = mix(vec3f(luma0), col, saturation);
     let Y = pow(clamp(col*220.0/10000.0, vec3f(0.0), vec3f(1.0)), vec3f(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3f(78.84375));
   } else if (u.w > 0.5) {
     col = max(col, vec3f(0.0));
     let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    col = mix(vec3f(luma), col, 1.18);
+    col = mix(vec3f(luma), col, saturation);
   } else {
     col = clamp(col, vec3f(0.0), vec3f(1.0));
     let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    col = mix(vec3f(luma), col, 1.18);
+    col = mix(vec3f(luma), col, saturation);
     col = pow(max(col, vec3f(0.0)), vec3f(1.03));
   }
   col *= mix(1.0, 1.0 - 0.38*smoothstep(0.18, 0.68, r2), fx.w);
@@ -2783,7 +2821,8 @@ fn aces(x: vec3f) -> vec3f {
     let lumaG = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     var gAmp = mix(0.0036, 0.0008, smoothstep(0.50, 1.4, lumaG));
     gAmp += 0.004*fx.z;
-    col += (hash12(uv*vec2f(1920.0,1080.0) + fract(u.z)*371.0)-0.5)*gAmp;
+    let grainPixel = select(uv*vec2f(1920.0,1080.0),pixel.xy,cinema);
+    col += (hash12(grainPixel + fract(u.z)*371.0)-0.5)*gAmp;
   }
   return vec4f(col, 1.0);
 }
@@ -3010,10 +3049,18 @@ function bakeDiskMaterial(){
       const cloud = fbm2(cx*6+lr*14, cy*6+r*0.8);
       const detail = fbm2(cx*22+r*9, cy*22-lr*12);
       const lanes = n2(cx*8+lr*28+cloud*2, cy*8+lr*6+cloud*1.3);
+      // Surface emission has its own channel: long, bent filaments with
+      // fine granulation, without changing the established optical depth.
+      const eddy = fbm2(cx*2.5+lr*5, cy*2.5-lr*2);
+      const bend = lr*38 + (eddy-0.5)*2.8;
+      const sx = cx*4.5+bend, sy = cy*4.5+bend*0.31;
+      const filament = 0.7*n2(sx,sy) + 0.3*n2(sx*2.0+5.3,sy*2.0-2.1);
+      const grain = n2(cx*32+lr*36,cy*32-lr*19);
+      const surface = Math.max(0,Math.min(1,0.5+0.95*(filament-0.5)+0.18*(grain-0.5)));
       const i = (y*w+x)*4;
       data[i] = Math.round(255*Math.min(1,cloud));
       data[i+1] = Math.round(255*Math.min(1,detail));
-      data[i+2] = Math.round(255*lanes); data[i+3] = 255;
+      data[i+2] = Math.round(255*lanes); data[i+3] = Math.round(255*surface);
     }
   }
   const levels = [{w,h,data}];
@@ -3890,6 +3937,7 @@ function syncCinemaBars(){
 }
 
 const VIEW_PRESETS = {
+  film: { metric:'kerr', spin:0.6, compare:false, guides:false, cam:'orbit', yaw:0.28, pitch:0.060, dist:17.5, fov:46, style:'cinema', doppler:false, lensing:true, stars:true, bloomOn:true },
   sch: { metric:'schwarzschild', spin:0, compare:false, guides:false, cam:'orbit', yaw:0.28, pitch:0.068, dist:17.5, fov:46, style:'cinema', doppler:true, lensing:true },
   pair: { metric:'kerr', spin:0, compare:true, guides:false, cam:'orbit', yaw:0.28, pitch:0.35, dist:17.5, fov:46, style:'physics', doppler:true, lensing:true },
   doppler: { metric:'kerr', spin:0.6, compare:false, guides:false, cam:'orbit', yaw:0.28, pitch:0, dist:17.5, fov:46, style:'physics', doppler:true, lensing:true },
@@ -3908,6 +3956,8 @@ function applyPresetFields(p){
   settings.lensing = p.lensing !== false;
   settings.jets = false;
   settings.bundles = false;
+  if(p.stars !== undefined) settings.stars = p.stars;
+  if(p.bloomOn !== undefined) settings.bloomOn = p.bloomOn;
   if(p.fov) settings.fov = p.fov;
 }
 
@@ -3939,7 +3989,7 @@ function applyUrlPhysics(){
   if(_qs.has('guides')) settings.guides = _qs.get('guides') === '1';
   else if(viewLink) settings.guides = false;
   if(_qs.has('doppler')) settings.doppler = _qs.get('doppler') === '1';
-  else if(intentLink) settings.doppler = true;
+  else if(intentLink) settings.doppler = VIEW_PRESETS[_qs.get('preset')]?.doppler !== false;
   if(_qs.has('lensing')) settings.lensing = _qs.get('lensing') === '1';
   else if(intentLink) settings.lensing = true;
   if(_qs.has('stars')) settings.stars = _qs.get('stars') === '1';
@@ -4003,6 +4053,8 @@ function applyNamedPreset(id){
   if($('oDoppler')) $('oDoppler').checked = settings.doppler;
   if($('oLens')) $('oLens').checked = settings.lensing;
   if($('oJets')) $('oJets').checked = false;
+  if($('oStars')) $('oStars').checked = settings.stars;
+  if($('oBloomOn')) $('oBloomOn').checked = settings.bloomOn;
   setCameraMode(p.cam);
   syncKerrRows();
   syncSplitUi();
@@ -4933,8 +4985,8 @@ function createGL2Renderer(canvas){
             // Narrow halo + wide halo: four passes at half/quarter resolution.
             blur(targets.bloomA,targets.bloomB,2.2/sc.w,0);
             blur(targets.bloomB,targets.bloomA,0,2.2/sc.h);
-            blur(targets.bloomA,wa,4.4/sc.w,0);
-            blur(wa,wb,0,4.4/sc.h);
+            blur(targets.bloomA,wa,14.0/sc.w,0);
+            blur(wa,wb,0,14.0/sc.h);
           } else {
           blur(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
           blur(targets.bloomB, targets.bloomA, 0, 1/540);
@@ -4969,6 +5021,8 @@ function createGL2Renderer(canvas){
           gl.uniform1f(u.uTime, state.t);
           gl.uniform1f(u.uExpo, state.expo);
           gl.uniform1f(u.uBloomStr, state.bloom);
+          gl.uniform1f(u.uLook, state.style === 'physics' ? 0 : 1);
+          gl.uniform1f(u.uCanvasHeight, canvas.height);
           gl.uniform4f(u.uFx, state.ana?1:0, state.ghost?1:0, state.ca?1:0, state.vig?1:0);
           if(u.uHdr){
             let h = state.hdr||0;
@@ -5120,7 +5174,7 @@ async function createGPURenderer(canvas, automatic = false){
   const wUB = device.createBuffer({ size: 16, usage: ubUsage });
   const brightUB = device.createBuffer({ size: 16, usage: ubUsage });
   const blurUBs = Array.from({length: 16}, () => device.createBuffer({ size: 16, usage: ubUsage }));
-  const finalUB = device.createBuffer({ size: 16, usage: ubUsage });
+  const finalUB = device.createBuffer({ size: 32, usage: ubUsage });
   const fxUB = device.createBuffer({ size: 16, usage: ubUsage });
   const sceneData = new Float32Array(32);
   const tmp4 = new Float32Array(4);
@@ -5383,6 +5437,8 @@ async function createGPURenderer(canvas, automatic = false){
         if(h >= 2 && !canvasPQ) h = canvasHdr ? 1 : 0;
         tmp4[0]=state.expo; tmp4[1]=state.bloom; tmp4[2]=state.t; tmp4[3]=h;
         device.queue.writeBuffer(finalUB, 0, tmp4);
+        tmp4[0]=state.style === 'physics' ? 0 : 1; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
+        device.queue.writeBuffer(finalUB, 16, tmp4);
       }
       tmp4[0]=state.ana?1:0; tmp4[1]=state.ghost?1:0; tmp4[2]=state.ca?1:0; tmp4[3]=state.vig?1:0;
       device.queue.writeBuffer(fxUB, 0, tmp4);
@@ -5413,7 +5469,7 @@ async function createGPURenderer(canvas, automatic = false){
         device.queue.writeBuffer(brightUB, 0, tmp4);
         const cinema = state.style !== 'physics';
         const dirs = cinema ? [
-          [2.2/sc0.width,0],[0,2.2/sc0.height],[4.4/sc0.width,0],[0,4.4/sc0.height]
+          [2.2/sc0.width,0],[0,2.2/sc0.height],[14.0/sc0.width,0],[0,14.0/sc0.height]
         ] : [
           [1/(540*aspect),0],[0,1/540],[2.2/(540*aspect),0],[0,2.2/540],
           [1/(270*aspect),0],[0,1/270],[2.5/(270*aspect),0],[0,2.5/270]

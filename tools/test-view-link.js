@@ -6,7 +6,13 @@ const path = require('node:path');
 const L = require('./view-link');
 
 assert.equal(L.VIEW_LINK_VERSION, 1);
-assert.deepEqual(Object.keys(L.VIEW_PRESETS).sort(), ['doppler', 'equator', 'high', 'pair', 'sch', 'tour']);
+assert.deepEqual(Object.keys(L.VIEW_PRESETS).sort(), ['doppler', 'equator', 'film', 'high', 'pair', 'sch', 'tour']);
+
+const film = L.decodeView(new URLSearchParams('preset=film'));
+assert.equal(film.doppler, false, 'Film keeps its artistic symmetry');
+assert.equal(film.spin, .6);assert.equal(film.style, 'cinema');
+assert.equal(L.decodeView(L.encodeView(film)).doppler, false, 'Film survives shared links');
+assert.equal(L.decodeView(new URLSearchParams('preset=film&doppler=1')).doppler, true, 'explicit URL overrides preset');
 
 const old = L.decodeView(new URLSearchParams('kerr=1&yaw=0.28&spin=0.6'));
 assert.equal(old.metric, 'kerr');

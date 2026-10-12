@@ -1,6 +1,8 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 12 septembre 2026. Nouvelle séquence UX/UI U0–U8 après audit Impeccable.
+État : 12 octobre 2026. Séquence Film F0–F6 exécutée localement, budget de
+fluidité non validé, après les passes de ciel,
+fluidité et surface du disque. Séquence UX/UI U0–U8 antérieure conservée.
 Socle historique : V1 contemplative (J1), référence initiale `24d1e5b`.
 M0 → M1 → M2 → K0–K5 et R0–R5 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md),
 [modèle P4](docs/physics/P4.md), [preuve applicative V1](docs/validation/V1.md).
@@ -24,7 +26,13 @@ P4, sans achever toute la physique ni la comparaison P5.
   échecs GPU Metal sont classés, seuils inchangés. X3 bloqué (1080p SDR).
   Ces travaux constituent le socle historique ; leurs validations ne ferment
   pas les défauts UX/UI observés le 12 septembre.
-- **Prochaine action : arrêt.** U0–U8 validés localement. U7 mesuré, optimisation
+- **Prochaine action : F6, conformité de fluidité.** Quatre améliorations Film
+  sont implémentées et inspectées ; F5 est non retenu. Parité et contrôles
+  fonctionnels passent ; le budget global de fluidité reste rouge. La poursuite
+  conserve le look avec une palette moins coûteuse et un chronométrage corrigé ;
+  [dernier bilan](docs/validation/FILM-FLUIDITY-2026-10-11.md).
+  [Contrats et effort IA](docs/roadmap/FILM.md), [preuves](docs/validation/FILM-2026-10-11.md).
+  U0–U8 validés localement. U7 mesuré, optimisation
   **non retenue**. Huit bugs d’audit clos localement. Pas de fusion `main`,
   pas de tag.
 - Source de statut : la table de cet index. Fiches techniques liées par ID.
@@ -36,6 +44,22 @@ P4, sans achever toute la physique ni la comparaison P5.
 Ne pas charger toutes les fiches dans une session : lire l'ID actif et les
 résultats de ses dépendances. La roadmap entière sert à planifier, pas de prompt
 à recopier à chaque changement.
+
+## Séquence Film du 11 octobre 2026
+
+| Lot | Livrable | Effort IA | Tokens estimés | Statut |
+| --- | --- | --- | --- | --- |
+| F0 | Référence et diagnostic de parité | S | 2–4k | Validé localement |
+| F1 | Palette ivoire et ambre | M | 5–8k | Implémenté ; budget global non validé |
+| F2 | Halo IMAX diffus | M | 4–7k | Implémenté ; budget global non validé |
+| F3 | Bord de l'ombre plus discret | S | 3–5k | Implémenté ; budget global non validé |
+| F4 | Vue Film partageable | M | 4–6k | Contrôles applicatifs passants ; validation globale non close |
+| F5 | Étude du scintillement | L | 10–18k | Étude terminée, filtre non retenu |
+| F6 | Validation et galerie locale | M | 5–8k | Images/parité passantes ; chronométrage corrigé ; confirmation de fluidité en échec |
+
+Contrats : [FILM](docs/roadmap/FILM.md). Budget nominal 33–56k tokens,
+enveloppe indicative avec réserve 41–70k ; consommation réelle non mesurée.
+Le candidat de surface précédent est conservé dans le snapshot F0.
 
 <a id="sequence-uxui-issue-de-laudit-du-12-septembre-2026"></a>
 
@@ -216,14 +240,20 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot à démarrer : aucun (séquence U0–U8 close ; U7 non retenu)
-Fiche : docs/roadmap/UX-UI-HANDOFF-GROK.md ; statuts : table U0–U8 de cet index
-Base réelle : m3-metal-gpu-diag, UX1 poussé f1ff121 + étude U7
-U8 : validé localement ; U7 : pause ≈ 60 Hz, GPU 1,5–3,4 ms, optimisation non retenue
-Masque Metal 1280 corrigé ; premier contexte WebGL2 Metal échauffé
-Huit bugs d'audit clos localement
-Suite : pas de fusion main, pas de tag
-Socle : écarts Metal M3 conservés ; X0 abandonné ; X3 bloqué
+Lot à reprendre : F6, conformité du budget de fluidité
+Fiche : docs/roadmap/FILM.md ; preuves : docs/validation/FILM-FLUIDITY-2026-10-11.md
+Base réelle : m3-metal-gpu-diag, aaf56ab + surface locale + Film + normalisation simplifiée
+État : quatre retouches implémentées ; F5 non retenu ; look Film conservé à 1/255 max
+Parité finale : dix vues passantes ; comparaison RMSE 2,3287 → 2,3002
+Physique et portrait figé : avant/après identiques sur les deux API
+Contrôles : compilation, CPU, GPU disque, liens, gestes, exposition, comparaison passants
+Chronométrage : enveloppe GPU (passes chevauchantes), horloge isolée 0,005 ms, test réel passant
+Dernier benchmark : paired-costs-confirmation.json, échec sur quatre scénarios / cinq critères
+Geste WebGPU dernière série : 14,855 → 14,940 ms médiane ; p95 17,605 → 18,210 ms
+Poste : forte charge concurrente enregistrée ; aucune tâche extérieure interrompue
+Livraison locale : galerie optimized-proof/preview.html ; commit/push et GPT Sites autorisés le 12/10
+Suite : vérifier les performances en conditions maîtrisées puis optimiser si nécessaire
+Historique : U0–U8 clos, U7 non retenu ; écarts Metal M3 conservés ; X3 bloqué
 Consommation IA : non mesurée
 ```
 

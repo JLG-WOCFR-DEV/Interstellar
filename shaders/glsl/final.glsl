@@ -12,6 +12,8 @@ uniform float uExpo;
 uniform float uBloomStr;
 uniform vec4 uFx;
 uniform float uHdr;
+uniform float uLook;
+uniform float uCanvasHeight;
 
 float hash12(vec2 p){
   vec3 p3 = fract(vec3(p.xyx)*0.1031);
@@ -30,7 +32,9 @@ void main(){
   col.r = texture(uScene, uv-off).r;
   col.g = texture(uScene, uv).g;
   col.b = texture(uScene, uv+off).b;
-  col += (texture(uBloom, uv).rgb*0.38 + texture(uBloomWide, uv).rgb*0.16)*uBloomStr;
+  bool cinema = uLook > 0.5;
+  float saturation = cinema ? 1.00 : 1.18;
+  col += (texture(uBloom, uv).rgb*(cinema ? 0.32 : 0.38) + texture(uBloomWide, uv).rgb*(cinema ? 0.24 : 0.16))*uBloomStr;
   col += texture(uAna, uv).rgb*vec3(0.40,0.56,1.00)*0.18*uBloomStr*uFx.x;
   vec3 ghosts = vec3(0.0);
   if(uFx.y > 0.5){
@@ -58,17 +62,17 @@ void main(){
   if(uHdr > 1.5){
     col = max(col, 0.0);
     float luma0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma0), col, 1.18);
+    col = mix(vec3(luma0), col, saturation);
     vec3 Y = pow(clamp(col*220.0/10000.0, 0.0, 1.0), vec3(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3(78.84375));
   } else if(uHdr > 0.5){
     col = max(col, 0.0);
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, 1.18);
+    col = mix(vec3(luma), col, saturation);
   } else {
     col = clamp(col, 0.0, 1.0);
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, 1.18);
+    col = mix(vec3(luma), col, saturation);
     col = pow(max(col, 0.0), vec3(1.03));
   }
   col *= mix(1.0, 1.0 - 0.38*smoothstep(0.18, 0.68, r2), uFx.w);
@@ -76,7 +80,9 @@ void main(){
     float lumaG = dot(col, vec3(0.2126, 0.7152, 0.0722));
     float gAmp = mix(0.0036, 0.0008, smoothstep(0.50, 1.4, lumaG));
     gAmp += 0.004*uFx.z;
-    col += (hash12(gl_FragCoord.xy + fract(uTime)*371.0)-0.5)*gAmp;
+    // Match WebGPU's global top-left pixel coordinates, including split views.
+    vec2 grainPixel = cinema ? vec2(gl_FragCoord.x,uCanvasHeight-gl_FragCoord.y) : gl_FragCoord.xy;
+    col += (hash12(grainPixel + fract(uTime)*371.0)-0.5)*gAmp;
   }
   fragColor = vec4(col, 1.0);
 }

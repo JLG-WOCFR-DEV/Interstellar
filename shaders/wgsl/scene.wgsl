@@ -67,15 +67,18 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
 }
+fn diskField(r: f32, xz: vec2f, t: f32, lod0: f32) -> vec4f {
+  let lr = log(max(r,1.0));
+  let phase = atan2(xz.y,xz.x)-t*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
+  let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
+  let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
+  return textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0)));
+}
 fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
   let phi = atan2(xz.y, xz.x);
   let lr = log(max(r, 1.0));
   if (cinemaLook() > 0.5) {
-    // Periodic mipmapped polar field, advected without rebuilding the texture.
-    let phase = phi - t*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
-    let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
-    let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
-    let field = textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0))).rgb;
+    let field = diskField(r,xz,t,lod0).rgb;
     return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
   }
@@ -93,7 +96,12 @@ fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
   c = mix(c, vec3f(1.00, 0.38, 0.04), smoothstep(0.18, 0.42, t));
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
-  return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
+  c = mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
+  let blend = smoothstep(0.52, 1.0, t);
+  let luminance = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+  // Luminance is linear; 0.95984 is the ivory luminance. Both endpoints
+  // are positive, so the same normalization needs one dot and no guard.
+  return mix(c, vec3f(1.00, 0.96, 0.84), blend) * (luminance / mix(luminance, 0.95984, blend));
 }
 const THERMAL_MIN = 0.05;
 const THERMAL_MAX = 16.0;
@@ -230,7 +238,6 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
-  var n = diskNoise(R, pos.xz, time, lod);
   var g = 1.0;
   var denom = 1.0;
   if (doppler > 0.5) {
@@ -260,10 +267,17 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    // Late sampling keeps the extra surface value out of the preceding
+    // Doppler/thermal live register set, with one texture read in Cinema.
+    let field = diskField(R,pos.xz,time,lod);
+    let n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     dens = env * n * (0.32 + 0.95*temp);
     let surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
+    let detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
+    let n = diskNoise(R,pos.xz,time,lod);
     dens = env * n;
     var theta = pow(max(F / NT_PEAK, 0.0), 0.25);
     var gPhys = 1.0;
@@ -642,7 +656,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let peak = (s0*s0) / max(s*s, 1e-8);
     let d = rMin - rph;
     let pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 1.12;
+    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
@@ -839,7 +853,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   }
   if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
     let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
   if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }

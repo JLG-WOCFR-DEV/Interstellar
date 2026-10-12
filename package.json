@@ -11,6 +11,7 @@
     "test:sky": "node tools/test-sky.js",
     "test:disk-material": "node tools/test-disk-material.js",
     "test:fluidity": "node tools/test-fluidity-app.js",
+    "test:browser-timing": "node tools/test-browser-timing.js",
     "proof:visual-fluidity": "node tools/visual-fluidity-proof.js",
     "test:browser": "node tools/browser-check.js",
     "test:table": "node tools/compare-table-image.js",

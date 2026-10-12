@@ -67,6 +67,31 @@ const L = require('./view-link');
     assert.equal(legacy.compare, false, 'legacy kerr+yaw does not force compare');
     assert.equal(legacy.style, 'cinema');
 
+    // Film must restore from selection, storage and URL without changing API
+    // or quality. In particular preset defaults must not re-enable Doppler.
+    await page.click('#gear');
+    await page.evaluate(()=>{settings.stars=false;settings.bloomOn=false;settings.jets=true;});
+    await page.selectOption('#oPreset','film');
+    const film = await page.evaluate(()=>({metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
+      stars:settings.stars,bloom:settings.bloomOn,jets:settings.jets,compare:settings.compare,quality:settings.quality,
+      yaw,pitch,dist,fov:settings.fov,api:renderer.api,stored:readStoredSettings(),href:viewUrl().toString(),file:captureFilename()}));
+    assert.equal(film.metric,'kerr');assert.equal(film.spin,.6);assert.equal(film.doppler,false);
+    assert.equal(film.style,'cinema');assert.equal(film.stars,true);assert.equal(film.bloom,true);
+    assert.equal(film.jets,false);assert.equal(film.compare,false);assert.equal(film.quality,o.quality);
+    assert.equal(film.yaw,.28);assert.equal(film.pitch,.060);assert.equal(film.dist,17.5);assert.equal(film.fov,46);
+    assert(film.api.toLowerCase().includes(api));assert.equal(film.stored.doppler,false);
+    assert.equal(film.file,L.captureFilename({metric:'kerr',spin:.6}));
+    const storedPage=await context.newPage();await storedPage.addInitScript(()=>{window.requestAnimationFrame=()=>0;});
+    await storedPage.goto(run.url+'/?nointro=1'+q);
+    await storedPage.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+    assert.equal(await storedPage.evaluate(()=>settings.doppler),false,'Film survives storage reload');await storedPage.close();
+    for(const href of [film.href,run.url+'/?nointro=1&preset=film'+q]){
+      await page.goto(href);
+      await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+      assert.equal(await page.evaluate(()=>settings.doppler),false,'Film survives encoded and bare preset URLs');
+      assert.equal(await page.evaluate(()=>settings.spin),.6);
+    }
+
     await page.goto(run.url + '/?nointro=1&preset=tour' + q);
     await page.waitForFunction(() => document.getElementById('boot')?.classList.contains('hide'), null, { timeout: 90000, polling: 100 });
     const tour = await page.evaluate(() => {
@@ -144,6 +169,6 @@ const L = require('./view-link');
 
     H.check(page);
     await context.close();
-    console.log(JSON.stringify({ ok: 'C5 view link app', file: pair.file, presets: ['pair', 'tour'], metricRoundtrip: true }));
+    console.log(JSON.stringify({ ok: 'C5 view link app', file: pair.file, presets: ['pair', 'film', 'tour'], filmStorageAndUrl:true, metricRoundtrip: true }));
   } finally { await run.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

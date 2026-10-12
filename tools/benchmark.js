@@ -16,7 +16,7 @@ function distribution(xs){const a=[...xs].sort((a,b)=>a-b);return {medianMs:a[Ma
           rows.push({jsSubmit:distribution(js),frameCompletion:distribution(completion),gpuTimestamp:gpu.length?distribution(gpu):null,gpuSamples:gpu.length,gpuUnavailableReason:gpuReason,raw:{js,completion,gpu}});
         }
         const row={name:view.name,...page.testHardware,samplesPerSeries:31,series:rows,
-          gpuTimestampScope:api==='webgl2'?'Elapsed GPU time around the draw':'Sum of render pass GPU durations; gaps and copies excluded',
+          gpuTimestampScope:api==='webgl2'?'Elapsed GPU time around the draw':'Envelope of render-pass timestamps; overlapping pass intervals counted once, trailing copies excluded',
           presentedIntervalMs:null,presentedIntervalReason:'Manual headless stepping has no presentation timing contract.'};
         report.results.push(row);console.log(JSON.stringify({...row,series:rows.map(({raw,...r})=>r)}));
       }

@@ -202,9 +202,22 @@ ce qui conserve du détail dans les zones opaques. Il s'agit d'une direction
 artistique ; le profil, la couleur thermique et le transfert du disque
 **Physique** conservent leur modèle existant.
 
+La palette Cinéma évolue vers l'ivoire dans les zones chaudes et conserve
+l'ambre dans les zones moins lumineuses. Le halo diffus réutilise les quatre
+passes de flou existantes et l'anneau artistique au bord de l'ombre est plus
+discret. Le préréglage **Film — Gargantua**, dans le menu Vue, règle Kerr à un
+spin de 0,6 et désactive les décalages Doppler pour une composition inspirée du
+film. Il conserve la qualité et le moteur choisis ; `?preset=film` permet
+d'ouvrir cette vue directement.
+
 La matière Cinéma est précalculée dans une texture polaire périodique de
 1024×256 pixels avec mipmaps (environ 1,4 Mo). Elle tourne sans être reconstruite
-à chaque image. Les hautes lumières sont plus contenues, le bloom utilise quatre
+à chaque image. Son canal alpha porte une seconde couche de filaments courbes
+et de granulation fine qui module l'émission Cinéma. Les canaux RGB et leurs
+mipmaps conservent exactement la matière qui définit l'opacité. Cette couche
+utilise la même lecture de texture et le même nombre de rayons ; elle ajoute
+un petit calcul de contraste dans le shader.
+Les hautes lumières sont plus contenues, le bloom utilise quatre
 flous à demi/quart résolution, et les jets ont un cœur fin qui s'élargit puis
 s'atténue. Le filtrage du ciel tient compte de sa résolution et de la latitude.
 
@@ -260,6 +273,23 @@ et shaders). Captures et mesures sont écrites dans `artifacts/visual-fluidity`.
 Sur macOS, `GPU_ARGS=--use-angle=metal` demande ANGLE Metal ; le rapport indique
 l'adaptateur effectivement utilisé. Voir la
 [validation du 2 octobre](docs/validation/VISUAL-FLUIDITY-2026-10-02.md).
+
+`node tools/benchmark-disk-surface.js` alterne les versions de `BEFORE_DIR` et
+du travail local, sans captures pendant les mesures. La
+[validation de surface du 11 octobre](docs/validation/DISK-SURFACE-2026-10-11.md)
+documente le surcoût mesuré et le contrôle strict de parité restant en échec.
+
+La [séquence Film F0–F6](docs/roadmap/FILM.md) décrit la passe suivante.
+Son [bilan local](docs/validation/FILM-2026-10-11.md) conserve les critères de
+fluidité en échec ; la parité finale et les contrôles fonctionnels passent.
+La [poursuite de fluidité](docs/validation/FILM-FLUIDITY-2026-10-11.md) simplifie
+la palette sans modifier le look, corrige le total des horodatages GPU
+chevauchants et utilise une horloge de test plus précise. La confirmation
+complète reste rouge ; `npm run test:browser-timing` vérifie le chronométrage.
+`node tools/film-stability-proof.js` compare 24 images en mouvement à une
+référence à deux fois la résolution. `BEFORE_DIR` désigne le look sans nouveau
+filtrage et `AFTER_DIR` une copie du candidat testé ; les snapshots isolent
+le filtrage des autres retouches artistiques.
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le

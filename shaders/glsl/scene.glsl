@@ -72,15 +72,18 @@ vec3 background(vec3 dir, float rMin){
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain * 1.0;
 }
+vec4 diskField(float r, vec2 xz, float lod){
+  float lr = log(max(r,1.0));
+  float phase = atan(xz.y,xz.x)-uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
+  vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
+  float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
+  return textureLod(uDiskMaterial,uv,log2(max(texels,1.0)));
+}
 float diskNoise(float r, vec2 xz, float lod){
   float phi = atan(xz.y, xz.x);
   float lr = log(max(r, 1.0));
   if(cinemaLook() > 0.5){
-    // A periodic, mipmapped polar field replaces repeated procedural noise.
-    float phase = phi - uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0))) + 1.8*lr;
-    vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
-    float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
-    vec3 field = textureLod(uDiskMaterial,uv,log2(max(texels,1.0))).rgb;
+    vec3 field = diskField(r,xz,lod).rgb;
     return mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
          * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
   }
@@ -99,7 +102,11 @@ vec3 bbColor(float t){
   c = mix(c, vec3(1.00, 0.38, 0.04), smoothstep(0.18, 0.42, t));
   c = mix(c, vec3(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   c = mix(c, vec3(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
-  return c;
+  float blend = smoothstep(0.52, 1.0, t);
+  float luminance = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  // Luminance is linear; 0.95984 is the ivory luminance. Both endpoints
+  // are positive, so the same normalization needs one dot and no guard.
+  return mix(c, vec3(1.00, 0.96, 0.84), blend) * (luminance / mix(luminance, 0.95984, blend));
 }
 const float THERMAL_MIN = 0.05;
 const float THERMAL_MAX = 16.0;
@@ -238,7 +245,6 @@ Disk diskAt(vec3 pos, float E, float Lz){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     lod = clamp(coneWidth()*2.0 + close*0.10, 0.0, 0.85);
   }
-  float n = diskNoise(R, pos.xz, lod);
   float g = 1.0;
   float denom = 1.0;
   if(uPhys.y > 0.5){
@@ -267,10 +273,17 @@ Disk diskAt(vec3 pos, float E, float Lz){
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+    // Sample after the Doppler/thermal calculations to keep the extra surface
+    // value out of their live register set. Cinema still reads one texture.
+    vec4 field = diskField(R,pos.xz,lod);
+    float n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
+            * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     o.dens = env * n * (0.32 + 0.95*temp);
     float surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * 1.08;
+    float detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
+    float n = diskNoise(R,pos.xz,lod);
     o.dens = env * n;
     float theta = pow(max(F / NT_PEAK, 0.0), 0.25);
     float gPhys = 1.0;
@@ -665,7 +678,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
     float peak = (s0*s0) / max(s*s, 1e-8);
     float d = rMin - rph;
     float pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += T * vec3(1.00, 0.68, 0.22) * pr * 1.12;
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if(escaped && T > 0.008){
     vec3 D = normalize(vel);
@@ -844,7 +857,7 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
   }
   if(cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985){
     float pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.95;
+    col += T * vec3(1.00, 0.68, 0.22) * pr * 0.25;
   }
   if(captured) return TraceResult(col, pos, photon.xyz, vec4(1.0, 0.0, 0.0, 0.0));
   if(T < 0.012) return TraceResult(col, pos, photon.xyz, vec4(3.0, 0.0, 0.0, 0.0));

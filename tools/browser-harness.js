@@ -20,7 +20,23 @@ async function start(o){
   rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
   const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  if(o.materialTiming){
+    // Two clocks around the first production bake; no numerical expression or
+    // shader is changed. Keep Node/VM overhead out of the browser startup cost.
+    const start='  if(diskMaterialCache) return diskMaterialCache;';
+    const end='  diskMaterialCache = levels;\n  return levels;';
+    for(const route of ['/','/index.html']){
+      assert.equal(files[route].split(start).length,2,'material timing entry');
+      assert.equal(files[route].split(end).length,2,'material timing exit');
+      files[route]=files[route].replace(start,start+'\n  const diskBakeStarted=performance.now();')
+        .replace(end,'  window.testDiskBakeMs=performance.now()-diskBakeStarted;\n'+end);
+    }
+  }
   const server=http.createServer((req,res)=>{
+    if(o.isolatedTiming){
+      res.setHeader('Cross-Origin-Opener-Policy','same-origin');
+      res.setHeader('Cross-Origin-Embedder-Policy','require-corp');
+    }
     const p=new URL(req.url,'http://localhost').pathname;
     if(p==='/favicon.ico'){res.writeHead(204).end();return;}
     if(/^\/fonts\/[a-zA-Z0-9_-]+\.(?:woff2|ttf)$/.test(p)){
@@ -37,7 +53,7 @@ async function start(o){
   catch(e){await new Promise(r=>server.close(r));throw e;}
   return {browser,url:'http://127.0.0.1:'+server.address().port,
     metadata:{schema:2,revision:rev,sourceDir:o.sourceDir||null,measuredAt:new Date().toISOString(),os:[os.type(),os.release(),os.arch()].join(' '),browser:browser.version(),args,
-      viewport:[o.width,o.height],dpr:o.dpr,quality:o.quality,effectiveSteps:o.steps,samples:o.samples,table:o.table,fixtures:o.views},
+      viewport:[o.width,o.height],dpr:o.dpr,quality:o.quality,effectiveSteps:o.steps,samples:o.samples,table:o.table,isolatedTiming:!!o.isolatedTiming,fixtures:o.views},
     async close(){await browser.close();await new Promise(r=>server.close(r));}};
 }
 async function openApp(run,o,api,manual=true,table=o.table,context=null){
@@ -54,7 +70,10 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
         const d=await request.apply(this,args);window.testGPU=d;return d;};}
   },{manual,timestamps:!!o.timestamps});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
-  await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+  await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide') ||
+    (typeof renderState!=='undefined'&&renderState==='failed'),null,{timeout:90000,polling:100});
+  const failure=await page.evaluate(()=>typeof renderState!=='undefined'&&renderState==='failed'?document.getElementById('boot')?.textContent:null);
+  assert(!failure,'application startup failed: '+failure+' '+errors.join('\n'));
   if(manual) await page.evaluate(()=>{
     // A deterministic step is not a scheduled animation frame. Native rAF
     // tests keep the production queue guard; fixture draws bypass scheduling.
@@ -66,7 +85,10 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
     const ext=gl?.getExtension('WEBGL_debug_renderer_info');
     const adapter=gl?(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)):
       [info?.vendor,info?.architecture,info?.device,info?.description].filter(Boolean).join(' / ');
+    let clockQuantumMs=Infinity,previous=performance.now();
+    for(let i=0;i<8192;i++){const now=performance.now();if(now>previous)clockQuantumMs=Math.min(clockQuantumMs,now-previous);previous=now;}
     return {api:renderer.api,adapter:adapter||null,software:adapter?/swiftshader|llvmpipe|lavapipe|software/i.test(adapter):null,
+      timing:{crossOriginIsolated,clockQuantumMs:Number.isFinite(clockQuantumMs)?clockQuantumMs:null},
       sceneSize:renderer.sceneSize,canvas:[canvas.width,canvas.height]};
   });
   assert(hardware.api.toLowerCase().includes(api),'requested API unavailable: '+hardware.api);
@@ -101,7 +123,7 @@ async function prepare(page,o,v){
 // the same JS task; browser presentation may otherwise discard the canvas.
 async function render(page,count,capture=false,timing=false){
   return page.evaluate(async({count,capture,timing})=>{
-    let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0,gpuMs=null;
+    let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0,gpuMs=null,gpuPassMs=null,gpuTimestampNs=null;
     let gpuReason=timing?'Timestamp capability unavailable': 'Not requested';
     const gl=window.testGL,ext=timing?gl?.getExtension('EXT_disjoint_timer_query_webgl2'):null;
     const device=window.testGPU;
@@ -151,13 +173,23 @@ async function render(page,count,capture=false,timing=false){
         gl.deleteQuery(query);
       }else if(timing&&window.gpuTimer){
         const t=window.gpuTimer;await t.read.mapAsync(GPUMapMode.READ);
-        const times=new BigUint64Array(t.read.getMappedRange());let ns=0n;
-        for(let j=0;j<t.count;j+=2)ns+=times[j+1]-times[j];
-        gpuMs=(gpuMs||0)+Number(ns)/1e6;gpuReason=null;t.read.unmap();
+        const times=new BigUint64Array(t.read.getMappedRange());
+        gpuTimestampNs=Array.from(times.subarray(0,t.count),n=>String(n));
+        if(!gpuPassMs)gpuPassMs=Array(t.count/2).fill(0);
+        let first=times[0],last=times[1];
+        // Render-pass intervals can overlap across pipeline stages on Metal.
+        // Their sum double-counts work: use the enclosing GPU interval instead.
+        for(let j=0;j<t.count;j+=2){
+          const duration=times[j+1]-times[j];
+          if(times[j]===0n||duration<0n)throw new Error('Invalid GPU timestamps');
+          if(times[j]<first)first=times[j];if(times[j+1]>last)last=times[j+1];
+          gpuPassMs[j/2]+=Number(duration)/1e6;
+        }
+        gpuMs=(gpuMs||0)+Number(last-first)/1e6;gpuReason=null;t.read.unmap();
       }
     }
     let b64=null;if(rgb){let bin='';for(let i=0;i<rgb.length;i+=0x8000)bin+=String.fromCharCode(...rgb.subarray(i,i+0x8000));b64=btoa(bin);}
-    return {w,h,b64,submitMs,completionMs,gpuMs,gpuReason,state:window.fixture.last};
+    return {w,h,b64,submitMs,completionMs,gpuMs,gpuPassMs,gpuTimestampNs,gpuReason,state:window.fixture.last};
   },{count,capture,timing});
 }
 function check(page){assert.deepEqual(page.testErrors,[],'browser render errors');}
