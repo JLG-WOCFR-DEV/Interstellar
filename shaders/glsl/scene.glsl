@@ -1,7 +1,17 @@
 #version 300 es
 precision highp float;
 in vec2 vUv;
+// Ray cache variants are compiled from this file with a #define after #version:
+// RAY_CACHE_TRACE stores up to three disk traversals and the terminal radiance;
+// RAY_CACHE_SHADE re-shades the animated disk from them without tracing.
+#ifdef RAY_CACHE_TRACE
+layout(location=0) out uvec4 rcOut0;
+layout(location=1) out uvec4 rcOut1;
+layout(location=2) out uvec4 rcOut2;
+layout(location=3) out uvec4 rcOut3;
+#else
 out vec4 fragColor;
+#endif
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uSteps;
@@ -20,6 +30,12 @@ uniform float uCompare;
 uniform float uBundles;
 uniform float uLook;
 uniform float uTable;
+#ifdef RAY_CACHE_SHADE
+uniform highp usampler2D uRc0;
+uniform highp usampler2D uRc1;
+uniform highp usampler2D uRc2;
+uniform highp usampler2D uRc3;
+#endif
 
 const float PI = 3.14159265358979;
 const float RS = 1.0;
@@ -187,7 +203,27 @@ float ntFlux(float R, float rIn){
 
 struct Disk { vec3 emis; float dens; };
 
-Disk diskAt(vec3 pos, float E, float Lz){
+// Ratio of observed to emitted frequency for the circular disk flow.
+float diskG(float R, float E, float Lz){
+  float g = 1.0;
+  if(uPhys.y > 0.5){
+    float a = (kerrOn() > 0.5) ? uPhys.w*0.5 : 0.0;
+    float sqrtM = 0.70710678118;
+    float Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
+    float ut;
+    if(a < 1e-6){
+      ut = inversesqrt(max(1.0 - 1.5/R, 1e-4));
+    } else {
+      float r32 = pow(max(R, 0.2), 1.5);
+      ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
+    }
+    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
+    g = clamp(g, 0.18, 2.15);
+  }
+  return g;
+}
+// Emission at a disk point for a given Doppler/gravitational factor g.
+Disk diskAtG(vec3 pos, float g){
   Disk o; o.emis = vec3(0.0); o.dens = 0.0;
   float din = diskIn();
   float R = diskR(pos);
@@ -203,21 +239,6 @@ Disk diskAt(vec3 pos, float E, float Lz){
   if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
-  }
-  float g = 1.0;
-  if(uPhys.y > 0.5){
-    float a = (kerrOn() > 0.5) ? uPhys.w*0.5 : 0.0;
-    float sqrtM = 0.70710678118;
-    float Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
-    float ut;
-    if(a < 1e-6){
-      ut = inversesqrt(max(1.0 - 1.5/R, 1e-4));
-    } else {
-      float r32 = pow(max(R, 0.2), 1.5);
-      ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
-    }
-    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
-    g = clamp(g, 0.18, 2.15);
   }
   float F = ntFlux(R, din);
   float temp = pow(max(F/NT_PEAK, 0.0), 0.38);
@@ -242,6 +263,54 @@ Disk diskAt(vec3 pos, float E, float Lz){
   return o;
 }
 
+Disk diskAt(vec3 pos, float E, float Lz){
+  float R = diskR(pos);
+  if(R < diskIn() || R > DISK_OUT){ Disk o; o.emis = vec3(0.0); o.dens = 0.0; return o; }
+  return diskAtG(pos, diskG(R, E, Lz));
+}
+
+#ifdef RAY_CACHE_TRACE
+// Per traversal: rcPos = front (x, z), back (x, z); rcTau = front (kTau, kEmit),
+// back (kTau, kEmit); rcG = Doppler factor at the front point.
+vec4 rcPos[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
+vec4 rcTau[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
+float rcG[3] = float[3](1.0, 1.0, 1.0);
+int rcCount = 0;
+vec3 rcEnd = vec3(1e30);
+#endif
+// Record the disk part of segment a→b at p: kTau > 0 for the grey slab of
+// hitPlane, kTau < 0 for the Cinema Kerr slab. Consecutive segments inside
+// the slab are one traversal. The stepper splits a crossing at the plane, so
+// a traversal is a front and a back layer, each sampled where the direct trace
+// samples it (Cinema fades differ across the plane). More segments, and any
+// traversal after the third (thin multiple images near the photon orbit),
+// add their depth to the last back layer. That layer keeps its first sample:
+// near a fast horizon a dragged ray sweeps an arc inside the slab, and a mean
+// position would fall inside the ISCO.
+void rcRecord(vec3 p, vec3 a, vec3 b, float E, float Lz, float kTau, float kEmit){
+#ifdef RAY_CACHE_TRACE
+  float din = diskIn();
+  float R = diskR(p);
+  if(R < din || R > DISK_OUT || kTau == 0.0) return;
+  if(smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35) < 0.001) return;
+  bool joined = rcCount > 0 && a == rcEnd;
+  rcEnd = b;
+  if(!joined) rcCount++;
+  if(!joined && rcCount <= 3){
+    rcPos[rcCount-1] = vec4(p.xz, p.xz);
+    rcTau[rcCount-1] = vec4(kTau, kEmit, 0.0, 0.0);
+    rcG[rcCount-1] = diskG(R, E, Lz);
+    return;
+  }
+  int i = min(rcCount, 3) - 1;
+  vec4 t = rcTau[i];
+  float w0 = abs(t.z), w1 = abs(kTau), w = w0 + w1;
+  if(w0 == 0.0) rcPos[i].zw = p.xz;
+  t.w = (t.w*w0 + kEmit*w1)/w;
+  t.z = sign(t.x)*w;
+  rcTau[i] = t;
+#endif
+}
 // Clip the segment to the slab in parameter space, including parallel rays.
 vec2 slabInterval(float y0, float y1, float thick){
   if(y0 == y1) return abs(y0) <= thick ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
@@ -266,14 +335,18 @@ void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, 
   if(s < 0.0 || s > 1.0) return;
   vec3 p = mix(a, b, s);
   p.y = 0.0;
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(p, a, b, E, Lz, path/0.030, wrap);
+#else
   Disk d = diskAt(p, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
   tau *= path/0.030;
-  float wrap = 1.0;
-  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
+#endif
 }
 float kerrBLR(vec3 p, float a){
   float a2 = a*a, R2 = dot(p,p);
@@ -411,14 +484,18 @@ void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h
   if(s < 0.0 || s > 1.0) return;
   vec3 hp = a + s*(h*da) + (s*s)*(b - a - h*da);
   hp.y = 0.0;
-  Disk d = diskAt(hp, E, Lz);
-  if(d.dens < 0.0002) return;
   float nearFade = smoothstep(0.9, 2.8, length(hp - uCamPos));
   if(nearFade < 0.02) return;
   float path = length(b-a)*(span.y-span.x);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(hp, a, b, E, Lz, -((path/0.028) * nearFade), fade);
+#else
+  Disk d = diskAt(hp, E, Lz);
+  if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.50, 1.05, clamp(d.dens, 0.0, 1.0)) * (path/0.028) * nearFade;
   col += T * d.emis * (1.0 - exp(-tau)) * fade;
   T *= exp(-tau);
+#endif
 }
 
 void staticTetrad(vec3 p, out vec3 er, out vec3 eTh, out vec3 ePh){
@@ -718,16 +795,20 @@ vec3 tableHitDir(vec3 er, vec3 ep, float phiOut, float uHit, float wHit){
   return -wHit * rhat + uHit * phat;
 }
 void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi, vec3 dir){
+  float sy = abs(normalize(dir).y);
+  float path = 0.040 / max(sy, 1e-4);
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(pHit, vec3(-1e30), vec3(1e30), E, Lz, path / 0.030, wrap);
+#else
   Disk d = diskAt(pHit, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
-  float sy = abs(normalize(dir).y);
-  float path = 0.040 / max(sy, 1e-4);
   tau *= path / 0.030;
-  float wrap = 1.0;
-  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
+#endif
 }
 TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L, bool emission){
   float uu = s.x, w = s.y, E = photon.w;
@@ -871,7 +952,63 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   return TraceResult(col,point,p,vec4(status,attempts,accepted,drift));
 }
 
+// Same transfer as hitPlane/hitKerrDisk, for one cached layer.
+void rcLayer(Disk d, float kTau, float kEmit, inout vec3 col, inout float T){
+  if(kTau == 0.0) return;
+  float c = clamp(d.dens, 0.0, 1.0);
+  float tau = kTau > 0.0 ? d.dens * mix(0.55, 1.15, c) * kTau : d.dens * mix(0.50, 1.05, c) * (-kTau);
+  col += T * d.emis * (1.0 - exp(-tau)) * kEmit;
+  T *= exp(-tau);
+}
+// Cache texel, sixteen uints in four RGBA32UI targets: 0-1 halves (radiance
+// r, g, b, traversal count); 2-7 unorm16 pairs, front and back (x, z)/19+0.5
+// per traversal; 8-15 halves, per traversal g, front kTau/kEmit, back kTau/kEmit.
+const float RC_XZ = 19.0;
+void rcWrite(vec3 col){
+#ifdef RAY_CACHE_TRACE
+  // With no compositing in the trace, col is the terminal radiance.
+  float hs[16];
+  for(int k=0;k<3;k++){
+    hs[5*k] = rcG[k];
+    hs[5*k+1] = rcTau[k].x; hs[5*k+2] = rcTau[k].y; hs[5*k+3] = rcTau[k].z; hs[5*k+4] = rcTau[k].w;
+  }
+  hs[15] = 0.0;
+  uint u[8];
+  for(int i=0;i<8;i++) u[i] = packHalf2x16(vec2(hs[2*i], hs[2*i+1]));
+  rcOut0 = uvec4(packHalf2x16(col.rg), packHalf2x16(vec2(col.b, float(rcCount))),
+    packUnorm2x16(rcPos[0].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[0].zw/RC_XZ + 0.5));
+  rcOut1 = uvec4(packUnorm2x16(rcPos[1].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[1].zw/RC_XZ + 0.5),
+    packUnorm2x16(rcPos[2].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[2].zw/RC_XZ + 0.5));
+  rcOut2 = uvec4(u[0], u[1], u[2], u[3]);
+  rcOut3 = uvec4(u[4], u[5], u[6], u[7]);
+#else
+  fragColor = vec4(col, 1.0);
+#endif
+}
+
 void main(){
+#ifdef RAY_CACHE_SHADE
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  uvec4 q0 = texelFetch(uRc0, px, 0), q1 = texelFetch(uRc1, px, 0);
+  uvec4 q2 = texelFetch(uRc2, px, 0), q3 = texelFetch(uRc3, px, 0);
+  uint xz[6] = uint[6](q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
+  uint hu[8] = uint[8](q2.x, q2.y, q2.z, q2.w, q3.x, q3.y, q3.z, q3.w);
+  float hs[16];
+  for(int i=0;i<8;i++){ vec2 v = unpackHalf2x16(hu[i]); hs[2*i] = v.x; hs[2*i+1] = v.y; }
+  vec3 shaded = vec3(0.0);
+  float Tc = 1.0;
+  for(int k=0;k<3;k++){
+    if(hs[5*k+1] == 0.0) continue;
+    vec2 pa = (unpackUnorm2x16(xz[2*k]) - 0.5)*RC_XZ;
+    Disk d = diskAtG(vec3(pa.x, 0.0, pa.y), hs[5*k]);
+    if(d.dens >= 0.0002) rcLayer(d, hs[5*k+1], hs[5*k+2], shaded, Tc);
+    if(hs[5*k+3] == 0.0) continue;
+    vec2 pb = (unpackUnorm2x16(xz[2*k+1]) - 0.5)*RC_XZ;
+    d = diskAtG(vec3(pb.x, 0.0, pb.y), hs[5*k]);
+    if(d.dens >= 0.0002) rcLayer(d, hs[5*k+3], hs[5*k+4], shaded, Tc);
+  }
+  fragColor = vec4(shaded + Tc*vec3(unpackHalf2x16(q0.x), unpackHalf2x16(q0.y).x), 1.0);
+#else
   vec2 uv = (vUv*2.0-1.0) + uJitter;
   uv.x *= uRes.x/uRes.y;
 
@@ -896,7 +1033,11 @@ void main(){
   } else if(kerrOn() > 0.5){
     {
       float dither0 = fract(dot(vUv*uRes + uJitter*37.0, vec2(0.06711, 0.005837)));
+#ifdef RAY_CACHE_TRACE
+      if(false){
+#else
       if(uBundles > 0.5){
+#endif
         float px = 2.0 / max(uRes.y, 8.0);
         vec3 acc = vec3(0.0);
         for(int k=0;k<4;k++){
@@ -909,13 +1050,14 @@ void main(){
         col = traceKerrSky(pos, photon, dither0,true).color;
       }
     }
-    fragColor = vec4(col, 1.0);
+    rcWrite(col);
     return;
   } else {
-    fragColor=vec4(traceSchwarzschildSky(pos,photon,true).color,1.0);
+    rcWrite(traceSchwarzschildSky(pos,photon,true).color);
     return;
   }
 
   if(T>0.008) col+=T*background(normalize(vel),length(pos));
-  fragColor = vec4(col, 1.0);
+  rcWrite(col);
+#endif
 }

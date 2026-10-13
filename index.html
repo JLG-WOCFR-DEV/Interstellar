@@ -231,7 +231,17 @@ void main(){ vUv = p*0.5+0.5; gl_Position = vec4(p,0.,1.); }
 const GLSL_SCENE = `#version 300 es
 precision highp float;
 in vec2 vUv;
+// Ray cache variants are compiled from this file with a #define after #version:
+// RAY_CACHE_TRACE stores up to three disk traversals and the terminal radiance;
+// RAY_CACHE_SHADE re-shades the animated disk from them without tracing.
+#ifdef RAY_CACHE_TRACE
+layout(location=0) out uvec4 rcOut0;
+layout(location=1) out uvec4 rcOut1;
+layout(location=2) out uvec4 rcOut2;
+layout(location=3) out uvec4 rcOut3;
+#else
 out vec4 fragColor;
+#endif
 uniform vec2 uRes;
 uniform float uTime;
 uniform float uSteps;
@@ -250,6 +260,12 @@ uniform float uCompare;
 uniform float uBundles;
 uniform float uLook;
 uniform float uTable;
+#ifdef RAY_CACHE_SHADE
+uniform highp usampler2D uRc0;
+uniform highp usampler2D uRc1;
+uniform highp usampler2D uRc2;
+uniform highp usampler2D uRc3;
+#endif
 
 const float PI = 3.14159265358979;
 const float RS = 1.0;
@@ -417,7 +433,27 @@ float ntFlux(float R, float rIn){
 
 struct Disk { vec3 emis; float dens; };
 
-Disk diskAt(vec3 pos, float E, float Lz){
+// Ratio of observed to emitted frequency for the circular disk flow.
+float diskG(float R, float E, float Lz){
+  float g = 1.0;
+  if(uPhys.y > 0.5){
+    float a = (kerrOn() > 0.5) ? uPhys.w*0.5 : 0.0;
+    float sqrtM = 0.70710678118;
+    float Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
+    float ut;
+    if(a < 1e-6){
+      ut = inversesqrt(max(1.0 - 1.5/R, 1e-4));
+    } else {
+      float r32 = pow(max(R, 0.2), 1.5);
+      ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
+    }
+    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
+    g = clamp(g, 0.18, 2.15);
+  }
+  return g;
+}
+// Emission at a disk point for a given Doppler/gravitational factor g.
+Disk diskAtG(vec3 pos, float g){
   Disk o; o.emis = vec3(0.0); o.dens = 0.0;
   float din = diskIn();
   float R = diskR(pos);
@@ -433,21 +469,6 @@ Disk diskAt(vec3 pos, float E, float Lz){
   if(kerrOn() > 0.5 && cinemaLook() > 0.5){
     float close = 1.0 - clamp(length(uCamPos)/12.0, 0.0, 1.0);
     n = mix(n, 1.05, close*0.45);
-  }
-  float g = 1.0;
-  if(uPhys.y > 0.5){
-    float a = (kerrOn() > 0.5) ? uPhys.w*0.5 : 0.0;
-    float sqrtM = 0.70710678118;
-    float Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
-    float ut;
-    if(a < 1e-6){
-      ut = inversesqrt(max(1.0 - 1.5/R, 1e-4));
-    } else {
-      float r32 = pow(max(R, 0.2), 1.5);
-      ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
-    }
-    g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
-    g = clamp(g, 0.18, 2.15);
   }
   float F = ntFlux(R, din);
   float temp = pow(max(F/NT_PEAK, 0.0), 0.38);
@@ -472,6 +493,54 @@ Disk diskAt(vec3 pos, float E, float Lz){
   return o;
 }
 
+Disk diskAt(vec3 pos, float E, float Lz){
+  float R = diskR(pos);
+  if(R < diskIn() || R > DISK_OUT){ Disk o; o.emis = vec3(0.0); o.dens = 0.0; return o; }
+  return diskAtG(pos, diskG(R, E, Lz));
+}
+
+#ifdef RAY_CACHE_TRACE
+// Per traversal: rcPos = front (x, z), back (x, z); rcTau = front (kTau, kEmit),
+// back (kTau, kEmit); rcG = Doppler factor at the front point.
+vec4 rcPos[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
+vec4 rcTau[3] = vec4[3](vec4(0.0), vec4(0.0), vec4(0.0));
+float rcG[3] = float[3](1.0, 1.0, 1.0);
+int rcCount = 0;
+vec3 rcEnd = vec3(1e30);
+#endif
+// Record the disk part of segment a→b at p: kTau > 0 for the grey slab of
+// hitPlane, kTau < 0 for the Cinema Kerr slab. Consecutive segments inside
+// the slab are one traversal. The stepper splits a crossing at the plane, so
+// a traversal is a front and a back layer, each sampled where the direct trace
+// samples it (Cinema fades differ across the plane). More segments, and any
+// traversal after the third (thin multiple images near the photon orbit),
+// add their depth to the last back layer. That layer keeps its first sample:
+// near a fast horizon a dragged ray sweeps an arc inside the slab, and a mean
+// position would fall inside the ISCO.
+void rcRecord(vec3 p, vec3 a, vec3 b, float E, float Lz, float kTau, float kEmit){
+#ifdef RAY_CACHE_TRACE
+  float din = diskIn();
+  float R = diskR(p);
+  if(R < din || R > DISK_OUT || kTau == 0.0) return;
+  if(smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35) < 0.001) return;
+  bool joined = rcCount > 0 && a == rcEnd;
+  rcEnd = b;
+  if(!joined) rcCount++;
+  if(!joined && rcCount <= 3){
+    rcPos[rcCount-1] = vec4(p.xz, p.xz);
+    rcTau[rcCount-1] = vec4(kTau, kEmit, 0.0, 0.0);
+    rcG[rcCount-1] = diskG(R, E, Lz);
+    return;
+  }
+  int i = min(rcCount, 3) - 1;
+  vec4 t = rcTau[i];
+  float w0 = abs(t.z), w1 = abs(kTau), w = w0 + w1;
+  if(w0 == 0.0) rcPos[i].zw = p.xz;
+  t.w = (t.w*w0 + kEmit*w1)/w;
+  t.z = sign(t.x)*w;
+  rcTau[i] = t;
+#endif
+}
 // Clip the segment to the slab in parameter space, including parallel rays.
 vec2 slabInterval(float y0, float y1, float thick){
   if(y0 == y1) return abs(y0) <= thick ? vec2(0.0, 1.0) : vec2(1.0, 0.0);
@@ -496,14 +565,18 @@ void hitPlane(inout vec3 col, inout float T, vec3 a, vec3 b, float E, float Lz, 
   if(s < 0.0 || s > 1.0) return;
   vec3 p = mix(a, b, s);
   p.y = 0.0;
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(p, a, b, E, Lz, path/0.030, wrap);
+#else
   Disk d = diskAt(p, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
   tau *= path/0.030;
-  float wrap = 1.0;
-  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
+#endif
 }
 float kerrBLR(vec3 p, float a){
   float a2 = a*a, R2 = dot(p,p);
@@ -641,14 +714,18 @@ void hitKerrDisk(inout vec3 col, inout float T, vec3 a, vec3 b, vec3 da, float h
   if(s < 0.0 || s > 1.0) return;
   vec3 hp = a + s*(h*da) + (s*s)*(b - a - h*da);
   hp.y = 0.0;
-  Disk d = diskAt(hp, E, Lz);
-  if(d.dens < 0.0002) return;
   float nearFade = smoothstep(0.9, 2.8, length(hp - uCamPos));
   if(nearFade < 0.02) return;
   float path = length(b-a)*(span.y-span.x);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(hp, a, b, E, Lz, -((path/0.028) * nearFade), fade);
+#else
+  Disk d = diskAt(hp, E, Lz);
+  if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.50, 1.05, clamp(d.dens, 0.0, 1.0)) * (path/0.028) * nearFade;
   col += T * d.emis * (1.0 - exp(-tau)) * fade;
   T *= exp(-tau);
+#endif
 }
 
 void staticTetrad(vec3 p, out vec3 er, out vec3 eTh, out vec3 ePh){
@@ -948,16 +1025,20 @@ vec3 tableHitDir(vec3 er, vec3 ep, float phiOut, float uHit, float wHit){
   return -wHit * rhat + uHit * phat;
 }
 void tableApplyHit(inout vec3 col, inout float T, vec3 pHit, float E, float Lz, float phi, vec3 dir){
+  float sy = abs(normalize(dir).y);
+  float path = 0.040 / max(sy, 1e-4);
+  float wrap = 1.0;
+  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
+#ifdef RAY_CACHE_TRACE
+  rcRecord(pHit, vec3(-1e30), vec3(1e30), E, Lz, path / 0.030, wrap);
+#else
   Disk d = diskAt(pHit, E, Lz);
   if(d.dens < 0.0002) return;
   float tau = d.dens * mix(0.55, 1.15, clamp(d.dens, 0.0, 1.0));
-  float sy = abs(normalize(dir).y);
-  float path = 0.040 / max(sy, 1e-4);
   tau *= path / 0.030;
-  float wrap = 1.0;
-  if(cinemaLook() > 0.5) wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi);
   col += T * d.emis * (1.0 - exp(-tau)) * wrap;
   T *= exp(-tau);
+#endif
 }
 TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 s, float L, bool emission){
   float uu = s.x, w = s.y, E = photon.w;
@@ -1101,7 +1182,63 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   return TraceResult(col,point,p,vec4(status,attempts,accepted,drift));
 }
 
+// Same transfer as hitPlane/hitKerrDisk, for one cached layer.
+void rcLayer(Disk d, float kTau, float kEmit, inout vec3 col, inout float T){
+  if(kTau == 0.0) return;
+  float c = clamp(d.dens, 0.0, 1.0);
+  float tau = kTau > 0.0 ? d.dens * mix(0.55, 1.15, c) * kTau : d.dens * mix(0.50, 1.05, c) * (-kTau);
+  col += T * d.emis * (1.0 - exp(-tau)) * kEmit;
+  T *= exp(-tau);
+}
+// Cache texel, sixteen uints in four RGBA32UI targets: 0-1 halves (radiance
+// r, g, b, traversal count); 2-7 unorm16 pairs, front and back (x, z)/19+0.5
+// per traversal; 8-15 halves, per traversal g, front kTau/kEmit, back kTau/kEmit.
+const float RC_XZ = 19.0;
+void rcWrite(vec3 col){
+#ifdef RAY_CACHE_TRACE
+  // With no compositing in the trace, col is the terminal radiance.
+  float hs[16];
+  for(int k=0;k<3;k++){
+    hs[5*k] = rcG[k];
+    hs[5*k+1] = rcTau[k].x; hs[5*k+2] = rcTau[k].y; hs[5*k+3] = rcTau[k].z; hs[5*k+4] = rcTau[k].w;
+  }
+  hs[15] = 0.0;
+  uint u[8];
+  for(int i=0;i<8;i++) u[i] = packHalf2x16(vec2(hs[2*i], hs[2*i+1]));
+  rcOut0 = uvec4(packHalf2x16(col.rg), packHalf2x16(vec2(col.b, float(rcCount))),
+    packUnorm2x16(rcPos[0].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[0].zw/RC_XZ + 0.5));
+  rcOut1 = uvec4(packUnorm2x16(rcPos[1].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[1].zw/RC_XZ + 0.5),
+    packUnorm2x16(rcPos[2].xy/RC_XZ + 0.5), packUnorm2x16(rcPos[2].zw/RC_XZ + 0.5));
+  rcOut2 = uvec4(u[0], u[1], u[2], u[3]);
+  rcOut3 = uvec4(u[4], u[5], u[6], u[7]);
+#else
+  fragColor = vec4(col, 1.0);
+#endif
+}
+
 void main(){
+#ifdef RAY_CACHE_SHADE
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  uvec4 q0 = texelFetch(uRc0, px, 0), q1 = texelFetch(uRc1, px, 0);
+  uvec4 q2 = texelFetch(uRc2, px, 0), q3 = texelFetch(uRc3, px, 0);
+  uint xz[6] = uint[6](q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
+  uint hu[8] = uint[8](q2.x, q2.y, q2.z, q2.w, q3.x, q3.y, q3.z, q3.w);
+  float hs[16];
+  for(int i=0;i<8;i++){ vec2 v = unpackHalf2x16(hu[i]); hs[2*i] = v.x; hs[2*i+1] = v.y; }
+  vec3 shaded = vec3(0.0);
+  float Tc = 1.0;
+  for(int k=0;k<3;k++){
+    if(hs[5*k+1] == 0.0) continue;
+    vec2 pa = (unpackUnorm2x16(xz[2*k]) - 0.5)*RC_XZ;
+    Disk d = diskAtG(vec3(pa.x, 0.0, pa.y), hs[5*k]);
+    if(d.dens >= 0.0002) rcLayer(d, hs[5*k+1], hs[5*k+2], shaded, Tc);
+    if(hs[5*k+3] == 0.0) continue;
+    vec2 pb = (unpackUnorm2x16(xz[2*k+1]) - 0.5)*RC_XZ;
+    d = diskAtG(vec3(pb.x, 0.0, pb.y), hs[5*k]);
+    if(d.dens >= 0.0002) rcLayer(d, hs[5*k+3], hs[5*k+4], shaded, Tc);
+  }
+  fragColor = vec4(shaded + Tc*vec3(unpackHalf2x16(q0.x), unpackHalf2x16(q0.y).x), 1.0);
+#else
   vec2 uv = (vUv*2.0-1.0) + uJitter;
   uv.x *= uRes.x/uRes.y;
 
@@ -1126,7 +1263,11 @@ void main(){
   } else if(kerrOn() > 0.5){
     {
       float dither0 = fract(dot(vUv*uRes + uJitter*37.0, vec2(0.06711, 0.005837)));
+#ifdef RAY_CACHE_TRACE
+      if(false){
+#else
       if(uBundles > 0.5){
+#endif
         float px = 2.0 / max(uRes.y, 8.0);
         vec3 acc = vec3(0.0);
         for(int k=0;k<4;k++){
@@ -1139,15 +1280,16 @@ void main(){
         col = traceKerrSky(pos, photon, dither0,true).color;
       }
     }
-    fragColor = vec4(col, 1.0);
+    rcWrite(col);
     return;
   } else {
-    fragColor=vec4(traceSchwarzschildSky(pos,photon,true).color,1.0);
+    rcWrite(traceSchwarzschildSky(pos,photon,true).color);
     return;
   }
 
   if(T>0.008) col+=T*background(normalize(vel),length(pos));
-  fragColor = vec4(col, 1.0);
+  rcWrite(col);
+#endif
 }
 `;
 
@@ -3038,7 +3180,7 @@ const settings = Object.assign({
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
-  style: 'cinema', hdrMode: 0
+  style: 'cinema', hdrMode: 0, rayCache: true
 }, readStoredSettings());
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -3057,7 +3199,7 @@ if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache'])
   settings[k] = !!settings[k];
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
@@ -3183,6 +3325,7 @@ function applyUrlPhysics(){
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
   if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
   if(_qs.has('paused')) settings.paused = _qs.get('paused') === '1';
+  if(_qs.has('cache')) settings.rayCache = _qs.get('cache') !== '0';
   if(_qs.has('expo')) settings.expo = qNum('expo', settings.expo, 1/256, 2);
   if(_qs.has('jets')) settings.jets = _qs.get('jets') === '1';
   else if(viewLink) settings.jets = false;
@@ -3451,6 +3594,122 @@ function makeProgram(gl, vs, fsSrc){
   return { prog: p, u };
 }
 
+// Ray cache for WebGL2. Geodesics depend on the camera, not on the disk time:
+// while the camera rests, one trace stores up to three disk traversals and the
+// terminal radiance per pixel (four RGBA32UI targets, 64 B); each
+// frame then only re-shades the animated disk. Integer targets are core WebGL2;
+// without four draw buffers the scene is traced every frame as before.
+// KHR_parallel_shader_compile keeps the two extra links off the frame.
+function createGLRayCache(gl){
+  const TARGETS = 4;
+  const supported = gl.getParameter(gl.MAX_DRAW_BUFFERS) >= TARGETS &&
+    gl.getParameter(gl.MAX_COLOR_ATTACHMENTS) >= TARGETS;
+  const parallel = gl.getExtension('KHR_parallel_shader_compile');
+  let failed = !supported, pending = null, trace = null, shade = null;
+  let target = null, key = null, builds = 0, shades = 0;
+
+  const variant = name => GLSL_SCENE.replace('#version 300 es\n', '#version 300 es\n#define ' + name + ' 1\n');
+  function startLink(){
+    pending = ['RAY_CACHE_TRACE', 'RAY_CACHE_SHADE'].map(name => {
+      const prog = gl.createProgram(), shaders = [];
+      for(const [type, src] of [[gl.VERTEX_SHADER, GLSL_VS], [gl.FRAGMENT_SHADER, variant(name)]]){
+        const sh = gl.createShader(type);
+        gl.shaderSource(sh, src);
+        gl.compileShader(sh);
+        gl.attachShader(prog, sh);
+        shaders.push(sh);
+      }
+      gl.linkProgram(prog);
+      return { prog, shaders };
+    });
+  }
+  function finishLink({ prog, shaders }){
+    const linked = gl.getProgramParameter(prog, gl.LINK_STATUS);
+    if(!linked) console.warn('ray cache', gl.getShaderInfoLog(shaders[1]) || gl.getProgramInfoLog(prog));
+    for(const sh of shaders){ gl.detachShader(prog, sh); gl.deleteShader(sh); }
+    if(!linked){ gl.deleteProgram(prog); return null; }
+    const u = {}, n = gl.getProgramParameter(prog, gl.ACTIVE_UNIFORMS);
+    for(let i=0;i<n;i++){
+      const info = gl.getActiveUniform(prog, i);
+      u[info.name] = gl.getUniformLocation(prog, info.name);
+    }
+    return { prog, u };
+  }
+  function ready(){
+    if(failed) return false;
+    if(trace && shade) return true;
+    if(!pending){ startLink(); if(parallel) return false; }
+    if(parallel && !pending.every(p => gl.getProgramParameter(p.prog, parallel.COMPLETION_STATUS_KHR))) return false;
+    [trace, shade] = pending.map(finishLink);
+    pending = null;
+    if(trace && shade) return true;
+    for(const p of [trace, shade]) if(p) gl.deleteProgram(p.prog);
+    trace = shade = null; failed = true;
+    return false;
+  }
+  function release(){
+    if(target){
+      gl.deleteFramebuffer(target.fbo);
+      for(const tex of target.texs) gl.deleteTexture(tex);
+    }
+    target = null; key = null;
+  }
+  function ensureTarget(w, h){
+    if(target && target.w === w && target.h === h) return true;
+    release();
+    const fbo = gl.createFramebuffer(), texs = [];
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    for(let i=0;i<TARGETS;i++){
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, w, h, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, null);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, tex, 0);
+      texs.push(tex);
+    }
+    gl.drawBuffers(texs.map((t, i) => gl.COLOR_ATTACHMENT0 + i));
+    const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    target = { fbo, texs, w, h };
+    if(!complete){ release(); failed = true; return false; }
+    return true;
+  }
+  if(supported && parallel) startLink();
+  return {
+    // Scene pass from the cache; false means the caller traces directly.
+    draw(state, sc, tableReady, uniforms, drawPass, bindTex){
+      if(!ready() || !ensureTarget(sc.w, sc.h)) return false;
+      const k = [tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
+        state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
+        state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
+        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0];
+      if(!key || k.some((v, i) => v !== key[i])){
+        drawPass(trace, target, u => uniforms(u, 0, 0));
+        key = k; builds++;
+      }
+      drawPass(shade, sc, u => {
+        uniforms(u, 0, 0);
+        for(let i=0;i<TARGETS;i++) bindTex(4+i, target.texs[i], u['uRc'+i]);
+      });
+      shades++;
+      return true;
+    },
+    invalidate(){ key = null; },
+    release,
+    destroy(){
+      release();
+      for(const p of [trace, shade]) if(p) gl.deleteProgram(p.prog);
+      for(const p of pending || []){ for(const sh of p.shaders) gl.deleteShader(sh); gl.deleteProgram(p.prog); }
+      trace = shade = pending = null; failed = true;
+    },
+    info: () => ({ supported, ready: !!(trace && shade), failed, builds, shades,
+      bytes: target ? target.w*target.h*16*TARGETS : 0 })
+  };
+}
+
 function createGL2Renderer(canvas){
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, preserveDrawingBuffer: false });
   if(!gl) throw new Error('WebGL2 indisponible');
@@ -3487,6 +3746,8 @@ function createGL2Renderer(canvas){
   const progBlur   = makeProgram(gl, glVs, GLSL_BLUR);
   const progFinal  = makeProgram(gl, glVs, GLSL_FINAL);
   gl.deleteShader(glVs);
+  // Ray cache: trace once while the camera rests, then only re-shade the disk.
+  const rayCache = createGLRayCache(gl);
 
   const buf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, buf);
@@ -3529,6 +3790,7 @@ function createGL2Renderer(canvas){
       gl.deleteFramebuffer(targets[k].fbo);
     }
     targets = {};
+    rayCache.release();
   }
   function bindTarget(t){
     gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.fbo : null);
@@ -3593,6 +3855,33 @@ function createGL2Renderer(canvas){
     skyTexture = tex;
   }
 
+  let sceneHeld = false, heldBloom = false;
+  function drawFinal(state, acc){
+    drawPass(progFinal, null, u=>{
+      bindTex(0, acc.tex, u.uScene);
+      if(state.bloomOn){
+        bindTex(1, targets.bloomA.tex, u.uBloom);
+        bindTex(2, targets.wideB.tex, u.uBloomWide);
+        bindTex(3, targets.anamB.tex, u.uAna);
+        bindTex(4, targets.bloomB.tex, u.uGhost);
+      } else {
+        bindTex(1, blackSky, u.uBloom);
+        bindTex(2, blackSky, u.uBloomWide);
+        bindTex(3, blackSky, u.uAna);
+        bindTex(4, blackSky, u.uGhost);
+      }
+      gl.uniform1f(u.uTime, state.t);
+      gl.uniform1f(u.uExpo, state.expo);
+      gl.uniform1f(u.uBloomStr, state.bloom);
+      gl.uniform4f(u.uFx, state.ana?1:0, state.ghost?1:0, state.ca?1:0, state.vig?1:0);
+      if(u.uHdr){
+        let h = state.hdr||0;
+        if(h >= 2 && gl.drawingBufferColorSpace !== 'rec2100-pq') h = 1;
+        gl.uniform1f(u.uHdr, h);
+      }
+    });
+  }
+
   const onLost = e => { e.preventDefault(); contextLost = true; failRendering('Le contexte WebGL2 a été perdu.'); };
   canvas.addEventListener('webglcontextlost', onLost);
 
@@ -3616,6 +3905,7 @@ function createGL2Renderer(canvas){
       destroyTargets();
       for(const tex of new Set([skyTexture, blackSky, deflTexture, apsisTexture, invTexture])) gl.deleteTexture(tex);
       for(const pr of [progScene, progAccum, progBright, progBlur, progFinal]) gl.deleteProgram(pr.prog);
+      rayCache.destroy();
       gl.deleteBuffer(buf); gl.deleteVertexArray(vao);
     },
     resize(cssW, cssH){
@@ -3636,9 +3926,10 @@ function createGL2Renderer(canvas){
       targets.anamA  = makeTarget(sw>>2, sh>>2);
       targets.anamB  = makeTarget(sw>>2, sh>>2);
       accumI = 0;
+      sceneHeld = false;
       resetAccum();
     },
-    setSky(levels){ uploadSky(levels); resetAccum(); },
+    setSky(levels){ uploadSky(levels); rayCache.invalidate(); resetAccum(); },
     setTables(tables){
       if(!tables || !tables.defl || !tables.apsis || !tables.inv) return;
       const nextDefl = makeFloatTex(tables.defl.width, tables.defl.height, tables.defl.data);
@@ -3651,12 +3942,13 @@ function createGL2Renderer(canvas){
       apsisTexture = nextApsis;
       invTexture = nextInv;
       tableReady = 1;
+      rayCache.invalidate();
       resetAccum();
     },
     draw(state){
       if(contextLost || !targets.scene) return;
       const sc = targets.scene;
-      drawPass(progScene, sc, u=>{
+      const sceneUniforms = (u, jx, jy) => {
         gl.uniform2f(u.uRes, sc.w, sc.h);
         gl.uniform1f(u.uTime, state.diskTime);
         gl.uniform1f(u.uSteps, state.steps);
@@ -3664,7 +3956,7 @@ function createGL2Renderer(canvas){
         gl.uniform1f(u.uSkyGain, state.skyGain);
         gl.uniform3fv(u.uCamPos, state.camPos);
         gl.uniformMatrix3fv(u.uCamRot, false, state.camRot);
-        gl.uniform2f(u.uJitter, state.jx, state.jy);
+        gl.uniform2f(u.uJitter, jx, jy);
         gl.uniform4f(u.uPhys, state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0);
         gl.uniform4f(u.uBeta, state.beta[0]||0, state.beta[1]||0, state.beta[2]||0, state.jets?1:0);
         if(u.uCompare) gl.uniform1f(u.uCompare, state.compare?1:0);
@@ -3675,7 +3967,15 @@ function createGL2Renderer(canvas){
         if(u.uDefl) bindTex(1, deflTexture, u.uDefl);
         if(u.uApsis) bindTex(2, apsisTexture, u.uApsis);
         if(u.uInv) bindTex(3, invTexture, u.uInv);
-      });
+      };
+      if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn){
+        // Converged still image: scene, history and bloom textures are reused.
+        drawFinal(state, accumOf(accumI));
+        return;
+      }
+      if(!(state.useCache && !state.jets && !state.bundles &&
+           rayCache.draw(state, sc, tableReady, sceneUniforms, drawPass, bindTex)))
+        drawPass(progScene, sc, u => sceneUniforms(u, state.jx, state.jy));
       const destI = state.sampleCount === 1 ? 0 : 1 - accumI;
       const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(accumI).tex;
       drawPass(progAccum, accumOf(destI), u=>{
@@ -3712,30 +4012,10 @@ function createGL2Renderer(canvas){
         blur(ab, aa, 6.5/(270*aspect), 0);
         blur(aa, ab, 14.0/(270*aspect), 0);
       }
-      drawPass(progFinal, null, u=>{
-        bindTex(0, acc.tex, u.uScene);
-        if(state.bloomOn){
-          bindTex(1, targets.bloomA.tex, u.uBloom);
-          bindTex(2, targets.wideB.tex, u.uBloomWide);
-          bindTex(3, targets.anamB.tex, u.uAna);
-          bindTex(4, targets.bloomB.tex, u.uGhost);
-        } else {
-          bindTex(1, blackSky, u.uBloom);
-          bindTex(2, blackSky, u.uBloomWide);
-          bindTex(3, blackSky, u.uAna);
-          bindTex(4, blackSky, u.uGhost);
-        }
-        gl.uniform1f(u.uTime, state.t);
-        gl.uniform1f(u.uExpo, state.expo);
-        gl.uniform1f(u.uBloomStr, state.bloom);
-        gl.uniform4f(u.uFx, state.ana?1:0, state.ghost?1:0, state.ca?1:0, state.vig?1:0);
-        if(u.uHdr){
-          let h = state.hdr||0;
-          if(h >= 2 && gl.drawingBufferColorSpace !== 'rec2100-pq') h = 1;
-          gl.uniform1f(u.uHdr, h);
-        }
-      });
+      sceneHeld = true; heldBloom = !!state.bloomOn;
+      drawFinal(state, acc);
     },
+    cacheInfo: () => rayCache.info(),
     get sceneSize(){ return targets.scene ? [targets.scene.w, targets.scene.h] : [2,2]; }
   };
   } catch(e){ gl.getExtension('WEBGL_lose_context')?.loseContext(); throw e; }
@@ -4508,7 +4788,7 @@ addEventListener('resize', () => {
   }, 120);
 });
 
-let visualTime = 0;
+let visualTime = 0, lastPostKey = '';
 function frame(now){
   requestAnimationFrame(frame);
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
@@ -4629,12 +4909,20 @@ function frame(now){
   }
   const expoEff = settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -0.5 * expoAdapt : 0);
 
-  const extra = sampleCount > 8 ? 48 : (sampleCount > 3 ? 16 : 0);
-  const kerrExtra = sampleCount > 8 ? 24 : (sampleCount > 3 ? 8 : 0);
+  // A resting camera with an animated disk re-shades cached rays; tracing then
+  // happens once, so it uses the converged step budget at once.
+  const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache;
+  // A still, converged image only needs the final pass (grain), or nothing.
+  const reuseScene = !moving && sampleCount > 257 && (settings.paused || settings.speed === 0);
+  const extra = cacheMode || sampleCount > 8 ? 48 : (sampleCount > 3 ? 16 : 0);
+  const kerrExtra = cacheMode || sampleCount > 8 ? 24 : (sampleCount > 3 ? 8 : 0);
   const effSteps = kerrVisual()
     ? Math.min(300, _steps + kerrExtra)
     : Math.min(220, _steps + extra);
   const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  const postKey = [expoEff, t, settings.bloom, settings.bloomOn, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
+  if(reuseScene && postKey === lastPostKey && !shotArmed){ sampleCount++; return; }
+  lastPostKey = reuseScene ? postKey : '';
   try { renderer.draw({
     diskTime, steps: effSteps, focal, skyGain: settings.sky,
     camPos, camRot: rot, jx, jy,
@@ -4642,7 +4930,7 @@ function frame(now){
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
-    beta, stars: settings.stars, sampleCount,
+    beta, stars: settings.stars, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dtF, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo: expoEff, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
