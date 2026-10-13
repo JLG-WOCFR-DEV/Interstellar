@@ -86,6 +86,31 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé mode simple |
 | [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
 
+## Fluidité et look Interstellar (octobre 2026)
+
+Bilan, liste priorisée et fiches : [FLUIDITE-LOOK](docs/roadmap/FLUIDITE-LOOK.md).
+Cahier des charges de la suite : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
+Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4 → U1 → F6/F7 → I6.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| [F0](docs/roadmap/FLUIDITE-LOOK.md#f0--cache-géodésique--livré-webgl2) | Cache géodésique WebGL2, image figée | L | V1 | Très élevé | Validé WebGL2 ([preuve](docs/validation/F0.md)) |
+| F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | À faire |
+| F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | À faire |
+| F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | À faire |
+| F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | À faire |
+| F5 | Bloom allégé | S | — | Moyen | À faire |
+| F6 | Cache petite mémoire | S | F0 | Moyen | À faire |
+| F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | À faire |
+| I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | À faire |
+| I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | À faire |
+| I3 | Preset Interstellar | S | I2 | Élevé | À faire |
+| I4 | Épaisseur et bords doux | M | I1 | Moyen | À faire |
+| I5 | Étoiles nettes | M | F2 | Élevé | À faire |
+| I6 | Tour cinématique v2 | S | — | Moyen | À faire |
+| U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | À faire |
+| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | À faire |
+
 ## Expériences optionnelles
 
 X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
@@ -165,6 +190,16 @@ avant implémentation, jamais des résultats déjà obtenus ou des seuils à ass
 pour faire passer une variante.
 
 ## Passation active
+
+```text
+Lot : F0 (cache géodésique WebGL2) validé ; suite F1 confiée à Codex
+Preuves : docs/validation/F0.md ; test : npm run test:cache
+Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
+Limites : WebGPU sans cache (F1) ; test:repeat WebGPU à rejouer
+Cahier des charges : HANDOFF_CODEX.md
+```
+
+Passation précédente :
 
 ```text
 Lot : V1 / J1 terminé
