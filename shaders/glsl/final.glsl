@@ -18,8 +18,55 @@ float hash12(vec2 p){
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-vec3 aces(vec3 x){
-  return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
+// AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
+// display-referred: this pass writes the framebuffer signal, and the SDR grade
+// below is only pow 1.03, so the linearizing pow(2.2) of three.js is omitted.
+// The shoulder mix pulls highlights toward neutral and leaves midtones alone.
+vec3 agxContrast(vec3 x){
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  return 15.5 * x4 * x2
+       - 40.14 * x4 * x
+       + 31.96 * x4
+       - 6.868 * x2 * x
+       + 0.4298 * x2
+       + 0.1191 * x
+       - 0.00232;
+}
+vec3 agx(vec3 color){
+  mat3 toRec2020 = mat3(
+    vec3(0.6274, 0.0691, 0.0164),
+    vec3(0.3293, 0.9195, 0.0880),
+    vec3(0.0433, 0.0113, 0.8956)
+  );
+  mat3 fromRec2020 = mat3(
+    vec3(1.6605, -0.1246, -0.0182),
+    vec3(-0.5876, 1.1329, -0.1006),
+    vec3(-0.0728, -0.0083, 1.1187)
+  );
+  mat3 inset = mat3(
+    vec3(0.856627153315983, 0.137318972929847, 0.11189821299995),
+    vec3(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+    vec3(0.0482516061458583, 0.101439036467562, 0.811302368396859)
+  );
+  mat3 outset = mat3(
+    vec3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+    vec3(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+    vec3(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405)
+  );
+  float minEv = -12.47393;
+  float maxEv = 4.026069;
+  color = inset * (toRec2020 * color);
+  color = max(color, vec3(1e-10));
+  color = log2(color);
+  color = clamp((color - minEv) / (maxEv - minEv), 0.0, 1.0);
+  color = outset * agxContrast(color);
+  color = clamp(fromRec2020 * color, 0.0, 1.0);
+  float peak = max(color.r, max(color.g, color.b));
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float t = smoothstep(0.72, 1.0, peak);
+  color = mix(color, vec3(luma), t * 0.55);
+  return color;
 }
 void main(){
   vec2 uv = vUv;
@@ -54,7 +101,7 @@ void main(){
     }
   }
   col += ghosts*1.15*uBloomStr;
-  col = aces(col*uExpo);
+  col = agx(col*uExpo);
   if(uHdr > 1.5){
     col = max(col, 0.0);
     float luma0 = dot(col, vec3(0.2126, 0.7152, 0.0722));

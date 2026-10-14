@@ -184,7 +184,7 @@
       <option value="2048">2048</option>
       <option value="4096">4096</option>
     </select></div>
-  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−2.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-2"></div>
+  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−4.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-4"></div>
   <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
   <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
   <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
@@ -1371,8 +1371,55 @@ float hash12(vec2 p){
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-vec3 aces(vec3 x){
-  return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
+// AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
+// display-referred: this pass writes the framebuffer signal, and the SDR grade
+// below is only pow 1.03, so the linearizing pow(2.2) of three.js is omitted.
+// The shoulder mix pulls highlights toward neutral and leaves midtones alone.
+vec3 agxContrast(vec3 x){
+  vec3 x2 = x * x;
+  vec3 x4 = x2 * x2;
+  return 15.5 * x4 * x2
+       - 40.14 * x4 * x
+       + 31.96 * x4
+       - 6.868 * x2 * x
+       + 0.4298 * x2
+       + 0.1191 * x
+       - 0.00232;
+}
+vec3 agx(vec3 color){
+  mat3 toRec2020 = mat3(
+    vec3(0.6274, 0.0691, 0.0164),
+    vec3(0.3293, 0.9195, 0.0880),
+    vec3(0.0433, 0.0113, 0.8956)
+  );
+  mat3 fromRec2020 = mat3(
+    vec3(1.6605, -0.1246, -0.0182),
+    vec3(-0.5876, 1.1329, -0.1006),
+    vec3(-0.0728, -0.0083, 1.1187)
+  );
+  mat3 inset = mat3(
+    vec3(0.856627153315983, 0.137318972929847, 0.11189821299995),
+    vec3(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+    vec3(0.0482516061458583, 0.101439036467562, 0.811302368396859)
+  );
+  mat3 outset = mat3(
+    vec3(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+    vec3(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+    vec3(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405)
+  );
+  float minEv = -12.47393;
+  float maxEv = 4.026069;
+  color = inset * (toRec2020 * color);
+  color = max(color, vec3(1e-10));
+  color = log2(color);
+  color = clamp((color - minEv) / (maxEv - minEv), 0.0, 1.0);
+  color = outset * agxContrast(color);
+  color = clamp(fromRec2020 * color, 0.0, 1.0);
+  float peak = max(color.r, max(color.g, color.b));
+  float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float t = smoothstep(0.72, 1.0, peak);
+  color = mix(color, vec3(luma), t * 0.55);
+  return color;
 }
 void main(){
   vec2 uv = vUv;
@@ -1407,7 +1454,7 @@ void main(){
     }
   }
   col += ghosts*1.15*uBloomStr;
-  col = aces(col*uExpo);
+  col = agx(col*uExpo);
   if(uHdr > 1.5){
     col = max(col, 0.0);
     float luma0 = dot(col, vec3(0.2126, 0.7152, 0.0722));
@@ -2450,8 +2497,55 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn aces(x: vec3f) -> vec3f {
-  return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
+// AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
+// display-referred: this pass writes the framebuffer signal, and the SDR grade
+// below is only pow 1.03, so the linearizing pow(2.2) of three.js is omitted.
+// The shoulder mix pulls highlights toward neutral and leaves midtones alone.
+fn agxContrast(x: vec3f) -> vec3f {
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  return 15.5 * x4 * x2
+       - 40.14 * x4 * x
+       + 31.96 * x4
+       - 6.868 * x2 * x
+       + 0.4298 * x2
+       + 0.1191 * x
+       - 0.00232;
+}
+fn agx(colorIn: vec3f) -> vec3f {
+  let toRec2020 = mat3x3f(
+    vec3f(0.6274, 0.0691, 0.0164),
+    vec3f(0.3293, 0.9195, 0.0880),
+    vec3f(0.0433, 0.0113, 0.8956)
+  );
+  let fromRec2020 = mat3x3f(
+    vec3f(1.6605, -0.1246, -0.0182),
+    vec3f(-0.5876, 1.1329, -0.1006),
+    vec3f(-0.0728, -0.0083, 1.1187)
+  );
+  let inset = mat3x3f(
+    vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
+    vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+    vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859)
+  );
+  let outset = mat3x3f(
+    vec3f(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+    vec3f(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+    vec3f(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405)
+  );
+  let minEv = -12.47393;
+  let maxEv = 4.026069;
+  var color = inset * (toRec2020 * colorIn);
+  color = max(color, vec3f(1e-10));
+  color = log2(color);
+  color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
+  color = outset * agxContrast(color);
+  color = clamp(fromRec2020 * color, vec3f(0.0), vec3f(1.0));
+  let peak = max(color.r, max(color.g, color.b));
+  let luma = dot(color, vec3f(0.2126, 0.7152, 0.0722));
+  let t = smoothstep(0.72, 1.0, peak);
+  color = mix(color, vec3f(luma), t * 0.55);
+  return color;
 }
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
@@ -2487,7 +2581,7 @@ fn aces(x: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  col = aces(col*u.x);
+  col = agx(col*u.x);
   if (u.w > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
@@ -3175,7 +3269,7 @@ function readStoredSettings(){
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: 1024,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
-  expo: 0.25, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
+  expo: 0.0625, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
   stars: true, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
@@ -3191,7 +3285,7 @@ settings.scale = clampNum(settings.scale, 0.35, 1, 0.70);
 settings.steps = clampNum(settings.steps, 48, 220, 130);
 settings.fov = clampNum(settings.fov, 35, 80, 46);
 settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : 1024;
-settings.expo = clampNum(settings.expo, 1/256, 2, 0.25);
+settings.expo = clampNum(settings.expo, 1/256, 2, 0.0625);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
 settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
