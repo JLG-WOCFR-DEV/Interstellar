@@ -111,6 +111,97 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   assert((await page.evaluate(()=>dist))<d0,'native browser pinch zoom');
   assert.equal(await page.evaluate(()=>pts.size),0);await cdp.detach();
   report.controls.push({viewport:[360,740],dpr:2,reducedMotionPaused:true,nativeTouchPinch:true,menuBounds:bounds});assert.deepEqual(errors,[]);await context.close();
+  // I3 — Interstellar preset: applied settings, produced URL, and doppler round-trip.
+  {
+   const api=o.apis.includes('webgl2')?'webgl2':o.apis[0];
+   const {page,context,errors}=await open(api);
+   assert.equal(await page.evaluate(()=>document.getElementById('oGargantua').textContent),'Preset Interstellar');
+   assert.match(await page.evaluate(()=>document.querySelector('#menu .help').textContent),/I Interstellar/);
+   const dirty=()=>page.evaluate(()=>{
+    settings.metric='schwarzschild';settings.spin=0.2;settings.style='physics';settings.doppler=true;
+    settings.expo=0.25;settings.ana=true;settings.ghost=true;settings.ca=true;settings.vig=false;
+    settings.fov=70;settings.jets=true;settings.compare=true;settings.cam='free';
+    yaw=1.2;pitch=0.4;dist=8;vyaw=vpitch=0;
+   });
+   const read=()=>page.evaluate(()=>{
+    const u=viewUrl(),p=u.searchParams;
+    return {
+     metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
+     fov:settings.fov,pitch,dist,yaw,expo:settings.expo,ana:settings.ana,ghost:settings.ghost,
+     ca:settings.ca,vig:settings.vig,jets:settings.jets,compare:settings.compare,cam:settings.cam,
+     dopplerBox:document.getElementById('oDoppler').checked,
+     anaBox:document.getElementById('oAna').checked,ghostBox:document.getElementById('oGhost').checked,
+     caBox:document.getElementById('oCA').checked,vigBox:document.getElementById('oVig').checked,
+     expoLabel:document.getElementById('oExpoValue').textContent,
+     barDoppler:new URL(location.href).searchParams.get('doppler'),
+     url:u.toString(),copied:copyViewLink(),
+     params:{
+      kerr:p.get('kerr'),spin:p.get('spin'),yaw:p.get('yaw'),pitch:p.get('pitch'),dist:p.get('dist'),
+      fov:p.get('fov'),expo:p.get('expo'),doppler:p.get('doppler'),style:p.get('style'),cam:p.get('cam'),
+      jets:p.get('jets'),compare:p.get('compare')
+     }
+    };
+   });
+   const expectPreset=s=>{
+    assert.equal(s.metric,'kerr');assert.equal(s.spin,0.6);assert.equal(s.style,'cinema');
+    assert.equal(s.doppler,false);assert.equal(s.fov,46);assert.equal(s.pitch,0.06);assert.equal(s.dist,17.5);
+    assert.equal(s.yaw,0.28);assert.equal(s.expo,0.0625);assert.equal(s.ana,false);assert.equal(s.ghost,false);
+    assert.equal(s.ca,false);assert.equal(s.vig,true);assert.equal(s.jets,false);assert.equal(s.compare,false);
+    assert.equal(s.cam,'orbit');assert.equal(s.dopplerBox,false);assert.equal(s.anaBox,false);
+    assert.equal(s.ghostBox,false);assert.equal(s.caBox,false);assert.equal(s.vigBox,true);
+    assert.equal(s.expoLabel,'-4.0 EV');assert.equal(s.barDoppler,'0');assert.equal(s.copied,s.url);
+    assert.equal(s.params.kerr,'1');assert.equal(s.params.spin,'0.6');assert.equal(s.params.yaw,'0.2800');
+    assert.equal(s.params.pitch,'0.0600');assert.equal(s.params.dist,'17.500');assert.equal(s.params.fov,'46');
+    assert.equal(s.params.expo,'0.0625');assert.equal(s.params.doppler,'0');assert.equal(s.params.style,null);
+    assert.equal(s.params.cam,'orbit');assert.equal(s.params.jets,null);assert.equal(s.params.compare,null);
+   };
+   await dirty();
+   await page.locator('#gear').click();
+   await page.locator('#oGargantua').click();
+   const clicked=await read();
+   expectPreset(clicked);
+   await dirty();
+   await page.locator('#c').focus();
+   await page.keyboard.press('KeyI');
+   const keyed=await read();
+   expectPreset(keyed);
+   const ready=async()=>{
+    await page.waitForFunction(()=>typeof renderState!=='undefined'&&['ready','failed'].includes(renderState),null,{polling:100,timeout:90000});
+    assert.equal(await page.evaluate(()=>renderState),'ready');
+   };
+   await page.goto(clicked.copied);
+   await ready();
+   const reloaded=await page.evaluate(()=>({
+    metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
+    fov:settings.fov,pitch,dist,yaw,expo:settings.expo,cam:settings.cam,
+    box:document.getElementById('oDoppler').checked
+   }));
+   assert.equal(reloaded.metric,'kerr');assert.equal(reloaded.spin,0.6);assert.equal(reloaded.style,'cinema');
+   assert.equal(reloaded.doppler,false);assert.equal(reloaded.box,false);assert.equal(reloaded.fov,46);
+   assert.equal(reloaded.pitch,0.06);assert.equal(reloaded.dist,17.5);assert.equal(reloaded.yaw,0.28);
+   assert.equal(reloaded.expo,0.0625);assert.equal(reloaded.cam,'orbit');
+   const legacy=new URL(run.url+'/?nointro=1&quality=low&api='+api+'&kerr=1&yaw=0.2800&pitch=0.0600&dist=17.500&fov=46&spin=0.6&expo=0.0625');
+   await page.evaluate(()=>localStorage.clear());
+   await page.goto(legacy.toString());
+   await ready();
+   assert.equal(await page.evaluate(()=>settings.doppler),true,'old view link keeps the default doppler on');
+   assert.equal(await page.evaluate(()=>document.getElementById('oDoppler').checked),true);
+   await page.evaluate(()=>localStorage.setItem('gargantua_settings_v11',JSON.stringify({doppler:false,speed:0,cam:'orbit',hdrMode:0,skyRes:1024})));
+   await page.goto(legacy.toString());
+   await ready();
+   assert.equal(await page.evaluate(()=>settings.doppler),false,'absent doppler keeps the stored value');
+   legacy.searchParams.set('doppler','1');
+   await page.goto(legacy.toString());
+   await ready();
+   assert.equal(await page.evaluate(()=>settings.doppler),true,'doppler=1 overrides a stored false');
+   legacy.searchParams.set('doppler','0');
+   await page.goto(legacy.toString());
+   await ready();
+   assert.equal(await page.evaluate(()=>settings.doppler),false);
+   assert.deepEqual(errors,[]);
+   report.controls.push({interstellarPreset:true,api,dopplerParam:'0',legacyDoppler:true});
+   await context.close();
+  }
   H.writeReport(report);console.log(JSON.stringify(report));
  }finally{await run.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});

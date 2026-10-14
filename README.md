@@ -127,7 +127,7 @@ chute libre ou l'orbite physique d'un observateur.
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
 - `B` : comparaison côte à côte ;
-- `I` : preset Gargantua ;
+- `I` : preset Interstellar ;
 - `R` : réinitialiser la vue ;
 - `S` : enregistrer une capture ;
 - `L` : copier un lien vers la vue ;
