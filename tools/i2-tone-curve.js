@@ -2,7 +2,7 @@
 'use strict';
 // CPU stand-in for agx() in shaders/glsl/final.glsl and shaders/wgsl/final.wgsl.
 // Matrices are the row-major form of the GLSL column-major constructors.
-// Display-referred: no pow(2.2). The SDR grade (clamp, ×1.18 chroma, pow 1.03)
+// Linearize (pow 2.2) around the Rec.2020→sRGB matrix, then re-encode. The SDR grade (clamp, ×1.18 chroma, pow 1.03)
 // matches the uHdr <= 0.5 branch. This does not measure whiteFraction.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -45,7 +45,7 @@ function agx(color) {
   c = c.map(x => Math.max(x, 1e-10));
   c = c.map(x => clamp((Math.log2(x) - AgxMinEv) / (AgxMaxEv - AgxMinEv), 0, 1));
   c = mul(AGX_OUTSET, c.map(agxContrast));
-  c = clamp3(mul(REC2020_TO_SRGB, c));
+  c = clamp3(mul(REC2020_TO_SRGB, c.map(x => Math.pow(Math.max(x, 0), 2.2)))).map(x => Math.pow(x, 1 / 2.2));
   const peak = Math.max(c[0], c[1], c[2]);
   const luma = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
   const t = smoothstep(0.72, 1, peak);

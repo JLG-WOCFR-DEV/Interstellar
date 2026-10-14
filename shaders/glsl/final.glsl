@@ -19,8 +19,8 @@ float hash12(vec2 p){
   return fract((p3.x+p3.y)*p3.z);
 }
 // AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
-// display-referred: this pass writes the framebuffer signal, and the SDR grade
-// below is only pow 1.03, so the linearizing pow(2.2) of three.js is omitted.
+// display-encoded (about gamma 2.2): linearize it for the linear Rec.2020→sRGB
+// matrix, then re-encode, since this pass writes the framebuffer signal.
 // The shoulder mix pulls highlights toward neutral and leaves midtones alone.
 vec3 agxContrast(vec3 x){
   vec3 x2 = x * x;
@@ -61,7 +61,9 @@ vec3 agx(vec3 color){
   color = log2(color);
   color = clamp((color - minEv) / (maxEv - minEv), 0.0, 1.0);
   color = outset * agxContrast(color);
+  color = pow(max(color, vec3(0.0)), vec3(2.2));
   color = clamp(fromRec2020 * color, 0.0, 1.0);
+  color = pow(color, vec3(1.0/2.2));
   float peak = max(color.r, max(color.g, color.b));
   float luma = dot(color, vec3(0.2126, 0.7152, 0.0722));
   float t = smoothstep(0.72, 1.0, peak);

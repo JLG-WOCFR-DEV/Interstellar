@@ -13,8 +13,8 @@ fn hash12(p: vec2f) -> f32 {
   return fract((p3.x+p3.y)*p3.z);
 }
 // AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
-// display-referred: this pass writes the framebuffer signal, and the SDR grade
-// below is only pow 1.03, so the linearizing pow(2.2) of three.js is omitted.
+// display-encoded (about gamma 2.2): linearize it for the linear Rec.2020→sRGB
+// matrix, then re-encode, since this pass writes the framebuffer signal.
 // The shoulder mix pulls highlights toward neutral and leaves midtones alone.
 fn agxContrast(x: vec3f) -> vec3f {
   let x2 = x * x;
@@ -55,7 +55,9 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = log2(color);
   color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
   color = outset * agxContrast(color);
+  color = pow(max(color, vec3f(0.0)), vec3f(2.2));
   color = clamp(fromRec2020 * color, vec3f(0.0), vec3f(1.0));
+  color = pow(color, vec3f(1.0/2.2));
   let peak = max(color.r, max(color.g, color.b));
   let luma = dot(color, vec3f(0.2126, 0.7152, 0.0722));
   let t = smoothstep(0.72, 1.0, peak);
