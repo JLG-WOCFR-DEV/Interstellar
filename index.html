@@ -142,7 +142,7 @@
     <button id="oCirc" type="button">Circulariser</button>
   </div>
   <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
-  <div class="row"><button id="oGargantua" type="button">Preset Gargantua</button></div>
+  <div class="row"><button id="oGargantua" type="button">Preset Interstellar</button></div>
   <div class="row">
     <button id="oShot" type="button">Capture PNG (S)</button>
     <button id="oLink" type="button">Lien (L)</button>
@@ -203,7 +203,7 @@
       <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Gargantua<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
+  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Interstellar<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
 </div>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
@@ -3602,6 +3602,8 @@ function applyUrlPhysics(){
   if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
   if(_qs.has('paused')) settings.paused = _qs.get('paused') === '1';
   if(_qs.has('cache')) settings.rayCache = _qs.get('cache') !== '0';
+  // Older shared links omit doppler. Leave the stored or default value (on).
+  if(_qs.has('doppler')) settings.doppler = _qs.get('doppler') === '1';
   if(_qs.has('expo')) settings.expo = qNum('expo', settings.expo, 1/256, 2);
   if(_qs.has('jets')) settings.jets = _qs.get('jets') === '1';
   else if(viewLink) settings.jets = false;
@@ -3646,6 +3648,14 @@ function applyGargantuaPreset(){
   settings.metric = 'kerr';
   settings.spin = 0.6;
   settings.style = 'cinema';
+  // uPhys.y is one switch: off holds g at 1 (no beaming, no color shift).
+  // Gravitational g shares that switch. The Doppler checkbox turns it back on.
+  settings.doppler = false;
+  settings.expo = 0.0625;
+  settings.ana = false;
+  settings.ghost = false;
+  settings.ca = false;
+  settings.vig = true;
   settings.jets = false;
   settings.compare = false;
   settings.fov = 46;
@@ -3656,6 +3666,12 @@ function applyGargantuaPreset(){
   $('oJets').checked = false;
   $('oCompare').checked = false;
   $('oFov').value = '46';
+  $('oDoppler').checked = false;
+  $('oAna').checked = false;
+  $('oGhost').checked = false;
+  $('oCA').checked = false;
+  $('oVig').checked = true;
+  syncExposure();
   setCameraMode('orbit');
   yaw = 0.28; pitch = 0.060; dist = 17.5; vyaw = vpitch = 0;
   intro = false;
@@ -3686,6 +3702,7 @@ function viewUrl(){
   u.searchParams.set('expo', String(settings.expo));
   u.searchParams.set('adapt', settings.expoAuto ? '1' : '0');
   u.searchParams.set('paused', settings.paused ? '1' : '0');
+  u.searchParams.set('doppler', settings.doppler ? '1' : '0');
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
@@ -4933,8 +4950,9 @@ function wireMenu(){
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
   $('oBloomOn').addEventListener('change', e => { settings.bloomOn = e.target.checked; saveSettings(); resetAccum(); });
-  for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing'],['oDoppler','doppler']])
+  for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
+  $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oJets').addEventListener('change', e => { settings.jets = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oBundles').addEventListener('change', e => { settings.bundles = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oCinema').addEventListener('change', e => {
