@@ -22,5 +22,8 @@
     "test:v1-render": "node tools/test-v1-render.js",
     "test:cache": "node tools/test-ray-cache.js",
     "package:v1": "node tools/package-v1.js"
+  },
+  "devDependencies": {
+    "playwright": "1.62.1"
   }
 }

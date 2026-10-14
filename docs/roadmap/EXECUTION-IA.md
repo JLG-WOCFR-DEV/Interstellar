@@ -95,7 +95,7 @@ de M1/M2 sont livrés. Les commandes exactes sont détaillées plus bas.
 | Trajectoires | `node tools/test-physics.js` et un cas GPU si filtre disponible | `npm test`, `npm run test:gpu`, stats, images ; benchmark si coût modifié |
 | Tables Schwarzschild | `node tools/test-schwarzschild-table.js` | `test:gpu`, `test:table`, vues équatoriales, comparaison numérique |
 | Caméra/état/URL | `node tools/test-temporal.js`, navigateur ciblé | `check`, `lint`, navigateur deux API, restauration d'état |
-| Pipeline/post-traitement | Compilation et vue déterministe | Images deux API, resize, accumulation ; benchmark ciblé |
+| Pipeline/post-traitement | Compilation et vue déterministe, `test:cache` | Images deux API, `test:cache`, resize, accumulation ; benchmark ciblé |
 | Livraison | Tests utiles déjà acquis au même code | Batterie finale une seule fois ; manifeste des résultats |
 
 `npm run check` inclut déjà le lint du JavaScript embarqué et la compilation
@@ -113,6 +113,15 @@ export CHROMIUM_PATH=/usr/bin/chromium
 export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
 ```
 
+Alternative au `NODE_PATH` propre à cette machine : installer les dépendances
+de développement locales avec `npm ci` lorsqu'un `package-lock.json` est
+disponible, puis omettre `NODE_PATH`. Playwright est épinglé dans `package.json`.
+Cette copie ne contient pas encore de lockfile : sa génération initiale
+(`npm install --package-lock-only`) exige un environnement autorisant
+l'installation ; `npm ci` seul ne peut pas le créer. Q1 n'installe rien.
+`CHROMIUM_PATH` et `GPU_ARGS` restent nécessaires pour utiliser le Chromium
+et le GPU locaux sans téléchargement de navigateur.
+
 Boucle shaders et référence :
 
 ```bash
@@ -121,6 +130,8 @@ npm test
 npm run check
 API=webgl2 npm run test:gpu
 API=webgpu npm run test:gpu
+API=webgl2 npm run test:cache
+API=webgpu npm run test:cache
 ```
 
 Rendu et mesures :
