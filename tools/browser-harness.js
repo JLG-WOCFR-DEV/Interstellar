@@ -50,6 +50,7 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   },{manual,timestamps:!!o.timestamps});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+  await waitForAssets(page);
   const hardware=await page.evaluate(()=>{
     const gl=window.testGL,info=window.testAdapter?.info;
     const ext=gl?.getExtension('WEBGL_debug_renderer_info');
@@ -62,6 +63,12 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   assert.deepEqual(hardware.sceneSize,o.sceneSize,'fixture scene dimensions');
   page.testErrors=errors;page.testHardware=hardware;
   return page;
+}
+async function waitForAssets(page){
+  // Older BASELINE commits load synchronously before hiding #boot and have no readiness flag.
+  await page.waitForFunction(()=>renderer && (renderer.assetsReady === true ||
+    (!('assetsReady' in renderer) && document.getElementById('boot')?.classList.contains('hide'))),
+  null,{timeout:90000,polling:100});
 }
 async function prepare(page,o,v){
   await page.evaluate(({o,v})=>{
@@ -155,4 +162,4 @@ function imageStats(a,b){
   for(let i=0;i<a.length;i+=3){let mag=0;for(let j=0;j<3;j++){const d=a[i+j]-b[i+j];sum+=d*d;mag=Math.max(mag,Math.abs(d));mean+=a[i+j];}max=Math.max(max,mag);if(mag>32)hot++;}
   return {rmse:Math.sqrt(sum/a.length),max,hotFrac:hot/(a.length/3),mean:mean/a.length};
 }
-module.exports={start,source,openApp,prepare,render,check,writeReport,imageStats};
+module.exports={start,source,openApp,waitForAssets,prepare,render,check,writeReport,imageStats};

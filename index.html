@@ -2853,7 +2853,7 @@ function galLB(raDeg, decDeg){
   return [l, b];
 }
 
-function bakeSky(skyRes){
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
   const W = skyRes, H = skyRes>>1, CH = 3;
   const buf = new Float32Array(W*H*CH);
   const add = (xx, yy, wr, wg, wb) => {
@@ -2931,9 +2931,9 @@ function bakeSky(skyRes){
     }
   };
 
-  if(typeof window.STARS_B64 === 'string' && window.STAR_COUNT > 0){
-    const bin = atob(window.STARS_B64);
-    for(let i=0;i<window.STAR_COUNT;i++){
+  if(typeof starsB64 === 'string' && starCount > 0){
+    const bin = atob(starsB64);
+    for(let i=0;i<starCount;i++){
       const o = i*6;
       drawStarF(
         (((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536)*360,
@@ -5359,6 +5359,135 @@ setInterval(()=>{
   }
 }, 1500);
 
+/* ---------------- asynchronous startup assets (also embedded in the Blob Worker) ---------------- */
+function assetWorkerMain(){
+  self.onmessage = ({data}) => {
+    if(data.sky){
+      const value = bakeSky(data.skyRes, data.starsB64, data.starCount);
+      self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
+    }
+    if(data.tables){
+      const value = buildSchwarzschildTables();
+      self.postMessage({kind: 'tables', value}, Object.values(value).map(table => table.data.buffer));
+    }
+  };
+}
+function assetWorkerSource(){
+  return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
+    [toHalf, bvToRGB, n2, fbm2, galLB, bakeSky, buildSchwarzschildTables, assetWorkerMain]
+      .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
+}
+// Cache failures (including blocked upgrades/private browsing) never delay generation indefinitely.
+function cachedAssets(key, value){
+  return new Promise(resolve => {
+    let db, done = false, result = null;
+    const finish = value => {
+      if(done) return;
+      done = true; clearTimeout(timer); db?.close(); resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), 1000);
+    try {
+      const open = indexedDB.open('gargantua', 1);
+      open.onupgradeneeded = () => {
+        try {
+          if(!open.result.objectStoreNames.contains('assets')) open.result.createObjectStore('assets');
+        } catch(e){ finish(null); }
+      };
+      open.onerror = open.onblocked = () => finish(null);
+      open.onsuccess = () => {
+        db = open.result;
+        if(done){ db.close(); return; }
+        db.onversionchange = () => finish(null);
+        try {
+          const tx = db.transaction('assets', value ? 'readwrite' : 'readonly');
+          tx.oncomplete = () => finish(value ? true : result);
+          tx.onerror = tx.onabort = () => finish(null);
+          const store = tx.objectStore('assets');
+          if(value) store.put(value, key);
+          else store.get(key).onsuccess = e => { result = e.target.result; };
+        } catch(e){ finish(null); }
+      };
+    } catch(e){ finish(null); }
+  });
+}
+async function loadRendererAssets(target, skyRes, needTables){
+  let disposed = false, stopWorker = null;
+  const destroy = target.destroy.bind(target);
+  target.destroy = () => { disposed = true; stopWorker?.(); destroy(); };
+  const active = () => !disposed && renderState === 'ready' && renderer === target && !target.contextLost();
+  if(!active()) return;
+  const source = assetWorkerSource();
+  let key = null;
+  try {
+    // Include the catalog too: a stars.js update must invalidate baked skies.
+    const bytes = new TextEncoder().encode(source + '\n' + skyRes + '\n' + window.STAR_COUNT + '\n' + window.STARS_B64);
+    const hash = await crypto.subtle.digest('SHA-256', bytes);
+    key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
+  } catch(e){}
+  const cached = key ? await cachedAssets(key) : null;
+  if(!active()) return;
+  const assets = {};
+  const accept = ({kind, value}) => {
+    if(!active()) return;
+    if(kind === 'sky') target.setSky(value);
+    else if(kind === 'tables' && needTables) target.setTables(value);
+    assets[kind] = value;
+    // With ?table=0, only the sky is required; tables must stay disabled even on a cache hit.
+    target.assetsReady = !!assets.sky && (!needTables || !!assets.tables);
+  };
+  try {
+    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.log2(skyRes) + 1 &&
+      cached.sky.every((level, i) => level.w === Math.max(1, skyRes >> i) &&
+        level.h === Math.max(1, skyRes >> (i + 1)) && level.data instanceof Uint16Array &&
+        level.data.length === level.w * level.h * 4);
+    const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
+      const table = cached?.tables?.[name];
+      return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
+    });
+    if(validSky) accept({kind: 'sky', value: cached.sky});
+    if(needTables && validTables)
+      accept({kind: 'tables', value: cached.tables});
+    if(target.assetsReady) return;
+    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes,
+      starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
+    const worked = await new Promise((resolve, reject) => {
+      let worker, url;
+      const finish = (ok, error) => {
+        worker?.terminate();
+        if(url) URL.revokeObjectURL(url);
+        stopWorker = null;
+        if(error) reject(error); else resolve(ok);
+      };
+      stopWorker = () => finish(false);
+      try {
+        url = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
+        worker = new Worker(url);
+        worker.onerror = e => { e.preventDefault(); finish(false); };
+        worker.onmessageerror = () => finish(false);
+        worker.onmessage = ({data}) => {
+          try {
+            accept(data);
+            if(target.assetsReady) finish(true);
+          } catch(e){ finish(false, e); }
+        };
+        worker.postMessage(request);
+      } catch(e){ finish(false); }
+    });
+    if(!worked){
+      // Unavailable/blocked/crashed Workers keep the original numerical path, after the first image.
+      for(const kind of ['sky', 'tables']){
+        if(assets[kind] || (kind === 'tables' && !needTables)) continue;
+        await new Promise(resolve => setTimeout(resolve, 0));
+        if(!active()) return;
+        accept({kind, value: kind === 'sky' ? bakeSky(skyRes) : buildSchwarzschildTables()});
+      }
+    }
+    if(active() && key) await cachedAssets(key, assets);
+  } catch(e){
+    if(active()){ target.assetsError = e.message; console.warn('assets', e); }
+  }
+}
+
 (async () => {
   applyUrlPhysics();
   clampOrbitDist();
@@ -5395,21 +5524,19 @@ setInterval(()=>{
   applySettings();
   renderer.resize(innerWidth, innerHeight);
   if(renderState === 'failed') return;
-  try { renderer.setSky(bakeSky(settings.skyRes)); }
-  catch(e){ console.warn('sky', e); }
-  if(_qs.get('table') !== '0' && renderer.setTables){
-    try { renderer.setTables(buildSchwarzschildTables()); }
-    catch(e){ console.warn('tables', e); }
-  }
+  renderer.assetsReady = false;
+  renderState = 'ready';
+  introT0 = lastFrameT = performance.now();
+  // Draw once with the black sky and numerical fallback before starting any asset work.
+  // Calling frame directly also keeps manually stepped test harnesses deterministic.
+  frame(lastFrameT);
+  if(renderState === 'failed') return;
   const boot = $('boot');
   if(boot){
     boot.classList.add('hide');
     setTimeout(() => { boot.style.display = 'none'; }, 500);
   }
-  renderState = 'ready';
-  introT0 = performance.now();
-  lastFrameT = performance.now();
-  requestAnimationFrame(frame);
+  setTimeout(() => loadRendererAssets(renderer, settings.skyRes, _qs.get('table') !== '0' && !!renderer.setTables), 0);
   setTimeout(()=>{ $('ui').style.opacity = '0'; }, 8000);
   } catch(e){ failRendering(e.message); }
 })();

@@ -33,6 +33,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   },{mode});
   await page.goto(run.url+'/?nointro=1&quality=low&api='+api);
   await page.waitForFunction(()=>typeof renderState!=='undefined'&&['ready','failed'].includes(renderState),null,{polling:100,timeout:90000});
+  if(await page.evaluate(()=>renderState === 'ready')) await H.waitForAssets(page);
   return {page,context,errors};
  };
  const counts=page=>page.evaluate(()=>Object.fromEntries(Object.entries(resources).map(([k,v])=>[k,v.size])));
@@ -85,7 +86,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const failed=await page.evaluate(()=>{const u=new URL(document.getElementById('retry').href),n=sampleCount;frame(lastFrameT+16);frame(lastFrameT+32);return {n,after:sampleCount,yaw:u.searchParams.get('yaw'),expo:u.searchParams.get('expo')};});assert.equal(failed.n,failed.after);assert.equal(failed.expo,'0.0625');assert.equal(failed.yaw,'0.5700');
    assert(Object.values(await counts(page)).every(n=>n===0),'resources released on failure');
    await page.locator(api==='webgpu'?'#fallback':'#retry').click();
-   await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});assert.equal(await page.evaluate(()=>settings.expo),.0625);
+   await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});await H.waitForAssets(page);assert.equal(await page.evaluate(()=>settings.expo),.0625);
    if(api==='webgpu')assert((await page.evaluate(()=>renderer.api)).startsWith('WebGL2'));
    await page.evaluate(()=>{window.failedDraws=0;renderer.draw=()=>{failedDraws++;throw new Error('Injected draw failure');};frame(lastFrameT+16);frame(lastFrameT+32);});
    assert.equal(await page.evaluate(()=>failedDraws),1,'draw failure reported once');
