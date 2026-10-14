@@ -173,7 +173,7 @@ VIEW=kerr-zero-physics,kerr-high-physics REPORT=artifacts/physics.json npm run t
 valeur par défaut, minimum transmis au moteur, stockage, ancien multiplicateur
 et lien partagé rechargés. Puis dix fixtures explicites par API comparent quatre
 expositions Cinéma et deux vues Physique à spin nul sans bloom/étoiles.
-Le contrôle Cinéma avant/après utilise `b3b4550` en WebGL2 à exposition identique.
+Le contrôle Cinéma avant/après contre `b3b4550` est retiré par I2 (changement de courbe voulu) ; voir [I2](I2.md).
 Le presque blanc signifie min(R,G,B) ≥245 ; l’écrêtage signifie max(R,G,B) ≥250,
 sur les pixels affichés 8 bits. Ce sont des indicateurs visuels, pas des erreurs
 radiométriques. Les preuves historiques M0–R0 restent inchangées.

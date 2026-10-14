@@ -25,7 +25,7 @@ function metrics(p){let white=0,clipped=0,sum=0;for(let i=0;i<p.length;i+=3){if(
     const input=document.getElementById('oExpo');input.value='-8';input.dispatchEvent(new Event('input'));frame(16);
     return {initial,min:settings.expo,draw:window.exposureDraw,stored:readStoredSettings().expo,url:viewUrl().toString(),label:document.getElementById('oExpoValue').textContent};
    });
-   assert.equal(control.initial,.25,'new default');assert.equal(control.min,1/256);assert.equal(control.stored,1/256);assert.equal(control.draw,1/256,'minimum reaches actual renderer');
+   assert.equal(control.initial,.0625,'new default');assert.equal(control.min,1/256);assert.equal(control.stored,1/256);assert.equal(control.draw,1/256,'minimum reaches actual renderer');
    const restored=await page.context().newPage(),errors=[];restored.on('pageerror',e=>errors.push(e.message));
    await restored.addInitScript(()=>{window.requestAnimationFrame=()=>0;});
    const boot=async url=>{await restored.goto(url);await restored.waitForFunction(()=>document.getElementById('boot').classList.contains('hide'),null,{polling:100,timeout:90000});return restored.evaluate(()=>({expo:settings.expo,slider:document.getElementById('oExpo').value}));};
@@ -41,25 +41,23 @@ function metrics(p){let white=0,clipped=0,sum=0;for(let i=0;i<p.length;i+=3){if(
     assert(rows[1].clippedFraction<rows[0].clippedFraction,'default reduces clipping '+name);
    }
    for(const name of ['schwarzschild-physics','kerr-zero-physics'])await capture(page,api,{...base(name),expo:.1,bloomOn:false,stars:false},name);
+   for(const name of ['schwarzschild-far','kerr-far','kerr-near']){
+    const row=await capture(page,api,{...base(name),expo:.0625},name+'-default');
+    if(name!=='kerr-near') assert(row.whiteFraction<0.002,'far default whiteFraction '+name+' '+JSON.stringify(row));
+   }
    const sch=frames[api+'-schwarzschild-physics'],kerr=frames[api+'-kerr-zero-physics'],diff=H.imageStats(sch,kerr);
    assert(diff.rmse<12&&diff.hotFrac<.06,'spin-zero image agreement '+JSON.stringify(diff));report.comparisons.push({api,kind:'spin-zero',...diff});
    H.check(page);await context.close();
   }
-  if(o.apis.length===2)for(const name of ['schwarzschild-far-expo-0.25','kerr-high-spin-expo-0.25','schwarzschild-physics','kerr-zero-physics']){
+  if(o.apis.length===2)for(const name of ['schwarzschild-far-expo-0.25','kerr-high-spin-expo-0.25','schwarzschild-physics','kerr-zero-physics','schwarzschild-far-default','kerr-far-default','kerr-near-default']){
    const diff=H.imageStats(frames['webgl2-'+name],frames['webgpu-'+name]);
    assert(diff.rmse<2,'API image agreement '+name+' '+JSON.stringify(diff));report.comparisons.push({name,kind:'cross-API',...diff});
   }
-  // Isolate the exposure change from the Cinema source, on the unchanged API.
-  if(o.apis.includes('webgl2')){
-   const beforeOptions={...o,baseline:'b3b4550'},before=await H.start(beforeOptions);
-   try{const page=await H.openApp(before,beforeOptions,'webgl2');
-    for(const name of ['schwarzschild-far','kerr-high-spin']){
-     await H.prepare(page,beforeOptions,{...base(name),expo:.6});const r=await H.render(page,o.samples,true);
-     const diff=H.imageStats(Buffer.from(r.b64,'base64'),frames['webgl2-'+name+'-expo-0.6']);
-     assert(diff.rmse<=.1&&diff.max<=1,'Cinema reference '+name);report.comparisons.push({name,kind:'Cinema-before-after',...diff});
-    }H.check(page);await page.close();report.baseline=before.metadata;
-   }finally{await before.close();}
-  }
+  // I2 retires pixel identity with b3b4550: the filmic curve is an intended look
+  // change, not an exposure-only delta. The reference is this curve at the
+  // default exposure; the introducing commit is named in docs/validation/I2.md.
+  // Highlight recovery assertions above are unchanged.
+  report.lookReference={retiredBaseline:'b3b4550',defaultExpo:0.0625,whiteFractionMax:0.002,note:'docs/validation/I2.md'};
   H.writeReport(report);console.log(JSON.stringify({controls:report.controls.length,images:report.images,comparisons:report.comparisons}));
  }finally{await run.close();}
 })().catch(e=>{console.error(e);process.exitCode=1;});
