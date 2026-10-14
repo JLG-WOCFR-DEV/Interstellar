@@ -96,7 +96,7 @@ Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4
 | --- | --- | --- | --- | --- | --- |
 | [F0](docs/roadmap/FLUIDITE-LOOK.md#f0--cache-géodésique--livré-webgl2) | Cache géodésique WebGL2, image figée | L | V1 | Très élevé | Validé WebGL2 ([preuve](docs/validation/F0.md)) |
 | F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | Validé ([preuve](docs/validation/F1.md)) |
-| F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | À faire |
+| F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | Validé ([preuve](docs/validation/F2.md)) |
 | F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | À faire |
 | F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | À faire |
 | F5 | Bloom allégé | S | — | Moyen | À faire |
@@ -104,7 +104,7 @@ Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4
 | F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | À faire |
 | I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | À faire |
 | I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | Validé ([preuve](docs/validation/I2.md)) |
-| I3 | Preset Interstellar | S | I2 | Élevé | À faire |
+| I3 | Preset Interstellar | S | I2 | Élevé | Validé ([preuve](docs/validation/I3.md)) |
 | I4 | Épaisseur et bords doux | M | I1 | Moyen | À faire |
 | I5 | Étoiles nettes | M | F2 | Élevé | À faire |
 | I6 | Tour cinématique v2 | S | — | Moyen | À faire |
@@ -192,10 +192,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lots : F0 (moi), Q1 + F1 (Codex), I2 (Grok) validés et fusionnés dans perf/ray-cache
-Preuves : docs/validation/F0.md, F1.md, Q1.md, I2.md ; test : npm run test:cache
+Lots : F0 (moi), Q1 + F1 + F2 (Codex), I2 + I3 (Grok) validés et fusionnés dans perf/ray-cache
+Preuves : docs/validation/F0, F1, F2, Q1, I2, I3 ; test : npm run test:cache
 Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
-En cours : F2 (Codex), I3 (Grok) ; relecture et tests GPU par Claude avant fusion
+Démarrage (CPU ×6) : première image 8,0 s → 0,5–0,8 s
+En cours : I1 (Codex), F5 (Grok) ; relecture et tests GPU par Claude avant fusion
 Limites : temps GPU WebGPU matériel non mesuré (M3)
 Cahier des charges : HANDOFF_CODEX.md
 ```
