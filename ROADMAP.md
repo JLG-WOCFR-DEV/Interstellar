@@ -95,7 +95,7 @@ Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
 | [F0](docs/roadmap/FLUIDITE-LOOK.md#f0--cache-géodésique--livré-webgl2) | Cache géodésique WebGL2, image figée | L | V1 | Très élevé | Validé WebGL2 ([preuve](docs/validation/F0.md)) |
-| F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | À faire |
+| F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | Validé ([preuve](docs/validation/F1.md)) |
 | F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | À faire |
 | F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | À faire |
 | F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | À faire |
@@ -103,13 +103,13 @@ Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4
 | F6 | Cache petite mémoire | S | F0 | Moyen | À faire |
 | F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | À faire |
 | I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | À faire |
-| I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | À faire |
+| I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | Validé ([preuve](docs/validation/I2.md)) |
 | I3 | Preset Interstellar | S | I2 | Élevé | À faire |
 | I4 | Épaisseur et bords doux | M | I1 | Moyen | À faire |
 | I5 | Étoiles nettes | M | F2 | Élevé | À faire |
 | I6 | Tour cinématique v2 | S | — | Moyen | À faire |
 | U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | À faire |
-| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | À faire |
+| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2, Q3 à faire |
 
 ## Expériences optionnelles
 
@@ -192,10 +192,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : F0 (cache géodésique WebGL2) validé ; suite F1 confiée à Codex
-Preuves : docs/validation/F0.md ; test : npm run test:cache
+Lots : F0 (moi), Q1 + F1 (Codex), I2 (Grok) validés et fusionnés dans perf/ray-cache
+Preuves : docs/validation/F0.md, F1.md, Q1.md, I2.md ; test : npm run test:cache
 Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
-Limites : WebGPU sans cache (F1) ; test:repeat WebGPU à rejouer
+En cours : F2 (Codex), I3 (Grok) ; relecture et tests GPU par Claude avant fusion
+Limites : temps GPU WebGPU matériel non mesuré (M3)
 Cahier des charges : HANDOFF_CODEX.md
 ```
 
