@@ -28,7 +28,7 @@ function metrics(p){let white=0,clipped=0,sum=0;for(let i=0;i<p.length;i+=3){if(
    assert.equal(control.initial,.25,'new default');assert.equal(control.min,1/256);assert.equal(control.stored,1/256);assert.equal(control.draw,1/256,'minimum reaches actual renderer');
    const restored=await page.context().newPage(),errors=[];restored.on('pageerror',e=>errors.push(e.message));
    await restored.addInitScript(()=>{window.requestAnimationFrame=()=>0;});
-   const boot=async url=>{await restored.goto(url);await restored.waitForFunction(()=>document.getElementById('boot').classList.contains('hide'),null,{polling:100,timeout:90000});return restored.evaluate(()=>({expo:settings.expo,slider:document.getElementById('oExpo').value}));};
+   const boot=async url=>{await restored.goto(url);await restored.waitForFunction(()=>document.getElementById('boot').classList.contains('hide'),null,{polling:100,timeout:90000});await H.waitForAssets(restored);return restored.evaluate(()=>({expo:settings.expo,slider:document.getElementById('oExpo').value}));};
    assert.equal((await boot(run.url+'/?nointro=1&api='+api+'&quality='+o.quality)).expo,1/256,'low exposure survives reload');
    await page.evaluate(()=>{settings.expo=.8;saveSettings();});
    assert.equal((await boot(run.url+'/?nointro=1&api='+api+'&quality='+o.quality)).expo,.8,'legacy multiplier retained');
