@@ -49,10 +49,7 @@ function metrics(p){let white=0,clipped=0,sum=0;for(let i=0;i<p.length;i+=3){if(
    assert(diff.rmse<12&&diff.hotFrac<.06,'spin-zero image agreement '+JSON.stringify(diff));report.comparisons.push({api,kind:'spin-zero',...diff});
    H.check(page);await context.close();
   }
-  if(o.apis.length===2)for(const name of ['schwarzschild-far-expo-0.25','kerr-high-spin-expo-0.25','schwarzschild-physics','kerr-zero-physics','schwarzschild-far-default','kerr-far-default','kerr-near-default']){
-   const diff=H.imageStats(frames['webgl2-'+name],frames['webgpu-'+name]);
-   assert(diff.rmse<2,'API image agreement '+name+' '+JSON.stringify(diff));report.comparisons.push({name,kind:'cross-API',...diff});
-  }
+
   // I2 retires pixel identity with b3b4550: the filmic curve is an intended look
   // change, not an exposure-only delta. The reference is this curve at the
   // default exposure; the introducing commit is named in docs/validation/I2.md.

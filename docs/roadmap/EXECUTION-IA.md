@@ -27,7 +27,7 @@ Cette réserve n'est pas une autorisation à explorer indéfiniment.
 | Effort | Forme du travail | Mode de raisonnement conseillé | Stratégie |
 | --- | --- | --- | --- |
 | S | État, documentation, diagnostic matériel borné | Courant | Sources précises, un petit changement, vérification locale |
-| M | Deux composants et leurs tests | Courant, puis approfondi sur une décision | Isoler le contrat avant de toucher les deux API |
+| M | Deux composants et leurs tests | Courant, puis approfondi sur une décision | Isoler le contrat WebGPU avant de modifier le rendu |
 | L | Invariants, convergence ou pipeline multipasse | Approfondi sur conception et revue | Oracle d'abord ; développement ensuite en sous-étapes |
 | XL | Recherche algorithmique ou nouvelle architecture | Approfondi, essais limités | Note de faisabilité avant tout portage de production |
 
@@ -58,8 +58,8 @@ session documente le sous-résultat atteint.
 Exemple de découpage de R2 :
 
 - R2.a : référence thermique CPU et quelques valeurs de contrôle ;
-- R2.b : implémentation GLSL et tests ciblés ;
-- R2.c : port WGSL, parité, génération embarquée ;
+- R2.b : implémentation WGSL et tests ciblés ;
+- R2.c : génération embarquée et contrôles de rendu ;
 - R2.d : images et conclusion avec le modèle choisi.
 
 Ne pas clore R2 à R2.a. Ne pas lancer K2, R2 et C1 dans la même session.
@@ -72,8 +72,8 @@ de faisabilité ; ils ne terminent pas une fonctionnalité promise.
 2. Vérifier le cas actuel avec le test le moins coûteux qui le reproduit.
 3. Faire une modification correspondant à une seule hypothèse.
 4. Exécuter le test ciblé ; ne lire que le résultat et les erreurs pertinentes.
-5. Porter dans l'autre API lorsque l'algorithme est stabilisé ; ne pas publier
-   une moitié de correction si les deux moteurs partagent le comportement.
+5. Vérifier le chemin direct et le cache WebGPU lorsque l’algorithme est stabilisé ;
+   la V1 figée ne reçoit aucune évolution.
 6. Exécuter `embed` et les vérifications imposées par les fichiers modifiés.
 7. Comparer l'image si le résultat change visuellement ; sauvegarder l'état.
 8. Mettre à jour le statut, les preuves et la prochaine action, puis commit.
@@ -91,27 +91,37 @@ de M1/M2 sont livrés. Les commandes exactes sont détaillées plus bas.
 | --- | --- | --- |
 | Documentation uniquement | Liens locaux, IDs et cohérence des budgets | `git diff --check` ; pas de rendu GPU |
 | Flux/thermique CPU | `node tools/test-disk-profile.js` | `npm test`, puis tests GPU si shaders modifiés |
-| Transfert disque GLSL/WGSL | `API=webgl2 node tools/test-gpu-disk.js` | Même test WebGPU, `embed`, `check`, images ciblées, `npm test` |
+| Transfert disque WGSL | `node tools/test-gpu-disk.js` | `embed`, `check`, images ciblées, `npm test` |
 | Trajectoires | `node tools/test-physics.js` et un cas GPU si filtre disponible | `npm test`, `npm run test:gpu`, stats, images ; benchmark si coût modifié |
 | Tables Schwarzschild | `node tools/test-schwarzschild-table.js` | `test:gpu`, `test:table`, vues équatoriales, comparaison numérique |
-| Caméra/état/URL | `node tools/test-temporal.js`, navigateur ciblé | `check`, `lint`, navigateur deux API, restauration d'état |
-| Pipeline/post-traitement | Compilation et vue déterministe, `test:cache` | Images deux API, `test:cache`, resize, accumulation ; benchmark ciblé |
+| Caméra/état/URL | `node tools/test-temporal.js`, navigateur ciblé | `check`, `lint`, navigateur WebGPU, restauration d'état |
+| Pipeline/post-traitement | Compilation et vue déterministe, `test:cache` | Images WebGPU, `test:cache`, resize, accumulation ; benchmark ciblé |
 | Livraison | Tests utiles déjà acquis au même code | Batterie finale une seule fois ; manifeste des résultats |
 
-`npm run check` inclut déjà le lint du JavaScript embarqué et la compilation
-GLSL si `glslangValidator` existe. `npm run lint` sert à la boucle rapide ;
+`npm run check` inclut déjà le lint du JavaScript embarqué et le contrôle
+d’identité de chaque source WGSL avec sa constante embarquée. La compilation
+des shaders se vérifie dans les tests GPU. `npm run lint` sert à la boucle rapide ;
 le répéter après `check` ne constitue pas une preuve indépendante.
 Un contrôle « skip » faute d'outil doit rester marqué comme tel.
 
 ## 6. Commandes disponibles
 
-Configuration locale actuelle ; réexaminer uniquement si elle échoue :
+WebGPU est la seule API maintenue et la valeur par défaut des harnais.
+`API=webgl2` est refusé ; `BASELINE` exécute aussi les anciens commits en WebGPU.
+Les tests matériels exigent un affichage (`HEADFUL=1`). Configuration :
 
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
-export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
+export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
+export HEADFUL=1
 ```
+
+Les harnais utilisent Vulkan par défaut. Si ce chemin échoue dans Chromium,
+le protocole matériel validé dans [W0](../validation/W0.md) reste
+`HEADFUL=1 GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'`.
+Sans affichage ou si le bac à sable empêche Chromium/GPU de démarrer, noter
+la limite et laisser le relecteur exécuter les tests matériels.
 
 Alternative au `NODE_PATH` propre à cette machine : installer les dépendances
 de développement locales avec `npm ci` lorsqu'un `package-lock.json` est
@@ -128,9 +138,9 @@ Boucle shaders et référence :
 npm run embed
 npm test
 npm run check
-API=webgl2 npm run test:gpu
+npm run lint
+node tools/test-startup.js
 API=webgpu npm run test:gpu
-API=webgl2 npm run test:cache
 API=webgpu npm run test:cache
 ```
 
@@ -138,13 +148,13 @@ Rendu et mesures :
 
 ```bash
 WIDTH=640 HEIGHT=360 npm run test:browser
-API=webgl2 REPORT=/tmp/gargantua-table.json npm run test:table
-API=webgl2 REPORT=/tmp/gargantua-stats.json npm run test:stats
-API=webgl2 BASELINE=24d1e5b REPORT=/tmp/gargantua-before.json npm run benchmark
-API=webgl2 REPORT=/tmp/gargantua-after.json npm run benchmark
+API=webgpu REPORT=/tmp/gargantua-table.json npm run test:table
+API=webgpu REPORT=/tmp/gargantua-stats.json npm run test:stats
+API=webgpu BASELINE=24d1e5b REPORT=/tmp/gargantua-before.json npm run benchmark
+API=webgpu REPORT=/tmp/gargantua-after.json npm run benchmark
 ```
 
-M1/M2 sont livrés : `test:stats` et `test:table` supportent les deux API ;
+M1/M2 sont livrés : `test:stats` et `test:table` utilisent WebGPU ;
 `VIEW`, `QUALITY`, `STEPS`, `BASELINE` sont validés. Voir le
 [protocole de validation](../validation/README.md) pour les options et les
 preuves conservées. Ne pas dépendre de `/tmp` pour une reprise distante.
@@ -224,7 +234,7 @@ Exécute uniquement le lot <ID>, jusqu'à ses critères d'acceptation.
 Lis l'index, la passation courte et la section <ID> du fichier indiqué.
 Utilise CONTEXTE.md si les conventions ne sont pas déjà connues.
 Commence par l'état Git et le dernier échec documenté.
-Préserve les deux API et la distribution autonome.
+Préserve WebGPU/WGSL, son API renderer.*, et la distribution autonome avec legacy/ figé.
 Suis la matrice de tests d'EXECUTION-IA.md ; évite les relectures globales.
 À la fin, indique preuves, limites, coût connu et prochaine action.
 Mets à jour le statut puis commit/push dans le périmètre autorisé.

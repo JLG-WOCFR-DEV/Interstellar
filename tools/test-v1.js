@@ -12,18 +12,9 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   await page.addInitScript(({mode})=>{
    window.requestAnimationFrame=()=>0;
    window.resources={};
-   const track=(obj,create,remove,name)=>{
-    const live=new Set(),make=obj[create],drop=obj[remove];window.resources[name]=live;
-    obj[create]=function(...args){const r=make.apply(this,args);if(r)live.add(r);return r;};
-    obj[remove]=function(r){live.delete(r);return drop.call(this,r);};
-   };
-   const glp=WebGL2RenderingContext.prototype;
-   for(const type of ['Texture','Framebuffer','Buffer','Program','Shader','VertexArray'])track(glp,'create'+type,'delete'+type,'gl'+type);
-   const get=HTMLCanvasElement.prototype.getContext;
-   HTMLCanvasElement.prototype.getContext=function(kind,...args){if(mode==='no-gl'&&kind==='webgl2')return null;const r=get.call(this,kind,...args);if(kind==='webgl2')window.gl=r;return r;};
-   if(mode==='compile')glp.getShaderParameter=function(){return false;};
-   if(mode==='framebuffer')glp.checkFramebufferStatus=function(){return this.FRAMEBUFFER_INCOMPLETE_ATTACHMENT;};
-   if(mode==='no-gpu'&&navigator.gpu)navigator.gpu.requestAdapter=async()=>null;
+   if(mode==='no-gpu')Object.defineProperty(navigator,'gpu',{value:undefined});
+   if(mode==='no-adapter'&&navigator.gpu)navigator.gpu.requestAdapter=async()=>null;
+   if(mode==='device'&&window.GPUAdapter)GPUAdapter.prototype.requestDevice=async()=>{throw new Error('Injected device failure');};
    if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;GPUAdapter.prototype.requestDevice=async function(...args){
     const d=await request.apply(this,args);window.device=d;
     for(const type of ['Texture','Buffer']){const make=d['create'+type].bind(d),live=new Set();window.resources['gpu'+type]=live;d['create'+type]=(...params)=>{const r=make(...params),destroy=r.destroy.bind(r);live.add(r);r.destroy=()=>{live.delete(r);destroy();};return r;};}
@@ -31,7 +22,12 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     return d;
    };}
   },{mode});
-  await page.goto(run.url+'/?nointro=1&quality=low&api='+api);
+  await page.goto(run.url+'/?nointro=1&quality=low&yaw=0.2800&expo=0.0625'+(api?'&api='+api:''));
+  if(mode){
+   await page.waitForURL(url=>url.pathname==='/legacy/',{timeout:90000});
+   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{polling:100,timeout:90000});
+   return {page,context,errors};
+  }
   await page.waitForFunction(()=>typeof renderState!=='undefined'&&['ready','failed'].includes(renderState),null,{polling:100,timeout:90000});
   if(await page.evaluate(()=>renderState === 'ready')) await H.waitForAssets(page);
   return {page,context,errors};
@@ -81,24 +77,53 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    });assert.equal(exposure.manual,.125);assert.equal(exposure.common,.125);for(let i=1;i<exposure.auto.length;i++)assert(Math.abs(exposure.auto[i]-exposure.auto[i-1])<.01);
    report.controls.push({api,exposure,pause:true,keyboard:true,pointers:true,clipboard:true,pngDownload:true,resourceCounts:initial});
    await page.evaluate(()=>{settings.expo=.0625;yaw=.57;pitch=.33;dist=14;syncViewUrl();});
-   if(api==='webgl2')await page.evaluate(()=>gl.getExtension('WEBGL_lose_context').loseContext());else await page.evaluate(()=>device.destroy());
+   await page.evaluate(()=>device.destroy());
    await page.waitForFunction(()=>renderState==='failed',null,{polling:50});
    const failed=await page.evaluate(()=>{const u=new URL(document.getElementById('retry').href),n=sampleCount;frame(lastFrameT+16);frame(lastFrameT+32);return {n,after:sampleCount,yaw:u.searchParams.get('yaw'),expo:u.searchParams.get('expo')};});assert.equal(failed.n,failed.after);assert.equal(failed.expo,'0.0625');assert.equal(failed.yaw,'0.5700');
    assert(Object.values(await counts(page)).every(n=>n===0),'resources released on failure');
-   await page.locator(api==='webgpu'?'#fallback':'#retry').click();
+   const fallback=await page.locator('#fallback').getAttribute('href');
+   const fallbackUrl=new URL(fallback);assert.equal(fallbackUrl.pathname,'/legacy/');
+   assert.equal(fallbackUrl.searchParams.has('api'),false);
+   assert.equal(fallbackUrl.searchParams.get('yaw'),'0.5700');
+   assert.equal(fallbackUrl.searchParams.get('expo'),'0.0625');
+   await page.locator('#retry').click();
    await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});await H.waitForAssets(page);assert.equal(await page.evaluate(()=>settings.expo),.0625);
-   if(api==='webgpu')assert((await page.evaluate(()=>renderer.api)).startsWith('WebGL2'));
+   assert((await page.evaluate(()=>renderer.api)).startsWith('WebGPU'));
    await page.evaluate(()=>{window.failedDraws=0;renderer.draw=()=>{failedDraws++;throw new Error('Injected draw failure');};frame(lastFrameT+16);frame(lastFrameT+32);});
    assert.equal(await page.evaluate(()=>failedDraws),1,'draw failure reported once');
    assert.equal(await page.evaluate(()=>renderState),'failed');
-   assert.deepEqual(errors,[]);report.lifecycle.push({api,loss:true,stopsDrawing:true,recovery:true,drawFailureStops:true,hdrFallbackNoException:true});await context.close();
+   await page.goto(fallback);
+   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{polling:100,timeout:90000});
+   assert.equal(await page.evaluate(()=>settings.expo),.0625);
+   assert.equal(await page.evaluate(()=>yaw),.57);
+   const legacyMean=await page.evaluate(()=>{
+    frame(lastFrameT+16);
+    const c=document.createElement('canvas');c.width=canvas.width;c.height=canvas.height;
+    const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);
+    const p=ctx.getImageData(0,0,c.width,c.height).data;let sum=0;
+    for(let i=0;i<p.length;i+=4)sum+=p[i]+p[i+1]+p[i+2];
+    return sum/(c.width*c.height*3);
+   });assert(legacyMean>1,'frozen V1 displays a non-black image');
+   assert.deepEqual(errors,[]);report.lifecycle.push({api,loss:true,stopsDrawing:true,recovery:true,legacyFallback:true,legacyMean,drawFailureStops:true,hdrFallbackNoException:true});await context.close();
   }
-  for(const [api,modes] of [['webgl2',['no-gl','compile','framebuffer']],['webgpu',['no-gpu','gpu-pipeline']]]){
-   if(!o.apis.includes(api))continue;
-   for(const mode of modes){const {page,context,errors}=await open(api,mode);assert.equal(await page.evaluate(()=>renderState),'failed',mode);assert(await page.locator('#retry').isVisible());assert.deepEqual(errors,[]);report.lifecycle.push({api,initializationFailure:mode,recoveryAction:true});await context.close();}
+  for(const mode of ['no-gpu','no-adapter','device','gpu-pipeline']){
+   const {page,context,errors}=await open('webgpu',mode);
+   const url=new URL(page.url());assert.equal(url.pathname,'/legacy/');
+   assert.equal(url.searchParams.has('api'),false);
+   assert.equal(url.searchParams.get('yaw'),'0.2800');assert.equal(url.searchParams.get('expo'),'0.0625');
+   assert.equal(await page.evaluate(()=>settings.expo),.0625);
+   assert.deepEqual(errors,[]);report.lifecycle.push({api:'webgpu',initializationFailure:mode,legacyRedirect:true});await context.close();
+  }
+  // Default startup and obsolete selectors all select the current renderer.
+  for(const selector of ['', 'webgpu', 'webgl2']){
+   const {page,context,errors}=await open(selector);
+   assert((await page.evaluate(()=>renderer.api)).startsWith('WebGPU'));
+   assert.equal(new URL(page.url()).searchParams.has('api'),false);
+   assert(!(await page.locator('#oApi').textContent()).includes('expérimental'));
+   assert.deepEqual(errors,[]);report.lifecycle.push({selector,webgpu:true});await context.close();
   }
   // Narrow portrait, DPR 2 and reduced motion, with production controls visible.
-  const {page,context,errors}=await open('webgl2','',{width:360,height:740},true);
+  const {page,context,errors}=await open('webgpu','',{width:360,height:740},true);
   assert.equal(await page.evaluate(()=>settings.paused),true);await page.evaluate(()=>frame(performance.now()));
   await page.locator('#gear').click();await page.locator('#oExpo').scrollIntoViewIfNeeded();
   const bounds=await page.locator('#menu').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=360&&bounds.y+bounds.height<=740);
@@ -114,7 +139,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   report.controls.push({viewport:[360,740],dpr:2,reducedMotionPaused:true,nativeTouchPinch:true,menuBounds:bounds});assert.deepEqual(errors,[]);await context.close();
   // I3 — Interstellar preset: applied settings, produced URL, and doppler round-trip.
   {
-   const api=o.apis.includes('webgl2')?'webgl2':o.apis[0];
+   const api=o.apis[0];
    const {page,context,errors}=await open(api);
    assert.equal(await page.evaluate(()=>document.getElementById('oGargantua').textContent),'Preset Interstellar');
    assert.match(await page.evaluate(()=>document.querySelector('#menu .help').textContent),/I Interstellar/);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
-// CPU stand-in for agx() in shaders/glsl/final.glsl and shaders/wgsl/final.wgsl.
-// Matrices are the row-major form of the GLSL column-major constructors.
+// CPU stand-in for agx() in shaders/wgsl/final.wgsl.
+// Matrices are the row-major form of the WGSL column-major constructors.
 // Linearize (pow 2.2) around the Rec.2020→sRGB matrix, then re-encode. The SDR grade (clamp, ×1.18 chroma, pow 1.03)
 // matches the uHdr <= 0.5 branch. This does not measure whiteFraction.
 const fs = require('node:fs');
@@ -62,11 +62,10 @@ function sdrGrade(c) {
 function bytes(c) {
   return c.map(x => Math.round(clamp(x, 0, 1) * 255));
 }
-const tokens = ['0.856627153315983', '-12.47393', '4.026069', '15.5', '40.14', '0.72', '0.55', 'fn agx', 'vec3 agx'];
-const glsl = fs.readFileSync(path.join(root, 'shaders/glsl/final.glsl'), 'utf8');
+const tokens = ['0.856627153315983', '-12.47393', '4.026069', '15.5', '40.14', '0.72', '0.55', 'fn agx'];
 const wgsl = fs.readFileSync(path.join(root, 'shaders/wgsl/final.wgsl'), 'utf8');
-const missing = tokens.filter(token => (token === 'fn agx' ? !wgsl.includes(token) : token === 'vec3 agx' ? !glsl.includes(token) : !glsl.includes(token) || !wgsl.includes(token)));
-if (/\baces\s*\(/.test(glsl) || /\baces\s*\(/.test(wgsl)) missing.push('aces() still referenced');
+const missing = tokens.filter(token => !wgsl.includes(token));
+if (/\baces\s*\(/.test(wgsl)) missing.push('aces() still referenced');
 const grey = agx([0.18, 0.18, 0.18]);
 const peak = bytes(sdrGrade(agx([67, 52, 19].map(v => v * 0.0625))));
 const core = bytes(sdrGrade(agx([12.6, 9.8, 3.5].map(v => v * 0.0625))));

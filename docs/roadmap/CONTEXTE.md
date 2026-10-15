@@ -11,9 +11,10 @@ Les budgets et l'ordre courant sont dans [ROADMAP.md](../../ROADMAP.md).
 ## Produit et définition du périmètre
 
 Gargantua est un visualiseur autonome de Schwarzschild/Kerr destiné à la
-contemplation et à la compréhension des effets relativistes. Il propose
-WebGL2/GLSL et WebGPU/WGSL, sans framework ni bundler obligatoire pour utiliser
-la version distribuée. Le style Cinéma demeure le défaut. Les améliorations
+contemplation et à la compréhension des effets relativistes. Depuis le 15 octobre 2026, il utilise
+WebGPU/WGSL uniquement, sans framework ni bundler obligatoire pour utiliser
+la version distribuée. La V1 `2d7f1f7` reste figée dans `legacy/` comme secours
+WebGL2 ; seuls les shaders WGSL de l’application principale sont maintenus. Le style Cinéma demeure le défaut. Les améliorations
 Physique doivent expliciter leur modèle et leurs limites.
 
 La roadmap ne prévoit ni simulation GRMHD, ni plasma auto-cohérent, ni catalogue
@@ -32,7 +33,7 @@ un lot identifié, sans refonte générale du dépôt.
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
 | P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 299 cas GPU flux/dalle/matériau | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
 | P5 | Comparaison actuelle par demi-images et liens de vue | Deux images complètes synchronisées, repères et presets pédagogiques restent à faire |
-| Plateforme | Six vues et caméra cinématique testées sur les deux API | GTX 1070 en WebGL2 ; SwiftShader en WebGPU ; matériel WebGPU non validé |
+| Plateforme | WebGPU matériel validé sur GTX 1070, Chromium 152 ([W0](../validation/W0.md)) | Tests matériels avec affichage (`HEADFUL=1`) ; V1 figée pour les navigateurs sans WebGPU |
 
 Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.
 Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.
@@ -51,8 +52,11 @@ les invariants de certaines prolongations et le coût restent des limites ouvert
   ciel avec une direction arbitraire. L'absence de ciel n'est pas une capture.
 - Préserver les oracles indépendants ; un résultat CPU n'est pas une vérité si
   sa convergence ou ses invariants échouent.
-- Modifier `shaders/glsl/` et `shaders/wgsl/`, puis `npm run embed`. Ne pas lire
+- Modifier uniquement `shaders/wgsl/`, puis `npm run embed`. Ne pas lire
   et éditer simultanément les mêmes shaders dans `index.html`.
+- Ne pas modifier `legacy/index.html` : copie exacte de `2d7f1f7:index.html`,
+  seul `<script src="../stars.js">` est adapté. Les outils refusent `API=webgl2` ;
+  les références `BASELINE` sont exécutées en WebGPU.
 - Séparer style d'image, mode de caméra et format 2,39:1.
 - Aucun gain FPS ne se déduit directement d'une latence synchrone `readPixels`.
 
@@ -65,8 +69,8 @@ les invariants de certaines prolongations et le coût restent des limites ouvert
 | Tables Schwarzschild | `tools/schwarzschild-table.js`, shaders scène, JS de `index.html` | `buildSchwarzschildTables`, `tableSchwarzschildSky`, `schEquatorial` |
 | État et liens | JavaScript de `index.html` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applySettings` |
 | Caméras | JavaScript de `index.html` | `frame`, `setCameraMode`, `updateCinematic`, `geoStep`, `geoBetaAndUt` |
-| Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGL2Renderer`, `createGPURenderer`, `draw`, `resize`, `historyWeight` |
-| Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `aces`, `uFx`, `uHdr` |
+| Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGPURenderer`, `draw`, `resize`, `historyWeight` |
+| Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `agx`, `uFx`, `uHdr` |
 | Mesures | `tools/benchmark.js`, `tools/trace-stats.js`, `tools/compare-table-image.js` | `tools/fixtures.js`, `tools/browser-harness.js`, `tools/trace-runner.js`, `REPORT` |
 | Non-régression | `tools/test-*.js`, `tools/browser-check.js`, `tools/check.js` | noms des cas, `cases`, `views`, seuils existants |
 

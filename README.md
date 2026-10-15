@@ -1,10 +1,11 @@
 # Gargantua
 
-La **V1 contemplative** correspond au jalon J1 de la [roadmap](ROADMAP.md).
-Voir les [notes de version et limites](RELEASE_V1.md) et la
-[validation V1](docs/validation/V1.md). WebGL2/SDR est le périmètre de validation ;
-WebGPU et HDR restent expérimentaux. La physique approfondie et la comparaison
-pédagogique complète constituent la suite, pas des prérequis pour utiliser la V1.
+Depuis la décision du 15 octobre 2026, l’application utilise **WebGPU uniquement**.
+La [validation matérielle W0](docs/validation/W0.md) couvre ce moteur ; HDR reste
+expérimental. La V1 contemplative (`2d7f1f7`, jalon J1) reste figée dans
+[`legacy/`](legacy/) comme secours : [notes historiques](RELEASE_V1.md) et
+[validation V1](docs/validation/V1.md). La physique approfondie et la comparaison
+pédagogique complète constituent la suite.
 
 Pour reprendre le développement, lire la roadmap et sa fiche active.
 L’[historique de reprise](HANDOFF_GROK.md) conserve les étapes antérieures.
@@ -14,8 +15,12 @@ la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
 Kerr.
 
 L'application tient dans une page web autonome, sans framework ni étape de
-compilation obligatoire. Le rendu fonctionne avec WebGL2 par défaut et propose
-également un chemin WebGPU expérimental.
+compilation obligatoire. Le rendu requiert WebGPU et un contexte sécurisé (HTTPS ou localhost).
+Sans API, adaptateur ou périphérique utilisable au démarrage, la page redirige
+vers la V1 de secours en conservant les paramètres de vue, sans `api`.
+Après une perte du périphérique en session, l’écran de reprise propose un nouvel
+essai ou la V1. `?api=webgpu` reste accepté ; les anciens sélecteurs `api` sont
+ignorés et retirés de l’URL.
 
 ## Lancer l'application
 
@@ -31,7 +36,7 @@ Puis ouvrir :
 - [Kerr en qualité moyenne](http://127.0.0.1:4173/?metric=kerr&quality=medium)
 - [tour cinématique autour de Kerr](http://127.0.0.1:4173/?metric=kerr&quality=medium&cam=cinematic&nointro=1)
 - [style Physique](http://127.0.0.1:4173/?metric=kerr&quality=medium&style=physics&nointro=1)
-- [rendu WebGPU](http://127.0.0.1:4173/?api=webgpu)
+- [V1 figée de secours](http://127.0.0.1:4173/legacy/)
 
 L’exposition va de **−8 à +1 EV** ; chaque cran de −1 EV divise la lumière
 par deux. Le nouveau réglage initial est −2 EV. Pour un disque trop blanc,
@@ -144,10 +149,8 @@ chute libre ou l'orbite physique d'un observateur.
 
 ### Rendu GPU
 
-Deux implémentations parallèles sont maintenues :
-
-- WebGL2 avec des shaders GLSL ES 3.0 ;
-- WebGPU avec des shaders WGSL.
+Un seul moteur est maintenu : WebGPU avec des shaders WGSL. La V1 de secours
+conserve son ancien moteur WebGL2, sans maintenance ni évolution.
 
 Le pipeline comprend plusieurs passes :
 
@@ -191,10 +194,10 @@ Voie lactée.
 ```text
 index.html             application autonome et shaders embarqués
 stars.js               catalogue stellaire compressé
-shaders/glsl/          sources WebGL2
+legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
-tools/check.js         contrôles statiques et compilation GLSL
+tools/check.js         contrôles statiques et identité WGSL source/embarqué
 tools/lint-js.js       règles JavaScript du projet
 tools/build-stars.js   génération du catalogue stellaire
 ```
@@ -218,11 +221,19 @@ npm test
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`
 utilisent Playwright et Chromium pour vérifier les shaders, le rendu et le
 temps de calcul. Le test GPU comprend 52 trajectoires et 299 cas de flux et
-d'opacité par API, puis les huit cas Kerr K1, les événements au dernier pas et
+d'opacité WebGPU, puis les huit cas Kerr K1, les événements au dernier pas et
 six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, les
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
 `npm test`. L'installation locale et les limites connues sont documentées
-dans [HANDOFF_GROK.md](HANDOFF_GROK.md).
+dans [EXECUTION-IA.md](docs/roadmap/EXECUTION-IA.md).
+Les essais matériels exigent `HEADFUL=1` (affichage disponible), voir
+[W0](docs/validation/W0.md). `API=webgl2` est refusé par les outils.
+Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
+
+Pour distribuer la page et son secours : `npm run package` génère
+`artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
+les instructions de lancement et un manifeste SHA-256.
+Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).
 
 Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le
 renforcement des images secondaires et la compression de beaming. Il ne

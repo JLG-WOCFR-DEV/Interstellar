@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 function stripShaders(js){
-  return js.replace(/const (?:GLSL|WGSL)_\w+ = `[\s\S]*?`;/g, 'const SHADER="";');
+  return js.replace(/const WGSL_\w+ = `[\s\S]*?`;/g, 'const SHADER="";');
 }
 
 function lintJs(js){

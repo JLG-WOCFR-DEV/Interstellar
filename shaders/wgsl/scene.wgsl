@@ -265,7 +265,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
   return diskAtG(pos, diskG(R, E, Lz, doppler), time);
 }
-// Same three traversals / two layers as GLSL. Joined segments accumulate in
+// Three traversals / two layers. Joined segments accumulate in
 // the back layer, which keeps its first point (averaging can enter the ISCO).
 fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
   let din = diskIn();
@@ -950,7 +950,7 @@ fn rcLayer(d: vec4f, kTau: f32, kEmit: f32, col: vec3f, T: f32) -> vec4f {
   let tau = select(d.w * mix(0.50, 1.05, c) * (-kTau), d.w * mix(0.55, 1.15, c) * kTau, kTau > 0.0);
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * kEmit, T * exp(-tau));
 }
-// Identical to GLSL: sixteen uints, radiance/count halves, six unorm16
+// Sixteen uints, radiance/count halves, six unorm16
 // front/back (x,z)/19+0.5 pairs, then fifteen g/kTau/kEmit halves + padding.
 const RC_XZ = 19.0;
 fn rcWrite(col: vec3f) -> CacheOut {

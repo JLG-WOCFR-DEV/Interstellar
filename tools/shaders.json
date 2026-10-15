@@ -1,14 +1,8 @@
 [
-  { "name": "GLSL_VS",     "file": "shaders/glsl/vs.glsl",     "stage": "vert" },
-  { "name": "GLSL_SCENE",  "file": "shaders/glsl/scene.glsl",  "stage": "frag" },
-  { "name": "GLSL_ACCUM",  "file": "shaders/glsl/accum.glsl",  "stage": "frag" },
-  { "name": "GLSL_BRIGHT", "file": "shaders/glsl/bright.glsl", "stage": "frag" },
-  { "name": "GLSL_BLUR",   "file": "shaders/glsl/blur.glsl",   "stage": "frag" },
-  { "name": "GLSL_FINAL",  "file": "shaders/glsl/final.glsl",  "stage": "frag" },
-  { "name": "WGSL_VS",     "file": "shaders/wgsl/vs.wgsl",     "stage": null },
-  { "name": "WGSL_SCENE",  "file": "shaders/wgsl/scene.wgsl",  "stage": null },
-  { "name": "WGSL_ACCUM",  "file": "shaders/wgsl/accum.wgsl",  "stage": null },
-  { "name": "WGSL_BRIGHT", "file": "shaders/wgsl/bright.wgsl", "stage": null },
-  { "name": "WGSL_BLUR",   "file": "shaders/wgsl/blur.wgsl",   "stage": null },
-  { "name": "WGSL_FINAL",  "file": "shaders/wgsl/final.wgsl",  "stage": null }
+  { "name": "WGSL_VS",      "file": "shaders/wgsl/vs.wgsl",         "stage": null },
+  { "name": "WGSL_SCENE",   "file": "shaders/wgsl/scene.wgsl",      "stage": null },
+  { "name": "WGSL_ACCUM",   "file": "shaders/wgsl/accum.wgsl",      "stage": null },
+  { "name": "WGSL_BRIGHT",  "file": "shaders/wgsl/bright.wgsl",     "stage": null },
+  { "name": "WGSL_BLUR",    "file": "shaders/wgsl/blur.wgsl",       "stage": null },
+  { "name": "WGSL_FINAL",   "file": "shaders/wgsl/final.wgsl",      "stage": null }
 ]

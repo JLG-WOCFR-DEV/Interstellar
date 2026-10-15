@@ -97,10 +97,10 @@ function equalData(a, b){
   // First image and boot dismissal precede even the attempt to read IndexedDB.
   const order = [], timers = [];
   const boot = {classList: {add(value){ assert.equal(value, 'hide'); order.push('hide'); }}, style: {}};
-  const init = vm.createContext({renderer: null, canvas: {}, renderState: 'loading', settings: {}, _qs: new URLSearchParams(),
-    innerWidth: 640, innerHeight: 360, isSoftwareGL: false, PRESETS: {}, performance,
+  const init = vm.createContext({renderer: null, canvas: {}, renderState: 'loading', settings: {}, _qs: new URLSearchParams(), navigator: {gpu: {}},
+    innerWidth: 640, innerHeight: 360, isSoftwareGPU: false, PRESETS: {}, performance,
     $: id => id === 'boot' ? boot : {style: {}},
-    createGL2Renderer: () => ({resize(){}, setTables(){}, assetsReady: undefined}),
+    createGPURenderer: async () => ({resize(){}, setTables(){}, assetsReady: undefined}),
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, applyUrlCamera(){}, syncKerrRows(){}, syncSplitUi(){},
     hdrMode: () => 0, applySettings(){}, setMenuOpen(){},
     frame(){ order.push('draw'); assert.equal(init.renderer.assetsReady, false); },
