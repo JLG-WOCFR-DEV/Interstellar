@@ -266,7 +266,47 @@ cache (construit/ré-ombré), mémoire du cache.
   `test-temporal.js`. Aucun changement de rendu (captures identiques).
 - Q3 : CI minimale (X4) : `npm test`, `npm run check`, `npm run lint` sur Linux.
 
-## 4. Ce qui reste hors périmètre
+## 4. Chantier W — WebGPU seul (décision du 15 octobre 2026)
+
+Décision : tout le développement futur se fait en **WebGPU uniquement**. La V1
+(WebGL2, commit `2d7f1f7`) est conservée **figée, sans maintenance**, comme page
+de secours pour les navigateurs sans WebGPU. Raisons : un seul moteur et un seul
+langage de shader ; accès aux requêtes de temps GPU, aux shaders de calcul, aux
+buffers de stockage et aux subgroups. Risque accepté : les machines sans WebGPU
+n’ont que la V1.
+
+Mesure du 15 octobre (GTX 1070, Chromium 152, WebGPU matériel, adaptateur
+`nvidia/pascal`, non repli) : Kerr qualité moyenne, tracé direct 27 i/s, cache
+60 i/s (plafond VSync). Le harnais Playwright obtient le même adaptateur en
+mode sans fenêtre avec
+`GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'`.
+
+| ID | Livrable | Contenu |
+| --- | --- | --- |
+| W0 | Tests sur WebGPU matériel | `GPU_ARGS` Vulkan par défaut dans la doc et les harnais ; suite WebGPU rejouée sur matériel ; M3 fermé |
+| W1 | WebGPU par défaut, secours V1 | `legacy/` = V1 figée ; détection WebGPU et repli automatique vers `legacy/` avec la vue ; écran de reprise mis à jour |
+| W2 | Retrait de WebGL2 | Suppression du moteur WebGL2, des shaders GLSL, des branches WebGL2 des outils et tests ; documentation |
+| W3 | Exploiter WebGPU | Cache en buffer de stockage + calcul (F8, F7 révisé), pilote F3 sur `timestamp-query` |
+
+Effets sur les lots ouverts : I1 et F5 sont repris en WGSL seul après W2 ;
+les tests de parité inter-API disparaissent. F8 (cache réutilisé en rotation de
+lacet, idée de l’exemple vgpu « optimized-black-hole ») et F7 révisé
+(suréchantillonnage des seuls pixels de bord) se font directement en WebGPU.
+
+### F8 — Cache réutilisé en rotation (WebGPU)
+
+Kerr et Schwarzschild sont axisymétriques autour de l’axe de spin `+Y` : une
+caméra orbitale qui ne change que de lacet tourne toutes les géodésiques d’un
+même angle. Le cache peut donc être ré-ombré avec les points d’impact tournés
+de `−Δlacet`, sans nouveau tracé, si la radiance terminale n’est plus stockée
+mais remplacée par la direction de sortie (octaédrique) et les termes
+scalaires (anneau, limbe, empreinte du ciel), le ciel étant lu au ré-ombrage.
+Clé d’invalidation sans le lacet ; inclinaison, distance, FOV, spin, style
+inchangés. Gain visé : glisser horizontalement, inertie et lacet du tour à
+coût de ré-ombrage. Critère : image ré-ombrée après rotation vs tracé direct
+au même lacet, mêmes seuils que F0.
+
+## 5. Ce qui reste hors périmètre
 
 Pas de réécriture en framework, pas de GRMHD. La reprojection temporelle
 générale (X2) et un autre chemin de calcul Kerr (X1) restent des expériences ;

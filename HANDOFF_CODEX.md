@@ -52,6 +52,57 @@ export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
   image figée. `tools/check.js` tolère temporairement les fonctions GLSL du
   cache absentes du WGSL (`pendingWgsl`) : **F1 doit vider cette liste.**
 
+## 1 bis. Décision du 15 octobre 2026 : WebGPU seul
+
+Toute la suite est **WebGPU uniquement** ; la V1 WebGL2 (`2d7f1f7`) reste figée
+en page de secours. Les consignes WebGL2/GLSL des lots ci-dessous sont
+caduques une fois W2 livré : ne coder qu’en WGSL. Tests sur GPU matériel :
+
+```bash
+export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
+```
+
+### W1 + W2 — WebGPU par défaut, secours V1, retrait de WebGL2
+
+1. **Secours V1** : créer `legacy/index.html` = `git show 2d7f1f7:index.html`,
+   avec pour seule modification `<script src="../stars.js">` (le catalogue est
+   identique depuis la V1). Aucun autre changement dans ce fichier figé.
+2. **Détection** (début de l’amorçage) : sans `navigator.gpu`, sans adaptateur,
+   ou si `requestDevice`/la création des pipelines échoue au premier lancement,
+   rediriger vers `legacy/` en conservant la requête (`location.search`, sans
+   `api`) : les paramètres de vue V1 restent compatibles. Une perte de device
+   en cours de session garde l’écran de reprise actuel, dont le lien de repli
+   pointe vers `legacy/`.
+3. **WebGPU par défaut** : `?api=` n’est plus lu (accepter `api=webgpu`, ignorer
+   `api=webgl2` en le retirant de l’URL). Retirer « expérimental » de l’API affichée.
+4. **Retrait WebGL2** dans `index.html` : `createGL2Renderer`,
+   `createGLRayCache`, `applyGlColorSpace`, `compileGL`, `makeProgram`, constantes
+   `GLSL_*`, `isSoftwareGL` côté GL (garder la détection logiciel via
+   `adapter.info.isFallbackAdapter`), textes d’interface et d’aide mentionnant
+   WebGL2. Garder intacts le cache, `reuseScene`, F2 et l’API `renderer.*` utilisée
+   par les harnais.
+5. **Shaders** : supprimer `shaders/glsl/` et les entrées GLSL de
+   `tools/shaders.json`. `tools/check.js` : retirer glslang, le contrôle de
+   dérive GLSL/WGSL et les constantes partagées ; à la place, vérifier que chaque
+   entrée WGSL de `shaders.json` est embarquée à l’identique.
+6. **Outils et tests** : `tools/fixtures.js` (APIs par défaut `['webgpu']`,
+   `API=webgl2` refusé avec un message clair), `browser-harness.js` (chemins
+   `testGL` retirés, lecture canvas WebGPU), `trace-runner.js`,
+   `test-gpu-*.js`, `test-render-contract.js`, `test-v1*.js`,
+   `test-ray-cache.js`, `test-repeatability.js`, `benchmark.js`
+   (`timestamp-query`), `compare-table-image.js`, `test-startup.js`,
+   `package-v1.js` → `package.js` incluant `legacy/`. Supprimer les comparaisons
+   inter-API ; **ne relâcher aucun autre seuil**. Les comparaisons à des commits
+   de référence antérieurs (`BASELINE`) sont faites en WebGPU.
+7. **Documentation** : README (lancement, WebGPU requis, secours V1),
+   `docs/roadmap/CONTEXTE.md` (invariants : WGSL seul), `EXECUTION-IA.md`
+   (commandes, `GPU_ARGS` Vulkan), `RELEASE_V1.md` inchangé (historique).
+8. Accepter : `npm test`, `npm run check`, `npm run lint`, puis, sur GPU
+   matériel (fait par le relecteur) `test:gpu`, `test:cache`, `test:render`,
+   `test:v1`, `test:v1-render`, `test:repeat`, `test:browser`, `test:table`,
+   `test-startup.js` passants ; navigateur sans WebGPU → `legacy/` affiche la V1.
+   Preuve : `docs/validation/W.md`.
+
 ## 2. Lots à coder, dans l’ordre
 
 ### Q1 — Outillage (petit, à faire en premier)

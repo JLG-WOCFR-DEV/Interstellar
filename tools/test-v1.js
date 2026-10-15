@@ -27,7 +27,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;GPUAdapter.prototype.requestDevice=async function(...args){
     const d=await request.apply(this,args);window.device=d;
     for(const type of ['Texture','Buffer']){const make=d['create'+type].bind(d),live=new Set();window.resources['gpu'+type]=live;d['create'+type]=(...params)=>{const r=make(...params),destroy=r.destroy.bind(r);live.add(r);r.destroy=()=>{live.delete(r);destroy();};return r;};}
-    if(mode==='gpu-pipeline')d.createRenderPipeline=()=>{throw new Error('Injected pipeline failure');};
+    if(mode==='gpu-pipeline'){d.createRenderPipeline=()=>{throw new Error('Injected pipeline failure');};d.createRenderPipelineAsync=()=>Promise.reject(new Error('Injected pipeline failure'));}
     return d;
    };}
   },{mode});

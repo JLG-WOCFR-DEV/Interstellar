@@ -63,7 +63,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [M0](docs/roadmap/MESURES.md#m0) | Référence et preuves | S | 3–5k | — | Très élevé | Validé |
 | [M1](docs/roadmap/MESURES.md#m1) | Fixtures et temps déterministes | M | 6–10k | M0 | Très élevé | Validé |
 | [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | Validé |
-| [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | À faire |
+| [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | Validé par W0 ([preuve](docs/validation/W0.md)) |
 | [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | Validé |
 | [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
 | [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | À faire |
@@ -90,7 +90,8 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 
 Bilan, liste priorisée et fiches : [FLUIDITE-LOOK](docs/roadmap/FLUIDITE-LOOK.md).
 Cahier des charges de la suite : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
-Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4 → U1 → F6/F7 → I6.
+Décision du 15 octobre 2026 : **WebGPU seul**, V1 WebGL2 figée en secours ([chantier W](docs/roadmap/FLUIDITE-LOOK.md#4-chantier-w--webgpu-seul-décision-du-15-octobre-2026)).
+Ordre : W0 → W1 → W2 → I1 et F5 (WGSL seul) → F8 → F3 → F4 → I5 → I4 → U1 → F6/F7 → I6.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -109,6 +110,10 @@ Ordre : Q1 → F1 → F2 → I2 → I3 → I1 → F3 → F4 → F5 → I5 → I4
 | I5 | Étoiles nettes | M | F2 | Élevé | À faire |
 | I6 | Tour cinématique v2 | S | — | Moyen | À faire |
 | U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | À faire |
+| W0 | Tests sur WebGPU matériel (ferme M3) | S | — | Très élevé | Validé ([preuve](docs/validation/W0.md)) |
+| W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | À faire |
+| W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | À faire |
+| F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | À faire |
 | Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2, Q3 à faire |
 
 ## Expériences optionnelles
