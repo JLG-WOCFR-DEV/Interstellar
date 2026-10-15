@@ -111,8 +111,8 @@ Ordre : W0 → W1 → W2 → I1 et F5 (WGSL seul) → F8 → F3 → F4 → I5 �
 | I6 | Tour cinématique v2 | S | — | Moyen | À faire |
 | U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | À faire |
 | W0 | Tests sur WebGPU matériel (ferme M3) | S | — | Très élevé | Validé ([preuve](docs/validation/W0.md)) |
-| W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | À faire |
-| W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | À faire |
+| W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | Validé ([preuve](docs/validation/W.md)) |
+| W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | Validé ([preuve](docs/validation/W.md)) |
 | F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | À faire |
 | Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2, Q3 à faire |
 
