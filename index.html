@@ -2996,8 +2996,9 @@ async function createGPURenderer(canvas){
     resize(cssW, cssH){
       destroyTargets();
       const dpr = Math.min(devicePixelRatio||1, _dprCap);
-      canvas.width  = Math.round(cssW*dpr);
-      canvas.height = Math.round(cssH*dpr);
+      // A hidden or just-opened view can report 0×0: WebGPU rejects empty textures.
+      canvas.width  = Math.max(1, Math.round(cssW*dpr));
+      canvas.height = Math.max(1, Math.round(cssH*dpr));
       configureSwap();
       const q = _q;
       const sw = Math.max(2, Math.round(canvas.width*q));
