@@ -100,10 +100,10 @@ Ordre : W0 → W1 → W2 → I1 et F5 (WGSL seul) → F8 → F3 → F4 → I5 �
 | F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | Validé ([preuve](docs/validation/F2.md)) |
 | F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | À faire |
 | F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | À faire |
-| F5 | Bloom allégé | S | — | Moyen | À faire |
+| F5 | Bloom allégé | S | — | Moyen | Validé ([preuve](docs/validation/F5.md)) |
 | F6 | Cache petite mémoire | S | F0 | Moyen | À faire |
 | F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | À faire |
-| I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | À faire |
+| I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | Validé ([preuve](docs/validation/I1.md)) |
 | I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | Validé ([preuve](docs/validation/I2.md)) |
 | I3 | Preset Interstellar | S | I2 | Élevé | Validé ([preuve](docs/validation/I3.md)) |
 | I4 | Épaisseur et bords doux | M | I1 | Moyen | À faire |
@@ -197,11 +197,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lots : F0 (moi), Q1 + F1 + F2 (Codex), I2 + I3 (Grok) validés et fusionnés dans perf/ray-cache
-Preuves : docs/validation/F0, F1, F2, Q1, I2, I3 ; test : npm run test:cache
+Lots : F0 (moi), Q1 + F1 + F2 + W1 + W2 + I1 + F5 (Codex), I2 + I3 (Grok) validés et fusionnés dans perf/ray-cache
+Preuves : docs/validation/F0, F1, F2, Q1, I2, I3, W0, W, I1, F5 ; test : npm run test:cache
 Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
 Démarrage (CPU ×6) : première image 8,0 s → 0,5–0,8 s
-En cours : I1 (Codex), F5 (Grok) ; relecture et tests GPU par Claude avant fusion
+Prochain : F8 (cache réutilisé en rotation de lacet) ; relecture et tests GPU avant fusion
 Limites : temps GPU WebGPU matériel non mesuré (M3)
 Cahier des charges : HANDOFF_CODEX.md
 ```
