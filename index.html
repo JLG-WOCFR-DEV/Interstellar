@@ -1440,6 +1440,39 @@ const WGSL_BLUR = `
 }
 `;
 
+const WGSL_BLOOM_DOWN = `@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> u: vec4f;
+@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  // Dual Kawase: normalized, energy-preserving five-tap reduction.
+  let offset = u.xy;
+  var c = textureSample(tex, samp, uv).rgb * 4.0;
+  c += textureSample(tex, samp, uv + offset*vec2f(-1.0,-1.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f( 1.0,-1.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f(-1.0, 1.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f( 1.0, 1.0)).rgb;
+  return vec4f(c * 0.125, 1.0);
+}
+`;
+const WGSL_BLOOM_UP = `@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@group(0) @binding(2) var<uniform> u: vec4f;
+@group(0) @binding(3) var fine: texture_2d<f32>;
+@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  // Eight-tap tent reconstruction; the fine level limits undersampling blur.
+  let offset = u.xy;
+  var c = textureSample(tex, samp, uv + offset*vec2f(-2.0, 0.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f( 0.0,-2.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f( 2.0, 0.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f( 0.0, 2.0)).rgb;
+  c += textureSample(tex, samp, uv + offset*vec2f(-1.0,-1.0)).rgb * 2.0;
+  c += textureSample(tex, samp, uv + offset*vec2f( 1.0,-1.0)).rgb * 2.0;
+  c += textureSample(tex, samp, uv + offset*vec2f(-1.0, 1.0)).rgb * 2.0;
+  c += textureSample(tex, samp, uv + offset*vec2f( 1.0, 1.0)).rgb * 2.0;
+  return vec4f(mix(textureSample(fine, samp, uv).rgb, c / 12.0, u.z), 1.0);
+}
+`;
+
 const WGSL_FINAL = `
 @group(0) @binding(0) var sceneT: texture_2d<f32>;
 @group(0) @binding(1) var bloomT: texture_2d<f32>;
@@ -2625,6 +2658,12 @@ function setCameraMode(mode){
 }
 
 /* ---------------- WebGPU renderer ---------------- */
+// Optical radii use V1's 540-high reference, independent of target texel size.
+const BLOOM_RADII = [2.9, 3.5, 6.0];
+function bloomFilterMix(height, wide){
+  // Limit the extra bilinear footprint at low scene resolutions.
+  return wide ? 1/(1+(260/height)**3) : 1/(1+(90/height)**2);
+}
 async function createGPURenderer(canvas){
   if(!navigator.gpu) throw new Error('WebGPU indisponible');
   const adapter = await navigator.gpu.requestAdapter();
@@ -2702,11 +2741,15 @@ async function createGPURenderer(canvas){
   const pAccum  = await makePipe2(WGSL_ACCUM, hdr, 'accum');
   const pBright = await makePipe2(WGSL_BRIGHT, hdr, 'bright');
   const pBlur   = await makePipe2(WGSL_BLUR, hdr, 'blur');
+  const pDown   = await makePipe2(WGSL_BLOOM_DOWN, hdr, 'bloom down');
+  const pUp     = await makePipe2(WGSL_BLOOM_UP, hdr, 'bloom up');
   const pFinal  = await makePipe2(WGSL_FINAL, canvasFormat, 'final');
   const sceneLayout  = pScene.getBindGroupLayout(0);
   const accumLayout  = pAccum.getBindGroupLayout(0);
   const brightLayout = pBright.getBindGroupLayout(0);
   const blurLayout   = pBlur.getBindGroupLayout(0);
+  const downLayout   = pDown.getBindGroupLayout(0);
+  const upLayout     = pUp.getBindGroupLayout(0);
   const finalLayout  = pFinal.getBindGroupLayout(0);
 
   const sampClamp = device.createSampler({ magFilter:'linear', minFilter:'linear', addressModeU:'clamp-to-edge', addressModeV:'clamp-to-edge' });
@@ -2738,7 +2781,9 @@ async function createGPURenderer(canvas){
   const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });
   const wUB = device.createBuffer({ size: 16, usage: ubUsage });
   const brightUB = device.createBuffer({ size: 16, usage: ubUsage });
-  const blurUBs = Array.from({length: 16}, () => device.createBuffer({ size: 16, usage: ubUsage }));
+  const blurUBs = Array.from({length: 4}, () => device.createBuffer({ size: 16, usage: ubUsage }));
+  // Queue writes precede submission: every encoded filter needs its own buffer.
+  const bloomUBs = Array.from({length: 6}, () => device.createBuffer({ size: 16, usage: ubUsage }));
   const finalUB = device.createBuffer({ size: 16, usage: ubUsage });
   const fxUB = device.createBuffer({ size: 16, usage: ubUsage });
   const sceneData = new Float32Array(32);
@@ -2748,7 +2793,7 @@ async function createGPURenderer(canvas){
   let skyTex = null;
   let blackTex = null;
   let accumI = 0;
-  let sceneHeld = false, heldBloom = false;
+  let sceneHeld = false, heldBloom = false, heldAna = false;
   function accumOf(i){ return i ? targets.accumB : targets.accumA; }
   const views = new WeakMap();
   function viewOf(tex){
@@ -2824,19 +2869,34 @@ async function createGPURenderer(canvas){
     }
     return arr[i];
   }
+  const bloomBG = new WeakMap();
+  function getBloomBG(src, fine, i){
+    let arr = bloomBG.get(src);
+    if(!arr){ arr = []; bloomBG.set(src, arr); }
+    if(!arr[i]){
+      const entries = [
+        { binding: 0, resource: viewOf(src) },
+        { binding: 1, resource: sampClamp },
+        { binding: 2, resource: { buffer: bloomUBs[i] } }
+      ];
+      if(fine) entries.push({ binding: 3, resource: viewOf(fine) });
+      arr[i] = device.createBindGroup({ layout: fine ? upLayout : downLayout, entries });
+    }
+    return arr[i];
+  }
   const finalBG = new WeakMap();
-  function getFinalBG(acc, bloomOn){
+  function getFinalBG(acc, bloomOn, ana){
     let pair = finalBG.get(acc);
-    if(!pair){ pair = [null, null]; finalBG.set(acc, pair); }
-    const k = bloomOn ? 1 : 0;
+    if(!pair){ pair = []; finalBG.set(acc, pair); }
+    const k = bloomOn ? (ana ? 2 : 1) : 0;
     if(!pair[k]){
       pair[k] = device.createBindGroup({
         layout: finalLayout,
         entries: [
           { binding: 0, resource: viewOf(acc) },
-          { binding: 1, resource: viewOf(bloomOn ? targets.bloomA : blackTex) },
+          { binding: 1, resource: viewOf(bloomOn ? targets.bloomB : blackTex) },
           { binding: 2, resource: viewOf(bloomOn ? targets.wideB : blackTex) },
-          { binding: 3, resource: viewOf(bloomOn ? targets.anamB : blackTex) },
+          { binding: 3, resource: viewOf(bloomOn && ana ? targets.anamB : blackTex) },
           { binding: 4, resource: viewOf(bloomOn ? targets.bloomB : blackTex) },
           { binding: 5, resource: sampClamp },
           { binding: 6, resource: { buffer: finalUB } },
@@ -2849,7 +2909,7 @@ async function createGPURenderer(canvas){
 
   function makeTex(w, h, format, extra=0){
     return device.createTexture({
-      size: [w, h], format,
+      size: [Math.max(1,w), Math.max(1,h)], format,
       usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING | extra
     });
   }
@@ -3000,7 +3060,7 @@ async function createGPURenderer(canvas){
     device.queue.writeBuffer(finalUB, 0, tmp4);
     tmp4[0]=state.ana?1:0; tmp4[1]=state.ghost?1:0; tmp4[2]=state.ca?1:0; tmp4[3]=state.vig?1:0;
     device.queue.writeBuffer(fxUB, 0, tmp4);
-    pass(enc, pFinal, context.getCurrentTexture().createView(), getFinalBG(acc, !!state.bloomOn));
+    pass(enc, pFinal, context.getCurrentTexture().createView(), getFinalBG(acc, !!state.bloomOn, !!state.ana));
     device.queue.submit([enc.finish()]);
     device.popErrorScope().then(err => {
       if(err && !disposed) failRendering(err.message);
@@ -3020,7 +3080,7 @@ async function createGPURenderer(canvas){
       disposed = gpuLost = true;
       destroyTargets();
       for(const tex of new Set([skyTex, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();
-      for(const buffer of [sceneUB, wUB, brightUB, ...blurUBs, finalUB, fxUB]) buffer.destroy();
+      for(const buffer of [sceneUB, wUB, brightUB, ...blurUBs, ...bloomUBs, finalUB, fxUB]) buffer.destroy();
       context.unconfigure(); device.destroy();
     },
     resize(cssW, cssH){
@@ -3036,7 +3096,9 @@ async function createGPURenderer(canvas){
       const names = ['scene','accumA','accumB'];
       for(const n of names) targets[n] = makeTex(sw, sh, hdr);
       for(const n of ['bloomA','bloomB']) targets[n] = makeTex(sw>>1, sh>>1, hdr);
-      for(const n of ['wideA','wideB','anamA','anamB']) targets[n] = makeTex(Math.max(1,sw>>2), Math.max(1,sh>>2), hdr);
+      for(const n of ['downQ','wideB','anamA','anamB']) targets[n] = makeTex(sw>>2, sh>>2, hdr);
+      for(const n of ['downE','upE']) targets[n] = makeTex(sw>>3, sh>>3, hdr);
+      targets.downS = makeTex(sw>>4, sh>>4, hdr);
       accumI = 0;
       resetAccum();
     },
@@ -3067,7 +3129,7 @@ async function createGPURenderer(canvas){
       device.pushErrorScope('validation');
       const sc = targets.scene;
       const enc = device.createCommandEncoder();
-      if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn){
+      if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn && heldAna === !!state.ana){
         // Converged still image: skip scene, history and bloom.
         drawFinal(enc, state, accumOf(accumI));
         return;
@@ -3100,28 +3162,34 @@ async function createGPURenderer(canvas){
         tmp4[0]=1/acc.width; tmp4[1]=1/acc.height; tmp4[2]=0; tmp4[3]=0;
         device.queue.writeBuffer(brightUB, 0, tmp4);
         pass(enc, pBright, viewOf(targets.bloomA), getBrightBG(acc));
+        const filterTo = (src, dst, fine, i, radius, mix=1) => {
+          tmp4[0]=radius/(540*aspect); tmp4[1]=radius/540; tmp4[2]=mix; tmp4[3]=0;
+          device.queue.writeBuffer(bloomUBs[i], 0, tmp4);
+          pass(enc, fine ? pUp : pDown, viewOf(dst), getBloomBG(src, fine, i));
+        };
+        filterTo(targets.bloomA, targets.downQ, null, 0, BLOOM_RADII[0]);
+        filterTo(targets.downQ, targets.downE, null, 1, BLOOM_RADII[1]);
+        filterTo(targets.downE, targets.downS, null, 2, BLOOM_RADII[2]);
+        filterTo(targets.downS, targets.upE, targets.downE, 3, BLOOM_RADII[2]);
+        filterTo(targets.upE, targets.wideB, targets.downQ, 4, BLOOM_RADII[1], bloomFilterMix(sc.height, true));
+        // Keep a narrower half-resolution lobe alongside the wide reconstruction.
+        filterTo(targets.downQ, targets.bloomB, targets.bloomA, 5, BLOOM_RADII[0], bloomFilterMix(sc.height, false));
         let blurI = 0;
         const blurTo = (src, dst, u, v) => {
-          const i = blurI++ % blurUBs.length;
+          const i = blurI++;
           tmp4[0]=u; tmp4[1]=v; tmp4[2]=0; tmp4[3]=0;
           device.queue.writeBuffer(blurUBs[i], 0, tmp4);
           pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
         };
-        blurTo(targets.bloomA, targets.bloomB, 1/(540*aspect), 0);
-        blurTo(targets.bloomB, targets.bloomA, 0, 1/540);
-        blurTo(targets.bloomA, targets.bloomB, 2.2/(540*aspect), 0);
-        blurTo(targets.bloomB, targets.bloomA, 0, 2.2/540);
-        blurTo(targets.bloomA, targets.wideA, 1/(270*aspect), 0);
-        blurTo(targets.wideA, targets.wideB, 0, 1/270);
-        blurTo(targets.wideB, targets.wideA, 2.5/(270*aspect), 0);
-        blurTo(targets.wideA, targets.wideB, 0, 2.5/270);
-        blurTo(targets.bloomA, targets.anamA, 1.4/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 3.0/(270*aspect), 0);
-        blurTo(targets.anamB, targets.anamA, 6.5/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 14.0/(270*aspect), 0);
+        if(state.ana){
+          blurTo(targets.bloomB, targets.anamA, 1.4/(270*aspect), 0);
+          blurTo(targets.anamA, targets.anamB, 3.0/(270*aspect), 0);
+          blurTo(targets.anamB, targets.anamA, 6.5/(270*aspect), 0);
+          blurTo(targets.anamA, targets.anamB, 14.0/(270*aspect), 0);
+        }
       }
 
-      sceneHeld = true; heldBloom = !!state.bloomOn;
+      sceneHeld = true; heldBloom = !!state.bloomOn; heldAna = !!state.ana;
       drawFinal(enc, state, acc);
     }
   };
