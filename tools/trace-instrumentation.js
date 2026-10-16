@@ -8,6 +8,12 @@ function instrument(source,api,variant={}){
   const entry=source.indexOf('@fragment fn fs');
   assert(entry>=0,'shader entry point');
   let s=source.slice(0,entry);
+  if(variant.densityScale!==undefined){
+    assert(Number.isFinite(variant.densityScale)&&variant.densityScale>=0&&variant.densityScale<=64,'densityScale must be in [0,64]');
+    // Scale the material density, preserving emission and the actual transfer.
+    // Production source is untouched; once() rejects a missing/ambiguous anchor.
+    s=once(s,'return vec4f(emis, dens);',`return vec4f(emis, dens * ${variant.densityScale.toExponential(8)});`);
+  }
   const globals=`var<private> dCost:vec4f=vec4f(0); var<private> dTransfer:vec4f=vec4f(-1); var<private> dDisk:vec3f=vec3f(0); var<private> dArt:vec3f=vec3f(0); var<private> dSky:vec3f=vec3f(0); var<private> dSteps:vec4f=vec4f(1e30,0,0,0);`;
   s=once(s,'struct TraceResult',globals+'\nstruct TraceResult');
   const start=s.indexOf('fn traceKerrSky'),end=s.indexOf('fn orbitDeriv',start);

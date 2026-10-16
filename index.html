@@ -322,18 +322,50 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
 }
-fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
+fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
+  const LANE_FLOOR = 0.08;
+  const LANE_CREST = 1.28;
+  const LANE_EDGE0 = 0.30;
+  const LANE_EDGE1 = 0.70;
+  const FILAMENT_MEAN = 1.25;
+  const FILAMENT_CONTRAST = 2.40;
+  const LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
+  // Four periodic value-noise octaves: broad lanes + three azimuthal filaments.
+  // Only point/time/scene uniforms enter this material; cached g is irrelevant.
+  // Deep lanes and brighter, uneven crests retain contrast at the default -4 EV.
+  if (octaves <= 0.0) { return LANE_MEAN*FILAMENT_MEAN; }
+  let Omega = 1.0 / (pow(max(r, 0.2), 1.5)/0.70710678118 + a);
   let phi = atan2(xz.y, xz.x);
-  let lr = log(max(r, 1.0));
-  var arm = pow(0.5 + 0.5*sin(2.0*phi + 6.4*lr - t*0.90), 2.4);
-  let ang = phi - 0.85*lr;
-  let q = vec2f(1.65*cos(ang), 1.65*sin(ang) + r*0.20 - t*0.07);
-  let turb = fbm(q);
-  var lanes = mix(0.80, 1.20, fbm(q*2.15 + vec2f(3.7, 1.1)));
-  let lod = clamp(lod0, 0.0, 1.0);
-  arm = mix(1.0, arm, 1.0 - lod);
-  lanes = mix(1.0, lanes, 1.0 - lod*0.65);
-  return mix(0.48, 1.55, turb)*mix(0.55, 1.45, arm)*lanes;
+  let Kphi = 8.0 / (2.0*PI);
+  let radial = log(max(r, 0.2)) * (10.0*Kphi);
+  let cycle = fract(t/6.0);
+  var n = 0.0;
+  for (var k=0; k<2; k++) {
+    // A phase has zero weight when it wraps; the two triangular weights sum to 1.
+    let phase = fract(cycle + f32(k)*0.5);
+    let weight = 1.0 - abs(2.0*phase - 1.0);
+    if (weight <= 0.0) { continue; }
+    var q = vec2f(radial, (phi - Omega*(phase*6.0))*Kphi);
+    var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
+    for (var i=0; i<4; i++) {
+      if (f32(i) >= octaves) { break; }
+      let cell = floor(q); var f = fract(q);
+      f = f*f*(3.0-2.0*f);
+      // Wrap both lattice rows, including the neighbour across phi = +/- pi.
+      var rows = vec2f(cell.y, cell.y + 1.0);
+      rows -= floor(rows/cells)*cells;
+      var v = mix(mix(hash12(vec2f(cell.x, rows.x)), hash12(vec2f(cell.x + 1.0, rows.x)), f.x),
+                  mix(hash12(vec2f(cell.x, rows.y)), hash12(vec2f(cell.x + 1.0, rows.y)), f.x), f.y);
+      let fade = smoothstep(0.0, 1.0, clamp(octaves - f32(i), 0.0, 1.0));
+      v = mix(0.5, v, fade);
+      if (i == 0) { lanes = mix(LANE_FLOOR, LANE_CREST, smoothstep(LANE_EDGE0, LANE_EDGE1, v)); }
+      else { detail += amplitude*(v - 0.5); amplitude *= 0.5; }
+      q *= 2.0;
+      cells *= 2.0;
+    }
+    n += weight * lanes * (FILAMENT_MEAN + FILAMENT_CONTRAST*detail);
+  }
+  return n;
 }
 fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
@@ -467,16 +499,14 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (R < din || R > DISK_OUT) { return vec4f(0.0); }
   let env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
   if (env < 0.001) { return vec4f(0.0); }
-  var lod = 0.0;
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
-    let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
-  }
-  var n = diskNoise(R, pos.xz, time, lod);
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
-    let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    n = mix(n, 1.05, close*0.45);
-  }
+  // coneWidth already includes camera distance: recover its angular aperture,
+  // then project at this point and convert to the base log-radius frequency.
+  let footprint = coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0);
+  let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
+  let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, 4.0);
+  var a = 0.0;
+  if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
+  let n = diskNoise(R, pos.xz, time, a, octaves);
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
   var c: vec3f;
