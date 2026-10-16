@@ -91,7 +91,7 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 Bilan, liste priorisée et fiches : [FLUIDITE-LOOK](docs/roadmap/FLUIDITE-LOOK.md).
 Cahier des charges de la suite : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
 Décision du 15 octobre 2026 : **WebGPU seul**, V1 WebGL2 figée en secours ([chantier W](docs/roadmap/FLUIDITE-LOOK.md#4-chantier-w--webgpu-seul-décision-du-15-octobre-2026)).
-Ordre : W0 → W1 → W2 → I1 et F5 (WGSL seul) → F8 → F3 → F4 → I5 → I4 → U1 → F6/F7 → I6.
+Ordre initial (W0 → W2, I1, F5 livrés) ; la suite est planifiée dans **Finalisation V2** ci-dessous.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -114,7 +114,34 @@ Ordre : W0 → W1 → W2 → I1 et F5 (WGSL seul) → F8 → F3 → F4 → I5 �
 | W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | Validé ([preuve](docs/validation/W.md)) |
 | W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | Validé ([preuve](docs/validation/W.md)) |
 | F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | À faire |
-| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2, Q3 à faire |
+| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2 → N2 ; Q3 remplacé par N3 (pas de CI hébergée) |
+
+## Finalisation V2 (16 octobre 2026)
+
+But : terminer l’application — code nettoyé, défauts visibles corrigés, image
+embellie, fluidité et interface finies, puis livraison V2. Cahier des charges
+détaillé, lot par lot : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
+Ordre : **N1 → N3 → I5 → I7 → N2 → F8 → F3 → F4 → I4 → I8 → I9 → I6 → U1 → U2 → (F6, F7) → L1**.
+Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’autre.
+
+| ID | Livrable | Phase | Effort | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| N1 | Code mort WGSL/JS/outils, documentation à jour | Nettoyage | S | Élevé | À faire |
+| N3 | Tests indépendants de l’ordre, `npm run verify` / `verify:gpu`, hook local | Nettoyage | S | Élevé | À faire |
+| N2 | Découpage de `createGPURenderer` et `frame()` (ex-Q2), image identique | Nettoyage | M | Moyen | À faire |
+| I5 | Étoiles nettes (traits en arcs visibles partout), ciel 2048 | Image | M | Très élevé | À faire |
+| I7 | Anneau photonique visible à travers le disque avant | Image | S | Élevé | À faire |
+| F8 | Cache réutilisé en rotation de lacet | Fluidité | M–L | Très élevé | À faire |
+| F3 | Pilote de qualité au temps GPU | Fluidité | M | Très élevé | À faire |
+| F4 | Résolution réduite en mouvement | Fluidité | M | Élevé | À faire |
+| I4 | Épaisseur et bords doux du disque | Image | M | Moyen | À faire |
+| I8 | Dégradé de couleur chaud du disque (Cinéma) | Image | S | Élevé | À faire |
+| I9 | Détail du disque en vue rapprochée | Image | S–M | Élevé | À faire |
+| I6 | Tour cinématique v2 | Image | S | Moyen | À faire |
+| U1 | Menu Essentiel / Avancé, HUD performance | Interface | S–M | Élevé | À faire |
+| U2 | Premier lancement sur le preset Interstellar, finitions UI, mobile | Interface | S | Élevé | À faire |
+| F6, F7 | Cache petite mémoire ; anticrénelage des bords | Fluidité | S, M | Moyen | Optionnel |
+| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | À faire |
 
 ## Expériences optionnelles
 
@@ -127,7 +154,7 @@ Leur budget concerne l’essai décrit, pas une intégration complète en produc
 | [X1](docs/roadmap/EXPERIENCES.md#x1) | Autre chemin de calcul Kerr | XL | 25–45k | K5 ; limite démontrée | Incertain | Différé |
 | [X2](docs/roadmap/EXPERIENCES.md#x2) | Échantillonnage/reprojection temporelle | XL | 20–35k | K4, M2 | Incertain | Différé |
 | [X3](docs/roadmap/EXPERIENCES.md#x3) | Validation HDR/PQ | M | 6–12k | R4 ; écran adapté | Conditionnel | Différé |
-| [X4](docs/roadmap/EXPERIENCES.md#x4) | CI minimale | M | 4–7k | M1, M2 | Selon fréquence | Différé |
+| [X4](docs/roadmap/EXPERIENCES.md#x4) | CI minimale | M | 4–7k | M1, M2 | Selon fréquence | Abandonné : pas de CI hébergée (payante) ; vérification locale N3 |
 
 ## Enveloppes cumulées
 
@@ -201,7 +228,7 @@ Lots : F0 (moi), Q1 + F1 + F2 + W1 + W2 + I1 + F5 (Codex), I2 + I3 (Grok) valid�
 Preuves : docs/validation/F0, F1, F2, Q1, I2, I3, W0, W, I1, F5 ; test : npm run test:cache
 Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
 Démarrage (CPU ×6) : première image 8,0 s → 0,5–0,8 s
-Prochain : F8 (cache réutilisé en rotation de lacet) ; relecture et tests GPU avant fusion
+Prochain : Finalisation V2, en commençant par N1 puis N3 ; relecture et tests GPU avant fusion
 Limites : temps GPU WebGPU matériel non mesuré (M3)
 Cahier des charges : HANDOFF_CODEX.md
 ```

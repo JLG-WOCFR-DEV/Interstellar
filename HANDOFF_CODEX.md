@@ -1,299 +1,339 @@
-# Passation à Codex — fluidité et look Interstellar
+# Passation à Codex — finalisation de Gargantua (V2)
 
-État du 13 octobre 2026. Base `main` à `dda4251` + le lot **F0** (cache
-géodésique WebGL2), livré et mesuré : [preuve F0](docs/validation/F0.md).
-Le bilan, la liste priorisée et la roadmap complète sont dans
-[docs/roadmap/FLUIDITE-LOOK.md](docs/roadmap/FLUIDITE-LOOK.md). Ce fichier dit
-**exactement quoi coder**, lot par lot, dans l’ordre.
+État du 16 octobre 2026, branche `perf/ray-cache` à `0e1d366`. WebGPU seul,
+V1 WebGL2 figée dans `legacy/`. Lots validés : F0–F2, F5, I1–I3, W0–W2, Q1
+(preuves dans `docs/validation/`). L’ancien cahier des charges (F1, F2, I1–I3,
+W1/W2, entièrement livrés) est archivé :
+[HANDOFF_CODEX-2026-10-13](docs/roadmap/HANDOFF_CODEX-2026-10-13.md).
 
-## 0. Règles de travail (à lire une fois)
+Objectif de ce document : **terminer l’application**. Trois chantiers, dans
+l’ordre du §2 : nettoyer le code (N), corriger et embellir l’image (I),
+finir la fluidité et l’interface (F, U), puis livrer la V2 (L1).
+
+## 0. Règles de travail
 
 - Lire `ROADMAP.md` (index), `docs/roadmap/CONTEXTE.md` (conventions), puis
   seulement la section du lot en cours ici. Ne pas afficher tout `index.html`.
-- Shaders : éditer `shaders/glsl/*` et `shaders/wgsl/*`, puis `npm run embed`.
-  Ne jamais éditer les shaders dans `index.html`.
-- Un lot = une branche, un commit (ou quelques commits) en anglais au format
-  du dépôt (`feat:`, `fix:`, `perf:`, `test:`, `docs:`), statut mis à jour dans
-  `ROADMAP.md` et une preuve courte dans `docs/validation/<ID>.md`.
-- Ne jamais assouplir un seuil existant pour faire passer un changement.
-  Les nouveaux seuils se calibrent **avant** l’implémentation.
-- Environnement des tests navigateur :
+- Shaders : éditer `shaders/wgsl/*`, puis `npm run embed`. Jamais dans
+  `index.html`.
+- Un lot = une branche `codex/<id>`, un commit (ou quelques-uns) en anglais au
+  format du dépôt (`feat:`, `fix:`, `perf:`, `refactor:`, `test:`, `docs:`).
+  Si le bac à sable bloque `git` (`spawnSync git EPERM`), laisser le diff non
+  commité et le dire dans le compte rendu : le relecteur commitera.
+- Preuve courte dans `docs/validation/<ID>.md` (modèle au §3) ; statut mis à
+  jour dans `ROADMAP.md` par le relecteur après validation GPU.
+- **Ne jamais assouplir un seuil existant.** Un nouveau seuil se calibre avant
+  l’implémentation. Si un test casse parce que l’apparence change *volontairement*,
+  rendre l’assertion indépendante de l’apparence (voir §1), pas plus tolérante.
+- **Interdit :** GitHub Actions ou toute CI hébergée (payant), achat, service
+  externe, nouvelle dépendance réseau à l’exécution. La distribution reste
+  `index.html` + `stars.js` + `legacy/`, sans framework ni bundler.
+- Tests navigateur sur GPU matériel (GTX 1070), un seul test GPU à la fois :
 
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
 export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
+export HEADFUL=1 API=webgpu
 ```
 
-- Validation minimale de chaque lot touchant le rendu : `npm test`,
-  `npm run check`, `npm run lint`, `API=webgl2 npm run test:gpu`,
-  `node tools/test-ray-cache.js`, `API=webgl2 npm run test:render`, puis les
-  mêmes avec `API=webgpu` quand WGSL est modifié. Un seul test GPU à la fois.
+- Validation minimale d’un lot touchant le rendu : `npm test`, `npm run check`,
+  `npm run lint` (CPU, à faire soi-même), puis `test:gpu`, `test:cache`,
+  `test:render`, `test:v1-render`, `test:repeat`, `test:bloom` (GPU). Si le bac à
+  sable empêche Chromium ou `git`, le noter : le relecteur lance la partie GPU.
+- Toute sortie visuelle modifiée : captures avant/après aux mêmes réglages,
+  **à l’exposition par défaut** (`expo=0.0625`, −4 EV ; les fixtures ont
+  `expo=1`), inspectées et décrites dans la preuve.
+- Coût : `benchmark` avec timestamps GPU, `SERIES=3`, cache coupé
+  (`settings.rayCache=false` après `H.prepare`) pour le chemin direct ; critère
+  par défaut `médiane après / médiane avant ≤ 1,10` par vue.
 
-## 1. Ce que F0 a mis en place (à connaître avant de toucher la scène)
+## 1. Leçons des lots précédents (à respecter)
 
-- `shaders/glsl/scene.glsl` compile en trois variantes : défaut, `RAY_CACHE_TRACE`,
-  `RAY_CACHE_SHADE` (un `#define` injecté après `#version 300 es` par
-  `createGLRayCache` dans `index.html`).
-- `diskAt(pos, E, Lz)` = `diskAtG(pos, diskG(R, E, Lz))`. **Toute évolution de
-  l’émission/texture du disque se fait dans `diskAtG`** ; le cache la reprend
-  automatiquement. Si une nouvelle grandeur dépend du rayon (pas seulement du
-  point du disque et du temps), elle doit être stockée par `rcRecord`.
-- `hitPlane`, `hitKerrDisk`, `tableApplyHit` appellent `rcRecord(p, a, b, E,
-  Lz, kTau, kEmit)` en mode tracé (`kTau > 0` : dalle grise ; `kTau < 0` :
-  dalle Cinéma Kerr) ; `rcLayer` refait le même transfert au ré-ombrage.
-- Format d’un texel (4 × `RGBA32UI`) : voir le commentaire au-dessus de
-  `rcWrite`. 3 traversées × (couche avant + couche arrière).
-- JS : `createGLRayCache(gl)` (liens via `KHR_parallel_shader_compile`, cible
-  MRT, clé d’invalidation), `renderer.cacheInfo()`. Dans `frame()` :
-  `cacheMode`, `reuseScene`, saut d’image via `lastPostKey`. `?cache=0`
-  désactive le cache.
-- `tools/test-ray-cache.js` : cache vs tracé direct, nombre de constructions,
-  image figée. `tools/check.js` tolère temporairement les fonctions GLSL du
-  cache absentes du WGSL (`pendingWgsl`) : **F1 doit vider cette liste.**
+- **Assertions dépendantes du matériau du disque.** Un changement de texture
+  peut faire passer un rayon de « échappé » à « absorbé ». Utiliser la variante
+  `densityScale` de `tools/trace-instrumentation.js` (densité forcée dans le
+  seul shader de diagnostic) pour isoler la géométrie, comme
+  `tools/test-gpu-kerr.js`. Calibrer un témoin **là où le rayon traverse
+  réellement le disque** (vérifier le statut et `T` à chaque budget sur GPU).
+- **`test:cache` dépend de l’ordre des vues.** Pour toute vue touchée, lancer
+  la suite complète **et** `VIEW=<vue> node tools/test-ray-cache.js` seule.
+- **Contraste du disque et cache.** L’écart cache/direct est piloté par le
+  plancher des couloirs (`LANE_FLOOR` dans `diskNoise`) : à `0.08`, `kerr-far`
+  dépasse le seuil 0,75 ; à `0.14`, 0,697. Toute modification du disque doit
+  rejouer `kerr-far` seule.
+- **WebGPU refuse les textures 0×0** (WebGL2 les tolérait) : toute nouvelle
+  cible passe par `makeTex`, qui borne à 1 pixel.
 
-## 1 bis. Décision du 15 octobre 2026 : WebGPU seul
+## 2. Lots, dans l’ordre
 
-Toute la suite est **WebGPU uniquement** ; la V1 WebGL2 (`2d7f1f7`) reste figée
-en page de secours. Les consignes WebGL2/GLSL des lots ci-dessous sont
-caduques une fois W2 livré : ne coder qu’en WGSL. Tests sur GPU matériel :
+Effort : S (≤ 1 session), M (plusieurs composants), L (invariants/pipeline).
+Les lots shader (I5, I7, I4, I8, I9) et les lots JavaScript (N2, F3, F4, U1, U2)
+peuvent avancer en parallèle dans des worktrees distincts ; **I4, I8 et I9
+touchent tous `diskAtG`/`diskNoise` : les faire l’un après l’autre.**
 
-```bash
-export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
-```
+### Phase A — Nettoyage (aucun changement d’image)
 
-### W1 + W2 — WebGPU par défaut, secours V1, retrait de WebGL2
+#### N1 — Code mort et documentation (S)
 
-1. **Secours V1** : créer `legacy/index.html` = `git show 2d7f1f7:index.html`,
-   avec pour seule modification `<script src="../stars.js">` (le catalogue est
-   identique depuis la V1). Aucun autre changement dans ce fichier figé.
-2. **Détection** (début de l’amorçage) : sans `navigator.gpu`, sans adaptateur,
-   ou si `requestDevice`/la création des pipelines échoue au premier lancement,
-   rediriger vers `legacy/` en conservant la requête (`location.search`, sans
-   `api`) : les paramètres de vue V1 restent compatibles. Une perte de device
-   en cours de session garde l’écran de reprise actuel, dont le lien de repli
-   pointe vers `legacy/`.
-3. **WebGPU par défaut** : `?api=` n’est plus lu (accepter `api=webgpu`, ignorer
-   `api=webgl2` en le retirant de l’URL). Retirer « expérimental » de l’API affichée.
-4. **Retrait WebGL2** dans `index.html` : `createGL2Renderer`,
-   `createGLRayCache`, `applyGlColorSpace`, `compileGL`, `makeProgram`, constantes
-   `GLSL_*`, `isSoftwareGL` côté GL (garder la détection logiciel via
-   `adapter.info.isFallbackAdapter`), textes d’interface et d’aide mentionnant
-   WebGL2. Garder intacts le cache, `reuseScene`, F2 et l’API `renderer.*` utilisée
-   par les harnais.
-5. **Shaders** : supprimer `shaders/glsl/` et les entrées GLSL de
-   `tools/shaders.json`. `tools/check.js` : retirer glslang, le contrôle de
-   dérive GLSL/WGSL et les constantes partagées ; à la place, vérifier que chaque
-   entrée WGSL de `shaders.json` est embarquée à l’identique.
-6. **Outils et tests** : `tools/fixtures.js` (APIs par défaut `['webgpu']`,
-   `API=webgl2` refusé avec un message clair), `browser-harness.js` (chemins
-   `testGL` retirés, lecture canvas WebGPU), `trace-runner.js`,
-   `test-gpu-*.js`, `test-render-contract.js`, `test-v1*.js`,
-   `test-ray-cache.js`, `test-repeatability.js`, `benchmark.js`
-   (`timestamp-query`), `compare-table-image.js`, `test-startup.js`,
-   `package-v1.js` → `package.js` incluant `legacy/`. Supprimer les comparaisons
-   inter-API ; **ne relâcher aucun autre seuil**. Les comparaisons à des commits
-   de référence antérieurs (`BASELINE`) sont faites en WebGPU.
-7. **Documentation** : README (lancement, WebGPU requis, secours V1),
-   `docs/roadmap/CONTEXTE.md` (invariants : WGSL seul), `EXECUTION-IA.md`
-   (commandes, `GPU_ARGS` Vulkan), `RELEASE_V1.md` inchangé (historique).
-8. Accepter : `npm test`, `npm run check`, `npm run lint`, puis, sur GPU
-   matériel (fait par le relecteur) `test:gpu`, `test:cache`, `test:render`,
-   `test:v1`, `test:v1-render`, `test:repeat`, `test:browser`, `test:table`,
-   `test-startup.js` passants ; navigateur sans WebGPU → `legacy/` affiche la V1.
-   Preuve : `docs/validation/W.md`.
+1. WGSL : supprimer `fbm`, `kerrFixNull`, `schMayHitDisk` de
+   `shaders/wgsl/scene.wgsl` (jamais appelées, ni par la scène ni par les
+   outils). Garder `kerrRK4` (instrumenté par `test-gpu-physics.js`) et
+   `orbitRK4` (`schwarzschild-table.js`).
+2. `tools/check.js` : nouveau contrôle « toute fonction WGSL est appelée »,
+   avec liste blanche explicite : points d’entrée (`@vertex`, `@fragment`) et
+   fonctions utilisées par les outils (`kerrRK4`, `orbitRK4`).
+3. `tools/lint-js.js` : signaler les fonctions JS de premier niveau
+   d’`index.html` jamais référencées. Supprimer celles trouvées.
+4. Outils : supprimer `tools/stars.6.json` (657 ko, référencé nulle part).
+   Garder `stars.8.json` (source de `build-stars.js`). Tout script de `tools/`
+   doit être référencé par `package.json`, un autre outil ou une preuve ;
+   lister les exceptions conservées dans la preuve.
+5. Documentation : déplacer `HANDOFF_GROK.md` dans `docs/roadmap/` (archive) et
+   corriger les liens ; README à jour (lancement, WebGPU, secours, tests,
+   `npm run verify` de N3) ; `ROADMAP.md` : remplacer le bloc d’en-tête daté du
+   6 septembre par un résumé de l’état actuel (5–8 lignes) ;
+   `docs/roadmap/CONTEXTE.md` : carte du code d’`index.html` (sections,
+   fonctions principales) et invariants WGSL seul ; `EXECUTION-IA.md` :
+   commandes du §0.
+6. Accepter : `npm test`, `check`, `lint` ; `test:repeat` et `test:render`
+   avec `BASELINE=0e1d366` : images identiques au bit près.
 
-## 2. Lots à coder, dans l’ordre
+#### N3 — Tests fiables et vérification locale (S)
 
-### Q1 — Outillage (petit, à faire en premier)
+1. `tools/test-ray-cache.js` : rendre chaque vue indépendante des précédentes
+   (cause probable : état de rendu, LOD, ciel ou historique hérité de la vue
+   d’avant). Diagnostiquer en comparant `kerr-far` seule et dans la suite, puis
+   réinitialiser l’état en cause entre les vues. Critère : mêmes chiffres seule
+   et dans la suite, seuils inchangés.
+2. `package.json` : `"verify"` = `npm test && npm run check && npm run lint`,
+   et `"verify:gpu"` qui enchaîne séquentiellement `test:gpu`, `test:cache`,
+   `test:render`, `test:v1-render`, `test:repeat`, `test:bloom`, `test:browser`,
+   `test:table`, puis affiche un tableau récapitulatif réussite/échec.
+3. **Pas de CI hébergée.** Proposer un hook `pre-push` *optionnel*
+   (`tools/hooks/pre-push`, installé par `npm run hooks`) qui lance `verify`.
+   Q3 et X4 sont remplacés par ce lot.
+4. Accepter : `verify` et `verify:gpu` passants ; `kerr-far` identique seule
+   et dans la suite.
 
-1. `package.json` : `test:cache` existe déjà ; ajouter `playwright` en
-   `devDependencies` avec une version exacte (celle du runtime actuel :
-   `node -e "console.log(require('playwright/package.json').version)"`).
-2. `docs/roadmap/EXECUTION-IA.md` §6 : documenter `npm ci` comme alternative
-   au `NODE_PATH` codé en dur ; ajouter `test:cache` à la matrice.
-3. Accepter : `npm run test:cache` passe ; aucun fichier distribué modifié.
+#### N2 — Découpage du moteur et de `frame()` (M, ex-Q2)
 
-### F1 — Port WGSL/WebGPU du cache (prioritaire)
+Aucun changement de rendu. Le fichier reste unique.
 
-But : même comportement que F0 en WebGPU. Fichiers : `shaders/wgsl/scene.wgsl`,
-`createGPURenderer` dans `index.html`, `tools/test-ray-cache.js`, `tools/check.js`.
+1. `createGPURenderer` (531 lignes) : extraire, dans `index.html`, des
+   fabriques internes nommées : `createTargets(device, …)` (allocation,
+   `makeTex`, destruction), `createBloomChain(…)` (pipelines, buffers,
+   `getBloomBG`, encodage), `createBindGroupCache(…)` (les `WeakMap` de
+   `sceneBG`, `getFinalBG`, etc.), le `rayCache` existant restant à part.
+   `createGPURenderer` les assemble ; l’API `renderer.*` utilisée par les
+   harnais ne change pas.
+2. `frame()` (164 lignes) : extraire les contrôleurs de caméra (`orbit`,
+   `free`, `geodesic`, `cinematic`) en fonctions pures
+   `(état, dt, entrées) → état`, et `buildRenderState(…)` qui produit l’objet
+   passé à `renderer.draw`. Tests unitaires dans `tools/test-temporal.js`
+   (inertie, bornes de tangage, bouclage du tour).
+3. Objectif indicatif : aucune fonction de plus de 120 lignes hors shaders
+   embarqués et `buildSchwarzschildTables`/`bakeSky` (code de Worker).
+4. Accepter : `test:repeat`, `test:render`, `test:cache`, `test:v1`,
+   `test:browser` avec `BASELINE=<commit avant N2>` : identiques au bit près.
 
-1. **WGSL n’a pas de préprocesseur.** Ajouter deux points d’entrée
-   `@fragment fn fsCacheTrace(...) -> CacheOut` (struct de 4 `@location(i)
-   vec4u`) et `@fragment fn fsCacheShade(...) -> @location(0) vec4f`.
-   Les placer **après** `@fragment fn fs` : les outils (`trace-instrumentation.js`,
-   `test-gpu-*.js`) coupent la source au premier `@fragment fn fs`.
-2. Mode tracé : `var<private> rcTrace: bool = false;` mis à `true` au début de
-   `fsCacheTrace`. Dans `hitPlane`, `hitKerrDisk`, `tableApplyHit` (qui
-   retournent `vec4f(col, T)`), si `rcTrace`, appeler `rcRecord` et retourner
-   `vec4f(col, T)` inchangé. Ainsi `T` reste 1 et les arrêts `T < 0.012` ne se
-   déclenchent pas, exactement comme en GLSL.
-3. Porter `diskG`, `diskAtG`, `rcRecord`, `rcLayer`, `rcWrite` (noms identiques
-   pour `check.js`) ; état en `var<private>` (`rcPos`, `rcTau`, `rcG`,
-   `rcCount`, `rcEnd`). Correspondances : `packHalf2x16` → `pack2x16float`,
-   `packUnorm2x16` → `pack2x16unorm` (idem `unpack…`). Désactiver les
-   faisceaux 2×2 dans `fsCacheTrace` comme en GLSL.
-4. `diskAt` WGSL a la signature `(pos, E, Lz, time, doppler)` : garder cette
-   signature pour le chemin direct, ajouter `diskAtG(pos, g, time)` et
-   `diskG(R, E, Lz, doppler)`. Le chemin direct doit rester identique au bit
-   près (comparer à `HEAD` avec `BASELINE` dans `test:render`/`test:repeat`).
-5. Pipelines : cible de tracé 4 × `rgba32uint`. **Limite WebGPU :**
-   `maxColorAttachmentBytesPerSample` vaut 32 par défaut ; il faut 64.
-   Demander `requiredLimits: { maxColorAttachmentBytesPerSample: 64 }` si
-   `adapter.limits` le permet, sinon cache désactivé (repli direct). Lecture au
-   ré-ombrage par `textureLoad` sur `texture_2d<u32>` dans un groupe de liaison
-   séparé (attention aux layouts `auto` qui omettent les liaisons inutilisées).
-6. JS : reproduire `rayCache.draw` (clé identique, `invalidate` dans `setSky`,
-   `setTables`, `resize`), `cacheInfo()`, `reuseScene` (sauter scène,
-   accumulation et bloom quand l’image est figée). Création des pipelines via
-   `createRenderPipelineAsync` pour ne pas bloquer.
-7. Tests : `test-ray-cache.js` paramétré par `API` (lecture canvas comme
-   `browser-harness.render` en WebGPU), mêmes seuils. Ajouter la parité
-   inter-API des images ré-ombrées (RMSE < 2) pour les vues non extrêmes.
-   Vider `pendingWgsl` dans `check.js`.
-8. Rejouer `API=webgpu npm run test:repeat` (interrompu, code 137, dans la
-   session F0) et `API=webgpu npm run test:gpu`.
-9. Accepter : critères ci-dessus ; mesure du temps GPU avant/après en WebGPU
-   (`timestamp-query`, même protocole que F0) dans `docs/validation/F1.md`.
+### Phase B — Image : défauts visibles
 
-### F2 — Démarrage sans gel
+#### I5 — Étoiles nettes (M) — défaut le plus visible
 
-Fichiers : `index.html` (bloc d’amorçage en fin de script, `bakeSky`,
-`buildSchwarzschildTables`, `#boot`).
+Constat (GTX 1070, 1280×720, réglages par défaut, après 5 s) : les étoiles
+apparaissent partout comme de **courts traits en arcs concentriques autour du
+trou noir**, y compris loin de lui (vue à distance 40) et disque arrêté.
 
-1. Créer un Worker depuis un `Blob` contenant le code source de `bakeSky`,
-   `buildSchwarzschildTables` et de leurs dépendances (obtenu par
-   `Function.prototype.toString`, ou en déplaçant ce code dans une chaîne
-   unique réutilisée par le fil principal et le Worker). `STARS_B64` est
-   transmis au Worker. Résultats transférés (`postMessage(..., [buffers])`).
-2. Amorçage : créer le renderer, dessiner la **première image sans tables ni
-   ciel** (le shader a déjà le repli numérique `uTable = 0` et un ciel noir),
-   masquer `#boot` dès cette image ; appeler `setSky`/`setTables` à
-   l’arrivée des résultats (ils invalident déjà accumulation et cache).
-3. IndexedDB : base `gargantua`, magasin `assets`, clé = SHA-256 (via
-   `crypto.subtle`) du code de génération + `skyRes`. Lecture avant le Worker,
-   écriture après. Toute erreur → chemin sans cache, sans message.
-4. Repli : si `Worker` est indisponible, calcul actuel sur le fil principal
-   mais **après** la première image (`setTimeout`).
-5. Tests : les harnais attendent `#boot.hide` ; ajouter une attente explicite
-   de `tableReady`/ciel (exposer `renderer.assetsReady` ou un événement) avant
-   les captures, sinon les images de `test:table` changent.
-6. Accepter : DevTools CPU ×6, aucune tâche longue > 200 ms après navigation ;
-   première image < 1,5 s ; `test:table`, `test:browser`, `test:v1` inchangés.
+1. Reproduire sur une vue fixe, caméra immobile, `?paused=1` puis `speed > 0`.
+   Basculer un terme à la fois : `skyFoot` (plancher `0.048` près de `rph`),
+   `backgroundFoot` (LOD, mélange avec `meanC` à `lod + 2.4`, LOD de pôle),
+   mips du ciel (`bakeSky`), jitter/historique d’accumulation, filtre du
+   sampler `skySamp` (anisotropie absente sur une équirectangulaire), et
+   l’éventuelle rotation automatique de caméra en mode orbite.
+2. Corriger la cause, pas le symptôme ; conserver l’énergie des étoiles dans
+   les mips (une étoile ne doit pas s’éteindre en s’étalant).
+3. `skyRes` 2048 par défaut si `device.limits.maxTextureDimension2D ≥ 4096` et
+   adaptateur non logiciel (calcul dans le Worker de F2, cache IndexedDB de F2
+   à clé incluant la résolution).
+4. Accepter : captures loin/défaut/près, étoiles ponctuelles hors de la zone
+   de lentille forte ; arcs d’Einstein toujours visibles près de l’ombre ;
+   `test:table`, `test:render`, `test:cache` passants.
 
-### I2 — Tone mapping filmique
+#### I7 — Anneau photonique vu à travers le disque avant (S)
 
-Fichiers : `shaders/glsl/final.glsl`, `shaders/wgsl/final.wgsl`, `settings`
-(défaut `expo`), `tools/test-render-contract.js`.
+Constat : en vue proche (`schwarzschild`, distance 5, tangage 0,12), le fin
+anneau doré peint en Cinéma (`col += Tr * … * pr` près de `rph` dans les
+traceurs) se voit **par-dessus le disque avant**, comme une ligne qui le traverse.
 
-1. Avant de coder : capturer `schwarzschild-far`, `kerr-far`, `kerr-near` à
-   l’exposition par défaut et noter `whiteFraction`/`clippedFraction`
-   (fonction `metrics` du test). Cible proposée : `whiteFraction` < 0,2 %.
-2. Remplacer `aces()` par une approximation AgX (matrice d’entrée, sigmoïde
-   polynomiale en log2, matrice de sortie) ou Hable, avec désaturation des
-   hautes lumières ; même code dans les deux API ; HDR/PQ inchangés en
-   structure.
-3. Recaler l’exposition par défaut (nouvelle valeur dans `settings`,
-   persistance V1 respectée : un réglage enregistré n’est pas écrasé).
-4. Le test `Cinema-before-after` compare au rendu `b3b4550` : c’est un
-   changement d’apparence voulu, donc remplacer cette comparaison par une
-   référence au nouveau commit **et** garder les assertions de récupération
-   des hautes lumières. Documenter la décision dans `docs/validation/I2.md`.
+1. Vérifier, sur ces pixels, la transmission `Tr` au moment du dépôt de
+   l’anneau : les couloirs d’I1 sont peu denses, donc le disque est partiellement
+   transparent. Déterminer si c’est physiquement attendu (couloir transparent)
+   ou une erreur d’ordre de composition (anneau ajouté sans l’atténuation des
+   traversées situées devant).
+2. Si erreur : corriger dans les trois chemins (Schwarzschild, tables, Kerr) et
+   dans le cache (`rcLayer`). Si attendu : atténuer l’anneau artistique par la
+   *densité optique cumulée devant lui* (par ex. `Tr²`), en Cinéma seulement,
+   sans toucher Physique.
+3. Accepter : capture proche sans ligne visible à travers le disque ; anneau
+   inchangé quand rien ne le masque (`schwarzschild-far`, `kerr-far`) ;
+   `test:gpu` (cas « captured ray must not paint »), `test:cache`.
 
-### I3 — Preset « Interstellar »
+### Phase C — Fluidité
 
-`applyGargantuaPreset` devient le preset Interstellar : Kerr a★ 0,6, style
-Cinéma, `doppler = false` (le film a coupé beaming et décalage de couleur),
-FOV 46, tangage 0,06, distance 17,5, exposition I2, `ana/ghost/ca` coupés,
-vignettage et grain légers. Bouton renommé, lien partagé reproductible
-(`viewUrl`). Test : un cas dans `test-v1.js` vérifiant les réglages et l’URL.
+#### F8 — Cache réutilisé en rotation de lacet (M-L)
 
-### I1 — Disque filamentaire cisaillé (après F1)
+Kerr et Schwarzschild sont axisymétriques autour de `+Y` : une caméra orbitale
+qui ne change que de lacet tourne toutes les géodésiques du même angle.
 
-Fichiers : `diskNoise`/`diskAtG` dans les deux scènes ; `tools/test-gpu-disk.js`
-(seulement si des cas de texture changent).
+1. Cache : ne plus stocker la radiance terminale mais la **direction de sortie**
+   (octaédrique, 2×16 bits) et les termes scalaires (anneau, limbe, empreinte du
+   ciel) ; le ciel est lu au ré-ombrage. Les points d’impact du disque sont
+   tournés de `−Δlacet` au ré-ombrage.
+2. Clé d’invalidation sans le lacet ; tangage, distance, FOV, spin, style,
+   jets et résolution l’invalident toujours. Le cache n’est valable que si le
+   lacet est la seule différence avec la construction.
+3. Envisager le stockage en buffer `storage` écrit par un shader de calcul si
+   cela simplifie le format (WebGPU seul) ; sinon garder les cibles actuelles.
+   Budget mémoire : ≤ 64 o/pixel comme aujourd’hui.
+4. Accepter : image ré-ombrée après Δlacet ∈ {0,1 ; 0,5 ; 1,5} rad vs tracé
+   direct au même lacet, mêmes seuils que `test:cache` ; glisser horizontal et
+   inertie à coût de ré-ombrage (mesure `benchmark` avec lacet variable).
 
-1. Calculer `Ω(R) = 1/(R^1.5/√M + a)` (même formule que `diskG`).
-2. Flow-noise : période `P = 6.0` (en unités de `uTime`), deux phases
-   `t_k = fract(uTime/P + k/2)·P`, poids `w_k = 1 − |2·fract(uTime/P + k/2) − 1|`,
-   azimut advecté `φ_k = φ − Ω(R)·t_k`. Échantillonner le bruit avec chaque
-   `φ_k` et mélanger avec `w_k`. Résultat : rotation différentielle sans
-   enroulement infini.
-3. Bruit : coordonnées `(ln R · Kr, φ_k · Kφ)` avec `Kφ/Kr ≈ 1/10` (filaments
-   allongés en azimut). Périodicité en φ : utiliser un bruit 2D sur
-   `(cos φ, sin φ)·ρ` ou un bruit périodique, pour éviter une couture à φ = ±π.
-   4–5 octaves ; couloirs sombres à basse fréquence (amplitude 0,6–1,2).
-4. LOD : nombre d’octaves effectif `≈ clamp(−log2(coneWidth() · dist(point,
-   caméra) · Kfreq), 0, 5)` ; supprimer l’aplatissement `n = mix(n, 1.05,
-   close*0.45)` et le `lod` Kerr actuel.
-5. Garder l’enveloppe, le flux Page–Thorne et `dens`/`emis` comme aujourd’hui
-   (seul `n` change), pour ne pas toucher R1.
-6. Accepter : captures loin/près/rasante (Kerr et Schwarzschild) jointes et
-   inspectées ; `test:gpu` passant ; coût direct en mouvement ≤ +10 %
-   (mesure `benchmark`) ; `test:cache` passant (seuils inchangés).
+#### F3 — Pilote de qualité au temps GPU (M)
 
-### F3 — Pilote de qualité au temps GPU
+Remplacer le `setInterval` d’auto-qualité (fin de script, seuils 30/55 i/s).
 
-Fichiers : `setInterval` d’auto-qualité en fin de script, `applySettings`,
-`PRESETS`, `resizeRenderer`.
+1. Mesure : `timestamp-query` si l’adaptateur l’expose (anneau de 3 requêtes,
+   lecture différée), sinon médiane glissante de l’intervalle entre images.
+2. Régulateur sur la médiane de 30 images :
+   `scale *= clamp(sqrt(budget / tGPU), 0.85, 1.1)`, appliqué si l’écart dépasse
+   10 %, au plus toutes les 2 s, plage `[0,35 ; 1]` ; les pas géodésiques ne
+   baissent qu’à l’échelle minimale.
+3. Budgets séparés mouvement / repos ; la construction du cache est exclue de
+   la mesure de repos.
+4. Calibrage pendant l’intro (20 images), mémorisé dans `localStorage` par
+   adaptateur (`adapter.info`).
+5. Accepter : GPU bridé (Chromium `--use-angle=swiftshader` ou iGPU) ≥ 30 i/s
+   en mouvement en Auto ; au plus un redimensionnement sur 60 s de repos ;
+   harnais en qualité fixe inchangés.
 
-1. Mesure : `EXT_disjoint_timer_query_webgl2` (anneau de 3 requêtes, lecture
-   différée, rejet si `GPU_DISJOINT_EXT`) ; WebGPU `timestamp-query` si
-   disponible ; sinon médiane glissante de l’intervalle entre images.
-2. Remplacer le contrôleur 30/55 i/s par un régulateur sur la médiane de
-   30 images : `scale *= clamp(sqrt(budget / tGPU), 0.85, 1.1)`, appliqué
-   seulement si l’écart dépasse 10 %, au plus toutes les 2 s ; plage
-   `[0.35, 1]` ; les pas géodésiques baissent seulement à `scale` minimale.
-3. Budgets séparés mouvement/repos (le tracé de cache unique est exclu de la
-   mesure de repos).
-4. Calibrage : pendant l’intro, mesurer 20 images et choisir l’échelle
-   initiale ; mémoriser `{renderer, scale}` dans `localStorage`.
-5. Accepter : GPU bridé (par ex. Chromium `--use-angle=swiftshader` ou
-   iGPU) : ≥ 30 i/s en mouvement en Auto ; pas plus d’un redimensionnement
-   sur 60 s de repos ; captures des tests inchangées (harnais en qualité fixe).
+#### F4 — Résolution réduite en mouvement (M)
 
-### F4 — Résolution de mouvement
+1. Cible `motion` à `motionScale × scene` (défaut 0,6, piloté par F3) ; en
+   mouvement, tracer dedans puis remonter vers `targets.scene` par une passe
+   Catmull-Rom (`shaders/wgsl/upscale.wgsl`, 9 lectures bilinéaires) avant
+   l’accumulation.
+2. À l’arrêt : construction du cache à pleine échelle ; transition par
+   l’historique existant, sans saut visible.
+3. Accepter : temps GPU en mouvement ≈ ×`motionScale²` (+ passe) ; images au
+   repos identiques (`test:repeat`, `test:render`).
 
-1. Nouvelle cible `motion` à `motionScale × scene` ; en mouvement, la scène
-   est tracée dedans puis remontée vers `targets.scene` par une passe
-   Catmull-Rom (nouveau shader `upscale.glsl/.wgsl`, 9 lectures bilinéaires
-   pondérées) avant l’accumulation existante.
-2. `motionScale` vient de F3 (défaut 0,6). Au repos : comportement actuel
-   (cache F0 à pleine échelle).
-3. Accepter : temps GPU en mouvement ≈ ×`motionScale²` (+ coût de la passe) ;
-   images au repos identiques (`test:repeat`, `test:render`).
+### Phase D — Image : embellissements
 
-### F5 — Bloom allégé
+#### I4 — Épaisseur et bords doux (M)
 
-1. Immédiat : ne pas exécuter les 4 passes `anamA/anamB` si `!state.ana`
-   (GL et WebGPU). Captures identiques quand `ana` est faux.
-2. Ensuite : dual-filter (Kawase) en remplacement des chaînes gaussiennes, avec
-   rayons normalisés à la hauteur (règle V1, `docs/validation/V1.md`).
-   Calibrer `bloom` pour rester sous RMSE 2 sur les 7 vues de `test:v1-render`.
+Profil vertical gaussien de la dalle (`h/R ≈ 0,01–0,03`, croissant avec R),
+bord externe adouci sur ≈ 15 % du rayon externe (aujourd’hui coupé net), intérieur
+plus opaque. Physique : transfert gris R1 inchangé. Compatible cache : seuls
+`diskAtG` et les poids de couches changent. Accepter : captures loin, rasante
+(`sch-equatorial`, `kerr-equatorial`) et proche ; coût ≤ +10 % ; `test:gpu`
+(adapter seulement la partie texture via `densityScale`), `test:cache`
+avec `kerr-far` seule.
 
-### I5 — Étoiles nettes
+#### I8 — Couleur Cinéma du disque (S)
 
-1. Reproduire les arcs concentriques sur une vue fixe, caméra immobile,
-   `?paused=1` puis `speed > 0` ; isoler le terme en cause (`backgroundFoot`,
-   `skyFoot`, mips, historique) par bascule d’un terme à la fois.
-2. Corriger la cause ; conserver l’énergie des étoiles dans les mips.
-3. `skyRes` 2048 par défaut si `MAX_TEXTURE_SIZE ≥ 4096` et non logiciel,
-   calculé dans le Worker de F2.
+Constat : le disque est uniformément crème-beige. Le film montre un dégradé
+chaud : blanc légèrement doré près du bord interne, ambre, puis orange plus
+sombre vers l’extérieur.
 
-### I4, F6, F7, I6, U1, Q2, Q3
+1. En Cinéma seulement, multiplier la chromaticité de l’émission par une rampe
+   en `R/R_in` (indicatif : `(1.00, 0.93, 0.80)` → `(1.00, 0.72, 0.40)` →
+   `(0.85, 0.45, 0.18)`), **normalisée en luminance Rec.709** pour ne pas
+   déplacer l’exposition calibrée par I2.
+2. Doppler actif : la rampe s’applique avant le décalage existant. Physique :
+   inchangé (R1, R2 futurs).
+3. Accepter : captures Cinéma à −4 EV avant/après, preset Interstellar
+   (Doppler coupé) et Doppler actif ; `whiteFraction` du `test:render` sous les
+   garde-fous actuels ; `test:cache`.
 
-Spécifications dans [FLUIDITE-LOOK.md](docs/roadmap/FLUIDITE-LOOK.md) §3 ;
-à traiter après les lots ci-dessus, dans l’ordre de ce fichier.
+#### I9 — Détail du disque en vue rapprochée (S-M)
+
+Constat : en vue proche (distance 5), le disque avant est une bande lisse et
+floue ; les filaments d’I1 n’y apparaissent pas.
+
+1. Mesurer le nombre d’octaves effectif `N` sur ces pixels (sortie de diagnostic
+   ou capture de `N/4`). Si `N` sature à 4, ajouter jusqu’à deux octaves
+   lorsque l’empreinte le permet (`clamp(…, 0, 6)`) ; sinon corriger l’empreinte
+   (`d = coneWidth()*length(pos−camPos)/max(length(camPos),1)` surestime
+   peut-être près de la caméra).
+2. Garder le repli vers `0.5` des octaves non résolues (pas de crénelage).
+3. Accepter : capture proche avec filaments visibles ; pas de scintillement en
+   travelling ; `kerr-near` ≤ +10 % ; `test:cache` (`kerr-far` et `kerr-near`
+   seules).
+
+#### I6 — Tour cinématique v2 (S)
+
+Trois ou quatre plans enchaînés (vue rasante type affiche, montée en tangage,
+approche lente, travelling latéral), easing en S, sans à-coup au bouclage ;
+la pause conserve son comportement. Utiliser les contrôleurs de N2 ; tests de
+continuité (position et vitesse) dans `test-temporal.js`.
+
+### Phase E — Interface
+
+#### U1 — Menu à deux niveaux et HUD (S-M)
+
+Le panneau Options est aujourd’hui une longue liste plate (Caméra, Physique,
+Graphismes…).
+
+1. « Essentiel » visible d’emblée : presets (Interstellar, Physique,
+   Performance), pause, exposition, qualité, capture, lien.
+2. « Avancé » replié : tout le reste, réglages inchangés.
+3. HUD optionnel (touche `H`) : temps GPU (F3), échelle, état du cache
+   (construit / ré-ombré / invalidé), mémoire du cache.
+4. Accepter : `test:v1` (clavier, tactile, persistance) passant, adapté aux
+   nouveaux sélecteurs sans retirer de cas ; capture du menu ouvert.
+
+#### U2 — Premier lancement et finitions (S)
+
+1. Premier lancement (aucun réglage enregistré, aucun paramètre d’URL) : preset
+   **Interstellar** (Kerr a★ 0,6, Doppler coupé) au lieu de Schwarzschild avec
+   Doppler. Les réglages enregistrés et les liens partagés restent prioritaires.
+2. Harmoniser le bouton « Pause » (police système) avec « OPTIONS » ; l’aide en
+   bas de l’écran s’estompe après la première interaction.
+3. Aide raccourcis clavier (touche `?`), mise en page mobile vérifiée
+   (portrait 390×844 et paysage) sans chevauchement du panneau.
+4. Accepter : `test:v1`, `test:browser` ; captures desktop et mobile.
+
+### Phase F — Optionnel puis livraison
+
+- **F6 — Cache petite mémoire (S)** : variante 2 traversées (48 o/px) pour
+  qualité basse ou si `scene.w × scene.h × 64 o > 48 Mo` ; libérer le cache après
+  10 s de mouvement continu.
+- **F7 — Anticrénelage des bords (M)** : suréchantillonner seulement les pixels
+  de bord (anneau, limbe) en mode cache ; critère : bords équivalents à 8
+  échantillons du mode pause pour un coût moyen < 15 % du tracé.
+
+#### L1 — Livraison V2 (S)
+
+1. `RENDER_VER` → `v2.0.0` ; `RELEASE_V2.md` (nouveautés, limites, matériel
+   testé, secours V1) ; README final.
+2. `npm run package` : distribution dans `artifacts/`, vérifiée hors ligne
+   (ouvrir la page servie depuis le dossier produit).
+3. `verify` et `verify:gpu` complets sur le commit candidat ; preuve
+   `docs/validation/V2.md` avec chiffres avant/après de la V1 (fluidité,
+   démarrage) et captures de référence.
+4. Ne **pas** fusionner dans `main`, ni taguer, ni publier : le relecteur le
+   propose à l’utilisateur.
 
 ## 3. Compte rendu attendu par lot
 
 ```text
 Lot :
-Commit testé :
+Commit testé (ou diff non commité sur <commit>) :
 Changements (fichiers, symboles) :
-Tests : commande → résultat (WebGL2 / WebGPU)
+Tests : commande → résultat ; tests GPU non lancés et pourquoi
 Mesures avant/après (temps GPU, mémoire) :
-Captures inspectées :
+Captures inspectées (exposition, vues) :
 Limites et prochaine action :
 ```

@@ -128,7 +128,7 @@ Mesures et limites : [preuve F0](../validation/F0.md).
 ### F1 — Port WGSL du cache (Codex)
 
 Contrat : mêmes données et mêmes résultats que F0 sur WebGPU ; voir le cahier
-des charges de HANDOFF_CODEX §F1. Critère : `API=webgpu` du test cache avec
+des charges archivé [HANDOFF_CODEX-2026-10-13](HANDOFF_CODEX-2026-10-13.md) §F1. Critère : `API=webgpu` du test cache avec
 les mêmes seuils ; parité inter-API RMSE < 2 sur les vues ré-ombrées.
 
 ### F2 — Démarrage sans gel (Codex)
