@@ -323,7 +323,7 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   return cat * gain * 1.0;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
-  const LANE_FLOOR = 0.08;
+  const LANE_FLOOR = 0.14;
   const LANE_CREST = 1.28;
   const LANE_EDGE0 = 0.30;
   const LANE_EDGE1 = 0.70;
