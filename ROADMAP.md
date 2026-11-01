@@ -11,6 +11,12 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
+- **Tone mapping AgX, 31 octobre : implémenté localement, parité WebGPU à confirmer.**
+  Le rendu Cinéma passe d'ACES à AgX et l'ivoire F1 démarre à `t = 0,66`
+  (au lieu de 0,52). Physique identique (RMSE 0). Pixels écrêtés en spin élevé
+  rapproché : 9,1 % → 0,06 %. Parité chiffrée WebGL2/WebGPU non exécutée,
+  le WebGPU headless échouant aussi sur le code antérieur ; coût non mesuré.
+  [Lot AG1](#tone-mapping-agx), [preuves](docs/validation/AGX-2026-10-31.md).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
@@ -44,6 +50,22 @@ P4, sans achever toute la physique ni la comparaison P5.
 Ne pas charger toutes les fiches dans une session : lire l'ID actif et les
 résultats de ses dépendances. La roadmap entière sert à planifier, pas de prompt
 à recopier à chaque changement.
+
+<a id="tone-mapping-agx"></a>
+
+## Tone mapping AgX — 31 octobre 2026
+
+Premier lot du bilan visuel du 31 octobre (disque Cinéma trop blanc). AgX seul
+ne suffisait pas : la palette F1 rendait déjà le disque presque neutre avant
+le tone mapping. Le lot modifie donc aussi le seuil ivoire de F1.
+
+| Lot | Résultat attendu | Effort IA | Statut |
+| --- | --- | --- | --- |
+| AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2 et contrôles passants ; parité WebGPU et coût à mesurer |
+
+Suite du bilan, non engagée : Voie lactée plus nette (texture actuelle
+512 × 256), champ d'étoiles faibles, anneau de photons modulé, bord externe
+adouci, agrandissement du mode Économie, ouverture avec fondu.
 
 ## Séquence Film du 11 octobre 2026
 

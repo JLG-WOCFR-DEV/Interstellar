@@ -102,7 +102,7 @@ vec3 bbColor(float t){
   c = mix(c, vec3(1.00, 0.38, 0.04), smoothstep(0.18, 0.42, t));
   c = mix(c, vec3(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   c = mix(c, vec3(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
-  float blend = smoothstep(0.52, 1.0, t);
+  float blend = smoothstep(0.66, 1.0, t);
   float luminance = dot(c, vec3(0.2126, 0.7152, 0.0722));
   // Luminance is linear; 0.95984 is the ivory luminance. Both endpoints
   // are positive, so the same normalization needs one dot and no guard.

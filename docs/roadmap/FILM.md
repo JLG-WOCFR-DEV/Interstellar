@@ -32,6 +32,8 @@ Agent unique, mesures GPU séquentielles, jobs bornés gérés par Portly.
 - F1 : faire évoluer les températures artistiques élevées vers l'ivoire
   (1,00 ; 0,96 ; 0,84), normalisé à la luminance de l'ancienne couleur.
   Saturation finale Cinéma 1,00 ; Physique 1,18. Porter le style au shader final.
+  Révisé par [AG1](../validation/AGX-2026-10-31.md) : transition ivoire à
+  partir de `t = 0,66` (0,52 en F1) et tone mapping AgX en Cinéma.
 - F2 : quatre passes comme auparavant ; rayon du halo large 14 pixels de scène,
   composition étroite/large 0,32/0,24. Exposition inchangée ; calcul Physique
   et options anamorphiques conservés.
