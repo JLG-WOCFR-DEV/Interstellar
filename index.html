@@ -129,7 +129,9 @@
     font-family: "Noto Sans", sans-serif; letter-spacing: 4px; text-transform: uppercase;
     font-size: 13px; pointer-events: none;
   }
-  #boot.hide { opacity: 0; transition: opacity .6s; }
+  /* hide = loading done; revealed = first frames settled, fade the veil out. */
+  #boot.hide.revealed { opacity: 0; transition: opacity 1.2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { #boot.hide.revealed { transition-duration: .2s; } }
   #bars { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; }
   #bars.on { display: block; }
   #bars i { position: absolute; left: 0; right: 0; background: #000; display: block; height: 0; }
@@ -6356,6 +6358,7 @@ function frame(now, schedule = true){
   sampleCount++;
   frames++;
   fpsCount++;
+  if(bootReadyT && frames >= 6 && performance.now() - bootReadyT > 300) revealScene();
   {
     const nowF = performance.now();
     if(nowF - fpsT0 >= 500){
@@ -6405,6 +6408,15 @@ function resetPerformanceSampling(){
 document.addEventListener('visibilitychange', resetPerformanceSampling);
 window.addEventListener('focus', resetPerformanceSampling);
 window.addEventListener('blur', resetPerformanceSampling);
+
+let bootReadyT = 0;
+function revealScene(){
+  if(!bootReadyT) return;
+  bootReadyT = 0;
+  const boot = $('boot');
+  boot.classList.add('revealed');
+  setTimeout(() => { boot.style.display = 'none'; }, 1300);
+}
 
 async function calibratePerformance(){
   const original = {intro, yaw, pitch, dist, diskTime, visualTime, expoAdapt};
@@ -6558,11 +6570,11 @@ function warmGL2(){
   }
   if(settings.quality === 'auto') await calibratePerformance();
   if(renderState === 'failed') return;
-  const boot = $('boot');
-  if(boot){
-    boot.classList.add('hide');
-    setTimeout(() => { boot.style.display = 'none'; }, 500);
-  }
+  // Keep the black veil over the first, still converging frames: the image
+  // fades in once a few frames have drawn, or after 2.5 s at the latest.
+  $('boot').classList.add('hide');
+  bootReadyT = performance.now();
+  setTimeout(revealScene, 2500);
   renderState = 'ready';
   introT0 = performance.now();
   lastFrameT = performance.now();
