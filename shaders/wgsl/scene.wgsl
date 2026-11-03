@@ -227,6 +227,20 @@ fn ntFlux(R: f32, rIn: f32) -> f32 {
   // Surface flux from Page–Thorne (15n), normalized to F ~ R^-3 for Rs=1.
   return max(8.0 * brace / (x*x*x*x * (x*x*x - 3.0*x + 2.0*astar)), 0.0);
 }
+// Close-up grain: the disk material four times finer, turning with the
+// reference orbit, so a near camera does not spread one texel over many pixels.
+fn diskCloseDetail(r: f32, pos: vec3f, t: f32) -> f32 {
+  let close = 1.0 - clamp(length(u.camPos_focal.xyz)/8.0, 0.0, 1.0);
+  if (close <= 0.0) { return 1.0; }
+  let lr = log(max(r, 1.0));
+  let ang = atan2(pos.z, pos.x) - fract(t*0.16292725/(2.0*PI))*(2.0*PI) + 1.8*lr;
+  let uv = vec2f(ang*4.0/(2.0*PI), abs(fract(lr*2.0/log(9.0))*2.0 - 1.0));
+  // Mip from the pixel footprint at the hit, half a level above the texel.
+  let texel = 2.0*PI*max(r, 1.0)/(4.0*f32(textureDimensions(diskMaterial, 0).x));
+  let foot = distance(pos, u.camPos_focal.xyz)*pixAng();
+  let grain = textureSampleLevel(diskMaterial, skySamp, uv, log2(max(foot/texel, 1.0)) + 0.5).g;
+  return mix(1.0, mix(0.55, 1.45, smoothstep(0.30, 0.70, grain)), close);
+}
 fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let din = diskIn();
   let R = diskR(pos);
@@ -274,7 +288,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
           * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     dens = env * n * (0.32 + 0.95*temp);
     let surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    let detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    let detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a)) * diskCloseDetail(R,pos,time);
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
     let n = diskNoise(R,pos.xz,time,lod);

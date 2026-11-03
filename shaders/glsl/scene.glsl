@@ -233,6 +233,20 @@ float ntFlux(float R, float rIn){
 
 struct Disk { vec3 emis; float dens; };
 
+// Close-up grain: the disk material four times finer, turning with the
+// reference orbit, so a near camera does not spread one texel over many pixels.
+float diskCloseDetail(float r, vec3 pos){
+  float close = 1.0 - clamp(length(uCamPos)/8.0, 0.0, 1.0);
+  if(close <= 0.0) return 1.0;
+  float lr = log(max(r, 1.0));
+  float ang = atan(pos.z, pos.x) - fract(uTime*0.16292725/(2.0*PI))*(2.0*PI) + 1.8*lr;
+  vec2 uv = vec2(ang*4.0/(2.0*PI), abs(fract(lr*2.0/log(9.0))*2.0 - 1.0));
+  // Mip from the pixel footprint at the hit, half a level above the texel.
+  float texel = 2.0*PI*max(r, 1.0)/(4.0*float(textureSize(uDiskMaterial, 0).x));
+  float foot = distance(pos, uCamPos)*pixAng();
+  float grain = textureLod(uDiskMaterial, uv, log2(max(foot/texel, 1.0)) + 0.5).g;
+  return mix(1.0, mix(0.55, 1.45, smoothstep(0.30, 0.70, grain)), close);
+}
 Disk diskAt(vec3 pos, float E, float Lz){
   Disk o; o.emis = vec3(0.0); o.dens = 0.0;
   float din = diskIn();
@@ -280,7 +294,7 @@ Disk diskAt(vec3 pos, float E, float Lz){
             * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
     o.dens = env * n * (0.32 + 0.95*temp);
     float surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
-    float detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a));
+    float detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a)) * diskCloseDetail(R,pos);
     o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
   } else {
     float n = diskNoise(R,pos.xz,lod);

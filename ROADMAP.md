@@ -68,7 +68,7 @@ le coût restent à mesurer sur un créneau GPU calme pour toute la suite.
 | AG5 | Bord externe du disque fondu, sans traînées | M | Réexaminé, sans changement : bord V3 déjà fondu en qualité medium |
 | AG6 | Agrandissement bicubique des rendus sous-résolus | M | Implémenté en Cinéma ; WebGL2 et contrôles passants ; gain modeste |
 | AG7 | Ouverture en fondu, sans image provisoire floue | S | Implémenté ; banc navigateur et contrôles passants |
-| AG8 | Détail du disque en gros plan | M | À faire |
+| AG8 | Détail du disque en gros plan | M | Implémenté ; WebGL2 et contrôles passants ; gain modeste |
 | AG9 | Cadrage adapté au portrait | S | À faire |
 | AG10 | Exposition initiale propre au style Physique | S | À faire |
 
