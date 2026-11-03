@@ -6354,7 +6354,10 @@ function frame(now, schedule = true){
   const effSteps = kerrVisual()
     ? Math.min(300, _steps + extra)
     : Math.min(220, _steps + extra);
-  const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  // The field of view spans the shorter screen side: in portrait it would
+  // otherwise crop the disk to about half its width.
+  const aspect = settings.compare ? 1 : canvas.width/Math.max(canvas.height, 1);
+  const focal = Math.min(1, aspect)/Math.tan(settings.fov*Math.PI/360);
   lastGuideCam = { pos: Array.from(camPos), rot: rot, focal };
   try { renderer.draw({
     diskTime, steps: effSteps, focal, skyGain: settings.sky,
