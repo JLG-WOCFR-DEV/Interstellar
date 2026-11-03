@@ -63,8 +63,8 @@ le coût restent à mesurer sur un créneau GPU calme pour toute la suite.
 | --- | --- | --- | --- |
 | AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2 et contrôles passants ; parité WebGPU et coût à mesurer |
 | AG2 | Voie lactée plus nette, moins beige, précalcul non dupliqué | S/M | Implémenté ; WebGL2 et contrôles passants |
-| AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | À faire |
-| AG4 | Anneau de photons modulé, moins « tracé » | M | À faire |
+| AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | Implémenté dans l'arbre de travail ; dépend des adaptations vgpu non commitées |
+| AG4 | Anneau de photons modulé, moins « tracé » | M | Étudié, non retenu : le trait est l'image secondaire physique du disque |
 | AG5 | Bord externe du disque fondu, sans traînées | M | À faire |
 | AG6 | Agrandissement bicubique des rendus sous-résolus | M | À faire |
 | AG7 | Ouverture en fondu, sans image provisoire floue | S | À faire |
