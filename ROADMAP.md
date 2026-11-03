@@ -70,7 +70,7 @@ le coût restent à mesurer sur un créneau GPU calme pour toute la suite.
 | AG7 | Ouverture en fondu, sans image provisoire floue | S | Implémenté ; banc navigateur et contrôles passants |
 | AG8 | Détail du disque en gros plan | M | Implémenté ; WebGL2 et contrôles passants ; gain modeste |
 | AG9 | Cadrage adapté au portrait | S | Implémenté ; WebGL2 et contrôles passants ; paysage identique |
-| AG10 | Exposition initiale propre au style Physique | S | À faire |
+| AG10 | Exposition initiale propre au style Physique | S | Implémenté par l'adaptation automatique (jusqu'à ~−1 EV de près) ; contrôles passants |
 
 <a id="sequence-fluidite-apres-revue-claude"></a>
 

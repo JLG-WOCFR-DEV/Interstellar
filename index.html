@@ -6346,7 +6346,10 @@ function frame(now, schedule = true){
     expoAdapt += (fill - expoAdapt) * (1 - Math.exp(-(up ? 8 : 2.5) * dtF));
     expoAdapt = Math.max(0, Math.min(0.65, expoAdapt));
   }
-  const expoEff = settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -0.5 * expoAdapt : 0);
+  // Physics keeps radiometric beaming, so a close view saturates the
+  // approaching side; adapt it three times deeper (up to about -1 EV).
+  const adaptDepth = settings.style === 'physics' ? 1.5 : 0.5;
+  const expoEff = settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -adaptDepth * expoAdapt : 0);
 
   // Named presets freeze geodesic steps. A rest-time bump used to mix
   // incompatible histories into the same accumulation (K3).
