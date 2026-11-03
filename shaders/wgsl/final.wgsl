@@ -16,6 +16,25 @@ fn hash12(p: vec2f) -> f32 {
 fn aces(x: vec3f) -> vec3f {
   return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
 }
+// Catmull-Rom in five bilinear taps. Sharper than bilinear when the scene is
+// traced below display resolution; the negative lobe is clipped at zero.
+fn sceneBicubic(uv: vec2f) -> vec3f {
+  let size = vec2f(textureDimensions(sceneT, 0));
+  let p = uv*size; let t1 = floor(p - 0.5) + 0.5; let f = p - t1;
+  let w0 = f*(-0.5 + f*(1.0 - 0.5*f));
+  let w1 = 1.0 + f*f*(-2.5 + 1.5*f);
+  let w2 = f*(0.5 + f*(2.0 - 1.5*f));
+  let w3 = f*f*(-0.5 + 0.5*f);
+  let w12 = w1 + w2;
+  let t0 = (t1 - 1.0)/size; let t3 = (t1 + 2.0)/size; let t12 = (t1 + w2/w12)/size;
+  let c = textureSample(sceneT, samp, vec2f(t12.x, t0.y)).rgb*(w12.x*w0.y)
+        + textureSample(sceneT, samp, vec2f(t0.x, t12.y)).rgb*(w0.x*w12.y)
+        + textureSample(sceneT, samp, t12).rgb*(w12.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t3.x, t12.y)).rgb*(w3.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t12.x, t3.y)).rgb*(w12.x*w3.y);
+  let w = w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y;
+  return max(c/w, vec3f(0.0));
+}
 // AgX (Sobotka) keeps the hue of bright warm emission instead of clipping each
 // channel to white. The 2.2 decode matches ACES' display convention here; the
 // 1.334 gain matches ACES at middle grey.
@@ -39,11 +58,16 @@ fn agx(x: vec3f) -> vec3f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
   let off = cc*r2*0.015*fx.z;
+  // Both branches sample in uniform control flow: look and fx are uniforms.
   var col = vec3f(
     textureSample(sceneT, samp, uv-off).r,
     textureSample(sceneT, samp, uv).g,
     textureSample(sceneT, samp, uv+off).b
   );
+  if (cinema) {
+    col = sceneBicubic(uv);
+    if (fx.z > 0.0) { col.r = sceneBicubic(uv-off).r; col.b = sceneBicubic(uv+off).b; }
+  }
   col += (textureSample(bloomT, samp, uv).rgb*select(0.38,0.32,cinema) + textureSample(wideT, samp, uv).rgb*select(0.16,0.24,cinema))*u.y;
   col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
   var ghosts = vec3f(0.0);

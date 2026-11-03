@@ -23,6 +23,25 @@ float hash12(vec2 p){
 vec3 aces(vec3 x){
   return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
 }
+// Catmull-Rom in five bilinear taps. Sharper than bilinear when the scene is
+// traced below display resolution; the negative lobe is clipped at zero.
+vec3 sceneBicubic(vec2 uv){
+  vec2 size = vec2(textureSize(uScene, 0));
+  vec2 p = uv*size, t1 = floor(p - 0.5) + 0.5, f = p - t1;
+  vec2 w0 = f*(-0.5 + f*(1.0 - 0.5*f));
+  vec2 w1 = 1.0 + f*f*(-2.5 + 1.5*f);
+  vec2 w2 = f*(0.5 + f*(2.0 - 1.5*f));
+  vec2 w3 = f*f*(-0.5 + 0.5*f);
+  vec2 w12 = w1 + w2;
+  vec2 t0 = (t1 - 1.0)/size, t3 = (t1 + 2.0)/size, t12 = (t1 + w2/w12)/size;
+  vec3 c = texture(uScene, vec2(t12.x, t0.y)).rgb*(w12.x*w0.y)
+         + texture(uScene, vec2(t0.x, t12.y)).rgb*(w0.x*w12.y)
+         + texture(uScene, t12).rgb*(w12.x*w12.y)
+         + texture(uScene, vec2(t3.x, t12.y)).rgb*(w3.x*w12.y)
+         + texture(uScene, vec2(t12.x, t3.y)).rgb*(w12.x*w3.y);
+  float w = w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y;
+  return max(c/w, 0.0);
+}
 // AgX (Sobotka) keeps the hue of bright warm emission instead of clipping each
 // channel to white. The 2.2 decode matches ACES' display convention here; the
 // 1.334 gain matches ACES at middle grey.
@@ -45,10 +64,15 @@ void main(){
   float r2 = dot(cc,cc);
   vec2 off = cc*r2*0.015*uFx.z;
   vec3 col;
-  col.r = texture(uScene, uv-off).r;
-  col.g = texture(uScene, uv).g;
-  col.b = texture(uScene, uv+off).b;
   bool cinema = uLook > 0.5;
+  if(cinema){
+    col = sceneBicubic(uv);
+    if(uFx.z > 0.0){ col.r = sceneBicubic(uv-off).r; col.b = sceneBicubic(uv+off).b; }
+  } else {
+    col.r = texture(uScene, uv-off).r;
+    col.g = texture(uScene, uv).g;
+    col.b = texture(uScene, uv+off).b;
+  }
   float saturation = cinema ? 1.00 : 1.18;
   col += (texture(uBloom, uv).rgb*(cinema ? 0.32 : 0.38) + texture(uBloomWide, uv).rgb*(cinema ? 0.24 : 0.16))*uBloomStr;
   col += texture(uAna, uv).rgb*vec3(0.40,0.56,1.00)*0.18*uBloomStr*uFx.x;
