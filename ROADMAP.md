@@ -11,10 +11,12 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Suite visuelle AG1–AG10 du bilan du 31 octobre : en cours.**
-  AG1 (AgX) implémenté : écrêtage en spin élevé 9,1 % → 0,06 %, Physique
-  identique. Parité chiffrée WebGPU et coût à mesurer sur un GPU calme.
-  [Lots et statuts](#tone-mapping-agx), [preuves AG1](docs/validation/AGX-2026-10-31.md).
+- **Suite visuelle AG1–AG10 du bilan du 31 octobre : exécutée.**
+  Sept lots livrés (AG1, AG2, AG6–AG10), AG3 et le grain d'AG2 dans l'arbre
+  de travail avec les adaptations vgpu, AG4 non retenu, AG5 sans changement.
+  Parité chiffrée WebGPU et coût à mesurer sur un GPU calme. Défaut
+  préexistant noté : démarrage WebGPU en pause sans image pendant > 10 s.
+  [Lots et statuts](#tone-mapping-agx), [bilan](docs/validation/VISUEL-2026-11.md#bilan-de-la-suite).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
