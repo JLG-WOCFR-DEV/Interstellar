@@ -14,9 +14,10 @@ P4, sans achever toute la physique ni la comparaison P5.
 - **Suite visuelle AG1–AG10 du bilan du 31 octobre : exécutée.**
   Sept lots livrés (AG1, AG2, AG6–AG10), AG3 et le grain d'AG2 dans l'arbre
   de travail avec les adaptations vgpu, AG4 non retenu, AG5 sans changement.
-  Parité chiffrée WebGPU et coût à mesurer sur un GPU calme. Le démarrage
+  Parité WebGL2/WebGPU mesurée sur GPU Metal : passante, inchangée par la
+  suite (RMSE ≤ 0,82, seuil 2). Coût à mesurer sur un GPU calme. Le démarrage
   WebGPU sans image signalé ensuite venait du panneau de test masqué.
-  [Lots et statuts](#tone-mapping-agx), [bilan](docs/validation/VISUEL-2026-11.md#bilan-de-la-suite), [enquête](docs/validation/VISUEL-2026-11.md#enquête--démarrage-webgpu-sans-image-3-novembre).
+  [Lots et statuts](#tone-mapping-agx), [bilan](docs/validation/VISUEL-2026-11.md#bilan-de-la-suite), [enquête](docs/validation/VISUEL-2026-11.md#enquête--démarrage-webgpu-sans-image-3-novembre), [parité](docs/validation/VISUEL-2026-11.md#parité-webgl2webgpu-3-novembre).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
@@ -58,12 +59,12 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 Lots issus du bilan visuel du 31 octobre. Un lot = un commit isolé, avec
 captures avant/après WebGL2 et contrôles `check`, `lint`, `npm test`.
 Preuves : [AG1](docs/validation/AGX-2026-10-31.md), puis
-[AG2–AG10](docs/validation/VISUEL-2026-11.md). La parité chiffrée WebGPU et
-le coût restent à mesurer sur un créneau GPU calme pour toute la suite.
+[AG2–AG10](docs/validation/VISUEL-2026-11.md). Parité WebGL2/WebGPU
+passante sur toute la suite ; le coût reste à mesurer sur un créneau GPU calme.
 
 | Lot | Résultat attendu | Effort IA | Statut |
 | --- | --- | --- | --- |
-| AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2 et contrôles passants ; parité WebGPU et coût à mesurer |
+| AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2, parité WebGPU et contrôles passants ; coût à mesurer |
 | AG2 | Voie lactée plus nette, moins beige, précalcul non dupliqué | S/M | Implémenté ; WebGL2 et contrôles passants |
 | AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | Implémenté dans l'arbre de travail ; dépend des adaptations vgpu non commitées |
 | AG4 | Anneau de photons modulé, moins « tracé » | M | Étudié, non retenu : le trait est l'image secondaire physique du disque |
