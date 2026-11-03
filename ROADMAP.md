@@ -11,12 +11,10 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Tone mapping AgX, 31 octobre : implémenté localement, parité WebGPU à confirmer.**
-  Le rendu Cinéma passe d'ACES à AgX et l'ivoire F1 démarre à `t = 0,66`
-  (au lieu de 0,52). Physique identique (RMSE 0). Pixels écrêtés en spin élevé
-  rapproché : 9,1 % → 0,06 %. Parité chiffrée WebGL2/WebGPU non exécutée,
-  le WebGPU headless échouant aussi sur le code antérieur ; coût non mesuré.
-  [Lot AG1](#tone-mapping-agx), [preuves](docs/validation/AGX-2026-10-31.md).
+- **Suite visuelle AG1–AG10 du bilan du 31 octobre : en cours.**
+  AG1 (AgX) implémenté : écrêtage en spin élevé 9,1 % → 0,06 %, Physique
+  identique. Parité chiffrée WebGPU et coût à mesurer sur un GPU calme.
+  [Lots et statuts](#tone-mapping-agx), [preuves AG1](docs/validation/AGX-2026-10-31.md).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
@@ -53,19 +51,53 @@ résultats de ses dépendances. La roadmap entière sert à planifier, pas de pr
 
 <a id="tone-mapping-agx"></a>
 
-## Tone mapping AgX — 31 octobre 2026
+## Suite visuelle du bilan du 31 octobre 2026
 
-Premier lot du bilan visuel du 31 octobre (disque Cinéma trop blanc). AgX seul
-ne suffisait pas : la palette F1 rendait déjà le disque presque neutre avant
-le tone mapping. Le lot modifie donc aussi le seuil ivoire de F1.
+Lots issus du bilan visuel du 31 octobre. Un lot = un commit isolé, avec
+captures avant/après WebGL2 et contrôles `check`, `lint`, `npm test`.
+Preuves : [AG1](docs/validation/AGX-2026-10-31.md), puis
+[AG2–AG10](docs/validation/VISUEL-2026-11.md). La parité chiffrée WebGPU et
+le coût restent à mesurer sur un créneau GPU calme pour toute la suite.
 
 | Lot | Résultat attendu | Effort IA | Statut |
 | --- | --- | --- | --- |
 | AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2 et contrôles passants ; parité WebGPU et coût à mesurer |
+| AG2 | Voie lactée plus nette, moins beige, précalcul non dupliqué | S/M | Implémenté ; WebGL2 et contrôles passants |
+| AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | À faire |
+| AG4 | Anneau de photons modulé, moins « tracé » | M | À faire |
+| AG5 | Bord externe du disque fondu, sans traînées | M | À faire |
+| AG6 | Agrandissement bicubique des rendus sous-résolus | M | À faire |
+| AG7 | Ouverture en fondu, sans image provisoire floue | S | À faire |
+| AG8 | Détail du disque en gros plan | M | À faire |
+| AG9 | Cadrage adapté au portrait | S | À faire |
+| AG10 | Exposition initiale propre au style Physique | S | À faire |
 
-Suite du bilan, non engagée : Voie lactée plus nette (texture actuelle
-512 × 256), champ d'étoiles faibles, anneau de photons modulé, bord externe
-adouci, agrandissement du mode Économie, ouverture avec fondu.
+<a id="sequence-fluidite-apres-revue-claude"></a>
+
+## Séquence fluidité après revue Claude — 17 octobre 2026
+
+Cette table est la source des statuts. [La fiche IA](docs/roadmap/KERR-CACHE-IA.md)
+contient les efforts, dépendances, décisions de poursuite et preuves attendues.
+La référence et les diagnostics sont exécutés ; le rendu applicatif reste
+celui du candidat précédent. [Bilan et reprise](docs/validation/KERR-CACHE-2026-10-17.md).
+
+| Lot | Résultat attendu | Statut |
+| --- | --- | --- |
+| [KC0](docs/roadmap/KERR-CACHE-IA.md#kc0) | Référence locale et manifeste | Validé localement |
+| [KC2a](docs/roadmap/KERR-CACHE-IA.md#kc2a) | Diagnostic des événements et de la mémoire | Diagnostic terminé ; B candidate, allocations et coût à valider au prototype |
+| [KC1a](docs/roadmap/KERR-CACHE-IA.md#kc1a) | Protocole statistique et fixtures séparées | Contrôles locaux passants ; protocole prêt pour le pilote |
+| [KC1b](docs/roadmap/KERR-CACHE-IA.md#kc1b) | Coût réel 1/4 rayons et calibration | Bloqué après trois vérifications de reprise ; GPU encore à 71 % à 19 h 15, travaux concurrents actifs ; exécutable prêt |
+| [KG1](docs/roadmap/KERR-CACHE-IA.md#kg1) | Fluidité pendant les gestes | À faire après KC1b |
+| [KA1](docs/roadmap/KERR-CACHE-IA.md#ka1) | Auto fondé sur le coût par régime | À faire après diagnostic et décision KG1 |
+| [KC2b](docs/roadmap/KERR-CACHE-IA.md#kc2b) | Expérience de coût du cache | B candidate ; attend KC1b et contrat KA1 |
+| [KC3](docs/roadmap/KERR-CACHE-IA.md#kc3) | Prototype fidèle sur les rayons sélectionnés | Conditionnel à KC2b |
+| [KC4](docs/roadmap/KERR-CACHE-IA.md#kc4) | Intégration cache et Auto | Conditionnel à KC3 et KA1 |
+| [KV1](docs/roadmap/KERR-CACHE-IA.md#kv1) | Validation et passation du candidat retenu | À faire après décisions des lots précédents |
+
+L'objectif antérieur de fluidité reste bloqué sur ses preuves ; cette roadmap
+ne le clôt pas. KG1 vise les gestes, KC2b–KC4 le repos animé. Un cache rejeté
+ne devient pas une fonctionnalité livrée. La variante A à échantillonnage fixe
+reste une option hors budget à décider explicitement.
 
 ## Séquence Film du 11 octobre 2026
 
