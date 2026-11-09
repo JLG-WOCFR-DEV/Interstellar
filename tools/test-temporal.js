@@ -25,3 +25,22 @@ assert(Math.abs(weight(100, 1/30, 1)-weight(100, 1/60, 1)**2) < 1e-12,
 assert(weight(100, 1/60, 2) < weight(100, 1/60, 1), 'fast disk has shorter history');
 assert(weight(100000, 1/60, 0) < 1, 'half-float accumulation retains current samples');
 console.log('ok    temporal mean, reset, time-based animated history, bounded accumulation');
+
+const stabSource = html.match(/^function stabilizeWeight\([^]*?^}/m);
+assert(stabSource, 'stabilizeWeight must be available for numerical validation');
+const stab = vm.runInNewContext(stabSource[0] + '; stabilizeWeight');
+assert(Math.abs(stab(1/30) - stab(1/60)**2) < 1e-12, 'motion history decays by elapsed time, not frame rate');
+assert(stab(1/60) > 0.6 && stab(1/60) < 0.7 && stab(1/30) > 0.4 && stab(1/30) < 0.5, '40 ms of motion history');
+assert(stab(1) === stab(0.1) && stab(0.1) < 0.1, 'a stalled frame keeps almost nothing');
+assert(stab(-1) === 1 && stab(0) === 1, 'no elapsed time keeps the clipped image');
+// Only camera motion and ray-count changes keep a clipped prior; every setting
+// or scene change still discards it.
+const frameSrc = html.match(/^function frame\([^]*?^}/m)[0];
+assert(/if\(moving\)\{\s*restartAccum\(\);/.test(frameSrc) && /if\(wasMoving\) restartAccum\(\);/.test(frameSrc), 'motion restarts softly');
+assert(/lastBundleSamples = bundleSamples; restartAccum\(\);/.test(frameSrc), 'a ray-count change restarts softly');
+assert(/pausedKey = key; pausedPose = pose; resetAccum\(\);/.test(frameSrc), 'a paused settings change discards history');
+assert(/stabilize: temporalStabilization && sampleCount === 1 && !historyBroken/.test(frameSrc), 'only a restarted, unbroken history is stabilised');
+assert.equal((html.match(/restartAccum\(\)/g) || []).length, 9, 'soft restarts stay limited to camera input and motion');
+assert.equal((html.match(/uniform float uClip;/g) || []).length, 1, 'WebGL2 clip uniform');
+assert(/if\(w\.y > 0\.5\)\{/.test(html), 'WebGPU clip flag');
+console.log('ok    gesture stabilisation: time-based weight, soft restarts limited to motion, hard resets preserved');

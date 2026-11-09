@@ -1538,9 +1538,30 @@ out vec4 fragColor;
 uniform sampler2D uPrev;
 uniform sampler2D uCur;
 uniform float uW;
+uniform float uClip;
+vec3 toYCoCg(vec3 c){ return vec3(dot(c, vec3(0.25,0.5,0.25)), dot(c, vec3(0.5,0.0,-0.5)), dot(c, vec3(-0.25,0.5,-0.25))); }
+vec3 fromYCoCg(vec3 y){ return vec3(y.x+y.y-y.z, y.x+y.z, y.x-y.y-y.z); }
+// Invertible max-channel compression: one bright star does not widen the box.
+vec3 squash(vec3 c){ return c/(1.0+max(c.r, max(c.g, c.b))); }
+vec3 unsquash(vec3 s){ s = clamp(s, 0.0, 0.999); return s/(1.0-max(s.r, max(s.g, s.b))); }
 void main(){
-  vec3 c = texture(uPrev, vUv).rgb*uW + texture(uCur, vUv).rgb*(1.0-uW);
-  fragColor = vec4(c, 1.0);
+  vec3 prev = texture(uPrev, vUv).rgb, cur = texture(uCur, vUv).rgb;
+  // Camera motion: no reprojection exists through the lensing, so the previous
+  // image is clipped to the variance box of the current 3x3 neighbourhood.
+  if(uClip > 0.5){
+    ivec2 size = textureSize(uCur, 0), q = ivec2(gl_FragCoord.xy);
+    vec3 m1 = vec3(0.0), m2 = vec3(0.0);
+    for(int j=-1;j<=1;j++) for(int i=-1;i<=1;i++){
+      vec3 n = toYCoCg(squash(texelFetch(uCur, clamp(q+ivec2(i,j), ivec2(0), size-1), 0).rgb));
+      m1 += n; m2 += n*n;
+    }
+    m1 /= 9.0;
+    vec3 box = 1.25*sqrt(max(m2/9.0 - m1*m1, 0.0)) + 1e-4;
+    vec3 d = toYCoCg(squash(prev)) - m1, a = abs(d)/box;
+    float k = max(a.x, max(a.y, a.z));
+    prev = unsquash(fromYCoCg(m1 + d/max(k, 1.0)));
+  }
+  fragColor = vec4(prev*uW + cur*(1.0-uW), 1.0);
 }
 `;
 
@@ -2764,9 +2785,33 @@ const WGSL_ACCUM = `
 @group(0) @binding(1) var curT: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> w: vec4f;
-@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let c = textureSample(prevT, samp, uv).rgb*w.x + textureSample(curT, samp, uv).rgb*(1.0-w.x);
-  return vec4f(c, 1.0);
+fn toYCoCg(c: vec3f) -> vec3f { return vec3f(dot(c, vec3f(0.25,0.5,0.25)), dot(c, vec3f(0.5,0.0,-0.5)), dot(c, vec3f(-0.25,0.5,-0.25))); }
+fn fromYCoCg(y: vec3f) -> vec3f { return vec3f(y.x+y.y-y.z, y.x+y.z, y.x-y.y-y.z); }
+// Invertible max-channel compression: one bright star does not widen the box.
+fn squash(c: vec3f) -> vec3f { return c/(1.0+max(c.r, max(c.g, c.b))); }
+fn unsquash(v: vec3f) -> vec3f { let s = clamp(v, vec3f(0.0), vec3f(0.999)); return s/(1.0-max(s.r, max(s.g, s.b))); }
+@fragment fn fs(@builtin(position) fc: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  var prev = textureSample(prevT, samp, uv).rgb;
+  let cur = textureSample(curT, samp, uv).rgb;
+  // Camera motion: no reprojection exists through the lensing, so the previous
+  // image is clipped to the variance box of the current 3x3 neighbourhood.
+  if(w.y > 0.5){
+    let size = vec2i(textureDimensions(curT));
+    let q = vec2i(fc.xy);
+    var m1 = vec3f(0.0);
+    var m2 = vec3f(0.0);
+    for(var j=-1;j<=1;j++){ for(var i=-1;i<=1;i++){
+      let n = toYCoCg(squash(textureLoad(curT, clamp(q+vec2i(i,j), vec2i(0), size-1), 0).rgb));
+      m1 += n; m2 += n*n;
+    } }
+    m1 /= 9.0;
+    let box = 1.25*sqrt(max(m2/9.0 - m1*m1, vec3f(0.0))) + 1e-4;
+    let d = toYCoCg(squash(prev)) - m1;
+    let a = abs(d)/box;
+    let k = max(a.x, max(a.y, a.z));
+    prev = unsquash(fromYCoCg(m1 + d/max(k, 1.0)));
+  }
+  return vec4f(prev*w.x + cur*(1.0-w.x), 1.0);
 }
 `;
 
@@ -3846,18 +3891,29 @@ let isSoftwareGL = false;
 let gpuRendererName = '';
 let machineTier = 'economy';
 let calibratedProfile = null, calibrating = false, gpuPending = false;
-let renderCostMs = 0, lastPacedFrame = -1e9, pausedKey = '';
+let renderCostMs = 0, lastPacedFrame = -1e9, pausedKey = '', pausedPose = '';
 let performanceProbe = {status:'pending', trials:[]};
 function economical(){ return settings.quality === 'auto' || settings.quality === 'economy'; }
 function autoFrameMs(){ return settings.quality === 'auto' && _q >= 0.95 && renderCostMs < 14 ? 1000/60 : 1000/30; }
-let sampleCount = 1, wasMoving = false, expoAdapt = 0;
+let sampleCount = 1, wasMoving = false, expoAdapt = 0, historyBroken = true;
+// ?stabilize=0 restores the previous behaviour for side-by-side comparison.
+let temporalStabilization = !/[?&]stabilize=0(?:&|$)/.test(location.search);
 let detailRestT = -1e9, lastBundleSamples = 0;
 function bundleSamplesFor(moving, restMs, requested){
   if(!requested || moving) return 1;
   return restMs < 160 ? 2 : 4;
 }
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
-function resetAccum(){ sampleCount = 1; }
+// A change of scene or settings discards the image.
+function resetAccum(){ sampleCount = 1; historyBroken = true; }
+// Camera motion and a new ray count restart the average, but the last image
+// survives as a prior clipped to the current neighbourhood (stabilisation).
+function restartAccum(){ sampleCount = 1; }
+// Weight of the clipped previous image during motion: 40 ms of history,
+// by elapsed time like the animated disk, so 30 and 60 fps match.
+function stabilizeWeight(dt){
+  return Math.exp(-Math.max(0, Math.min(0.1, dt))/0.04);
+}
 // Weight of the previous image, not the current sample. Animated emission gets
 // a time-based 45 ms history; frozen scenes accumulate up to 256 samples.
 function historyWeight(count, dt, speed){
@@ -5086,12 +5142,14 @@ function createGL2Renderer(canvas){
           if(u.uInv) bindTex(3, invTexture, u.uInv);
         });
         }
-        const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
-        const prevTex = state.sampleCount === 1 ? sc.tex : accumOf(p, accumI[p]).tex;
+        const stab = !!state.stabilize && state.sampleCount === 1, fresh = state.sampleCount === 1 && !stab;
+        const destI = fresh ? 0 : 1 - accumI[p];
+        const prevTex = fresh ? sc.tex : accumOf(p, accumI[p]).tex;
         drawPass(progAccum, accumOf(p, destI), u=>{
           bindTex(0, prevTex, u.uPrev);
           bindTex(1, sc.tex, u.uCur);
-          gl.uniform1f(u.uW, state.historyWeight);
+          gl.uniform1f(u.uW, stab ? state.stabilizeWeight : state.historyWeight);
+          gl.uniform1f(u.uClip, stab ? 1 : 0);
         });
         accumI[p] = destI;
         const acc = accumOf(p, accumI[p]);
@@ -5557,7 +5615,8 @@ async function createGPURenderer(canvas, automatic = false){
         ? compareCanvasRects(canvas.width, canvas.height, compareLayout(innerWidth, innerHeight).mode)
         : [null];
       const swapView = context.getCurrentTexture().createView();
-      tmp4[0]=state.historyWeight; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
+      const stab = !!state.stabilize && state.sampleCount === 1, fresh = state.sampleCount === 1 && !stab;
+      tmp4[0]=stab ? state.stabilizeWeight : state.historyWeight; tmp4[1]=stab ? 1 : 0; tmp4[2]=0; tmp4[3]=0;
       device.queue.writeBuffer(wUB, 0, tmp4);
       {
         let h = state.hdr||0;
@@ -5623,8 +5682,8 @@ async function createGPURenderer(canvas, automatic = false){
         } else {
           pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars, p));
         }
-        const destI = state.sampleCount === 1 ? 0 : 1 - accumI[p];
-        const prevTex = state.sampleCount === 1 ? sc : accumOf(p, accumI[p]);
+        const destI = fresh ? 0 : 1 - accumI[p];
+        const prevTex = fresh ? sc : accumOf(p, accumI[p]);
         pass(enc, pAccum, viewOf(accumOf(p, destI)), accumBG(prevTex, sc));
         accumI[p] = destI;
         const acc = accumOf(p, accumI[p]);
@@ -6040,7 +6099,7 @@ canvas.addEventListener('pointerdown', e => {
   }
   lastInteract = performance.now();
   intro = false;
-  resetAccum();
+  restartAccum();
 });
 window.addEventListener('pointermove', e => {
   if(!pts.has(e.pointerId)) return;
@@ -6061,7 +6120,7 @@ window.addEventListener('pointermove', e => {
     }
     pinchD = d;
     lastInteract = performance.now();
-    resetAccum();
+    restartAccum();
     return;
   }
   if(!dragging) return;
@@ -6107,7 +6166,7 @@ canvas.addEventListener('wheel', e => {
   }
   lastInteract = performance.now();
   intro = false;
-  resetAccum();
+  restartAccum();
 }, { passive: false });
 canvas.addEventListener('dblclick', () => {
   const fs = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
@@ -6136,7 +6195,7 @@ addEventListener('keydown', e => {
     if(e.code === 'ArrowDown') pitch = Math.max(-1.35, pitch-.04);
     if(['Equal','NumpadAdd'].includes(e.code)) dist *= .95;
     if(['Minus','NumpadSubtract'].includes(e.code)) dist /= .95;
-    clampOrbitDist(); resetAccum(); syncViewUrl();
+    clampOrbitDist(); restartAccum(); syncViewUrl();
   }
   keys[e.code] = true;
   if(e.code === 'KeyF' && !e.repeat) setCameraMode(settings.cam === 'free' ? 'orbit' : 'free');
@@ -6216,8 +6275,9 @@ function frame(now, schedule = true){
       : lastPacedFrame + Math.max(1, Math.floor((now-lastPacedFrame+1)/interval)) * interval;
   }
   if(settings.paused && !calibrating){
-    const key = JSON.stringify([settings, yaw, pitch, dist, lookYaw, lookPitch, freePos]);
-    if(key !== pausedKey){ pausedKey = key; resetAccum(); }
+    const key = JSON.stringify(settings), pose = JSON.stringify([yaw, pitch, dist, lookYaw, lookPitch, freePos]);
+    if(key !== pausedKey){ pausedKey = key; pausedPose = pose; resetAccum(); }
+    else if(pose !== pausedPose){ pausedPose = pose; restartAccum(); }
     // Eight jitter positions, repeated to converge the frozen scene.
     if(sampleCount > 256 && !shotArmed && !dragging){
       const gap = Math.max(0, now-lastFrameT);
@@ -6321,13 +6381,13 @@ function frame(now, schedule = true){
   let moving = dragging || (!settings.paused && Math.abs(vyaw)+Math.abs(vpitch) > 1e-5) || now-lastInteract < 250 || camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
   if(moving) detailRestT = now;
   const bundleSamples = bundleSamplesFor(moving,now-detailRestT,kerrVisual() && settings.bundles);
-  if(bundleSamples !== lastBundleSamples){ lastBundleSamples = bundleSamples; resetAccum(); }
+  if(bundleSamples !== lastBundleSamples){ lastBundleSamples = bundleSamples; restartAccum(); }
   const [sw, sh] = renderer.sceneSize;
   let jx = 0, jy = 0;
   if(moving){
-    resetAccum();
+    restartAccum();
   } else {
-    if(wasMoving) resetAccum();
+    if(wasMoving) restartAccum();
     if(sampleCount > 1){
       const h = HALTON[(sampleCount - 2) % HALTON.length];
       jx = (h[0]-0.5)*1.25/sw;
@@ -6372,6 +6432,8 @@ function frame(now, schedule = true){
     bundles: kerrVisual() && settings.bundles, bundleSamples, style: settings.style,
     beta, stars: settings.stars, sampleCount,
     historyWeight: historyWeight(sampleCount, dtF, settings.paused ? 0 : settings.speed),
+    stabilize: temporalStabilization && sampleCount === 1 && !historyBroken,
+    stabilizeWeight: stabilizeWeight(delta/1000),
     bloomOn: settings.bloomOn, expo: expoEff, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     t, sentinel: window.testSentinel || null
@@ -6390,6 +6452,7 @@ function frame(now, schedule = true){
     capturePairCanvas().toBlob(saveCaptureBlob, 'image/png');
   }
   sampleCount++;
+  historyBroken = false;
   frames++;
   fpsCount++;
   if(bootReadyT && frames >= 6 && performance.now() - bootReadyT > 300) revealScene();

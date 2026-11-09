@@ -11,6 +11,10 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
+- **Stabilisation des gestes, 9 novembre.** L'image précédente, ramenée dans le
+  voisinage de l'image courante, est conservée pendant les gestes et au relâchement.
+  Scintillement −19 à −29 %, erreur −2 à −8 % face à une référence convergée,
+  en WebGL2 et WebGPU ; coût non mesuré. [Mesure et limites](docs/validation/VISUEL-2026-11.md#stabilisation-des-gestes).
 - **Suite visuelle AG1–AG10 du bilan du 31 octobre : exécutée.**
   Sept lots livrés (AG1, AG2, AG6–AG10), AG3 et le grain d'AG2 dans l'arbre
   de travail avec les adaptations vgpu, AG4 non retenu, AG5 sans changement.
