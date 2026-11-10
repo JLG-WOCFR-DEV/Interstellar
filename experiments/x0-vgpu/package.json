@@ -4,6 +4,12 @@
   "description": "Bounded X0 trial: production disk WGSL on Node/Dawn via vgpu. Not shipped with the page.",
   "type": "module",
   "dependencies": {
-    "vgpu": "0.4.1"
+    "@vgpu/wgsl": "0.6.0",
+    "vgpu": "0.6.0"
+  },
+  "overrides": {
+    "vgpu": {
+      "@modelcontextprotocol/server": "2.3.1"
+    }
   }
 }

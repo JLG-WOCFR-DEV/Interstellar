@@ -310,6 +310,10 @@ L'expérience isolée X0 utilise son propre verrouillage :
 Ces dépendances servent aux outils de développement ; la page publiée reste
 autonome et sans dépendance npm à l'exécution.
 
+La [validation des dépendances du 23 octobre 2026](docs/validation/DEPENDENCIES-2026-10-23.md)
+documente Playwright 1.64.1, la migration X0 vers vgpu 0.6.0 et l'override MCP
+de cette expérience.
+
 Le test GPU comprend 52 trajectoires et 299 cas de flux et
 d'opacité par API, puis les huit cas Kerr K1, les événements au dernier pas et
 six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, les

@@ -119,11 +119,17 @@ async function runOnDevice(device, src, cases) {
   const ub = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
   const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+  // The current shader references material bindings even though these five
+  // flux/slab cases do not sample them. Auto layout still requires both.
+  const material = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+  const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
   const group = device.createBindGroup({
     layout: pipe.getBindGroupLayout(0),
     entries: [
       { binding: 0, resource: { buffer: ub } },
-      { binding: 6, resource: { buffer: output } }
+      { binding: 6, resource: { buffer: output } },
+      { binding: 2, resource: sampler },
+      { binding: 7, resource: material.createView() }
     ]
   });
   const values = [];
@@ -170,31 +176,40 @@ async function modeDawn() {
 
 async function modeVgpu() {
   const { init, compute } = await import('vgpu/node');
+  const { prepareShader } = await import('@vgpu/wgsl/prepare');
   const cases = x0Cases();
   const src = productionComputeShader();
   const t0 = performance.now();
   const gpu = await init({ adapter: 'hardware', label: 'x0-vgpu' });
   const initMs = performance.now() - t0;
-  const adapter = adapterRecord(gpu.device.adapterInfo);
-  if (adapter.software || gpu.adapter?.type === 'cpu') throw new Error('vgpu/node used a software adapter');
-  const tRaw = performance.now();
-  const values = await runOnDevice(gpu.gpu, src, cases);
-  const rawDeviceMs = performance.now() - tRaw;
-  const check = checkCases('vgpu-raw-device', cases, values);
-  let overlay;
-  const tOv = performance.now();
   try {
-    compute(gpu, src, { entryPoint: 'test' });
-    overlay = {
-      ok: false,
-      reason: 'compute() accepted the production module but has no storage readback for the existing result buffer; unused for this proof',
-      ms: performance.now() - tOv
-    };
-  } catch (e) {
-    overlay = { ok: false, reason: String(e && e.message || e), ms: performance.now() - tOv };
+    const adapter = adapterRecord(gpu.device.adapterInfo);
+    if (adapter.software || gpu.adapter?.type === 'cpu') throw new Error('vgpu/node used a software adapter');
+    const tRaw = performance.now();
+    const values = await runOnDevice(gpu.gpu, src, cases);
+    const rawDeviceMs = performance.now() - tRaw;
+    const check = checkCases('vgpu-raw-device', cases, values);
+    let overlay;
+    let program;
+    const tOv = performance.now();
+    try {
+      program = compute(gpu, prepareShader(src, 'x0-disk.wgsl'), { entry: 'test' });
+      await program.compile();
+      overlay = {
+        ok: false,
+        compiled: true,
+        reason: 'compute() compiled the production module; this probe still uses raw-device bindings and readback',
+        ms: performance.now() - tOv
+      };
+    } catch (e) {
+      overlay = { ok: false, compiled: false, reason: String(e && e.message || e), ms: performance.now() - tOv };
+    } finally {
+      program?.dispose();
+    }
+    return { initMs, rawDeviceMs, adapter, described: gpu.adapter, check, overlay };
+  } finally {
+    gpu.dispose();
   }
-  gpu.dispose();
-  return { initMs, rawDeviceMs, adapter, described: gpu.adapter, check, overlay };
 }
 
 async function modeChromium() {
@@ -215,7 +230,7 @@ async function modeChromium() {
     browser = await chromium.launch({
       headless: true,
       executablePath,
-      args: ['--no-sandbox', '--enable-unsafe-webgpu']
+      args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '').split(' ').filter(Boolean)]
     });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
@@ -232,11 +247,15 @@ async function modeChromium() {
       const ub = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
       const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
       const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
+      const material = device.createTexture({ size: [1, 1], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING });
+      const sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear' });
       const group = device.createBindGroup({
         layout: pipe.getBindGroupLayout(0),
         entries: [
           { binding: 0, resource: { buffer: ub } },
-          { binding: 6, resource: { buffer: output } }
+          { binding: 6, resource: { buffer: output } },
+          { binding: 2, resource: sampler },
+          { binding: 7, resource: material.createView() }
         ]
       });
       const values = [];
