@@ -1,7 +1,7 @@
 # AM0 — Regroupement de l'arbre de travail en commits (10 novembre 2026)
 
 Proposition du lot [AM0](AMELIORATION-2026-11.md#am0), à approuver groupe par
-groupe (décision D4). **Rien n'est commité ni poussé.** L'index git réel n'a pas
+groupe (décision D4). **Mise à jour du 10 novembre, 20 h : les six groupes sont commités dans l'ordre proposé, sans fusion de G4 et G5, et non poussés** — G1 `2f0dd60`, G2 `b673663`, G3 `ce9a88c`, G4 `d72a475`, G5 `cacfc65`, G6 `22d34b7`. Le reste du document décrit l'état d'avant ces commits. **Au moment de la proposition, rien n'était commité ni poussé.** L'index git réel n'a pas
 été touché : chaque groupe a été construit dans un index temporaire, appliqué
 par `git apply --cached` dans l'ordre ci-dessous, extrait, puis contrôlé dans
 son extrait.

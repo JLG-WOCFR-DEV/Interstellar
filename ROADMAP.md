@@ -17,7 +17,9 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 - **Plan d'amélioration du 10 novembre : AM1 exécuté, résultat négatif.** Neuf lots
   AM0–AM8 et sept décisions utilisateur. AM8 (étoiles ponctuelles) ajouté le
-  10 novembre après un retour sur la qualité des étoiles, non lancé. La preuve élargie d'AM1 montre que la
+  10 novembre après un retour sur la qualité des étoiles, non lancé. AM0 exécuté :
+  arbre de travail commité en six groupes (`2f0dd60` à `22d34b7`), non poussés ;
+  [détail et restes ouverts](docs/roadmap/AM0-GROUPES-2026-11.md). La preuve élargie d'AM1 montre que la
   stabilisation des gestes ne passe que 12 cellules sur 60 ; AM5 (la faire
   passer partout, ou l'abandonner) précède désormais la résolution dynamique AM3.
   [Plan, règles et prompt de reprise](docs/roadmap/AMELIORATION-2026-11.md).
@@ -25,7 +27,7 @@ P4, sans achever toute la physique ni la comparaison P5.
   Sur la vue film et la vue de près, en rotation : scintillement −19 à −38 %,
   erreur −2 à −12 %. Sur les autres vues et gestes, l'image se dégrade (erreur
   jusqu'à 2,4×). Désactivée par défaut depuis le 10 novembre (D6) ;
-  `?stabilize=1` l'active. Non commité.
+  `?stabilize=1` l'active. Commit `d72a475`.
   [Mesures](docs/validation/VISUEL-2026-11.md#stabilisation-des-gestes).
 - **Suite visuelle AG1–AG10 du bilan du 31 octobre : exécutée.**
   Sept lots livrés (AG1, AG2, AG6–AG10), AG3 et le grain d'AG2 dans l'arbre
@@ -113,7 +115,7 @@ passante sur toute la suite ; le coût reste à mesurer sur un créneau GPU calm
 | --- | --- | --- | --- |
 | AG1 | AgX en Cinéma, ivoire réservé au plus chaud, Physique inchangée | S | Implémenté ; WebGL2, parité WebGPU et contrôles passants ; coût à mesurer |
 | AG2 | Voie lactée plus nette, moins beige, précalcul non dupliqué | S/M | Implémenté ; WebGL2 et contrôles passants |
-| AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | Implémenté dans l'arbre de travail ; dépend des adaptations vgpu non commitées |
+| AG3 | Champ d'étoiles faibles plus dense et coloré | S/M | Commité le 10 novembre avec les adaptations vgpu (`ce9a88c`) ; coût non validé, `test:star-points` et `test:star-footprint` en échec |
 | AG4 | Anneau de photons modulé, moins « tracé » | M | Étudié, non retenu : le trait est l'image secondaire physique du disque |
 | AG5 | Bord externe du disque fondu, sans traînées | M | Réexaminé, sans changement : bord V3 déjà fondu en qualité medium |
 | AG6 | Agrandissement bicubique des rendus sous-résolus | M | Implémenté en Cinéma ; WebGL2 et contrôles passants ; gain modeste |

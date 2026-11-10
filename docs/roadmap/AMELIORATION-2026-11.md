@@ -12,7 +12,7 @@ Trois constats tirés des travaux du 7 au 10 novembre orientent l'ordre des lots
 
 **Révision du 10 novembre, après AM1.** Le constat 3 est trop large. La [preuve élargie](../validation/VISUEL-2026-11.md#stabilisation-des-gestes) montre que la stabilisation ne tient ses critères que sur 12 cellules sur 60 : la vue film et la vue de près, en rotation et en pause avec glisser. Ailleurs elle dégrade l'image, jusqu'à 2,4× d'erreur, et d'autant plus que le geste est rapide. L'erreur ajoutée se concentre sur le disque. Hypothèse non isolée : les 40 ms d'historique agissent comme un retard que la boîte 3×3 ne retient pas sur une texture. AM5 passe donc avant AM3, et AM3 n'a d'objet que si AM5 réussit.
 
-**Ajout du 10 novembre : les étoiles.** Retour utilisateur sur une capture Kerr en qualité Haute : les étoiles des bords « font faux ». Dans la version commitée, elles sont cuites dans la texture du ciel : à 1024, un texel couvre 0,35°, soit environ sept pixels d'écran sur cette capture, et la lentille étire ensuite ces taches. Un prototype de points analytiques existe dans l'arbre de travail ([V1](VGPU-IDEAS.md)), limité au look Cinéma et aux 5 044 étoiles de magnitude ≤ 6, au coût non validé. Le lot [AM8](#am8) le termine.
+**Ajout du 10 novembre : les étoiles.** Retour utilisateur sur une capture Kerr en qualité Haute : les étoiles des bords « font faux ». Dans la version commitée, elles sont cuites dans la texture du ciel : à 1024, un texel couvre 0,35°, soit environ sept pixels d'écran sur cette capture, et la lentille étire ensuite ces taches. Un prototype de points analytiques existe (commit `ce9a88c`, [V1](VGPU-IDEAS.md)), limité au look Cinéma et aux 5 044 étoiles de magnitude ≤ 6, au coût non validé. Le lot [AM8](#am8) le termine.
 
 Conséquence : le plan vise d'abord des gains à **grand effet** (au moins 25 % de coût, ou 20 % de scintillement), qui se mesurent malgré la charge. Les gains de quelques pour cent (KG1, cache) attendent une machine calme.
 
@@ -26,7 +26,7 @@ Elles s'ajoutent à [EXECUTION-IA](EXECUTION-IA.md) et à [AGENTS](../../AGENTS.
 - **Shaders.** Les sources sont dans `shaders/glsl` et `shaders/wgsl` ; `index.html` en contient une copie. Après une modification, synchroniser avec `node tools/embed-shaders.js` (ou `--extract` si l'édition a eu lieu dans `index.html`), puis `node tools/check.js`. Tout changement de rendu est porté en GLSL et en WGSL dans le même lot.
 - **Critères avant mesure.** Chaque lot écrit ses seuils dans son outil avant le premier rendu, et ne les change pas ensuite. Un résultat négatif documenté clôt une expérience.
 - **Deux échecs GPU connus.** Sur Metal, `test-gpu-physics` échoue au cas 30 (angle 0,003097 rad pour 0,003), [classé par M3](../validation/M3.md). `test-gpu-kerr` échoue sur « captured ray must not paint the high-spin shadow », y compris sur le commit `661d857` ; M3 classe un échec de ce test sur la même famille de cas, mais avec un autre libellé, et AM0 vérifie que c'est bien le même. Ne pas les corriger ni relâcher leurs seuils dans ce plan ; vérifier seulement qu'un lot ne change pas leurs valeurs.
-- **Commits.** Un lot, un commit, seulement à la demande de l'utilisateur. L'arbre de travail contient d'autres travaux non commités dans `index.html` et `ROADMAP.md` : préparer l'index avec les seules lignes du lot (`git apply --cached` d'un correctif isolé), puis vérifier ce contenu extrait dans un dossier à part. Ne jamais pousser sans demande.
+- **Commits.** Un lot, un commit, seulement à la demande de l'utilisateur. Depuis AM0, l'arbre de travail est propre hors `docs/validation/ux/U1`. S'il contient de nouveau d'autres travaux, préparer l'index avec les seules lignes du lot (`git apply --cached` d'un correctif isolé), puis vérifier ce contenu extrait dans un dossier à part. Ne jamais pousser sans demande.
 - **Ne pas arrêter les applications des autres projets.** Les signaler à l'utilisateur.
 
 ## Décisions de l'utilisateur
@@ -38,7 +38,7 @@ Ces points ne sont pas à trancher par l'exécutant. Les poser quand le lot conc
 | D1 | Suite de KC1b après le pilote du 10 novembre | Figer et contrôler s'il suffit ; sinon version 5 (règle CPU) ou mise en pause | Mettre en pause si le pilote échoue encore, et libérer les fichiers figés |
 | D2 | Cadence visée pendant les gestes en Auto | 60 images par seconde à résolution réduite, ou 30 à pleine résolution comme aujourd'hui | 60, si AM3 passe ses critères |
 | D3 | Cache Kerr (KC2b à KC4) | Poursuivre après KC1b, ou suspendre | Suspendre : AM3 et AM4 visent le même besoin à moindre risque |
-| D4 | Regroupement et commit de l'arbre de travail | Voir AM0 | Commiter par groupes après relecture |
+| D4 | Regroupement et commit de l'arbre de travail | **Décidé le 10 novembre : six commits, `2f0dd60` à `22d34b7`, non poussés.** Reste à classer : les captures `docs/validation/ux/U1` | Fait |
 | D5 | Fusion dans `main` et étiquette de version | Fusionner la branche (46 commits d'avance sur `main`), ou attendre | Décider après AM6 |
 | D6 | Stabilisation par défaut, après l'échec d'AM1 | **Décidé le 10 novembre : désactivée par défaut.** `?stabilize=1` l'active. Elle ne redevient le défaut que si AM5 passe toute la matrice | Fait : elle dégradait 48 cellules sur 60 |
 | D7 | Fond de Voie lactée | Garder la bande procédurale, ou charger un panorama photographique (fichier externe d'un à quelques Mo, licence à citer, l'app n'est plus un seul fichier) | Décider après AM8.c : les points corrigent d'abord le défaut signalé |
@@ -57,7 +57,7 @@ Ces points ne sont pas à trancher par l'exécutant. Les poser quand le lot conc
 | 8 | [AM6](#am6) | Démarrage mesuré, puis allégé si nécessaire | S, puis M | 4–6k, puis 8–12k | — |
 | 9 | [AM7](#am7) | Bilan, coût de la suite visuelle et passation | S/M | 5–8k | Lots retenus |
 
-**État au 10 novembre.** AM1 est exécuté : la mesure est faite et son résultat est un échec de la stabilisation sur 48 cellules sur 60. AM0 est exécuté : le regroupement de l'arbre de travail en six commits est proposé et vérifié, rien n'est commité ([proposition](AM0-GROUPES-2026-11.md)) ; il attend la décision D4. Aucun autre lot n'est lancé.
+**État au 10 novembre.** AM1 est exécuté : la mesure est faite et son résultat est un échec de la stabilisation sur 48 cellules sur 60. AM0 est exécuté : l'arbre de travail est commité en six groupes vérifiés, `2f0dd60` à `22d34b7`, non poussés ([détail](AM0-GROUPES-2026-11.md)). Restes ouverts : deux tests d'étoiles en échec (à traiter en tête d'AM8), l'échec de `test-gpu-kerr` distinct de celui classé par M3, les captures `ux/U1` à classer. Aucun autre lot n'est lancé.
 
 Total nominal : 90 à 147k tokens, 117 à 191k avec 30 % de réserve (AM8 compris, sans le panorama de D7). Ce sont des enveloppes de planification, pas des mesures. AM0, AM2 et AM6 sont indépendants. AM8 ne dépend ni d'AM5 ni d'AM3 ; il passe avant eux parce qu'il répond au défaut que l'utilisateur juge le plus visible. AM5 est devenu le lot charnière : s'il échoue, AM3 et AM4 sont sans objet.
 
@@ -111,7 +111,7 @@ Créer `tools/large-effect-timing.js`, distinct des outils KC1b. Principe : A et
 
 **Défaut visé.** Taches molles d'une dizaine de pixels, étirées par la lentille et la perspective, d'éclats trop semblables. Une étoile est une source ponctuelle : la lentille la déplace et change son éclat, elle ne l'allonge pas.
 
-**Point de départ, dans l'arbre de travail, non commité.** `resolveSky` (GLSL et WGSL) dessine les 5 044 étoiles de `tools/stars.6.json` comme des points : position sous-cellule dans un atlas 512×256, jacobien de la projection pour revenir aux pixels, profil intégré sur le pixel, largeur bornée à 0,72–1,10 pixel CSS, gain proportionnel à l'amplification mais plafonné. Il ne s'applique qu'au look Cinéma (`deferSky=cinemaLook()>0.5`). Sa stabilité passe (`css-stability`), son coût est resté rouge à la dernière mesure (WebGL +8,8 % de médiane en geste). `tools/stars.8.json` contient déjà 41 411 étoiles jusqu'à la magnitude 8 (15 544 jusqu'à 7).
+**Point de départ, commit `ce9a88c`.** `resolveSky` (GLSL et WGSL) dessine les 5 044 étoiles de `tools/stars.6.json` comme des points : position sous-cellule dans un atlas 512×256, jacobien de la projection pour revenir aux pixels, profil intégré sur le pixel, largeur bornée à 0,72–1,10 pixel CSS, gain proportionnel à l'amplification mais plafonné. Il ne s'applique qu'au look Cinéma (`deferSky=cinemaLook()>0.5`). Sa stabilité passe (`css-stability`), son coût est resté rouge à la dernière mesure (WebGL +8,8 % de médiane en geste). `tools/stars.8.json` contient déjà 41 411 étoiles jusqu'à la magnitude 8 (15 544 jusqu'à 7).
 
 **Références de méthode**, à relire avant de s'en inspirer, sans copier de code : James, von Tunzelmann, Franklin et Thorne (2015), faisceaux et amplification des sources ponctuelles pour le film ; Bruneton (2020), rendu temps réel avec catalogue en grille, points de taille fixée à l'écran et éclat amplifié.
 
