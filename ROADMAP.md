@@ -15,6 +15,12 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
+- **Plan d'amélioration du 10 novembre : AM1 exécuté, résultat négatif.** Neuf lots
+  AM0–AM8 et sept décisions utilisateur. AM8 (étoiles ponctuelles) ajouté le
+  10 novembre après un retour sur la qualité des étoiles, non lancé. La preuve élargie d'AM1 montre que la
+  stabilisation des gestes ne passe que 12 cellules sur 60 ; AM5 (la faire
+  passer partout, ou l'abandonner) précède désormais la résolution dynamique AM3.
+  [Plan, règles et prompt de reprise](docs/roadmap/AMELIORATION-2026-11.md).
 - **Stabilisation des gestes, 9 novembre : gain limité à deux vues.** Commit `661d857`.
   Sur la vue film et la vue de près, en rotation : scintillement −19 à −38 %,
   erreur −2 à −12 %. Sur les autres vues et gestes, l'image se dégrade (erreur
