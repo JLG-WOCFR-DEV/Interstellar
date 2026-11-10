@@ -40,7 +40,17 @@ assert(/if\(moving\)\{\s*restartAccum\(\);/.test(frameSrc) && /if\(wasMoving\) r
 assert(/lastBundleSamples = bundleSamples; restartAccum\(\);/.test(frameSrc), 'a ray-count change restarts softly');
 assert(/pausedKey = key; pausedPose = pose; resetAccum\(\);/.test(frameSrc), 'a paused settings change discards history');
 assert(/stabilize: temporalStabilization && sampleCount === 1 && !historyBroken/.test(frameSrc), 'only a restarted, unbroken history is stabilised');
+// Off by default since the 60-cell proof of 10 November; opt-in by URL.
+const flagSource = html.match(/^let temporalStabilization = .*;$/m);
+assert(flagSource, 'stabilisation switch must be readable');
+const flag = search => vm.runInNewContext(flagSource[0] + ' temporalStabilization', {location:{search}});
+assert.equal(flag(''), false, 'stabilisation is off by default');
+assert.equal(flag('?api=webgpu'), false, 'unrelated parameters leave it off');
+assert.equal(flag('?stabilize=0'), false, 'explicit 0 keeps it off');
+assert.equal(flag('?stabilize=1'), true, '?stabilize=1 enables it');
+assert.equal(flag('?api=webgl2&stabilize=1&x=2'), true, 'the switch works among other parameters');
+assert.equal(flag('?stabilize=10'), false, 'only the exact value 1 enables it');
 assert.equal((html.match(/restartAccum\(\)/g) || []).length, 9, 'soft restarts stay limited to camera input and motion');
 assert.equal((html.match(/uniform float uClip;/g) || []).length, 1, 'WebGL2 clip uniform');
 assert(/if\(w\.y > 0\.5\)\{/.test(html), 'WebGPU clip flag');
-console.log('ok    gesture stabilisation: time-based weight, soft restarts limited to motion, hard resets preserved');
+console.log('ok    gesture stabilisation: off by default, time-based weight, soft restarts limited to motion, hard resets preserved');

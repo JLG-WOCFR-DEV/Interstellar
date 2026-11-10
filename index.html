@@ -4206,8 +4206,9 @@ let performanceProbe = {status:'pending', trials:[]};
 function economical(){ return settings.quality === 'auto' || settings.quality === 'economy'; }
 function autoFrameMs(){ return settings.quality === 'auto' && _q >= 0.95 && renderCostMs < 14 ? 1000/60 : 1000/30; }
 let sampleCount = 1, wasMoving = false, expoAdapt = 0, historyBroken = true;
-// ?stabilize=0 restores the previous behaviour for side-by-side comparison.
-let temporalStabilization = !/[?&]stabilize=0(?:&|$)/.test(location.search);
+// Off by default: it passes only 12 of the 60 gesture cells measured on
+// 10 November (docs/validation/VISUEL-2026-11.md). ?stabilize=1 enables it.
+let temporalStabilization = /[?&]stabilize=1(?:&|$)/.test(location.search);
 let detailRestT = -1e9, lastBundleSamples = 0;
 function bundleSamplesFor(moving, restMs, requested){
   if(!requested || moving) return 1;

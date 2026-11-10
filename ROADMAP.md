@@ -15,10 +15,12 @@ P4, sans achever toute la physique ni la comparaison P5.
 
 ## Reprise en une minute
 
-- **Stabilisation des gestes, 9 novembre.** L'image précédente, ramenée dans le
-  voisinage de l'image courante, est conservée pendant les gestes et au relâchement.
-  Scintillement −19 à −29 %, erreur −2 à −8 % face à une référence convergée,
-  en WebGL2 et WebGPU ; coût non mesuré. [Mesure et limites](docs/validation/VISUEL-2026-11.md#stabilisation-des-gestes).
+- **Stabilisation des gestes, 9 novembre : gain limité à deux vues.** Commit `661d857`.
+  Sur la vue film et la vue de près, en rotation : scintillement −19 à −38 %,
+  erreur −2 à −12 %. Sur les autres vues et gestes, l'image se dégrade (erreur
+  jusqu'à 2,4×). Désactivée par défaut depuis le 10 novembre (D6) ;
+  `?stabilize=1` l'active. Non commité.
+  [Mesures](docs/validation/VISUEL-2026-11.md#stabilisation-des-gestes).
 - **Suite visuelle AG1–AG10 du bilan du 31 octobre : exécutée.**
   Sept lots livrés (AG1, AG2, AG6–AG10), AG3 et le grain d'AG2 dans l'arbre
   de travail avec les adaptations vgpu, AG4 non retenu, AG5 sans changement.
