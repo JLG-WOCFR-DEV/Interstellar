@@ -1,0 +1,16 @@
+#!/usr/bin/env node
+'use strict';
+const fs=require('node:fs'),path=require('node:path');
+const out=path.resolve('artifacts/vgpu-2026-10-16');
+const proofDir='final-proof';
+const proof=JSON.parse(fs.readFileSync(path.join(out,proofDir,'report.json')));
+const costFile=['packed-published-costs.json','final-costs.json','combined-costs.json'].find(file=>fs.existsSync(path.join(out,file)));
+const validation=JSON.parse(fs.readFileSync(path.join(out,'performance-validation-511/report.json')));
+const calibrationPath='performance-validation-511/calibration/report.json';
+const calibrationFile=path.join(out,calibrationPath);
+const timingNote=fs.existsSync(calibrationFile)&&JSON.parse(fs.readFileSync(calibrationFile)).status==='failed'
+  ? `<p>Les mesures de fluidité restent inconclusives : sur 511 paires, deux copies identiques du code dépassent aussi la tolérance p95. La comparaison de performance finale n'a donc pas été lancée. <a href="${calibrationPath}">Contrôle de mesure</a>.</p>` : '';
+const views=[['reported','Vue signalée · ciel 4096'],['default','Vue habituelle'],['portrait','Portrait'],['high-spin','Spin élevé'],['unlensed','Sans lensing ni bloom'],['disk-control','Contrôle Physique · ciel désactivé']];
+const rows=views.map(([id,label])=>`<section><h2>${label}</h2><div class="pair">${['before','after'].map(phase=>`<figure><img loading="lazy" src="${proofDir}/${phase}-webgpu-${id}.webp" alt="${phase==='before'?'Avant':'Après'} · ${label}"><figcaption>${phase==='before'?'Version publiée · 797a916':'Prototype vgpu adapté à Gargantua'}</figcaption></figure>`).join('')}</div></section>`).join('');
+fs.writeFileSync(path.join(out,'preview.html'),`<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Gargantua · adaptations vgpu</title><style>body{margin:0;padding:24px;background:#08080a;color:#e8e2d4;font:15px/1.5 system-ui}h1{font-size:25px}h2{font-size:17px;margin-top:36px}.pair{display:flex;gap:16px}figure{margin:0;flex:1;min-width:0}img{width:100%;height:auto;display:block}figcaption{margin-top:8px;color:#cfc8b8}a{color:#dfbb76}.status{border-left:2px solid #ba9753;padding-left:12px}@media(max-width:700px){.pair{flex-direction:column}}</style><h1>Gargantua · les idées reprises de vgpu</h1><p>Des étoiles plus fines et nettes, des filaments qui se renouvellent et un bord de disque moins régulier. Mêmes réglages, caméra et résolution dans chaque paire.</p><p class="status">Prototype local. Comparaison des images : ${proof.status==='passed'?'conforme':'à corriger'}. Budget de fluidité : ${validation.status==='passed'?'conforme':'non validé'}. La version publiée reste inchangée.</p><p>Sur 24 images, l'erreur temporelle du ciel 4096 baisse d'environ 31 % sur les deux moteurs. À 1024, elle augmente de 2,8 à 3,1 %, dans la tolérance de 5 %. Ces chiffres mesurent le scintillement, pas la vitesse du rendu.</p><p><a href="/?preset=film&nointro=1">Essayer localement</a> · <a href="${proofDir}/report.json">Images et parité</a> · <a href="final-stability/report.json">Stabilité des étoiles</a> · <a href="final-point/report.json">Finesse des points</a> · <a href="${costFile}">Mesures de coût antérieures</a></p>${timingNote}${rows}</html>`);
+console.log(path.join(out,'preview.html'));

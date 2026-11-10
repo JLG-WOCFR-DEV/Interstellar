@@ -63,6 +63,13 @@ for(const R of [3.2,4.775,7.5])for(const phase of [0,.7,Math.PI-1e-7,-Math.PI+1e
 }
 for(const time of [0,2]) cases.push({name:'animated Cinema '+time,mode:3,style:1,metric:0,
   cam:[0,0,17],R:4.775,y0:1,y1:.4,thick:.7,n:1,doppler:1,time,texture:true});
+// The material must cross both phase-reset boundaries continuously, including
+// after several minutes. Exercise actual GPU diskAt rather than a CPU copy.
+for(const R of [3.2,4.775,7.5])for(const phase of [0,.7])for(const boundary of [6,12,120,600])for(const side of [-1,1]){
+  const flowPair=JSON.stringify([R,phase,boundary]);
+  cases.push({name:'flow '+flowPair+' '+side,mode:3,style:1,metric:0,cam:[0,0,17],
+    R,y0:1,y1:.4,thick:phase,n:1,doppler:1,time:boundary+side*.0001,texture:true,flowPair});
+}
 for(const R of [3.02,4.775,8.5])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
   cases.push({name:'thermal Physique R='+R+' E='+E,mode:3,style:0,metric:0,cam:[0,0,17],R,y0:E,y1:Lz,thick:0,n:1,doppler:1,
     expected:T.diskSourceRgb(R,E,Lz,0,true),thermal:true});
@@ -221,7 +228,7 @@ void main(){
           return values;
         } finally { device.destroy(); }
       }, { api, src, cases, materialLevels, materialEnabled });
-      let maxError = 0,maxMaterialError=0,maxTextureError=0;const paired=new Map(),animated=[];
+      let maxError = 0,maxMaterialError=0,maxTextureError=0,maxFlowJump=0;const paired=new Map(),animated=[],flows=new Map();
       for(let i = 0; i < cases.length; i++){
         const c = cases[i];
         if(c.texture){
@@ -232,7 +239,16 @@ void main(){
             maxTextureError=Math.max(maxTextureError,err);assert(err<.003,'Cinema API material parity '+key+' '+err);
           });
           else textureReference.set(key,values[i]);
-          if(c.time!==undefined) animated.push(values[i]);
+          if(c.name.startsWith('animated Cinema ')) animated.push(values[i]);
+          if(c.flowPair){
+            const previous=flows.get(c.flowPair);
+            if(previous)values[i].forEach((v,j)=>{
+              const jump=Math.abs(v-previous[j])/Math.max(1,Math.abs(previous[j]));
+              maxFlowJump=Math.max(maxFlowJump,jump);
+              assert(jump<.005,'continuous Cinema flow '+api+' '+c.flowPair+' '+jump);
+            });
+            else flows.set(c.flowPair,values[i]);
+          }
           if(!c.pair) continue;
         }
         if(c.pair){
@@ -253,7 +269,7 @@ void main(){
         const a=paired.get('cinema '+R+' '+(Math.PI-1e-7)),b=paired.get('cinema '+R+' '+(-Math.PI+1e-7));
         a.forEach((v,j)=>assert(Math.abs(v-b[j])/Math.max(1,Math.abs(v))<3e-5,'Cinema azimuth wraps '+api));
       }
-      console.log(JSON.stringify({ api, diskCases: cases.length, maxAbsoluteError: maxError, materialCases:cases.filter(c=>c.pair).length,maxMaterialRelativeError:maxMaterialError,maxTextureRelativeError:maxTextureError }));
+      console.log(JSON.stringify({ api, diskCases: cases.length, maxAbsoluteError: maxError, materialCases:cases.filter(c=>c.pair).length,maxMaterialRelativeError:maxMaterialError,maxTextureRelativeError:maxTextureError,flowTransitions:flows.size,maxFlowJump }));
     }
   } finally { if(browser) await browser.close(); await new Promise(resolve => server.close(resolve)); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

@@ -11,12 +11,21 @@ struct U {
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_2d<f32>;
+@group(0) @binding(10) var starPoints: texture_2d<f32>;
+@group(0) @binding(11) var faintSky: texture_2d<f32>;
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
 @group(0) @binding(7) var diskMaterial: texture_2d<f32>;
 struct FSIn { @location(0) uv: vec2f }
+// Only the fragment entry defers sky shading. Diagnostic/compute callers
+// keep the original tracer contract, and Physics keeps its original filter.
+var<private> deferSky: bool = false;
+var<private> skyDirection: array<vec3f,4>;
+var<private> skyWeight: array<f32,4>;
+var<private> skyClosest: array<f32,4>;
+var<private> skyIndex: i32 = 0;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -69,10 +78,21 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
 }
 fn diskField(r: f32, xz: vec2f, t: f32, lod0: f32) -> vec4f {
   let lr = log(max(r,1.0));
-  let phase = atan2(xz.y,xz.x)-t*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
-  let uv = vec2f(phase/(2.0*PI),lr/log(9.0));
+  let omega=2.7/(max(r,1.0)*sqrt(max(r,1.0)));
+  let omegaRef=0.16292725; // 2.7 / 6.5^1.5
+  let phase=atan2(xz.y,xz.x)-fract(t*omegaRef/(2.0*PI))*(2.0*PI)+1.8*lr;
+  // Two overlapping lifetimes bound differential shear to six seconds.
+  // A phase wraps only when its contribution is zero.
+  let age=fract(vec2f(t/12.0,t/12.0+0.5));
+  let angles=phase-(omega-omegaRef)*(age-0.5)*12.0;
+  let weight=1.0-abs(2.0*age.x-1.0);
   let texels = clamp(lod0,0.0,1.0)*f32(textureDimensions(diskMaterial,0).x)/(2.0*PI*max(r,1.0));
-  return textureSampleLevel(diskMaterial,skySamp,uv,log2(max(texels,1.0)));
+  let level=log2(max(texels,1.0));
+  let field0=textureSampleLevel(diskMaterial,skySamp,vec2f(angles.x/(2.0*PI),lr/log(9.0)),level);
+  let field1=textureSampleLevel(diskMaterial,skySamp,vec2f(angles.y/(2.0*PI),lr/log(9.0)),level);
+  let correlation=1.0-smoothstep(0.12,1.1,abs(omega-omegaRef)*6.0*4.5);
+  let variance=1.0-2.0*(1.0-correlation)*weight*(1.0-weight);
+  return clamp(0.5+(mix(field1,field0,weight)-0.5)/sqrt(variance),vec4f(0.0),vec4f(1.0));
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
   let phi = atan2(xz.y, xz.x);
@@ -181,6 +201,74 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain;
 }
+fn recordSky(dir: vec3f, rMin: f32, weight: f32, kerr: bool) -> vec3f {
+  if (deferSky) {
+    skyDirection[skyIndex]=dir; skyWeight[skyIndex]=weight; skyClosest[skyIndex]=rMin;
+    return vec3f(0.0);
+  }
+  if (kerr) { return weight*backgroundFoot(dir,u.rot0_sky.w,rMin,skyFoot(dir,rMin)); }
+  return weight*background(dir,u.rot0_sky.w,rMin);
+}
+fn starPixelIntegral(offset: vec2f, sigma: f32) -> f32 {
+  let x=vec4f(offset.x+0.5,offset.x-0.5,offset.y+0.5,offset.y-0.5)/(1.41421356*sigma);
+  let t=1.0/(1.0+0.3275911*abs(x));
+  let e=sign(x)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-x*x));
+  return max(0.0,0.25*(e.x-e.y)*(e.z-e.w));
+}
+fn resolveSky(index: i32, dx: vec3f, dy: vec3f) -> vec3f {
+  let d=skyDirection[index];
+  let planar=max(dot(d.xz,d.xz),1e-6);
+  let lon=atan2(d.z,d.x);
+  let lat=asin(clamp(d.y,-1.0,1.0));
+  let uv=vec2f(fract(lon/(2.0*PI)),clamp(0.5-lat/PI,0.0,0.999999));
+  // Differentiate the spherical map analytically, so the longitude seam
+  // never produces an artificial full-texture footprint.
+  let gx=vec2f((d.x*dx.z-d.z*dx.x)/(2.0*PI*planar),-dx.y/(PI*sqrt(planar)));
+  let gy=vec2f((d.x*dy.z-d.z*dy.x)/(2.0*PI*planar),-dy.y/(PI*sqrt(planar)));
+  let major=max(length(gx*vec2f(512.0,256.0)),length(gy*vec2f(512.0,256.0)));
+  let unresolved=smoothstep(0.35,1.0,major);
+  let size=vec2f(textureDimensions(skyTex,0));
+  let lod=log2(max(max(length(gx*size),length(gy*size)),1.0));
+  var coarse=vec3f(0.0);
+  if(unresolved>0.0){ coarse=textureSampleLevel(skyTex,skySamp,uv,lod).rgb; }
+  var cat=vec3f(0.0);
+  if(unresolved<1.0){ cat=textureSampleLevel(faintSky,skySamp,uv,log2(max(major*2.0,1.0))).rgb; }
+  if(unresolved<1.0){
+    // The faint layer stores 0.35 degree texels. Value noise near one pixel
+    // stands in for unresolved stars; it fades to 1 once smaller than a pixel.
+    let grainScale=vec2f(6144.0,3072.0);
+    let grainLod=log2(max(max(length(gx*grainScale),length(gy*grainScale)),1.0));
+    cat*=1.0+0.5*(vnoise(uv*grainScale)-0.5)*(1.0-smoothstep(0.0,2.0,grainLod));
+  }
+  let determinant=gx.x*gy.y-gx.y*gy.x;
+  let area=max(abs(determinant)*2.0*PI*PI*sqrt(planar),1e-12);
+  let starPixels=0.0011/sqrt(area);
+  // Optical width is in CSS pixels; pixel integration uses scene pixels.
+  let pixelScale=max(u.flags.x,0.01);
+  let sigma=clamp(starPixels*0.4,0.72*pixelScale,1.10*pixelScale);
+  let gain=min(5.22449*pixelScale*pixelScale,starPixels*starPixels);
+  let grid=uv*vec2f(512.0,256.0);
+  let cell=floor(grid);
+  if(unresolved<1.0 && abs(determinant)>1e-12 && textureDimensions(starPoints,0).x>1u){
+    let header=textureLoad(starPoints,vec2i(cell),0).xyz;
+    let inverseJ=mat2x2f(vec2f(gy.y,-gx.y),vec2f(-gy.x,gx.x))*(1.0/determinant);
+    for(var k=0;k<8;k++){
+      if(k>=i32(header.z)){ break; }
+      let entryX=i32(header.x)+k;
+      let p=textureLoad(starPoints,vec2i(entryX%512,i32(header.y)+entryX/512),0);
+      if(p.z>0.0){
+        let offset=inverseJ*((fract(grid)-p.xy)/vec2f(512.0,256.0));
+        if(max(abs(offset.x),abs(offset.y))>3.0*sigma+0.5){ continue; }
+        let profile=starPixelIntegral(offset,sigma);
+        let tint=textureLoad(starPoints,vec2i(i32(p.w+0.5),i32(textureDimensions(starPoints,0).y)-1),0).rgb;
+        cat+=tint*(p.z*3.231*gain*profile);
+      }
+    }
+  }
+  cat=mix(cat,coarse,unresolved);
+  let limb=1.0-0.58*(1.0-smoothstep(1.505,2.05,skyClosest[index]));
+  return cat*(skyWeight[index]*u.rot0_sky.w*limb);
+}
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
   return 3.0;
@@ -282,11 +370,13 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     // Late sampling keeps the extra surface value out of the preceding
-    // Doppler/thermal live register set, with one texture read in Cinema.
+    // Doppler/thermal live register set. Both flow phases share a texture.
     let field = diskField(R,pos.xz,time,lod);
     let n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
           * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
-    dens = env * n * (0.32 + 0.95*temp);
+    let rim=(field.r-0.5)*0.80*smoothstep(5.0,8.5,R);
+    let frayedEnv=smoothstep(din,din+0.06,R)*pow(1.0-smoothstep(DISK_OUT*0.52+rim,DISK_OUT,R),1.35);
+    dens = frayedEnv * n * (0.32 + 0.95*temp);
     let surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
     let detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a)) * diskCloseDetail(R,pos,time);
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
@@ -674,8 +764,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
-    let foot = skyFoot(D, rMin);
-    col += Tr * backgroundFoot(D, u.rot0_sky.w, rMin, foot);
+    col += recordSky(D,rMin,Tr,true);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -887,7 +976,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  if (T > 0.008) { col += recordSky(vel,rMin,T,false); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -898,7 +987,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    if (!inward) { color=recordSky(normalize(vel),length(pos),1.0,false); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -954,12 +1043,12 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col+=Tr*vec3f(1.00,0.68,0.22)*pr*0.95;
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  if (status==2.0 && Tr>0.008) { col+=recordSky(normalize(vel),rMin,Tr,false); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
 
-@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
+fn shadePixel(inp: FSIn) -> vec4f {
   let res = u.res_time_steps.xy;
   let time = u.res_time_steps.z;
   let steps = u.res_time_steps.w;
@@ -1003,6 +1092,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
         let px = 2.0 / max(res.y, 8.0);
         var acc = vec3f(0.0);
         for (var k = 0u; k < 4u; k++) {
+          skyIndex=i32(k);
           if(f32(k) >= u.flags.y){ break; }
           let ox = select(-0.25, 0.25, (k & 1u) != 0u);
           let oy = select(-0.25,0.25,select((k & 2u) != 0u,k == 1u,u.flags.y < 3.0));
@@ -1019,6 +1109,23 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  if (Tr>0.008) { col+=recordSky(normalize(vel),length(pos),Tr,false); }
   return vec4f(col, 1.0);
+}
+
+@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
+  deferSky=cinemaLook()>0.5;
+  for(var i=0;i<4;i++){
+    skyDirection[i]=vec3f(0.0,0.0,1.0);skyWeight[i]=0.0;skyClosest[i]=80.0;
+  }
+  let color=shadePixel(inp);
+  // Uniform fragment flow: every lane has finished tracing before derivatives.
+  var sky=vec3f(0.0);
+  for(var i=0;i<4;i++){
+    let dx=dpdx(skyDirection[i]);
+    let dy=dpdy(skyDirection[i]);
+    if(deferSky && skyWeight[i]>0.0){ sky+=resolveSky(i,dx,dy); }
+  }
+  let count=select(1.0,max(1.0,u.flags.y),kerrOn()>0.5 && u.rot1_physx.w>0.5);
+  return vec4f(color.rgb+sky/count,1.0);
 }

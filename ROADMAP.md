@@ -1,6 +1,10 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 12 octobre 2026. Séquence Film F0–F6 exécutée localement, budget de
+Roadmap révisée le 17 octobre 2026 après revue Claude ; état des validations
+applicatives au 16 octobre. Adaptations locales de vgpu : étoiles plus fines,
+filaments renouvelés, bord de disque irrégulier. Stabilité et parité passantes.
+Fluidité non validée : objectif bloqué sur les mesures, la calibration échoue
+aussi avec du code identique sous la charge mesurée du M4. Séquence Film F0–F6 exécutée, budget de
 fluidité non validé, après les passes de ciel,
 fluidité et surface du disque. Séquence UX/UI U0–U8 antérieure conservée.
 Socle historique : V1 contemplative (J1), référence initiale `24d1e5b`.
@@ -39,6 +43,20 @@ P4, sans achever toute la physique ni la comparaison P5.
   L'exécution est bloquée par cette charge mesurée ; l'exécutable
   passe une répétition fonctionnelle sur huit cellules, sans verdict de performance.
   Cache complet et migration vgpu non engagés ; les gains restent à prouver.
+- **Objectif bloqué sur la validation de fluidité : reprendre les idées utiles de vgpu.** Points du catalogue
+  filtrés à l'écran, renouvellement borné du disque et bord externe irrégulier
+  implémentés et inspectés localement ; comparaison aux images publiées
+  passante sur six vues du code final. Erreur temporelle du ciel 4096 réduite
+  d'environ 31 % ; à 1024, hausse de 2,8–3,1 % dans la tolérance de 5 %.
+  Atlas compacté de 8,4 à 1,4 Mo à image identique.
+  Le coût reste ouvert : contrôle A/A de 511 paires en échec, validation prête pour un
+  créneau M4 calme. Cache géométrique et
+  raffinement vgpu non retenus dans cette séquence pour des raisons de
+  compatibilité. [Lots, preuves et reprise](docs/roadmap/VGPU-IDEAS.md).
+- **Étoiles, 16 octobre : premier essai dépassé par V1/vgpu.** Le bake compact
+  initial était trop assombri. Les points analytiques suivants conservent
+  davantage d'éclat et ferment les deux seuils de parité rouges de cet essai.
+  [Historique des essais](docs/validation/STARS-2026-10-16.md).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt

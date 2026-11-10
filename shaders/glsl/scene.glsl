@@ -8,6 +8,8 @@ uniform float uSteps;
 uniform vec3 uCamPos;
 uniform mat3 uCamRot;
 uniform sampler2D uSky;
+uniform sampler2D uStarPoints;
+uniform sampler2D uFaintSky;
 uniform sampler2D uDiskMaterial;
 uniform sampler2D uDefl;
 uniform sampler2D uApsis;
@@ -17,10 +19,15 @@ uniform float uSkyGain;
 uniform float uFocal;
 uniform vec4 uPhys;
 uniform vec4 uBeta;
-uniform float uCompare;
+uniform float uStarScale;
 uniform float uBundles;
 uniform float uLook;
 uniform float uTable;
+bool deferSky = false;
+vec3 skyDirection[4];
+float skyWeight[4];
+float skyClosest[4];
+int skyIndex = 0;
 
 const float PI = 3.14159265358979;
 const float RS = 1.0;
@@ -74,10 +81,21 @@ vec3 background(vec3 dir, float rMin){
 }
 vec4 diskField(float r, vec2 xz, float lod){
   float lr = log(max(r,1.0));
-  float phase = atan(xz.y,xz.x)-uTime*2.7/(max(r,1.0)*sqrt(max(r,1.0)))+1.8*lr;
-  vec2 uv = vec2(phase/(2.0*PI),lr/log(9.0));
+  float omega=2.7/(max(r,1.0)*sqrt(max(r,1.0)));
+  float omegaRef=0.16292725; // 2.7 / 6.5^1.5
+  float phase=atan(xz.y,xz.x)-fract(uTime*omegaRef/(2.0*PI))*(2.0*PI)+1.8*lr;
+  // Two overlapping lifetimes bound differential shear to six seconds.
+  // A phase wraps only when its contribution is zero.
+  vec2 age=fract(vec2(uTime/12.0,uTime/12.0+0.5));
+  vec2 angles=phase-(omega-omegaRef)*(age-0.5)*12.0;
+  float weight=1.0-abs(2.0*age.x-1.0);
   float texels = clamp(lod,0.0,1.0)*float(textureSize(uDiskMaterial,0).x)/(2.0*PI*max(r,1.0));
-  return textureLod(uDiskMaterial,uv,log2(max(texels,1.0)));
+  float level=log2(max(texels,1.0));
+  vec4 field0=textureLod(uDiskMaterial,vec2(angles.x/(2.0*PI),lr/log(9.0)),level);
+  vec4 field1=textureLod(uDiskMaterial,vec2(angles.y/(2.0*PI),lr/log(9.0)),level);
+  float correlation=1.0-smoothstep(0.12,1.1,abs(omega-omegaRef)*6.0*4.5);
+  float variance=1.0-2.0*(1.0-correlation)*weight*(1.0-weight);
+  return clamp(0.5+(mix(field1,field0,weight)-0.5)/sqrt(variance),0.0,1.0);
 }
 float diskNoise(float r, vec2 xz, float lod){
   float phi = atan(xz.y, xz.x);
@@ -186,6 +204,69 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
   return cat * uSkyGain;
 }
+vec3 recordSky(vec3 dir, float rMin, float weight, bool kerr){
+  if(deferSky){
+    skyDirection[skyIndex]=dir; skyWeight[skyIndex]=weight; skyClosest[skyIndex]=rMin;
+    return vec3(0.0);
+  }
+  if(kerr) return weight*backgroundFoot(dir,rMin,skyFoot(dir,rMin));
+  return weight*background(dir,rMin);
+}
+float starPixelIntegral(vec2 offset, float sigma){
+  vec4 x=vec4(offset.x+0.5,offset.x-0.5,offset.y+0.5,offset.y-0.5)/(1.41421356*sigma);
+  vec4 t=1.0/(1.0+0.3275911*abs(x));
+  vec4 e=sign(x)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-x*x));
+  return max(0.0,0.25*(e.x-e.y)*(e.z-e.w));
+}
+vec3 resolveSky(int index, vec3 dx, vec3 dy){
+  vec3 d=skyDirection[index];
+  float planar=max(dot(d.xz,d.xz),1e-6);
+  float lon=atan(d.z,d.x), lat=asin(clamp(d.y,-1.0,1.0));
+  vec2 uv=vec2(fract(lon/(2.0*PI)),clamp(0.5-lat/PI,0.0,0.999999));
+  vec2 gx=vec2((d.x*dx.z-d.z*dx.x)/(2.0*PI*planar),-dx.y/(PI*sqrt(planar)));
+  vec2 gy=vec2((d.x*dy.z-d.z*dy.x)/(2.0*PI*planar),-dy.y/(PI*sqrt(planar)));
+  float major=max(length(gx*vec2(512.0,256.0)),length(gy*vec2(512.0,256.0)));
+  float unresolved=smoothstep(0.35,1.0,major);
+  float lod=log2(max(max(length(gx*vec2(textureSize(uSky,0))),length(gy*vec2(textureSize(uSky,0)))),1.0));
+  vec3 coarse=vec3(0.0);
+  if(unresolved>0.0) coarse=textureLod(uSky,uv,lod).rgb;
+  vec3 cat=vec3(0.0);
+  if(unresolved<1.0) cat=textureLod(uFaintSky,uv,log2(max(major*2.0,1.0))).rgb;
+  if(unresolved<1.0){
+    // The faint layer stores 0.35 degree texels. Value noise near one pixel
+    // stands in for unresolved stars; it fades to 1 once smaller than a pixel.
+    vec2 grainScale=vec2(6144.0,3072.0);
+    float grainLod=log2(max(max(length(gx*grainScale),length(gy*grainScale)),1.0));
+    cat*=1.0+0.5*(vnoise(uv*grainScale)-0.5)*(1.0-smoothstep(0.0,2.0,grainLod));
+  }
+  float determinant=gx.x*gy.y-gx.y*gy.x;
+  float area=max(abs(determinant)*2.0*PI*PI*sqrt(planar),1e-12);
+  float starPixels=0.0011/sqrt(area);
+  // Optical width is in CSS pixels; pixel integration uses scene pixels.
+  float pixelScale=max(uStarScale,0.01);
+  float sigma=clamp(starPixels*0.4,0.72*pixelScale,1.10*pixelScale);
+  float gain=min(5.22449*pixelScale*pixelScale,starPixels*starPixels);
+  vec2 grid=uv*vec2(512.0,256.0), cell=floor(grid);
+  if(unresolved<1.0 && abs(determinant)>1e-12 && textureSize(uStarPoints,0).x>1){
+    vec3 header=texelFetch(uStarPoints,ivec2(cell),0).xyz;
+    mat2 inverseJ=mat2(gy.y,-gx.y,-gy.x,gx.x)/determinant;
+    for(int k=0;k<8;k++){
+      if(k>=int(header.z)) break;
+      int entryX=int(header.x)+k;
+      vec4 p=texelFetch(uStarPoints,ivec2(entryX%512,int(header.y)+entryX/512),0);
+      if(p.z>0.0){
+        vec2 offset=inverseJ*((fract(grid)-p.xy)/vec2(512.0,256.0));
+        if(max(abs(offset.x),abs(offset.y))>3.0*sigma+0.5) continue;
+        float profile=starPixelIntegral(offset,sigma);
+        vec3 tint=texelFetch(uStarPoints,ivec2(int(p.w+0.5),textureSize(uStarPoints,0).y-1),0).rgb;
+        cat+=tint*(p.z*3.231*gain*profile);
+      }
+    }
+  }
+  cat=mix(cat,coarse,unresolved);
+  float limb=1.0-0.58*(1.0-smoothstep(1.505,2.05,skyClosest[index]));
+  return cat*(skyWeight[index]*uSkyGain*limb);
+}
 float diskIn(){
   return (kerrOn() > 0.5) ? iscoR(uPhys.w) : 3.0;
 }
@@ -288,11 +369,13 @@ Disk diskAt(vec3 pos, float E, float Lz){
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     float inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     // Sample after the Doppler/thermal calculations to keep the extra surface
-    // value out of their live register set. Cinema still reads one texture.
+    // value out of their live register set. Both flow phases share a texture.
     vec4 field = diskField(R,pos.xz,lod);
     float n = mix(0.32,1.70,smoothstep(0.20,0.80,field.r))
             * mix(0.65,1.35,field.g) * mix(0.80,1.20,field.b);
-    o.dens = env * n * (0.32 + 0.95*temp);
+    float rim=(field.r-0.5)*0.80*smoothstep(5.0,8.5,R);
+    float frayedEnv=smoothstep(din,din+0.06,R)*pow(1.0-smoothstep(DISK_OUT*0.52+rim,DISK_OUT,R),1.35);
+    o.dens = frayedEnv * n * (0.32 + 0.95*temp);
     float surface = mix(0.22, 1.65, smoothstep(0.15, 1.20, n));
     float detail = mix(0.74,1.14,smoothstep(0.22,0.78,field.a)) * diskCloseDetail(R,pos);
     o.emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 0.45*inner) * surface * detail * 1.08;
@@ -696,8 +779,7 @@ TraceResult traceKerrSky(vec3 pos, vec4 photon, float dither0, bool emission){
   }
   if(escaped && T > 0.008){
     vec3 D = normalize(vel);
-    float foot = skyFoot(D, rMin);
-    col += T * backgroundFoot(D, rMin, foot);
+    col += recordSky(D,rMin,T,true);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   float f; vec3 k; kerrNull(x,a,f,k);
@@ -891,7 +973,7 @@ TraceResult tableSchwarzschildSky(vec3 pos, vec4 photon, vec3 er, vec3 ep, vec2 
   vec3 vel = normalize(-ww * rhat + uEsc * phat);
   vec3 point = rhat * 80.0;
   vec3 p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if(T > 0.008) col += T * background(vel, rMin);
+  if(T > 0.008) col += recordSky(vel,rMin,T,false);
   return TraceResult(col, point, p, vec4(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -901,7 +983,7 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
   float L=length(angular), E=photon.w, Lz=-cross(pos,photon.xyz).y;
   if(L < 2e-5){
     bool inward=dot(pos,vel)<0.0;
-    return TraceResult(inward ? vec3(0.0) : background(normalize(vel),length(pos)),pos,photon.xyz,vec4(inward ? 1.0 : 2.0,0.0,0.0,0.0));
+    return TraceResult(inward ? vec3(0.0) : recordSky(normalize(vel),length(pos),1.0,false),pos,photon.xyz,vec4(inward ? 1.0 : 2.0,0.0,0.0,0.0));
   }
   vec3 ep=normalize(cross(angular,pos));
   vec2 s=vec2(1.0/length(pos),-dot(vel,er)/L);
@@ -955,12 +1037,12 @@ TraceResult traceSchwarzschildSky(vec3 pos, vec4 photon, bool emission){
       col+=T*vec3(1.00,0.68,0.22)*pr*0.95;
     }
   }
-  if(status==2.0 && T>0.008) col+=T*background(normalize(vel),rMin);
+  if(status==2.0 && T>0.008) col+=recordSky(normalize(vel),rMin,T,false);
   float drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4(status,attempts,accepted,drift));
 }
 
-void main(){
+vec4 shadePixel(){
   vec2 uv = (vUv*2.0-1.0) + uJitter;
   uv.x *= uRes.x/uRes.y;
 
@@ -990,6 +1072,7 @@ void main(){
         vec3 acc = vec3(0.0);
         for(int k=0;k<4;k++){
           if(float(k) >= uBundles) break;
+          skyIndex=k;
           vec2 o = vec2((k==1||k==3) ? 0.25 : -0.25, (uBundles < 3.0 ? k==1 : k>=2) ? 0.25 : -0.25);
           vec4 pk = launchPhoton(normalize(vec3(uv + o*px, -uFocal)));
           acc += traceKerrSky(pos, pk, fract(dither0 + float(k)*0.37),true).color;
@@ -999,13 +1082,26 @@ void main(){
         col = traceKerrSky(pos, photon, dither0,true).color;
       }
     }
-    fragColor = vec4(col, 1.0);
-    return;
+    return vec4(col, 1.0);
   } else {
-    fragColor=vec4(traceSchwarzschildSky(pos,photon,true).color,1.0);
-    return;
+    return vec4(traceSchwarzschildSky(pos,photon,true).color,1.0);
   }
 
-  if(T>0.008) col+=T*background(normalize(vel),length(pos));
-  fragColor = vec4(col, 1.0);
+  if(T>0.008) col+=recordSky(normalize(vel),length(pos),T,false);
+  return vec4(col, 1.0);
+}
+void main(){
+  deferSky=cinemaLook()>0.5;
+  for(int i=0;i<4;i++){
+    skyDirection[i]=vec3(0.0,0.0,1.0);skyWeight[i]=0.0;skyClosest[i]=80.0;
+  }
+  vec4 color=shadePixel();
+  vec3 sky=vec3(0.0);
+  // Derivatives execute in uniform fragment flow, after all ray branches.
+  for(int i=0;i<4;i++){
+    vec3 dx=dFdx(skyDirection[i]),dy=dFdy(skyDirection[i]);
+    if(deferSky && skyWeight[i]>0.0) sky+=resolveSky(i,dx,dy);
+  }
+  float count=(kerrOn()>0.5 && uPhys.x>0.5)?max(1.0,uBundles):1.0;
+  fragColor=vec4(color.rgb+sky/count,1.0);
 }

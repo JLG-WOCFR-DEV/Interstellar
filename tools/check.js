@@ -131,12 +131,15 @@ const shaderList = require('./shaders.json');
   for(const s of shaderList){
     if(!String(s.name).startsWith('WGSL_')) continue;
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');
-    if(derRe.test(src)){
+    // Derivatives are allowed in the scene fragment entry after all traces
+    // have joined. Helpers remain derivative-free; Tint checks uniform flow.
+    const checked = s.name==='WGSL_SCENE' ? src.split('@fragment fn fs(')[0] : src;
+    if(derRe.test(checked)){
       fail(s.name + ' uses dpdx/dpdy (Tint rejects derivatives in non-uniform helper flow)');
       derOk = false;
     }
   }
-  if(derOk) ok('WGSL has no dpdx/dpdy helpers');
+  if(derOk) ok('WGSL derivatives confined to fragment entry');
 }
 {
   for(const s of shaderList){

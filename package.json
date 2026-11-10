@@ -9,6 +9,8 @@
     "test": "node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-kerr-step-policy.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js && node tools/test-radiometry.js && node tools/test-thermal-color.js && node tools/test-disk-quadrature.js && node tools/test-kerr-termination.js && node tools/test-quality-profiles.js && node tools/test-quality-auto.js && node tools/test-compare-contract.js && node tools/test-horizon-guides.js && node tools/test-view-link.js",
     "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js && node tools/test-gpu-kerr.js && node tools/test-gpu-orientation.js",
     "test:sky": "node tools/test-sky.js",
+    "test:star-footprint": "node tools/test-star-footprint.js",
+    "test:star-points": "node tools/test-star-points.js",
     "test:disk-material": "node tools/test-disk-material.js",
     "test:fluidity": "node tools/test-fluidity-app.js",
     "test:browser-timing": "node tools/test-browser-timing.js",
