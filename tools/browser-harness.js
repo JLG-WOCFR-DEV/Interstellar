@@ -13,7 +13,7 @@ function source(o,file){
   if(o.sourceDir) return fs.readFileSync(path.resolve(o.sourceDir,file),'utf8');
   if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
-async function start(o){
+async function start(o,sharedBrowser=null){
   const {chromium}=require('playwright');
   const rev=revision(o);
   const hash=text=>createHash('sha256').update(text).digest('hex');
@@ -49,17 +49,17 @@ async function start(o){
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'').split(' ').filter(Boolean)];
   let browser;
-  try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||undefined,args});}
+  try {browser=sharedBrowser||await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||undefined,args});}
   catch(e){await new Promise(r=>server.close(r));throw e;}
   return {browser,url:'http://127.0.0.1:'+server.address().port,
     metadata:{schema:2,revision:rev,sourceDir:o.sourceDir||null,measuredAt:new Date().toISOString(),os:[os.type(),os.release(),os.arch()].join(' '),browser:browser.version(),args,
       viewport:[o.width,o.height],dpr:o.dpr,quality:o.quality,effectiveSteps:o.steps,samples:o.samples,table:o.table,isolatedTiming:!!o.isolatedTiming,fixtures:o.views},
-    async close(){await browser.close();await new Promise(r=>server.close(r));}};
+    async close(){if(!sharedBrowser)await browser.close();await new Promise(r=>server.close(r));}};
 }
 async function openApp(run,o,api,manual=true,table=o.table,context=null){
   const page=context?await context.newPage():await run.browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
+  page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&/^(draw|Rendu interrompu)/.test(m.text())))errors.push(m.text());});
   await page.addInitScript(({manual,timestamps})=>{
     localStorage.clear();localStorage.setItem('gargantua_settings_v11',JSON.stringify({speed:0,cam:'orbit',hdrMode:0,skyRes:1024}));
     if(manual)window.requestAnimationFrame=()=>0;
@@ -97,9 +97,15 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   return page;
 }
 async function prepare(page,o,v){
+  if(v.accumulationMode!==undefined)assert(['average','reset','production'].includes(v.accumulationMode),'fixture accumulation mode');
+  if(v.forcedBundleSamples!==undefined)assert([1,2,4].includes(v.forcedBundleSamples),'fixture ray count');
+  if(v.cameraYawRate!==undefined)assert(Number.isFinite(v.cameraYawRate),'fixture camera rate');
+  if(v.cameraSegments!==undefined)assert(v.cameraSegments.length&&v.cameraSegments.every(s=>Number.isFinite(s.duration)&&s.duration>0&&Number.isFinite(s.yawRate)),'fixture camera segments');
   await page.evaluate(({o,v})=>{
     Object.assign(settings,v,{quality:o.quality,cam:'orbit',sky:v.skyGain,hdrMode:v.hdr});
+    if(v.diskAnimated!==undefined)settings.speed=v.diskAnimated?(v.speed>0?v.speed:1):0;
     yaw=v.yaw;pitch=v.pitch;dist=v.dist;vyaw=vpitch=0;intro=false;autoQuality=false;_steps=o.steps;
+    dragging=false;
     applySettings();resetAccum();diskTime=v.time;expoAdapt=0;introT0=0;lastFrameT=0;wasMoving=false;lastInteract=-1e9;
     if(typeof detailRestT !== 'undefined'){ detailRestT=-1e9;lastBundleSamples=0; }
     window.fixture={o,v,index:0,last:null};
@@ -107,12 +113,15 @@ async function prepare(page,o,v){
       window.originalDraw=renderer.draw.bind(renderer);
       renderer.draw=state=>{
         const {o,v,index}=window.fixture;
-        const n=v.animated?1:index+1,[sw,sh]=renderer.sceneSize;
+        const mode=v.accumulationMode||(v.animated?'reset':'average');
+        const n=mode==='reset'?1:index+1,[sw,sh]=renderer.sceneSize;
         const h=HALTON[(n-2+HALTON.length)%HALTON.length];
+        const animated=v.diskAnimated===undefined?v.animated:v.diskAnimated;
         Object.assign(state,{steps:o.steps,expo:v.expo,beta:v.beta,
-          diskTime:v.time+(v.animated?index*v.dt:0),t:v.time+(v.animated?index*v.dt:0),
-          sampleCount:n,historyWeight:n===1?0:1-1/n,jx:n===1?0:(h[0]-.5)*1.25/sw,jy:n===1?0:(h[1]-.5)*1.25/sh,
+          diskTime:v.time+(animated?index*v.dt:0),t:v.time+(animated?index*v.dt:0),
           leftKerr:!!v.leftKerr,rightKerr:v.rightKerr!==false,sentinel:v.sentinel||null});
+        if(mode!=='production')Object.assign(state,{sampleCount:n,historyWeight:n===1?0:1-1/n,jx:n===1?0:(h[0]-.5)*1.25/sw,jy:n===1?0:(h[1]-.5)*1.25/sh});
+        if(v.forcedBundleSamples!==undefined)state.bundleSamples=v.forcedBundleSamples;
         window.fixture.last={...state,camPos:Array.from(state.camPos),camRot:Array.from(state.camRot)};
         window.originalDraw(state);
       };
@@ -147,7 +156,20 @@ async function render(page,count,capture=false,timing=false){
     }
     for(let i=0;i<count;i++){
       const f=window.fixture,t=(f.index+1)*f.v.dt*1000;
-      yaw=f.v.yaw+(f.v.animated?f.index*f.v.dt*.15:0);
+      const elapsed=f.index*f.v.dt;
+      if(f.v.cameraSegments){
+        let remaining=elapsed,angle=0,rate=0;
+        for(const segment of f.v.cameraSegments){
+          angle+=Math.min(remaining,segment.duration)*segment.yawRate;
+          if(remaining<segment.duration){rate=segment.yawRate;break;}
+          remaining-=segment.duration;
+        }
+        yaw=f.v.yaw+angle;dragging=rate!==0;
+      }else{
+        const rate=f.v.cameraYawRate===undefined?(f.v.animated ? .15 : 0):f.v.cameraYawRate;
+        yaw=f.v.yaw+elapsed*rate;
+        if(f.v.cameraYawRate!==undefined)dragging=rate!==0;
+      }
       const query=ext?gl.createQuery():null;
       if(window.gpuTimer)window.gpuTimer.count=0;
       if(query)gl.beginQuery(ext.TIME_ELAPSED_EXT,query);

@@ -22,6 +22,23 @@ P4, sans achever toute la physique ni la comparaison P5.
   suite (RMSE ≤ 0,82, seuil 2). Coût à mesurer sur un GPU calme. Le démarrage
   WebGPU sans image signalé ensuite venait du panneau de test masqué.
   [Lots et statuts](#tone-mapping-agx), [bilan](docs/validation/VISUEL-2026-11.md#bilan-de-la-suite), [enquête](docs/validation/VISUEL-2026-11.md#enquête--démarrage-webgpu-sans-image-3-novembre), [parité](docs/validation/VISUEL-2026-11.md#parité-webgl2webgpu-3-novembre).
+- **Roadmap IA du 17 octobre après revue Claude : gestes, Auto, puis cache conditionnel.**
+  [Lots et effort](docs/roadmap/KERR-CACHE-IA.md),
+  [contrats corrigés](docs/roadmap/KERR-CACHE-PLAN.md) et
+  [revue originale](docs/roadmap/KERR-CACHE-REVIEW-CLAUDE.txt).
+  Estimation initiale 68–115k tokens, 89–150k avec réserve, désormais dépassée :
+  compteur de l'objectif à 190 530 tokens au point de contrôle avant préparation
+  KC1b ; [suivi d'effort révisé](docs/roadmap/KERR-CACHE-IA.md#effort-estime).
+  KC0 figé ; diagnostic KC2a terminé sur 31,4 millions de
+  rayons ; harnais et protocole KC1a vérifiés. [Preuves du 17 octobre](docs/validation/KERR-CACHE-2026-10-17.md).
+  La sélection B est candidate, sans gain prouvé. Prochaine étape : pilote
+  chronométré KC1b sur un créneau M4 calme. Vérification déléguée par l'utilisateur
+  le 17 octobre : saturation à 16 h 03, puis CPU occupé à 94–100 % et GPU variable
+  à 12–80 % vers 19 h 13, même après pause temporaire de Gargantua. À 19 h 15,
+  GPU encore à 71 %, avec compilation et Blender actifs en parallèle.
+  L'exécution est bloquée par cette charge mesurée ; l'exécutable
+  passe une répétition fonctionnelle sur huit cellules, sans verdict de performance.
+  Cache complet et migration vgpu non engagés ; les gains restent à prouver.
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - R3 livre la quadrature adaptative du disque texturé. K2 retient un arrêt
@@ -37,7 +54,7 @@ P4, sans achever toute la physique ni la comparaison P5.
   échecs GPU Metal sont classés, seuils inchangés. X3 bloqué (1080p SDR).
   Ces travaux constituent le socle historique ; leurs validations ne ferment
   pas les défauts UX/UI observés le 12 septembre.
-- **Prochaine action : F6, conformité de fluidité.** Quatre améliorations Film
+- **Film F6 : conformité de fluidité toujours ouverte.** Quatre améliorations Film
   sont implémentées et inspectées ; F5 est non retenu. Parité et contrôles
   fonctionnels passent ; le budget global de fluidité reste rouge. La poursuite
   conserve le look avec une palette moins coûteuse et un chronométrage corrigé ;
@@ -93,7 +110,7 @@ celui du candidat précédent. [Bilan et reprise](docs/validation/KERR-CACHE-202
 | [KC0](docs/roadmap/KERR-CACHE-IA.md#kc0) | Référence locale et manifeste | Validé localement |
 | [KC2a](docs/roadmap/KERR-CACHE-IA.md#kc2a) | Diagnostic des événements et de la mémoire | Diagnostic terminé ; B candidate, allocations et coût à valider au prototype |
 | [KC1a](docs/roadmap/KERR-CACHE-IA.md#kc1a) | Protocole statistique et fixtures séparées | Contrôles locaux passants ; protocole prêt pour le pilote |
-| [KC1b](docs/roadmap/KERR-CACHE-IA.md#kc1b) | Coût réel 1/4 rayons et calibration | Bloqué après trois vérifications de reprise ; GPU encore à 71 % à 19 h 15, travaux concurrents actifs ; exécutable prêt |
+| [KC1b](docs/roadmap/KERR-CACHE-IA.md#kc1b) | Coût réel 1/4 rayons et calibration | Pilote v2 contaminé par le simulateur iOS (environ 75 % du GPU) ; [protocole v3](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-3) avec charge GPU attribuée par processus et k par cellule ; trois pilotes v3 du 8 novembre arrêtés (11 tirages perturbés sur 14, 15 puis 18) : sous notre charge, la mesure par processus crédite tout petit client GPU étranger de 5 à 28 % ; [protocole v4](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-4) préparé (GPU étranger jugé navigateur fermé, avant et après chaque tirage) ; limite de GPU étranger fixée à 10 % avant son pilote ; pilote v4 du 9 novembre arrêté au 79e tirage : fenêtres GPU propres, 11 tirages perturbés par le CPU étranger (analyses de fond de macOS, Piano Lab) au-delà de 150 % |
 | [KG1](docs/roadmap/KERR-CACHE-IA.md#kg1) | Fluidité pendant les gestes | À faire après KC1b |
 | [KA1](docs/roadmap/KERR-CACHE-IA.md#ka1) | Auto fondé sur le coût par régime | À faire après diagnostic et décision KG1 |
 | [KC2b](docs/roadmap/KERR-CACHE-IA.md#kc2b) | Expérience de coût du cache | B candidate ; attend KC1b et contrat KA1 |

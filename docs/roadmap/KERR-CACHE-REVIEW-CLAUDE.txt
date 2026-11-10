@@ -1,0 +1,155 @@
+Je vérifie le code du tracé Kerr ; les empreintes du plan correspondent aux sources locales. J'examine maintenant `shadePixel`/`fs` puis le renderer WebGPU dans `index.html`.
+
+J'ai lu le tracé Kerr, `fs` et le renderer. Je termine par `panelKerrOn`, les fixtures du harnais et le protocole A/A à 511 paires, puis je rédige la revue.
+
+# Revue indépendante — KERR-CACHE-PLAN
+
+Les empreintes SHA-256 du plan correspondent aux fichiers locaux, et `packed-source/` est identique aux trois sources. Je n'ai lancé ni serveur ni benchmark.
+
+## 1. Verdict : révisions nécessaires
+
+L'idée de départ est juste, et je l'ai vérifiée dans le code : en mode Cinéma Kerr, la trajectoire d'un rayon ne dépend pas du temps. Le plan ne peut pourtant pas passer au prototype tel quel, pour trois raisons :
+
+- **Mémoire.** Le régime visé ne tient pas dans le budget, à un ordre de grandeur près.
+- **Qualité Auto.** La boucle de qualité automatique transformerait le gain du cache en invalidations répétées.
+- **Gestes.** Le cache ne touche pas la fluidité des gestes, alors que c'est le défaut le mieux mesuré aujourd'hui.
+
+## 2. Faits vérifiés dans le code
+
+- **Seuls deux couplages au temps.** Dans `traceKerrSky` ([scene.wgsl:642](shaders/wgsl/scene.wgsl:642)), le pas, le budget, les rejets, `hCross`, `innerStop`, la capture et l'échappement sont purement géométriques. `time` n'intervient que par `diskAt`. Les deux seuls couplages sont `Tr < 0.012` ([:716](shaders/wgsl/scene.wgsl:716)) et `Tr > 0.008` pour le ciel ([:744](shaders/wgsl/scene.wgsl:744)).
+- **`dither0` est inutilisé** dans `traceKerrSky`, en WGSL comme en GLSL. Il n'a donc pas à figurer dans la clé.
+- **Événements de disque.** `hitKerrDisk` est appelé à **chaque pas accepté** dont le segment recoupe la dalle (épaisseur 0,018 à 0,040), pas seulement aux croisements du plan. Le facteur `fade` dépend de `nHit`, qui est géométrique.
+- **Jets.** Ils sont ajoutés à chaque pas avec le `Tr` courant. Leur couleur est constante et ils ne dépendent pas du temps. `Tr` ne change que dans `hitKerrDisk`.
+- **Échantillonnage au repos.** On a 2 rayons pendant les 160 premières ms, puis 4 rayons avec 8 phases Halton qui tournent indéfiniment pendant l'animation ([index.html:3986](index.html:3986), [:6482](index.html:6482)). Le poids d'historique animé vaut environ 0,48 à 30 i/s.
+- **Les décalages à 2 rayons sont inclus dans ceux à 4.** Le rayon k1 du jeu à 2, en (+,+), est le k3 du jeu à 4 ([scene.wgsl:1076](shaders/wgsl/scene.wgsl:1076)).
+- **Limites WebGPU par défaut.** `requestDevice()` est appelé sans `requiredLimits` ([index.html:5336](index.html:5336)). Les limites sont donc 128 Mio par binding storage et 256 Mio par buffer.
+- **Cadence Auto.** `autoFrameMs` n'autorise 60 i/s que si `_q ≥ 0.95`. Or le preset medium a `q = 0.7`, donc en Auto à cette qualité la cadence reste plafonnée à 30 i/s, quel que soit le gain.
+- **Montée de qualité au repos.** `autoQualityDecide` augmente q ou les pas au repos dès que `fps ≥ 27` et `renderMs < 24` ([index.html:4011](index.html:4011)).
+- **Le régime ciblé n'a jamais été mesuré.** Tous les rapports de coût existants (final, packed, disk-cost-isolation, calibration) tournent à 1 rayon (`bundles=false`). Le cas « repos, 4 rayons, disque animé » n'apparaît nulle part.
+- **Calibration A/A à 511 paires, WebGPU `kerr-moving`.**
+  - Médiane : 24,1 ms ; p95 : 34,0 ms contre 35,1 ms.
+  - Échec du critère p95 : écart de +1,085 ms pour une marge de +1 ms.
+  - Le p95 de l'écart apparié vaut 10,6 ms.
+  - Le geste à 1 rayon est donc à environ 2× du critère de 16,7 ms.
+
+## 3. Problèmes classés par gravité
+
+**P1 — Critique : mémoire.** En régime établi, il faut couvrir 8 phases × 4 décalages = 32 sous-rayons par pixel, soit 14,45 M rayons à 896×504.
+- Le plafond de 128 Mio laisse **9,3 octets par rayon**.
+- Un en-tête minimal (direction de sortie en f32, statut, `rMin`, offset) fait déjà de 20 à 24 o. Avec les événements, on arrive à 550–830 Mio.
+- Une couverture partielle par phase ne marche pas non plus : 7 images sur 8 resteraient tracées, le p95 ne bougerait pas et on obtiendrait une saccade périodique.
+- **À rejeter avant de coder :** le flux complet sur 32 banques, et la couverture par phase.
+- **Voies restantes à trancher en KC2 :**
+  - (A) des banques fixes pendant l'animation au repos, par exemple 4 décalages sans rotation Halton. Cela fait 1,8 M rayons, environ 90 Mio. C'est un changement de rendu, à valider contre la référence 2× : décision produit.
+  - (B) le stockage des seuls rayons coûteux, sur les 32 banques.
+  - (C) l'abandon du cache.
+
+**P2 — Critique : la qualité Auto consomme le gain.**
+- Un cache chaud fait baisser `renderCostMs`. La boucle Auto répond par « up-q » (q de 0,7 vers 1,0, avec resize) ou « up-s » (+10 pas). Les deux invalident tout.
+- Le mouvement devient alors plus cher (environ 2× pixels à q = 1). Au premier geste, `fps < 24` déclenche « down », d'où une oscillation.
+- La moyenne glissante `renderCostMs` mélange les états repos et mouvement.
+- **Correction :** un estimateur de coût par état (tracé ou relecture). Les décisions de qualité doivent reposer sur le coût non caché, et les montées « up-* » être gelées tant que le cache est actif. KC5 doit être conçu avec KC4, pas après.
+
+**P3 — Critique sur le plan produit : le cache n'agit pas sur les gestes.**
+- Il est inactif pendant tout mouvement, et aussi en caméra cinématique (`camMoved = !paused`), pendant l'intro et en mode géodésique.
+- **Correction :** séparer deux objectifs.
+  - (i) Le coût du tracé à 1 rayon pendant les gestes.
+  - (ii) Le cache pour le repos animé.
+- Seul le premier peut justifier « plus fluide » au sens des gestes. Seul bénéfice du cache côté geste : la latence au **démarrage** d'un geste depuis le repos, puisque l'image de 4 rayons en vol serait plus courte. Ce point est à mesurer.
+
+**P4 — Élevé : enregistrement tronqué par absorption.** Voici le contre-exemple demandé en Q1.
+- À t0, un rayon traverse le disque intérieur avec un `diskField` dense (n ≈ 1,7) : `Tr` tombe sous 0,012 et le tracé s'arrête.
+- À t1, n vaut environ 0,17 : `Tr` reste autour de 0,3. Le rayon devrait alors atteindre l'image secondaire ou le ciel, mais il n'existe aucune géométrie enregistrée au-delà du point d'arrêt.
+- **Correction exacte possible :** une borne inférieure de densité indépendante du temps. On a n ≥ 0,32 × 0,65 × 0,80 = 0,166. Le bord effiloché est minoré par `pow(1−smoothstep(4.28, 9, R), 1.35)`, puisque `rim` ≥ −0,4. On en déduit un τ_min par événement.
+- On n'arrête l'enregistrement que si `Tr_max < 0.012` est **garanti**. Sinon on continue l'intégration, ou on marque le flux comme « tronqué après k » avec repli sur le tracé complet. Le surcoût et la fréquence de ce cas sont à mesurer.
+
+**P5 — Élevé : le ciel dépend du temps par son seuil.**
+- Le seuil `Tr > 0.008` décide quelles lanes enregistrent une direction. Les autres gardent la valeur par défaut (0,0,1), ce qui modifie `dpdx` chez les voisins.
+- **Correction :** stocker la direction D pour tout rayon qui s'échappe et appliquer le seuil à la relecture.
+- Garder D en f32 : `resolveSky` dérive les directions, et une compression octaédrique fausserait l'empreinte des étoiles.
+
+**P6 — Élevé : il y a plus de deux événements par rayon.**
+- Comme `hCross` fait atterrir le pas juste après le plan, une traversée produit typiquement **deux** pas dans la dalle, et davantage en incidence rasante.
+- Les histogrammes doivent compter les pas dans la dalle, pas les croisements.
+
+**P7 — Moyen : jets.** L'agrégation par intervalle est démontrable, voir Q2. Remplacer la réserve « après preuve » par cette preuve et un test.
+
+**P8 — Moyen : la cible « identité exacte » est mal posée.**
+- Deux variantes de shader peuvent diverger d'un ULP (contraction FMA, ordre des opérations), et l'agrégation des jets change les arrondis.
+- **Correction :** exiger l'égalité stricte des grandeurs discrètes (statut, nombre d'événements, `nHit`, lanes de ciel), puis une erreur relative de radiance par pixel ≤ 1e-5 en max, pas en RMS.
+- Les seuils SDR de 0,5 niveau ne servent qu'en cas de compression. Sinon, une erreur de `fade` (0,28 au lieu de 0,13 sur l'image secondaire) passerait.
+
+**P9 — Moyen : la construction progressive est inutile.**
+- On peut enregistrer pendant le rendu : l'image qui trace la phase k écrit ses banques, et après 8 images (267 ms à 30 i/s) tout est rempli. Ni travail séparé, ni file d'attente, ni annulation à gérer.
+- Il faut trois variantes de pipeline : tracé seul (inchangé, pour le mouvement), tracé + enregistrement, relecture + repli. La variante d'enregistrement augmente la pression sur les registres, à mesurer.
+- Une banque est écrite en entier dans une seule passe, et l'ordre de la file GPU suffit à garantir la visibilité des écritures. La validité se décide côté CPU (clé de la banque = clé courante). Aucune relecture CPU n'est nécessaire.
+
+**P10 — Moyen : clé de cache.** La dériver des **octets de l'uniforme** ([index.html:5722](index.html:5722)), avec une liste explicite d'exclusions ; tout le reste entre dans la clé.
+- Exclusions : [2] temps, [11] gain du ciel, [19] Doppler, [20–21] jitter (devient l'identifiant de banque), [27] jets (à condition d'enregistrer toujours J), [28] `pixelScale` (étoiles seulement), [31] `tableReady`.
+- À ajouter : le hash WGSL, la version de l'intégrateur, l'index du panneau, la génération du device.
+- Indexer les banques par **décalage de sous-rayon**, pas par jeu de rayons.
+- En comparaison, seul le panneau droit est en Kerr : le budget de 256 Mio couvre en réalité une seule vue.
+
+**P11 — Moyen : protocole statistique.** Voir Q8.
+
+## 4. Réponses aux dix questions
+
+1. **Le flux d'événements suffit-il ?** Oui, à condition de stocker pour chaque événement : x et z (y = 0), `path×nearFade`, le code de `fade`, le `rMin` de préfixe et le scalaire de jets J. Il faut aussi un en-tête avec le statut final, D et `rMin`. E et Lz se recalculent avec `launchPhoton`. Sans P4, la réponse est non (contre-exemple ci-dessus).
+2. **Ordre jets / disque / transmission.** Entre deux événements de disque, `Tr` et la couleur des jets sont constants. On a donc exactement `col += Tr_k · C · Σ(spine·along·1,7·h)`. Il suffit d'un scalaire par intervalle, rattaché après l'événement k, puisque les jets d'un pas utilisent le `Tr` mis à jour par ce même pas. Il faut aussi un scalaire J₀ avant le premier événement. Les images secondaires passent par le code de `fade`.
+3. **Mémoire avec 8 jitters et 1/2/4 rayons.** Non, voir P1. Rejeter le flux complet sur 32 banques et la couverture par phase.
+4. **Dérivées du ciel, coutures, pixels en repli.** Elles restent correctes si la relecture tourne dans `fs` avec les `dpdx` au niveau supérieur (comme aujourd'hui), si D est stocké en f32 et si le seuil est appliqué à la relecture (P5). Les lanes en repli produisent un D identique au bit près.
+5. **Clé et cache périmé.** La clé du plan est incomplète dans sa forme : elle est formulée par réglages d'interface. La version par octets d'uniforme (P10) corrige cela. Avec l'enregistrement pendant le rendu, aucune banque n'est jamais partielle, donc aucune banque périmée ne peut être utilisée.
+6. **Budget de frame et amortissement.** L'enregistrement pendant le rendu n'ajoute aucune commande. L'amortissement se fait en 8 images, si la variante d'enregistrement reste sous environ +15 %. Point non mesuré.
+7. **Les scénarios détectent-ils les défauts ?** Pas encore. Il manque le régime 4 rayons au repos (jamais mesuré), la latence au démarrage d'un geste depuis le repos, et l'interaction avec la qualité Auto (P2). La séquence mixte de 30 s est bonne, à condition de l'exécuter dans la vraie boucle rAF.
+8. **Le protocole A/A est-il adapté ?** Non.
+   - Le p95 sur 511 images repose sur environ 26 valeurs de queue, alors que l'écart apparié a un p95 de 10,6 ms. Une marge absolue de +1 ms est du même ordre que l'erreur d'échantillonnage du p95.
+   - Exiger 3 réussites successives multiplie le taux de faux échecs.
+   - **Correction préalable, sans assouplir les seuils :**
+     - estimer le taux de faux échecs du critère par bootstrap par blocs (par exemple 16 paires) sur les données brutes A/A déjà disponibles ;
+     - fonder la décision sur la **borne supérieure de l'IC 95 %** de p95(B) − p95(A) et du rapport des médianes, avec la même marge ;
+     - fixer n à partir de la variance A/A ;
+     - faire un seul contrôle préenregistré.
+9. **KC5 couvre-t-il les gestes et la cadence Auto ?** Non : ni estimateur par état, ni gel des montées de qualité, ni mesure du démarrage d'un geste, et le plafond à 30 i/s pour q < 0,95 est ignoré.
+10. **vgpu.** Aucun avantage sur le coût GPU, qui est le vrai problème. Le principe utile (séparer tracé et coloration) est déjà repris. Le pipeline ne compte que 5 passes et 1 à 2 buffers. Je retirerais l'essai vgpu de ce chantier.
+
+## 5. Modifications du plan et premier prototype décisif
+
+**À modifier :**
+- **§3.** Remplacer « deux événements » par les pas dans la dalle. Ajouter la preuve sur les jets, la règle τ_min et le seuil ciel appliqué à la relecture.
+- **§4.** Remplacer la construction progressive par l'enregistrement pendant le rendu avec trois pipelines, et la clé par une clé tirée des octets d'uniforme.
+- **Nouvelle section « Interaction Auto ».** Reprendre P2.
+- **§6.** Ajouter le scénario repos à 4 rayons, la latence au démarrage d'un geste et l'IC sur les quantiles. Resserrer la fidélité (P8).
+- **Lots.**
+  - Créer un **KC2a** avant KC1, sans créneau M4 chronométré.
+  - Séparer le chantier « tracé à 1 rayon pendant les gestes » (P3).
+  - Rendre KC5 dépendant de la conception de KC4.
+
+**Prototype minimal, en deux temps :**
+
+1. **Relevé de diagnostic** (sans chronométrage, un job Portly borné).
+   - Vues : Film, Kerr incliné, disque rasant, caméra proche, aux temps 0 et 98,57.
+   - Pour chaque rayon, sur 1 phase × 4 décalages : statut, tentatives, pas acceptés, pas dans la dalle, `nHit`, pas supplémentaires imposés par τ_min, échappement.
+   - Sortie : histogrammes et mémoire par représentation (A et B). La structure `stats` existe déjà dans `TraceResult`.
+2. **Test de plafond sur M4.**
+   - Scène 896×504, Film, caméra fixe, disque animé.
+   - Trois mesures : tracé à 4 rayons (actuel) ; relecture idéale à 4 rayons depuis des banques enregistrées à l'image précédente, sans repli ; variante d'enregistrement.
+   - Mesure : timestamps GPU pour le diagnostic, puis images manuelles sans instrumentation.
+   - Ajouter le rapport de coût 4 rayons / 1 rayon : c'est le premier chiffre manquant.
+
+## 6. Critères de décision
+
+- **On abandonne le cache si :**
+  - aucune représentation ne tient sous 128 Mio (relevé de diagnostic) ;
+  - ou la relecture idéale dépasse 0,5× le tracé ;
+  - ou la variante d'enregistrement dépasse 1,15× ;
+  - ou les replis dus à P4 dépassent environ 10 % des pixels du disque.
+- **On retient le cache si :**
+  - la relecture idéale fait ≤ 0,35× ;
+  - la fidélité discrète est exacte et la radiance à ≤ 1e-5 ;
+  - après P2, la séquence mixte de 30 s progresse en médiane et ne régresse pas en p95, dans la boucle réelle.
+- **Entre les deux,** analyser où part le coût (ciel, `diskAt`, divergence) avant d'aller plus loin.
+- **vgpu** ne se rouvre que si le coût CPU d'encodage et de soumission dépasse 2 ms au p95 et qu'il est imputable à la gestion des passes et des bindings.
+
+**Ce qui reste à mesurer :** le coût réel au repos à 4 rayons, la distribution des événements, la fréquence des cas P4, le surcoût de la variante d'enregistrement et le taux de faux échecs du critère A/A.
+
+Je peux reporter ces modifications directement dans `docs/roadmap/KERR-CACHE-PLAN.md` si vous le souhaitez.
