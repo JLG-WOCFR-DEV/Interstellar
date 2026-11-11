@@ -23,6 +23,7 @@ P4, sans achever toute la physique ni la comparaison P5.
   [détail et restes ouverts](docs/roadmap/AM0-GROUPES-2026-11.md). La preuve élargie d'AM1 montre que la
   stabilisation des gestes ne passe que 12 cellules sur 60 ; AM5 (la faire
   passer partout, ou l'abandonner) précède désormais la résolution dynamique AM3.
+  AM2 exécuté le 11 novembre : mesure de coût à grand effet (`tools/large-effect-timing.js`), contrôle A/A valide, stabilisation « non concluant » sur les deux API ; ne remplace pas KC1b ([protocole](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#grand-effet)).
   [Plan, règles et prompt de reprise](docs/roadmap/AMELIORATION-2026-11.md).
 - **Stabilisation des gestes, 9 novembre : gain limité à deux vues.** Commit `661d857`.
   Sur la vue film et la vue de près, en rotation : scintillement −19 à −38 %,

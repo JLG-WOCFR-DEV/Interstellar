@@ -4,6 +4,57 @@ Version 4, 9 novembre 2026. Contrat préparé avant les optimisations ; le pilot
 
 **Statut au 11 novembre 2026 : campagne KC1b en pause** (décision de l'utilisateur). Aucun pilote v4 n'a suffi, aucun manifeste n'est figé. La version 4 reste le contrat à appliquer à la reprise, seuils inchangés ; toute modification de `tools/kerr-timing-contract.js` d'ici là impose une version 5 écrite avant son pilote.
 
+<a id="grand-effet"></a>
+
+## Mesure à grand effet, hors KC1b — 11 novembre 2026
+
+Lot AM2 du [plan d'amélioration](../roadmap/AMELIORATION-2026-11.md#am2). **Cet outil ne remplace pas KC1b.** Il ne peut pas valider un écart de quelques pour cent : un gain ou une régression de 5 % sort toujours « non concluant ». Il sert à rejeter ou à retenir un changement dont l'effet attendu est grand (au moins 15 % de gain, ou 5 % de régression nettement établie), sur la machine partagée telle qu'elle est.
+
+**Principe.** `tools/large-effect-timing.js` ouvre A et B dans deux pages d'un même navigateur et alterne leurs images (AB, BA, …). Un tirage est un navigateur neuf avec deux pages neuves ; la page ouverte la première alterne d'un tirage à l'autre. Pour chaque tirage, le rapport est médiane(B)/médiane(A) des temps complets (fin GPU comprise). Entre tirages, `acrossDraws` de `tools/paired-performance-stats.js` (lu sans modification) donne la moyenne géométrique des rapports et ses bornes de Student unilatérales à 95 %. Les variantes viennent soit de deux dossiers (`INPUT_DIR_A`, `INPUT_DIR_B`), soit d'un interrupteur de page posé par `page.evaluate` (`SWITCH`, par défaut `temporalStabilization`, faux pour A et vrai pour B). La charge (GPU étranger par processus avec `tools/gpu-usage.js`, CPU étranger, charge moyenne) est relevée à chaque tirage, sans porte d'attente ni tirage refait.
+
+**Seuils, écrits dans l'outil avant le premier rendu.**
+
+| Règle | Valeur | Origine |
+| --- | --- | --- |
+| Gain | borne supérieure du rapport B/A ≤ 0,85 | plan |
+| Régression | borne inférieure ≥ 1,05 | plan |
+| Sinon | « non concluant » | plan |
+| Contrôle A/A, avant chaque campagne, dans la même exécution | verdict « non concluant » et rapport à 1 ± 0,05 ; sinon campagne invalide, pas de verdict A/B | 11 novembre : un décalage de 5 % entre pages égale la marge de régression, il pourrait à lui seul produire une régression |
+| Données | au moins 4 tirages (3 degrés de liberté), tous présents, au moins 16 paires par tirage, temps finis et positifs ; sinon « non concluant » | 11 novembre |
+| Plan de campagne | 8 tirages A/A puis 8 tirages A/B par API, 64 paires après 12 images de chauffe par page, 1280×720, Moyenne (scène 896×504, 130 pas), vue film Kerr (`pitch` 0,06) en rotation horizontale à 0,15 rad/s, disque animé, 1 rayon par pixel | 11 novembre, visée : moins de 15 min |
+
+`DRAWS`, `PAIRS`, `WARMUP`, `WIDTH`, `HEIGHT`, `API` réduisent la campagne pour un essai court, marqué `short` dans le rapport et sans valeur de décision. `VIEWS` choisit d'autres vues en rotation (`inclined-yaw`, `schwarzschild-yaw`, `physics-yaw`). Les tests CPU du verdict (`npm run test:large-effect`, inclus dans `npm test`) vérifient sur des séries simulées : gain net (rapport vrai 0,7) et régression nette (1,2) reconnus sur 20 graines ; écart de ±3 % et A/A « non concluants » ; A/A biaisé (1,15, ou 1,07 avec des bornes larges, ou 0,8) qui invalide la campagne ; un tirage, trois tirages, un tirage manquant, tronqué ou non fini ne donnent jamais « gain ».
+
+```bash
+# Interrupteur de page (défaut : temporalStabilization faux pour A, vrai pour B).
+GPU_ARGS=--use-angle=metal OUTPUT_DIR=artifacts/large-effect-2026-11-11/<campagne> node tools/large-effect-timing.js
+# Deux sources.
+GPU_ARGS=--use-angle=metal INPUT_DIR_A=<dossier A> INPUT_DIR_B=<dossier B> OUTPUT_DIR=artifacts/large-effect-<date>/<campagne> node tools/large-effect-timing.js
+# Essai court, sans valeur de décision.
+GPU_ARGS=--use-angle=metal DRAWS=4 PAIRS=16 WARMUP=2 OUTPUT_DIR=artifacts/large-effect-<date>/<essai> node tools/large-effect-timing.js
+```
+
+**Première campagne : coût de la stabilisation des gestes.** `artifacts/large-effect-2026-11-11/stabilization-yaw/report.json`, job Portly `tmp_d235d3d8`, 11 novembre de 20 h 09 à 20 h 14 (283 s pour A/A et A/B sur les deux API). Chromium 156 de Playwright, ANGLE Metal, Apple M4. Les 64 images mesurées de chaque page B étaient stabilisées, aucune image de page A. Temps médian de A : 14,9 ms en WebGL2, 15,2 ms en WebGPU.
+
+| API | Contrôle A/A : rapport [bornes] | A/A | Stabilisation B/A : rapport [bornes] | Verdict |
+| --- | --- | --- | --- | --- |
+| WebGL2 | 0,992 [0,977 ; 1,007] | valide | 1,001 [0,994 ; 1,007] | non concluant |
+| WebGPU | 0,998 [0,973 ; 1,024] | valide | 1,015 [0,982 ; 1,049] | non concluant |
+
+Verdict attendu par le plan, obtenu. La stabilisation n'a pas de grand effet sur le coût d'un geste ; les bornes n'excluent pas un surcoût de 1 % en WebGL2 ni de 5 % en WebGPU, que cet outil ne sait pas trancher.
+
+**Charge relevée pendant la campagne** (enregistrée, non jugée). Charge moyenne sur 1 min : médiane 15,9 en WebGL2, 45,8 en WebGPU (maximum 51,8). CPU étranger : médiane 716 % puis 788 % (somme des `%cpu` hors outil). GPU étranger attribué pendant les tirages : médiane 26 % puis 59 % ; clients principaux `iconservicesagent`, Safari, WindowServer, un décodeur vidéo. Deux tirages WebGPU montrent des parts supérieures à 100 % (« Synth Rust Lab » à 866 %, `com.apple.appkit` à 425 %) : `gpu-usage.js` compte tout le temps GPU accumulé d'un processus apparu pendant le tirage, ce sont donc des artefacts d'attribution et non une mesure. Juste avant la campagne, `ps` montrait une dizaine de processus Node d'autres projets (vitest de Water2D, scripts de vérification) entre 36 et 84 % de CPU chacun. Le contrôle A/A est resté valide malgré cette charge.
+
+Essai court préalable, sans valeur de décision : `artifacts/large-effect-2026-11-11/smoke-short/`, job `tmp_b520f023`, 4 tirages de 16 paires.
+
+**Limites.**
+
+- Un écart de quelques pour cent reste « non concluant » : l'outil ne valide ni KG1 ni le cache, qui attendent KC1b.
+- Le contrôle A/A ne protège que contre un biais de pages ou une charge assez forte pour décaler l'A/A de plus de 5 % ; une rafale qui touche surtout les images B d'une seule campagne A/B passe inaperçue, l'alternance des images la répartit seulement à parts presque égales.
+- Seuls les temps complets d'une image pilotée (`frame` puis fin GPU) sont mesurés ; ni la cadence rAF, ni la présentation, ni le 95e centile n'entrent dans le verdict.
+- Une seule vue et un seul geste par défaut ; un verdict ne vaut que pour le plan mesuré.
+- La part de GPU étranger attribuée pendant nos tirages est gonflée par notre propre charge (constat de la version 4) et peut dépasser 100 % pour un processus apparu en cours de tirage.
+
 ## Sources, machine et charge
 
 - A est le snapshot local KC0, B un snapshot distinct. Un manifeste relie HTML, shaders, catalogue, harnais, fixtures et analyseur aux rapports.
