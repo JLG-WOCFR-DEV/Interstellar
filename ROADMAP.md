@@ -19,6 +19,7 @@ P4, sans achever toute la physique ni la comparaison P5.
   AM0–AM8 et sept décisions utilisateur. AM8 (étoiles ponctuelles) ajouté le
   10 novembre après un retour sur la qualité des étoiles, non lancé. AM0 exécuté :
   arbre de travail commité en six groupes (`2f0dd60` à `22d34b7`), non poussés ;
+  KC1b mis en pause le 11 novembre (D1) ;
   [détail et restes ouverts](docs/roadmap/AM0-GROUPES-2026-11.md). La preuve élargie d'AM1 montre que la
   stabilisation des gestes ne passe que 12 cellules sur 60 ; AM5 (la faire
   passer partout, ou l'abandonner) précède désormais la résolution dynamique AM3.
@@ -46,7 +47,8 @@ P4, sans achever toute la physique ni la comparaison P5.
   KC0 figé ; diagnostic KC2a terminé sur 31,4 millions de
   rayons ; harnais et protocole KC1a vérifiés. [Preuves du 17 octobre](docs/validation/KERR-CACHE-2026-10-17.md).
   La sélection B est candidate, sans gain prouvé. Prochaine étape : pilote
-  chronométré KC1b sur un créneau M4 calme. Vérification déléguée par l'utilisateur
+  chronométré KC1b sur un créneau M4 calme (en pause depuis le 11 novembre,
+  décision D1 : sept tentatives sans créneau suffisant). Vérification déléguée par l'utilisateur
   le 17 octobre : saturation à 16 h 03, puis CPU occupé à 94–100 % et GPU variable
   à 12–80 % vers 19 h 13, même après pause temporaire de Gargantua. À 19 h 15,
   GPU encore à 71 %, avec compilation et Blender actifs en parallèle.
@@ -138,10 +140,10 @@ celui du candidat précédent. [Bilan et reprise](docs/validation/KERR-CACHE-202
 | [KC0](docs/roadmap/KERR-CACHE-IA.md#kc0) | Référence locale et manifeste | Validé localement |
 | [KC2a](docs/roadmap/KERR-CACHE-IA.md#kc2a) | Diagnostic des événements et de la mémoire | Diagnostic terminé ; B candidate, allocations et coût à valider au prototype |
 | [KC1a](docs/roadmap/KERR-CACHE-IA.md#kc1a) | Protocole statistique et fixtures séparées | Contrôles locaux passants ; protocole prêt pour le pilote |
-| [KC1b](docs/roadmap/KERR-CACHE-IA.md#kc1b) | Coût réel 1/4 rayons et calibration | Pilote v2 contaminé par le simulateur iOS (environ 75 % du GPU) ; [protocole v3](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-3) avec charge GPU attribuée par processus et k par cellule ; trois pilotes v3 du 8 novembre arrêtés (11 tirages perturbés sur 14, 15 puis 18) : sous notre charge, la mesure par processus crédite tout petit client GPU étranger de 5 à 28 % ; [protocole v4](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-4) préparé (GPU étranger jugé navigateur fermé, avant et après chaque tirage) ; limite de GPU étranger fixée à 10 % avant son pilote ; pilote v4 du 9 novembre arrêté au 79e tirage : fenêtres GPU propres, 11 tirages perturbés par le CPU étranger (analyses de fond de macOS, Piano Lab) au-delà de 150 % |
-| [KG1](docs/roadmap/KERR-CACHE-IA.md#kg1) | Fluidité pendant les gestes | À faire après KC1b |
+| [KC1b](docs/roadmap/KERR-CACHE-IA.md#kc1b) | Coût réel 1/4 rayons et calibration | Pilote v2 contaminé par le simulateur iOS (environ 75 % du GPU) ; [protocole v3](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-3) avec charge GPU attribuée par processus et k par cellule ; trois pilotes v3 du 8 novembre arrêtés (11 tirages perturbés sur 14, 15 puis 18) : sous notre charge, la mesure par processus crédite tout petit client GPU étranger de 5 à 28 % ; [protocole v4](docs/validation/KERR-PERFORMANCE-PROTOCOL.md#version-4) préparé (GPU étranger jugé navigateur fermé, avant et après chaque tirage) ; limite de GPU étranger fixée à 10 % avant son pilote ; pilote v4 du 9 novembre arrêté au 79e tirage : fenêtres GPU propres, 11 tirages perturbés par le CPU étranger (analyses de fond de macOS, Piano Lab) au-delà de 150 % ; deux relances du 10 novembre sans aucun tirage (redémarrage de Portly, puis [aucun créneau calme en 14 heures](docs/validation/KERR-CACHE-2026-10-17.md)) ; **en pause depuis le 11 novembre (décision D1)**, fichiers d'outils libérés ; reprise sur machine calme par un nouveau pilote v4 |
+| [KG1](docs/roadmap/KERR-CACHE-IA.md#kg1) | Fluidité pendant les gestes | Attend la reprise de KC1b, en pause |
 | [KA1](docs/roadmap/KERR-CACHE-IA.md#ka1) | Auto fondé sur le coût par régime | À faire après diagnostic et décision KG1 |
-| [KC2b](docs/roadmap/KERR-CACHE-IA.md#kc2b) | Expérience de coût du cache | B candidate ; attend KC1b et contrat KA1 |
+| [KC2b](docs/roadmap/KERR-CACHE-IA.md#kc2b) | Expérience de coût du cache | B candidate ; attend la reprise de KC1b, en pause, et le contrat KA1 |
 | [KC3](docs/roadmap/KERR-CACHE-IA.md#kc3) | Prototype fidèle sur les rayons sélectionnés | Conditionnel à KC2b |
 | [KC4](docs/roadmap/KERR-CACHE-IA.md#kc4) | Intégration cache et Auto | Conditionnel à KC3 et KA1 |
 | [KV1](docs/roadmap/KERR-CACHE-IA.md#kv1) | Validation et passation du candidat retenu | À faire après décisions des lots précédents |

@@ -249,3 +249,23 @@ Même protocole, job `tmp_d2d19a85`. La porte s'est ouverte à 22 h 36 (GPU 3 %,
 
 Job `tmp_bde894df`, lancé à 10 h 31 avec Piano Lab et le simulateur iOS encore actifs, à la demande de l'utilisateur. La porte a attendu 28 minutes sans s'ouvrir (120 relevés, dernier à 10 h 59). Portly a redémarré vers 11 h 08, sous une charge moyenne de 134, et le job a disparu avec lui. Aucun tirage n'a été mesuré : ce n'est ni un pilote insuffisant ni un résultat. Relevés de charge : `artifacts/kerr-cache-2026-10-17/v4-pilot-20261110/availability.json`. La campagne est relancée à l'identique dans un nouveau dossier.
 
+## Seconde relance v4 du 10 novembre : aucun créneau calme en 14 heures
+
+Job `tmp_29edb614`, même commande, lancé à 11 h 09. La porte a attendu ses 14 heures et s'est fermée le 11 novembre à 1 h 09 avec `no-quiet-window` (code 3). Aucun tirage n'a été mesuré : comme pour la relance précédente, ce n'est ni un pilote insuffisant ni un résultat.
+
+Relevés : 3 741 échantillons, soit 3 712 fenêtres glissantes de 30. Aucune ne tient le seuil d'inactivité du processeur (médiane ≥ 75 %) ni celui de charge (médiane ≤ 2,5). Le GPU étranger tient sa médiane (≤ 5 %) sur 691 fenêtres et son 95e centile (≤ 15 %) sur 341.
+
+| Heure (CET) | Processeur inactif, médiane | Charge, médiane | GPU étranger, médiane |
+| --- | --- | --- | --- |
+| 11 h à 19 h | 0 à 10 % | 13 à 86 | 14 à 81 % |
+| 20 h à 22 h | 24 à 33 % | 8,7 à 11 | 29 à 59 % |
+| 23 h | 57 % | 4,9 | 5 % |
+| 0 h à 1 h | 62 % | 4,1 à 4,2 | 4 % |
+
+Meilleure fenêtre, à 0 h 56 : 63,3 % d'inactivité, charge 4,3, GPU étranger 4 % en médiane et 5 % au 95e centile. Après 23 h, le GPU n'est donc plus l'obstacle ; il manque environ 12 points d'inactivité du processeur.
+
+Charge restante relevée à 1 h 09, hors de ce projet et non arrêtée : un processus `vitest` du projet Water2D-Linux à environ 190 % d'un cœur depuis 13 h 43, Portly à 45 %, Piano Lab à 31 %, Synth Rust Lab à 11 %. La machine a dix cœurs logiques : ce seul `vitest` pèse environ 19 points d'inactivité. C'est un relevé ponctuel, pas une attribution mesurée sur les 14 heures.
+
+Les seuils de la porte ne sont pas modifiés. La suite relève de la décision D1 du [plan d'amélioration](../roadmap/AMELIORATION-2026-11.md) ; rien n'est relancé. Relevés : `artifacts/kerr-cache-2026-10-17/v4-pilot-20261110b/availability.json`.
+
+**Décision D1 du 11 novembre : KC1b est mis en pause.** Bilan des tentatives : un pilote v2, trois v3 et un v4 arrêtés sur la charge d'autres applications, puis deux relances v4 sans tirage. Aucun manifeste figé, aucun contrôle lancé, aucun gain ni coût validé par cette campagne. Les fichiers d'outils ne sont plus figés.

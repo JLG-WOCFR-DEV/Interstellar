@@ -2,6 +2,8 @@
 
 Version 4, 9 novembre 2026. Contrat préparé avant les optimisations ; le pilote calme KC1b fixe les paramètres de précision avant A/B. La [version 4](#version-4) est en vigueur. Elle reprend la [version 3](#version-3) en jugeant le GPU étranger navigateur fermé, juste avant et juste après chaque tirage. Les versions 1 à 3 restent plus bas pour l'historique. La [roadmap](../roadmap/KERR-CACHE-IA.md) décrit les lots et le [plan](../roadmap/KERR-CACHE-PLAN.md) les seuils applicatifs. Les anciennes mesures restent historiques.
 
+**Statut au 11 novembre 2026 : campagne KC1b en pause** (décision de l'utilisateur). Aucun pilote v4 n'a suffi, aucun manifeste n'est figé. La version 4 reste le contrat à appliquer à la reprise, seuils inchangés ; toute modification de `tools/kerr-timing-contract.js` d'ici là impose une version 5 écrite avant son pilote.
+
 ## Sources, machine et charge
 
 - A est le snapshot local KC0, B un snapshot distinct. Un manifeste relie HTML, shaders, catalogue, harnais, fixtures et analyseur aux rapports.

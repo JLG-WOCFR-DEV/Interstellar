@@ -77,6 +77,8 @@ Séparer temps du disque, mouvement réel de caméra, accumulation et nombre de 
 
 ### KC1b — Mesurer les régimes réellement utilisés
 
+**En pause depuis le 11 novembre 2026** (décision D1 du [plan d'amélioration](AMELIORATION-2026-11.md)). Du 7 au 10 novembre, cinq pilotes se sont arrêtés sur la charge d'autres applications et deux relances n'ont fait aucun tirage ; aucun manifeste n'a été figé et aucun contrôle n'a tourné. La reprise demande une machine calme et repart d'un nouveau pilote sous le [protocole v4](../validation/KERR-PERFORMANCE-PROTOCOL.md#version-4). KG1, KA1 et KC2b attendent cette reprise. [Preuves](../validation/KERR-CACHE-2026-10-17.md).
+
 Sur un M4 disponible, lancer le pilote A/A, fixer n et les paramètres statistiques, puis exécuter le contrôle prévu. Mesurer la référence à un et quatre rayons, pixels et pas identiques, puis les vrais gestes et leur démarrage depuis le repos. Séparer préparation CPU, GPU et durée complète.
 
 **Sortie :** précision suffisante ou résultat explicitement inconclusif ; coût 4/1, référence des gestes et goulot prioritaire pour KG1. Si le contrôle échoue, conserver les données et la cause possible ; ne pas interpréter A/B comme une validation. Les autres applications ne sont pas arrêtées sans demande de l'utilisateur.

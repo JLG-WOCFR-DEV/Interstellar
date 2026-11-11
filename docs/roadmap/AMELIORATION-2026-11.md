@@ -6,7 +6,7 @@ Plan rédigé le 10 novembre 2026 pour une exécution par IA, lot par lot. Il ne
 
 Trois constats tirés des travaux du 7 au 10 novembre orientent l'ordre des lots.
 
-1. **La mesure fine du coût est bloquée par la machine, pas par le code.** Du 7 au 9 novembre, cinq pilotes KC1b (un v2, trois v3, un v4) se sont arrêtés sur la charge d'autres applications : simulateur iOS, Réglages, analyses de fond de macOS, Piano Lab. Un sixième tourne depuis le 10. Le protocole cherche un écart de 5 % ; la machine partagée ne l'offre pas. [Détail](../validation/KERR-CACHE-2026-10-17.md).
+1. **La mesure fine du coût est bloquée par la machine, pas par le code.** Du 7 au 9 novembre, cinq pilotes KC1b (un v2, trois v3, un v4) se sont arrêtés sur la charge d'autres applications : simulateur iOS, Réglages, analyses de fond de macOS, Piano Lab. Le 10, deux relances n'ont fait aucun tirage : Portly a redémarré pendant la première, et la porte de la seconde n'a trouvé aucun créneau calme en 14 heures. Le protocole cherche un écart de 5 % ; la machine partagée ne l'offre pas. [Détail](../validation/KERR-CACHE-2026-10-17.md).
 2. **Les gestes sont proches de 60 images par seconde, mais l'Auto les plafonne à 30.** Dernière série mesurée, sous charge concurrente : 14,9 ms en médiane et 17,6 à 18,2 ms au 95e centile en WebGPU, pour une cible de 16,7 ms. `autoFrameMs()` ne passe à 60 que si `_q >= 0.95` et si le coût est sous 14 ms. `autoQualityDecide()` vise 24 à 27 images par seconde, puis monte la résolution.
 3. **La stabilisation des gestes (commit `661d857`) change ce qui est possible.** L'image précédente survit au mouvement. On peut donc tracer moins de pixels pendant un geste sans que l'image scintille, ce qui était exclu tant que chaque image repartait de zéro. [Mesure](../validation/VISUEL-2026-11.md#stabilisation-des-gestes).
 
@@ -21,8 +21,8 @@ Conséquence : le plan vise d'abord des gains à **grand effet** (au moins 25 % 
 Elles s'ajoutent à [EXECUTION-IA](EXECUTION-IA.md) et à [AGENTS](../../AGENTS.md).
 
 - **Portly pour tout.** Tests, mesures et serveurs passent par `portly temp` puis `portly wait`. `GPU_ARGS=--use-angle=metal` est obligatoire pour toute mesure GPU.
-- **Une campagne GPU à la fois.** Avant tout rendu, vérifier qu'aucune campagne KC1b ne mesure (`portly status`, puis le `report.json` du dossier `artifacts/kerr-cache-2026-10-17/v4-pilot-*` le plus récent). Si elle attend seulement à la porte, un rendu court est sans effet sur ses données.
-- **Fichiers figés par KC1b.** Tant que la décision AM1 n'est pas prise, ne pas modifier `tools/browser-harness.js`, `tools/fixtures.js`, `tools/kerr-*.js`, `tools/gpu-usage.js` ni `tools/paired-performance-stats.js` : leurs empreintes lient le pilote au contrôle. Écrire de nouveaux outils dans de nouveaux fichiers.
+- **Un job GPU à la fois.** KC1b est en pause depuis le 11 novembre (D1) : aucune campagne ne tourne. Vérifier quand même avec `portly status` qu'aucun autre job de ce projet ne rend avant d'en lancer un.
+- **Fichiers libérés le 11 novembre.** `tools/browser-harness.js`, `tools/fixtures.js`, `tools/kerr-*.js`, `tools/gpu-usage.js` et `tools/paired-performance-stats.js` étaient figés par KC1b. Aucun pilote n'a suffi, donc aucun manifeste n'a été figé : les modifier ne casse aucune mesure. Deux précautions restent : un changement du harnais ou des fixtures doit laisser identiques les images de référence existantes (`npm run test:browser`, `test:compare` avec `GPU_ARGS=--use-angle=metal`) ; un changement du contrat de mesure (`kerr-timing-contract.js`) impose une nouvelle version du protocole avant toute reprise.
 - **Shaders.** Les sources sont dans `shaders/glsl` et `shaders/wgsl` ; `index.html` en contient une copie. Après une modification, synchroniser avec `node tools/embed-shaders.js` (ou `--extract` si l'édition a eu lieu dans `index.html`), puis `node tools/check.js`. Tout changement de rendu est porté en GLSL et en WGSL dans le même lot.
 - **Critères avant mesure.** Chaque lot écrit ses seuils dans son outil avant le premier rendu, et ne les change pas ensuite. Un résultat négatif documenté clôt une expérience.
 - **Deux échecs GPU connus.** Sur Metal, `test-gpu-physics` échoue au cas 30 (angle 0,003097 rad pour 0,003), [classé par M3](../validation/M3.md). `test-gpu-kerr` échoue sur « captured ray must not paint the high-spin shadow », y compris sur le commit `661d857` ; M3 classe un échec de ce test sur la même famille de cas, mais avec un autre libellé, et AM0 vérifie que c'est bien le même. Ne pas les corriger ni relâcher leurs seuils dans ce plan ; vérifier seulement qu'un lot ne change pas leurs valeurs.
@@ -35,7 +35,7 @@ Ces points ne sont pas à trancher par l'exécutant. Les poser quand le lot conc
 
 | ID | Décision | Options | Recommandation |
 | --- | --- | --- | --- |
-| D1 | Suite de KC1b après le pilote du 10 novembre | Figer et contrôler s'il suffit ; sinon version 5 (règle CPU) ou mise en pause | Mettre en pause si le pilote échoue encore, et libérer les fichiers figés |
+| D1 | Suite de KC1b après le pilote du 10 novembre | **Décidé le 11 novembre : KC1b en pause, fichiers figés libérés.** Les deux relances du 10 n'ont fait aucun tirage. Reprise possible sur une machine calme, par un nouveau pilote v4 | Fait |
 | D2 | Cadence visée pendant les gestes en Auto | 60 images par seconde à résolution réduite, ou 30 à pleine résolution comme aujourd'hui | 60, si AM3 passe ses critères |
 | D3 | Cache Kerr (KC2b à KC4) | Poursuivre après KC1b, ou suspendre | Suspendre : AM3 et AM4 visent le même besoin à moindre risque |
 | D4 | Regroupement et commit de l'arbre de travail | **Décidé le 10 novembre : six commits, `2f0dd60` à `22d34b7`, non poussés.** Reste à classer : les captures `docs/validation/ux/U1` | Fait |
@@ -57,7 +57,7 @@ Ces points ne sont pas à trancher par l'exécutant. Les poser quand le lot conc
 | 8 | [AM6](#am6) | Démarrage mesuré, puis allégé si nécessaire | S, puis M | 4–6k, puis 8–12k | — |
 | 9 | [AM7](#am7) | Bilan, coût de la suite visuelle et passation | S/M | 5–8k | Lots retenus |
 
-**État au 10 novembre.** AM1 est exécuté : la mesure est faite et son résultat est un échec de la stabilisation sur 48 cellules sur 60. AM0 est exécuté : l'arbre de travail est commité en six groupes vérifiés, `2f0dd60` à `22d34b7`, non poussés ([détail](AM0-GROUPES-2026-11.md)). Restes ouverts : deux tests d'étoiles en échec (à traiter en tête d'AM8), l'échec de `test-gpu-kerr` distinct de celui classé par M3, les captures `ux/U1` à classer. Aucun autre lot n'est lancé.
+**État au 10 novembre.** AM1 est exécuté : la mesure est faite et son résultat est un échec de la stabilisation sur 48 cellules sur 60. AM0 est exécuté : l'arbre de travail est commité en six groupes vérifiés, `2f0dd60` à `22d34b7`, non poussés ([détail](AM0-GROUPES-2026-11.md)). KC1b est en pause depuis le 11 novembre (D1) et ses fichiers sont libérés. Restes ouverts : deux tests d'étoiles en échec (à traiter en tête d'AM8), l'échec de `test-gpu-kerr` distinct de celui classé par M3, les captures `ux/U1` à classer. Aucun autre lot n'est lancé.
 
 Total nominal : 90 à 147k tokens, 117 à 191k avec 30 % de réserve (AM8 compris, sans le panorama de D7). Ce sont des enveloppes de planification, pas des mesures. AM0, AM2 et AM6 sont indépendants. AM8 ne dépend ni d'AM5 ni d'AM3 ; il passe avant eux parce qu'il répond au défaut que l'utilisateur juge le plus visible. AM5 est devenu le lot charnière : s'il échoue, AM3 et AM4 sont sans objet.
 
@@ -191,7 +191,7 @@ Tests de politique dans `tools/test-quality-auto.js`, avec des coûts simulés :
 ### AM7 — Bilan et passation
 
 - Mesurer avec AM2 le coût cumulé de la suite visuelle AG et des lots retenus, face au dernier commit d'avant AG1 (à retrouver par `git log`) ; écrire « non concluant » quand c'est le cas.
-- Harnais : rien à forcer tant que la stabilisation reste désactivée par défaut (D6). Si AM5 la réactive, forcer alors `stabilize:false` dans les fixtures `reset` et `average` de `tools/browser-harness.js`, après la décision D1, et vérifier que les références d'image ne bougent pas.
+- Harnais : rien à forcer tant que la stabilisation reste désactivée par défaut (D6). Si AM5 la réactive, forcer alors `stabilize:false` dans les fixtures `reset` et `average` de `tools/browser-harness.js`, et vérifier que les références d'image ne bougent pas.
 - Mettre à jour la table des statuts et le bloc « Passation active » de l'index, puis poser D5.
 
 **Sortie :** un seul état courant dans l'index, limites écrites, aucune promesse de cadence au-delà de ce qui est mesuré.
@@ -200,7 +200,7 @@ Tests de politique dans `tools/test-quality-auto.js`, avec des coûts simulés :
 
 - **Migration vers three.js** : écartée le 9 novembre ; le coût est dans nos shaders de tracé.
 - **Reprojection temporelle exacte et débruitage de type SVGF complet** : ils demandent une correspondance entre images que la lentille gravitationnelle ne fournit pas (X2 reste hors lot).
-- **Optimisation fine du tracé (KG1) et cache (KC2b à KC4)** : gains attendus de quelques pour cent à quelques dizaines, non mesurables aujourd'hui ; ils dépendent de D1 et D3.
+- **Optimisation fine du tracé (KG1) et cache (KC2b à KC4)** : gains attendus de quelques pour cent à quelques dizaines, non mesurables aujourd'hui ; ils attendent la reprise de KC1b, en pause depuis le 11 novembre (D1), et la décision D3.
 - **Corrections des deux écarts Metal classés par M3.**
 
 ## Prompt de reprise
@@ -211,8 +211,8 @@ docs/roadmap/AMELIORATION-2026-11.md en entier, puis la ligne de reprise de
 ROADMAP.md. Exécute le lot <ID> seulement. Commence par `git status --short
 --branch` et `portly status`. Écris les critères du lot dans son outil avant
 toute mesure. Passe chaque test et chaque mesure par `portly temp` puis
-`portly wait`, avec GPU_ARGS=--use-angle=metal pour le GPU. Ne modifie pas les
-fichiers figés par KC1b. Ne commite et ne pousse que si je le demande. Termine
+`portly wait`, avec GPU_ARGS=--use-angle=metal pour le GPU. Ne commite et ne
+pousse que si je le demande. Termine
 par : ce qui est fait, ce qui est mesuré, ce qui reste ouvert, et la décision
 que tu attends de moi.
 ```
