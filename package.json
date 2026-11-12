@@ -11,6 +11,8 @@
     "test:sky": "node tools/test-sky.js",
     "test:star-footprint": "node tools/test-star-footprint.js",
     "test:star-points": "node tools/test-star-points.js",
+    "test:star-quality": "node tools/star-quality.js --self-test",
+    "measure:star-quality": "node tools/star-quality.js",
     "test:disk-material": "node tools/test-disk-material.js",
     "test:fluidity": "node tools/test-fluidity-app.js",
     "test:browser-timing": "node tools/test-browser-timing.js",
