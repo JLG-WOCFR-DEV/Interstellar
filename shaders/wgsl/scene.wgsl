@@ -245,7 +245,8 @@ fn resolveSky(index: i32, dx: vec3f, dy: vec3f) -> vec3f {
   if(unresolved<1.0 && abs(determinant)>1e-12 && textureDimensions(starPoints,0).x>1u){
     let header=textureLoad(starPoints,vec2i(cell),0).xyz;
     let inverseJ=mat2x2f(vec2f(gy.y,-gx.y),vec2f(-gy.x,gx.x))*(1.0/determinant);
-    for(var k=0;k<8;k++){
+    // Bound = atlas cell capacity (bakeStarPoints slots): no entry is cut.
+    for(var k=0;k<25;k++){
       if(k>=i32(header.z)){ break; }
       let entryX=i32(header.x)+k;
       let p=textureLoad(starPoints,vec2i(entryX%512,i32(header.y)+entryX/512),0);

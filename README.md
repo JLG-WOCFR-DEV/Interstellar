@@ -190,11 +190,26 @@ transforme ces données en texture céleste et y ajoute un fond procédural pour
 Voie lactée.
 
 Le ciel utilise les 41 411 étoiles du catalogue, jusqu'à la magnitude 8,1.
+En style **Cinéma**, toutes sont dessinées comme des points analytiques (atlas
+de 4 Mo, cellules de 25 entrées au plus) ; la couche faible ne garde que le
+fond diffus. Le style **Physique** et le repli des zones non résolues lisent
+encore la texture cuite, qui ajoute un champ procédural d'étoiles faibles.
 Les cœurs stellaires conservent leur flux angulaire lorsque la résolution du
 ciel change. Les nuages, la poussière et le halo diffus de la Voie lactée sont
 procéduraux, orientés en coordonnées galactiques ; le fond et ses mipmaps sont
 calculés au chargement. Le ciel de secours est reproductible si le catalogue
 est absent.
+
+**Source et licence du catalogue : non établies.** `stars.js` est produit par
+`tools/build-stars.js` à partir de `tools/stars.8.json` : une `FeatureCollection`
+GeoJSON de 41 411 points (ascension droite et déclinaison en degrés,
+propriétés `mag` et `bv`, identifiant numérique de 3 à 120 404), magnitudes de
+−1,44 à 8,0. `tools/stars.6.json`, au même format, en est le sous-ensemble des
+5 044 étoiles de magnitude ≤ 6. Les deux fichiers sont entrés dans le dépôt
+avec le premier commit (`aa244c7`, 4 septembre 2026), sans mention d'origine,
+d'auteur ni de licence ; aucun document du dépôt ne les cite. Le catalogue
+d'origine et ses conditions de réutilisation restent à retrouver avant toute
+diffusion qui l'exigerait.
 
 En style **Cinéma**, la matière du disque forme des filaments irréguliers qui
 évoluent avec la rotation différentielle. Leur texture module aussi l'émission,

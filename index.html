@@ -763,7 +763,8 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
   if(unresolved<1.0 && abs(determinant)>1e-12 && textureSize(uStarPoints,0).x>1){
     vec3 header=texelFetch(uStarPoints,ivec2(cell),0).xyz;
     mat2 inverseJ=mat2(gy.y,-gx.y,-gy.x,gx.x)/determinant;
-    for(int k=0;k<8;k++){
+    // Bound = atlas cell capacity (bakeStarPoints slots): no entry is cut.
+    for(int k=0;k<25;k++){
       if(k>=int(header.z)) break;
       int entryX=int(header.x)+k;
       vec4 p=texelFetch(uStarPoints,ivec2(entryX%512,int(header.y)+entryX/512),0);
@@ -2090,7 +2091,8 @@ fn resolveSky(index: i32, dx: vec3f, dy: vec3f) -> vec3f {
   if(unresolved<1.0 && abs(determinant)>1e-12 && textureDimensions(starPoints,0).x>1u){
     let header=textureLoad(starPoints,vec2i(cell),0).xyz;
     let inverseJ=mat2x2f(vec2f(gy.y,-gx.y),vec2f(-gy.x,gx.x))*(1.0/determinant);
-    for(var k=0;k<8;k++){
+    // Bound = atlas cell capacity (bakeStarPoints slots): no entry is cut.
+    for(var k=0;k<25;k++){
       if(k>=i32(header.z)){ break; }
       let entryX=i32(header.x)+k;
       let p=textureLoad(starPoints,vec2i(entryX%512,i32(header.y)+entryX/512),0);
@@ -3283,10 +3285,17 @@ function milkyWayMap(mwW, mwH){
   return mw;
 }
 
+// Catalogue stars through this magnitude are analytic points in Cinema, and
+// the faint layer skips them. stars.js codes magnitudes in 11/255 steps: half
+// a step above V 8 keeps every catalogue star through V 8.
+const STAR_POINT_MAG = 8 + 0.5*11/255;
+
 // Seeded field below the catalogue limit, denser toward the galactic plane:
 // lensing needs fine background structure to distort near the shadow.
 // Artistic brightness: drawn as V 5.6-7.5 so the field reads at the default
 // exposure, where the catalogue at those magnitudes is too sparse.
+// Only the full sky (Physique look, Cinema unresolved fallback) stamps it:
+// the Cinema points draw real catalogue stars instead.
 let deepStarsCache = null;
 function deepStars(){
   if(deepStarsCache) return deepStarsCache;
@@ -3366,7 +3375,7 @@ function bakeSky(skyRes, faintOnly = false){
 
   const drawStarF = (lonDeg, latDeg, mag, bv, deep = false) => {
     if(mag > 8.1 && !deep) return;
-    if(faintOnly && mag <= 6.0) return;
+    if(faintOnly && mag <= STAR_POINT_MAG) return;
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = flux / (1.0 + 0.16*flux);
     const x = (lonDeg/360)*W;
@@ -3411,7 +3420,7 @@ function bakeSky(skyRes, faintOnly = false){
     }
   }
 
-  // Catalogue points draw this field in Cinema; the faint layer skips it.
+  // The Cinema faint layer has neither this field nor the catalogue points.
   if(!faintOnly) for(const p of deepStars()) drawStarF(p.lon, p.lat, p.mag, p.bv, true);
 
   const levels = [];
@@ -3445,7 +3454,7 @@ function bakeSky(skyRes, faintOnly = false){
 let starPointsCache = null;
 function bakeStarPoints(){
   if(starPointsCache) return starPointsCache;
-  const columns=512, rows=256, slots=8, w=columns;
+  const columns=512, rows=256, slots=25, w=columns;
   const cells=Array.from({length:columns*rows},()=>[]), points=[];
   const bin=typeof window.STARS_B64==='string'?atob(window.STARS_B64):'';
   const addPoint=point=>{
@@ -3458,16 +3467,11 @@ function bakeStarPoints(){
   };
   for(let o=0;o+5<bin.length;o+=6){
     const mag=bin.charCodeAt(o+4)/255*11-2;
-    if(mag>6) continue;
+    if(mag>STAR_POINT_MAG) continue;
     const x=((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536*columns;
     const y=(1-((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)*rows;
     const flux=Math.pow(10,-0.4*(Math.max(mag,-1.4)-4.6));
     addPoint({id:o/6,x,y,vis:flux/(1+0.16*flux),bv:bin.charCodeAt(o+5)});
-  }
-  for(const [i,p] of deepStars().entries()){
-    const flux=Math.pow(10,-0.4*(p.mag-4.6));
-    addPoint({id:bin.length/6+i,x:p.lon/360*columns,y:(0.5-p.lat/180)*rows,vis:flux/(1+0.16*flux),
-      bv:Math.round(Math.max(0,Math.min(1,(p.bv+0.5)/2.5))*255)});
   }
   let crowdedCells=0, missingPoints=0, packedCount=0;
   for(let c=0;c<cells.length;c++){

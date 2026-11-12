@@ -243,7 +243,8 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
   if(unresolved<1.0 && abs(determinant)>1e-12 && textureSize(uStarPoints,0).x>1){
     vec3 header=texelFetch(uStarPoints,ivec2(cell),0).xyz;
     mat2 inverseJ=mat2(gy.y,-gx.y,-gy.x,gx.x)/determinant;
-    for(int k=0;k<8;k++){
+    // Bound = atlas cell capacity (bakeStarPoints slots): no entry is cut.
+    for(int k=0;k<25;k++){
       if(k>=int(header.z)) break;
       int entryX=int(header.x)+k;
       vec4 p=texelFetch(uStarPoints,ivec2(entryX%512,int(header.y)+entryX/512),0);

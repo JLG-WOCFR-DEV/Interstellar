@@ -11,7 +11,7 @@ Les adaptations sont écrites pour nos deux moteurs et notre modèle Kerr.
 
 | Lot | Idée à adapter | Preuve attendue | État |
 | --- | --- | --- | --- |
-| V1 | Étoiles filtrées selon leur empreinte à l'écran, avec points compacts et transition vers le ciel moyen | Catalogue conservé ; captures avant/après, stabilité 24 images contre référence 2×, parité et coût | Prototype fonctionnel ; stabilité CSS passante ; coût non validé |
+| V1 | Étoiles filtrées selon leur empreinte à l'écran, avec points compacts et transition vers le ciel moyen | Catalogue conservé ; captures avant/après, stabilité 24 images contre référence 2×, parité et coût | Cinéma : catalogue entier (41 411 étoiles, V ≤ 8) en points depuis AM8.c ; Physique encore texturé (AM8.b) ; coût sans grand effet, hausse fine non validée |
 | V2 | Cisaillement du disque borné dans le temps, renouvellement continu des filaments | Continuité aux transitions et détail conservé après plusieurs minutes ; Physique inchangée | Implémenté ; continuité et inspection passantes ; coût global non validé |
 | V3 | Bord externe moins régulier, fondé sur les champs déjà précalculés | Comparaison des silhouettes et coût ; pas de nouveau bruit par pas de rayon | Implémenté et inspecté ; coût global non validé |
 | V4 | Réutiliser les calculs géométriques à caméra fixe | Étudier l'équivalence avec notre dalle, Kerr, jets, jitter et invalidations ; retenir seulement un gain mesuré sans image périmée | Non retenu dans cette séquence : représentation incompatible, voir étude |
@@ -82,6 +82,11 @@ physique pour les arcs gravitationnels. Le chemin Physique reste antérieur.
   à 4096, 2,88044 → 1,99870 et 2,88053 → 1,99428, environ −31 %.
   Le seuil de non-régression +5 % est respecté ; ce n'est pas une baisse
   universelle du scintillement. Instantané `stars-css/` avant les lots disque.
+- **AM8.c, 12 novembre** : l'atlas porte les 41 411 étoiles du catalogue
+  (V ≤ 8) au lieu des 5 044 de V ≤ 6 et du champ `deepStars()` ; 4 034 560
+  octets, capacité de cellule 25, aucune entrée coupée ; la couche faible ne
+  garde que le fond diffus. Critères d'AM8.c passants, cible temporelle du lot
+  en échec ([mesures](../validation/STARS-2026-11.md#am8c--étoiles-jusquà-la-magnitude-7-ou-8-12-novembre)).
 
 ## V2 / V3 — renouvellement du disque et bord externe
 
