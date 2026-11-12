@@ -62,7 +62,7 @@ const GEOMETRY=Object.freeze({thetaShadowDeg:8.288486,thetaEinsteinDeg:21.754716
 
 const root=path.join(__dirname,'..');
 const OUT=path.resolve(process.env.OUTPUT_DIR||path.join(root,'artifacts/stars-2026-11-11'));
-const VERSION_NAMES={'661d857':'661d857 (étoiles texturées)','6a91705':'HEAD 6a91705','dda4251':'main dda4251'};
+const VERSION_NAMES={'661d857':'661d857 (étoiles texturées)','6a91705':'HEAD 6a91705','dda4251':'main dda4251','b5cceb4':'P0 b5cceb4 (AM8.c)'};
 
 // ---------------------------------------------------------------------------
 // Image analysis (pure, tested by --self-test).
@@ -217,7 +217,13 @@ function views(F){
   return {
     film:{label:'film — Kerr a*=0,6, Cinéma (préréglage film)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:.060,dist:17.5,style:'cinema',doppler:false}},
     sch:{label:'Schwarzschild, Cinéma (préréglage sch)',v:{...base,metric:'schwarzschild',spin:0,yaw:.28,pitch:.068,dist:17.5,style:'cinema',doppler:true}},
-    doppler:{label:'Physique de côté — Kerr a*=0,6, pitch 0 (préréglage doppler)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'physics',doppler:true}}
+    doppler:{label:'Physique de côté — Kerr a*=0,6, pitch 0 (préréglage doppler)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'physics',doppler:true}},
+    // AM8.b measurement view, fixed on 12 November 2026 before its first
+    // render: the doppler view at exposure 1 (4x the app default), measurement
+    // only. At 0.25 the Physique look (ACES) leaves 3 isolated stars above the
+    // 24/255 detection rule; 1 is the fixture exposure of every harness image
+    // and stays inside the app's range. Checked on 661d857 only.
+    'doppler-e1':{label:'Physique de côté, vue de mesure — préréglage doppler, exposition 1 (×4)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'physics',doppler:true,expo:1}}
   };
 }
 const cellName=(part,version,api,view)=>`${part}-${view}-${api}-${version}`;
@@ -331,10 +337,12 @@ async function main(){
   fs.mkdirSync(path.join(OUT,'cells'),{recursive:true});
   const list=(env,def)=>(process.env[env]||def).split(',').filter(Boolean);
   const versions=list('VERSIONS','661d857,6a91705,dda4251'),apis=list('APIS','webgl2,webgpu'),vs=list('VIEWS','film,sch,doppler'),parts=list('PARTS','matrix,high');
+  // High 2000x924 captures: WebGPU only, film unless HIGH_VIEWS names others.
+  const highViews=list('HIGH_VIEWS','film');
   const V=views(F);
   if(process.env.SUMMARY_ONLY!=='1'){
     for(const part of parts)for(const version of versions)for(const api of apis)for(const view of vs){
-      if(part==='high'&&(api!=='webgpu'||view!=='film'||version==='dda4251'))continue;
+      if(part==='high'&&(api!=='webgpu'||!highViews.includes(view)||version==='dda4251'))continue;
       const file=path.join(OUT,'cells',cellName(part,version,api,view)+'.json');
       if(fs.existsSync(file)&&process.env.FORCE!=='1'&&JSON.parse(fs.readFileSync(file,'utf8')).status==='done')continue;
       const opts=part==='high'?{width:2000,height:924,quality:'high',temporal:false,subpix:false}:{width:1280,height:592,quality:'medium',temporal:true,subpix:true};

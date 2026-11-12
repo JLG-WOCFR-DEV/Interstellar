@@ -11,7 +11,7 @@ Les adaptations sont écrites pour nos deux moteurs et notre modèle Kerr.
 
 | Lot | Idée à adapter | Preuve attendue | État |
 | --- | --- | --- | --- |
-| V1 | Étoiles filtrées selon leur empreinte à l'écran, avec points compacts et transition vers le ciel moyen | Catalogue conservé ; captures avant/après, stabilité 24 images contre référence 2×, parité et coût | Cinéma : catalogue entier (41 411 étoiles, V ≤ 8) en points depuis AM8.c ; Physique encore texturé (AM8.b) ; coût sans grand effet, hausse fine non validée |
+| V1 | Étoiles filtrées selon leur empreinte à l'écran, avec points compacts et transition vers le ciel moyen | Catalogue conservé ; captures avant/après, stabilité 24 images contre référence 2×, parité et coût | Cinéma : catalogue entier (41 411 étoiles, V ≤ 8) en points depuis AM8.c ; Physique reste texturé : l'extension AM8.b a échoué ses critères (largeur, sous-pixel, stabilité, éclat), points gardés au seul Cinéma ; coût sans grand effet, hausse fine non validée |
 | V2 | Cisaillement du disque borné dans le temps, renouvellement continu des filaments | Continuité aux transitions et détail conservé après plusieurs minutes ; Physique inchangée | Implémenté ; continuité et inspection passantes ; coût global non validé |
 | V3 | Bord externe moins régulier, fondé sur les champs déjà précalculés | Comparaison des silhouettes et coût ; pas de nouveau bruit par pas de rayon | Implémenté et inspecté ; coût global non validé |
 | V4 | Réutiliser les calculs géométriques à caméra fixe | Étudier l'équivalence avec notre dalle, Kerr, jets, jitter et invalidations ; retenir seulement un gain mesuré sans image périmée | Non retenu dans cette séquence : représentation incompatible, voir étude |
