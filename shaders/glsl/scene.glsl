@@ -232,13 +232,6 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
   if(unresolved>0.0) coarse=textureLod(uSky,uv,lod).rgb;
   vec3 cat=vec3(0.0);
   if(unresolved<1.0) cat=textureLod(uFaintSky,uv,log2(max(major*2.0,1.0))).rgb;
-  if(unresolved<1.0){
-    // The faint layer stores 0.35 degree texels. Value noise near one pixel
-    // stands in for unresolved stars; it fades to 1 once smaller than a pixel.
-    vec2 grainScale=vec2(6144.0,3072.0);
-    float grainLod=log2(max(max(length(gx*grainScale),length(gy*grainScale)),1.0));
-    cat*=1.0+0.5*(vnoise(uv*grainScale)-0.5)*(1.0-smoothstep(0.0,2.0,grainLod));
-  }
   float determinant=gx.x*gy.y-gx.y*gy.x;
   float area=max(abs(determinant)*2.0*PI*PI*sqrt(planar),1e-12);
   float starPixels=0.0011/sqrt(area);
