@@ -62,7 +62,7 @@ const GEOMETRY=Object.freeze({thetaShadowDeg:8.288486,thetaEinsteinDeg:21.754716
 
 const root=path.join(__dirname,'..');
 const OUT=path.resolve(process.env.OUTPUT_DIR||path.join(root,'artifacts/stars-2026-11-11'));
-const VERSION_NAMES={'661d857':'661d857 (étoiles texturées)','6a91705':'HEAD 6a91705','dda4251':'main dda4251','b5cceb4':'P0 b5cceb4 (AM8.c)'};
+const VERSION_NAMES={'661d857':'661d857 (étoiles texturées)','6a91705':'HEAD 6a91705','dda4251':'main dda4251','b5cceb4':'P0 b5cceb4 (AM8.c)','014d954':'P0 014d954 (AM8.d C)'};
 
 // ---------------------------------------------------------------------------
 // Image analysis (pure, tested by --self-test).
@@ -223,7 +223,13 @@ function views(F){
     // only. At 0.25 the Physique look (ACES) leaves 3 isolated stars above the
     // 24/255 detection rule; 1 is the fixture exposure of every harness image
     // and stays inside the app's range. Checked on 661d857 only.
-    'doppler-e1':{label:'Physique de côté, vue de mesure — préréglage doppler, exposition 1 (×4)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'physics',doppler:true,expo:1}}
+    'doppler-e1':{label:'Physique de côté, vue de mesure — préréglage doppler, exposition 1 (×4)',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'physics',doppler:true,expo:1}},
+    // AM8.b second trial (12 November 2026), fixed before its first render:
+    // the measurement view with only the look switched to Cinema (stability
+    // reference), and Schwarzschild in the Physique look at the same exposure
+    // (reported without threshold).
+    'doppler-e1-cinema':{label:'Vue de mesure, look Cinéma — préréglage doppler, exposition 1, look basculé',v:{...base,metric:'kerr',spin:.6,yaw:.28,pitch:0,dist:17.5,style:'cinema',doppler:true,expo:1}},
+    'sch-physics-e1':{label:'Schwarzschild, look Physique — préréglage sch, exposition 1',v:{...base,metric:'schwarzschild',spin:0,yaw:.28,pitch:.068,dist:17.5,style:'physics',doppler:true,expo:1}}
   };
 }
 const cellName=(part,version,api,view)=>`${part}-${view}-${api}-${version}`;

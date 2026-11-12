@@ -23,10 +23,12 @@ uniform float uStarScale;
 uniform float uBundles;
 uniform float uLook;
 uniform float uTable;
+uniform vec4 uUpscale;
 bool deferSky = false;
 vec3 skyDirection[4];
 float skyWeight[4];
 float skyClosest[4];
+bool skyKerr[4];
 int skyIndex = 0;
 
 const float PI = 3.14159265358979;
@@ -62,7 +64,7 @@ float fbm(vec2 x){
   return v;
 }
 float pixAng();
-vec3 background(vec3 dir, float rMin){
+vec3 background(sampler2D sky, vec3 dir, float rMin){
   float pole = smoothstep(0.82, 0.995, abs(dir.y));
   float lon = atan(dir.z, dir.x);
   lon = mix(lon, 0.0, pole);
@@ -71,13 +73,13 @@ vec3 background(vec3 dir, float rMin){
   float lod = pole * 4.2;
   if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   if(cinemaLook() > 0.5){
-    vec2 size = vec2(textureSize(uSky,0));
+    vec2 size = vec2(textureSize(sky,0));
     float texels = pixAng()*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
     lod = max(lod,log2(max(texels,1.0)));
   }
-  vec3 cat = textureLod(uSky, uv, lod).rgb;
+  vec3 cat = textureLod(sky, uv, lod).rgb;
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
-  return cat * uSkyGain * 1.0;
+  return cat;
 }
 vec4 diskField(float r, vec2 xz, float lod){
   float lr = log(max(r,1.0));
@@ -180,7 +182,7 @@ float skyFoot(vec3 D, float rMin){
   foot = max(foot, mix(0.048, pix, q*q));
   return clamp(foot, 0.0, 0.06);
 }
-vec3 backgroundFoot(vec3 dir, float rMin, float foot){
+vec3 backgroundFoot(sampler2D sky, vec3 dir, float rMin, float foot){
   float pole = smoothstep(0.82, 0.995, abs(dir.y));
   float lon = atan(dir.z, dir.x);
   lon = mix(lon, 0.0, pole);
@@ -189,28 +191,60 @@ vec3 backgroundFoot(vec3 dir, float rMin, float foot){
   float pix = pixAng();
   float lod = pole * 4.2;
   if(cinemaLook() > 0.5){
-    vec2 size = vec2(textureSize(uSky,0));
+    vec2 size = vec2(textureSize(sky,0));
     float texels = foot*max(size.x/(2.0*PI*max(cos(lat),0.15)),size.y/PI);
     lod = max(lod,log2(max(texels,1.0)));
   } else lod = max(lod,log2(max(foot/max(pix,1e-6),1.0)));
   if(rMin < 1.65) lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55);
   lod = min(lod, 8.0);
-  vec3 cat = textureLod(uSky, uv, lod).rgb;
+  vec3 cat = textureLod(sky, uv, lod).rgb;
   float t = clamp(foot / 0.052, 0.0, 1.0);
   if(t > 0.08){
-    vec3 meanC = textureLod(uSky, uv, min(lod + 2.4, 8.0)).rgb;
+    vec3 meanC = textureLod(sky, uv, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat,meanC,smoothstep(0.08,1.0,t)*mix(1.0,0.35,cinemaLook()));
   }
   if(cinemaLook() > 0.5) cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin));
-  return cat * uSkyGain;
+  return cat;
 }
+// Sky radiance is resolved after tracing, in uniform flow (see main).
 vec3 recordSky(vec3 dir, float rMin, float weight, bool kerr){
   if(deferSky){
-    skyDirection[skyIndex]=dir; skyWeight[skyIndex]=weight; skyClosest[skyIndex]=rMin;
+    skyDirection[skyIndex]=dir; skyWeight[skyIndex]=weight; skyClosest[skyIndex]=rMin; skyKerr[skyIndex]=kerr;
     return vec3(0.0);
   }
-  if(kerr) return weight*backgroundFoot(dir,rMin,skyFoot(dir,rMin));
-  return weight*background(dir,rMin);
+  if(kerr) return weight*backgroundFoot(uSky,dir,rMin,skyFoot(dir,rMin))*uSkyGain;
+  return weight*background(uSky,dir,rMin)*uSkyGain;
+}
+// Physique sampling of a sky texture, as before AM8.b: pole and photon-ring
+// filtering, footprint widening near the ring for Kerr, no limb darkening.
+vec3 physicsSky(sampler2D sky, int index){
+  vec3 d=skyDirection[index];
+  float rMin=skyClosest[index];
+  if(skyKerr[index]) return backgroundFoot(sky,d,rMin,skyFoot(d,rMin));
+  return background(sky,d,rMin);
+}
+// Physique (AM8.b): the final pass enlarges the scene image bilinearly. The
+// canvas weights one scene pixel receives sum to C, which depends on the
+// pixel's place on the canvas grid (about +/-9 % at a 0.7 scale). A point
+// divides by C/R, so its displayed energy no longer depends on its sub-pixel
+// position. upscale = (R: canvas px per scene px in x and y; mean of R/C in x
+// and y), the means keeping the average scene energy of a point unchanged.
+float upscaleColumn(float j, float R, float canvasSize){
+  float k=floor((j-0.5)*R-0.5)+1.0, c=0.0;
+  for(int i=0;i<16;i++){
+    float d=(k+0.5)/R-0.5-j;
+    if(d>=1.0) break;
+    if(k>=0.0 && k<canvasSize) c+=max(0.0,1.0-abs(d));
+    k+=1.0;
+  }
+  return c/R;
+}
+float upscaleCompensation(vec2 pixel){
+  if(uUpscale.x<=1.0 || uUpscale.y<=1.0) return 1.0;
+  vec2 j=floor(pixel);
+  float cx=upscaleColumn(j.x,uUpscale.x,floor(uRes.x*uUpscale.x+0.5));
+  float cy=upscaleColumn(j.y,uUpscale.y,floor(uRes.y*uUpscale.y+0.5));
+  return 1.0/max(cx*cy*uUpscale.z*uUpscale.w,1e-3);
 }
 float starPixelIntegral(vec2 offset, float sigma){
   vec4 x=vec4(offset.x+0.5,offset.x-0.5,offset.y+0.5,offset.y-0.5)/(1.41421356*sigma);
@@ -228,10 +262,19 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
   float major=max(length(gx*vec2(512.0,256.0)),length(gy*vec2(512.0,256.0)));
   float unresolved=smoothstep(0.35,1.0,major);
   float lod=log2(max(max(length(gx*vec2(textureSize(uSky,0))),length(gy*vec2(textureSize(uSky,0)))),1.0));
+  bool cinema=cinemaLook()>0.5;
+  // Physique keeps its own sampling of the textures: the full sky where points
+  // are unresolved, and its faint layer (catalogue removed) under the points.
   vec3 coarse=vec3(0.0);
-  if(unresolved>0.0) coarse=textureLod(uSky,uv,lod).rgb;
+  if(unresolved>0.0){
+    if(cinema) coarse=textureLod(uSky,uv,lod).rgb;
+    else coarse=physicsSky(uSky,index);
+  }
   vec3 cat=vec3(0.0);
-  if(unresolved<1.0) cat=textureLod(uFaintSky,uv,log2(max(major*2.0,1.0))).rgb;
+  if(unresolved<1.0){
+    if(cinema) cat=textureLod(uFaintSky,uv,log2(max(major*2.0,1.0))).rgb;
+    else cat=physicsSky(uFaintSky,index);
+  }
   float determinant=gx.x*gy.y-gx.y*gy.x;
   float area=max(abs(determinant)*2.0*PI*PI*sqrt(planar),1e-12);
   float starPixels=0.0011/sqrt(area);
@@ -239,6 +282,11 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
   float pixelScale=max(uStarScale,0.01);
   float sigma=clamp(starPixels*0.4,0.72*pixelScale,1.10*pixelScale);
   float gain=min(5.22449*pixelScale*pixelScale,starPixels*starPixels);
+  // Physique: a point carries the scene energy of the baked spot it replaces
+  // (tools/star-physics-points.js --calibrate); the atlas level 2.17 is the
+  // Cinema's artistic choice (AM8.d). The gain cap is the Cinema's, a
+  // practical bound near the critical curve, not a physical result.
+  float level=cinema?1.0:0.8432*upscaleCompensation(gl_FragCoord.xy);
   vec2 grid=uv*vec2(512.0,256.0), cell=floor(grid);
   if(unresolved<1.0 && abs(determinant)>1e-12 && textureSize(uStarPoints,0).x>1){
     vec3 header=texelFetch(uStarPoints,ivec2(cell),0).xyz;
@@ -253,12 +301,13 @@ vec3 resolveSky(int index, vec3 dx, vec3 dy){
         if(max(abs(offset.x),abs(offset.y))>3.0*sigma+0.5) continue;
         float profile=starPixelIntegral(offset,sigma);
         vec3 tint=texelFetch(uStarPoints,ivec2(int(p.w+0.5),textureSize(uStarPoints,0).y-1),0).rgb;
-        cat+=tint*(p.z*3.231*gain*profile);
+        cat+=tint*(p.z*3.231*gain*profile*level);
       }
     }
   }
   cat=mix(cat,coarse,unresolved);
-  float limb=1.0-0.58*(1.0-smoothstep(1.505,2.05,skyClosest[index]));
+  // Cinema limb darkening only; Physique never darkened its sky.
+  float limb=cinema?1.0-0.58*(1.0-smoothstep(1.505,2.05,skyClosest[index])):1.0;
   return cat*(skyWeight[index]*uSkyGain*limb);
 }
 float diskIn(){
@@ -1085,9 +1134,10 @@ vec4 shadePixel(){
   return vec4(col, 1.0);
 }
 void main(){
-  deferSky=cinemaLook()>0.5;
+  // Both looks defer the sky: catalogue stars are points (AM8.b).
+  deferSky=true;
   for(int i=0;i<4;i++){
-    skyDirection[i]=vec3(0.0,0.0,1.0);skyWeight[i]=0.0;skyClosest[i]=80.0;
+    skyDirection[i]=vec3(0.0,0.0,1.0);skyWeight[i]=0.0;skyClosest[i]=80.0;skyKerr[i]=false;
   }
   vec4 color=shadePixel();
   vec3 sky=vec3(0.0);
