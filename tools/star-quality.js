@@ -390,4 +390,4 @@ if(require.main===module){
   if(process.argv.includes('--self-test'))selfTest();
   else main().catch(e=>{console.error(e);process.exitCode=1;});
 }
-module.exports={CRITERIA,DEFINITIONS,analyse,summarise,subpixel,geometry,png,readPng};
+module.exports={CRITERIA,DEFINITIONS,analyse,summarise,subpixel,geometry,png,readPng,peaks,luminance,masks,views,LIN};

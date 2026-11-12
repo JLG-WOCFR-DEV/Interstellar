@@ -3471,7 +3471,9 @@ function bakeStarPoints(){
     const x=((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536*columns;
     const y=(1-((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)*rows;
     const flux=Math.pow(10,-0.4*(Math.max(mag,-1.4)-4.6));
-    addPoint({id:o/6,x,y,vis:flux/(1+0.16*flux),bv:bin.charCodeAt(o+5)});
+    // Point level 2.17 times the compressed catalogue flux: about as many
+    // visible stars as the textured sky had, with the palette hues kept.
+    addPoint({id:o/6,x,y,vis:2.17*flux/(1+0.16*flux),bv:bin.charCodeAt(o+5)});
   }
   let crowdedCells=0, missingPoints=0, packedCount=0;
   for(let c=0;c<cells.length;c++){

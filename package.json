@@ -12,6 +12,7 @@
     "test:star-footprint": "node tools/test-star-footprint.js",
     "test:star-points": "node tools/test-star-points.js",
     "test:star-quality": "node tools/star-quality.js --self-test",
+    "test:star-colours": "node tools/test-star-colours.js",
     "measure:star-quality": "node tools/star-quality.js",
     "test:disk-material": "node tools/test-disk-material.js",
     "test:fluidity": "node tools/test-fluidity-app.js",
