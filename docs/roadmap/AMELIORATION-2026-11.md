@@ -41,7 +41,7 @@ Ces points ne sont pas à trancher par l'exécutant. Les poser quand le lot conc
 | D4 | Regroupement et commit de l'arbre de travail | **Décidé le 10 novembre : six commits, `2f0dd60` à `22d34b7`, non poussés.** Reste à classer : les captures `docs/validation/ux/U1` | Fait |
 | D5 | Fusion dans `main` et étiquette de version | Fusionner la branche (46 commits d'avance sur `main`), ou attendre | Décider après AM6 |
 | D6 | Stabilisation par défaut, après l'échec d'AM1 | **Décidé le 10 novembre : désactivée par défaut.** `?stabilize=1` l'active. Elle ne redevient le défaut que si AM5 passe toute la matrice | Fait : elle dégradait 48 cellules sur 60 |
-| D7 | Fond de Voie lactée | Garder la bande procédurale, ou charger un panorama photographique (fichier externe d'un à quelques Mo, licence à citer, l'app n'est plus un seul fichier) | Décider après AM8.c : les points corrigent d'abord le défaut signalé |
+| D7 | Fond de Voie lactée | Garder la bande procédurale, ou charger un panorama photographique (fichier externe d'un à quelques Mo, licence à citer, l'app n'est plus un seul fichier) | [Étude du 12 novembre](D7-VOIE-LACTEE-2026-11.md) : couche « Milky Way background » de la NASA (sans étoiles brillantes) recommandée, après un essai sur son aperçu de 70 Ko ; décision en attente |
 
 ## Vue d'ensemble
 
