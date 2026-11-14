@@ -186,8 +186,8 @@ Le mode automatique adapte également ces paramètres au débit d'images mesuré
 
 Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
 position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-transforme ces données en texture céleste et y ajoute un fond procédural pour la
-Voie lactée.
+transforme ces données en texture céleste et y ajoute le fond de la Voie
+lactée, tiré de `milkyway.js` (voir plus bas).
 
 Le ciel utilise les 41 411 étoiles du catalogue, jusqu'à la magnitude 8,1.
 En style **Cinéma**, toutes sont dessinées comme des points analytiques (atlas
@@ -195,10 +195,38 @@ de 4 Mo, cellules de 25 entrées au plus) ; la couche faible ne garde que le
 fond diffus. Le style **Physique** et le repli des zones non résolues lisent
 encore la texture cuite, qui ajoute un champ procédural d'étoiles faibles.
 Les cœurs stellaires conservent leur flux angulaire lorsque la résolution du
-ciel change. Les nuages, la poussière et le halo diffus de la Voie lactée sont
-procéduraux, orientés en coordonnées galactiques ; le fond et ses mipmaps sont
-calculés au chargement. Le ciel de secours est reproductible si le catalogue
-est absent.
+ciel change. Le fond et ses mipmaps sont calculés au chargement. Le ciel de
+secours est reproductible si le catalogue est absent.
+
+**Voie lactée (D7).** Le fond diffus vient de la couche « Milky Way background »
+des *Deep Star Maps 2020* de la NASA (Scientific Visualization Studio, n° 4851,
+<https://svs.gsfc.nasa.gov/4851>), en coordonnées célestes, construite à partir
+de Gaia DR2 sans les étoiles Hipparcos et Tycho. `tools/build-milkyway.js`
+(`npm run milkyway -- <chemin de milkyway_2020_4k.exr>`) en tire `milkyway.js` :
+2048×1024, niveau de l'essai du 12 novembre, 8 bits en gamma 4, WebP q90 encodé
+en base64 (795 Ko). L'original EXR (34,7 Mo) n'est pas dans le dépôt ; l'outil
+vérifie son SHA-256. L'image est décodée avant la première cuisson du ciel ; si
+`milkyway.js` manque ou ne se décode pas en 4 s, l'application garde la bande
+procédurale d'avant (nuages, poussière et halo orientés en coordonnées
+galactiques) et le signale une fois dans la console. Les tests CPU passent par
+ce repli.
+
+Crédits demandés par les sources :
+« NASA/Goddard Space Flight Center Scientific Visualization Studio » ;
+« Gaia DR2: ESA/Gaia/DPAC ». Le contenu de la NASA n'est en général pas soumis
+au droit d'auteur aux États-Unis ; son usage ne vaut pas approbation par la
+NASA.
+
+Deux réserves :
+
+- les étoiles de magnitude 8 à 11,5 environ ne sont ni dans les points du
+  catalogue (qui s'arrête à 8) ni dans ce fond (qui omet Hipparcos et Tycho) ;
+  leur lumière cumulée manque ;
+- une page de l'archive ESA cite une licence non commerciale (CC BY-NC 3.0 IGO)
+  pour les données Gaia ; son applicabilité à cette image dérivée, publiée par
+  la NASA, n'est pas établie. À vérifier avant tout usage commercial.
+
+[Mesures de l'intégration](docs/validation/MILKYWAY-2026-11.md).
 
 **Source et licence du catalogue : non établies.** `stars.js` est produit par
 `tools/build-stars.js` à partir de `tools/stars.8.json` : une `FeatureCollection`
@@ -247,12 +275,16 @@ au lieu de rester classé comme un mouvement d'inertie.
 ```text
 index.html             application autonome et shaders embarqués
 stars.js               catalogue stellaire compressé
+milkyway.js            fond de Voie lactée (carte NASA, WebP en base64)
 shaders/glsl/          sources WebGL2
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
 tools/check.js         contrôles statiques et compilation GLSL
 tools/lint-js.js       règles JavaScript du projet
 tools/build-stars.js   génération du catalogue stellaire
+tools/build-milkyway.js génération de milkyway.js depuis l'EXR de la NASA
+tools/milkyway-quality.js critères et mesures de la Voie lactée (D7)
+tools/test-milkyway-app.js chargement de la carte et repli, dans le navigateur
 ```
 
 Après une modification dans `shaders/`, il faut réintégrer les sources dans la

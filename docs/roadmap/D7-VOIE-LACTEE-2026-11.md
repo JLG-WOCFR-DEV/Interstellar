@@ -202,3 +202,14 @@ belle au repos, mais elle rend la moitié du scintillement que la suppression
 du grain avait retiré, et pèse 2 à 3 Mo. Dans les deux cas l'aspect change :
 teinte brune, ciel moins noir, arcs au lieu du halo. Décision en attente.
 
+
+## Intégration (13 novembre)
+
+Décision de l'utilisateur : la carte 2048×1024 de l'essai remplace la bande
+procédurale, au niveau de l'essai, dans les deux looks ; la bande reste comme
+repli. Construit : `tools/build-milkyway.js`, `milkyway.js` (WebP q90,
+794 535 octets, image identique à celle de l'essai), chargement avant la
+première cuisson du ciel, couches faibles à 2048. Critères 1 à 6, 8 et 9
+tenus ; **le critère des étoiles échoue** (largeur 1,48–1,68 px contre 1,2),
+vraisemblablement par le fond texturé sous la mesure : candidat laissé dans
+l'arbre, à arbitrer. Détail : [MILKYWAY-2026-11](../validation/MILKYWAY-2026-11.md).

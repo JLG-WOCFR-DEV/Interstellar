@@ -276,7 +276,9 @@ fn resolveSky(index: i32, dx: vec3f, dy: vec3f) -> vec3f {
   }
   var cat=vec3f(0.0);
   if(unresolved<1.0){
-    if(cinema){ cat=textureSampleLevel(faintSky,skySamp,uv,log2(max(major*2.0,1.0))).rgb; }
+    // major is in texels of the 512-wide atlas; the faint layer is 1024 wide
+    // with the procedural band and 2048 with the NASA map (D7).
+    if(cinema){ cat=textureSampleLevel(faintSky,skySamp,uv,log2(max(major*(f32(textureDimensions(faintSky,0).x)/512.0),1.0))).rgb; }
     else { cat=physicsSky(faintSky,index); }
   }
   let determinant=gx.x*gy.y-gx.y*gy.x;

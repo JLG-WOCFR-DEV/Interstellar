@@ -71,6 +71,15 @@ ok('button type attributes');
       fail('stars.js missing STAR_COUNT / STARS_B64');
     else ok('stars.js catalog');
   }
+  // D7: the Milky Way map; the application falls back to the procedural band
+  // without it, but the repository ships it.
+  if(!fs.existsSync(path.join(root, 'milkyway.js'))) fail('milkyway.js missing');
+  else {
+    const mw = fs.readFileSync(path.join(root, 'milkyway.js'), 'utf8');
+    if(!/window\.MILKY_WAY_PARAMS=\{/.test(mw) || !/window\.MILKY_WAY_B64="/.test(mw))
+      fail('milkyway.js missing MILKY_WAY_PARAMS / MILKY_WAY_B64');
+    else ok('milkyway.js map');
+  }
 }
 // Check every development entry point and helper; new harness files must not
 // silently escape the syntax check when the catalog grows.

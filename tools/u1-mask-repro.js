@@ -61,6 +61,7 @@ const cases = extra === 'high-1280'
   const index = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
   const stars = fs.readFileSync(path.join(root, 'stars.js'), 'utf8');
   const files = {'/': index, '/index.html': index, '/stars.js': stars};
+  if(fs.existsSync(path.join(root, 'milkyway.js'))) files['/milkyway.js'] = fs.readFileSync(path.join(root, 'milkyway.js'), 'utf8');
   const server = http.createServer((req, res) => {
     const p = new URL(req.url, 'http://localhost').pathname;
     if(p === '/favicon.ico'){ res.writeHead(204).end(); return; }

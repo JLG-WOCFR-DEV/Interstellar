@@ -7,7 +7,7 @@ const {execFileSync}=require('node:child_process');
 const root=path.resolve(__dirname,'..');
 const output=path.resolve(process.env.OUTPUT_DIR||'artifacts/vgpu-2026-10-16/performance-validation');
 const source=path.join(output,'candidate');
-for(const file of ['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl']){
+for(const file of ['index.html','stars.js','milkyway.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl']){
   fs.mkdirSync(path.dirname(path.join(source,file)),{recursive:true});
   fs.copyFileSync(path.join(root,file),path.join(source,file));
 }

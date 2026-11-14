@@ -13,7 +13,8 @@ const source=fs.readFileSync(path.join(input,'index.html'),'utf8');
 function replaceOnce(text,from,to){assert.equal(text.split(from).length,2,'one diagnostic replacement');return text.replace(from,to);}
 function snapshot(name,html,overrides={}){
   const dir=path.join(out,name);fs.mkdirSync(dir,{recursive:true});
-  for(const file of ['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl','shaders/glsl/final.glsl','shaders/wgsl/final.wgsl']){
+  for(const file of ['index.html','stars.js','milkyway.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl','shaders/glsl/final.glsl','shaders/wgsl/final.wgsl']){
+    if(file==='milkyway.js'&&!fs.existsSync(path.join(input,file)))continue; // snapshots before D7
     const dest=path.join(dir,file);fs.mkdirSync(path.dirname(dest),{recursive:true});
     fs.writeFileSync(dest,file==='index.html'?html:overrides[file]||fs.readFileSync(path.join(input,file)));
   }

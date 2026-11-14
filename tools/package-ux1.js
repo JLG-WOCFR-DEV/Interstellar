@@ -7,7 +7,7 @@ const root = path.join(__dirname, '..');
 const dest = path.resolve(process.env.OUTPUT_DIR || path.join(root, 'artifacts/gargantua-ux1'));
 fs.mkdirSync(dest, { recursive: true });
 const files = {};
-for (const file of ['index.html', 'stars.js']) {
+for (const file of ['index.html', 'stars.js', 'milkyway.js']) {
   const data = fs.readFileSync(path.join(root, file));
   fs.writeFileSync(path.join(dest, file), data);
   files[file] = createHash('sha256').update(data).digest('hex');

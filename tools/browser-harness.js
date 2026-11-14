@@ -11,15 +11,25 @@ function revision(o){
 }
 function source(o,file){
   if(o.sourceDir) return fs.readFileSync(path.resolve(o.sourceDir,file),'utf8');
-  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','milkyway.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
+// Files a version may lack (milkyway.js before D7): null when absent, so the
+// route answers 404 as a static server would and the fingerprint says absent.
+function optionalSource(o,file){
+  if(o.sourceDir) return fs.existsSync(path.resolve(o.sourceDir,file))?source(o,file):null;
+  if(!o.baseline && process.env.DISTRIBUTION_DIR) return fs.existsSync(path.resolve(process.env.DISTRIBUTION_DIR,file))?source(o,file):null;
+  if(o.baseline){try{execFileSync('git',['cat-file','-e',o.baseline+':'+file],{cwd:root,stdio:'ignore'});}catch(e){return null;}return source(o,file);}
+  return fs.existsSync(path.join(root,file))?source(o,file):null;}
 async function start(o,sharedBrowser=null){
   const {chromium}=require('playwright');
   const rev=revision(o);
   const hash=text=>createHash('sha256').update(text).digest('hex');
+  const milkyWay=optionalSource(o,'milkyway.js');
   rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
+  rev.applicationHashes['milkyway.js']=milkyWay===null?null:hash(milkyWay);
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
   const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  if(milkyWay!==null)files['/milkyway.js']=milkyWay;
   if(o.materialTiming){
     // Two clocks around the first production bake; no numerical expression or
     // shader is changed. Keep Node/VM overhead out of the browser startup cost.

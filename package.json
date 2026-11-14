@@ -27,6 +27,8 @@
     "embed": "node tools/embed-shaders.js",
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "node tools/build-stars.js",
+    "milkyway": "node tools/build-milkyway.js",
+    "test:milkyway": "node tools/test-milkyway-app.js",
     "test:radiometry": "node tools/test-radiometry.js",
     "test:thermal": "node tools/test-thermal-color.js",
     "test:quadrature": "node tools/test-disk-quadrature.js",

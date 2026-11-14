@@ -26,6 +26,7 @@ function snapshot(name,edit,omitBindings=[]){
     assert(re.test(html),'diagnostic binding '+binding);html=html.replace(re,'');
   }
   fs.writeFileSync(path.join(dir,'index.html'),html);fs.copyFileSync(path.join(input,'stars.js'),path.join(dir,'stars.js'));
+  if(fs.existsSync(path.join(input,'milkyway.js')))fs.copyFileSync(path.join(input,'milkyway.js'),path.join(dir,'milkyway.js'));
   return dir;
 }
 const current=snapshot('current',s=>s);
