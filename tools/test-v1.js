@@ -6,7 +6,7 @@ const F=require('./fixtures'),H=require('./browser-harness');
 const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recursive:true});
 (async()=>{
  const o=F.options('browser',{...process.env,QUALITY:'low'});o.views=[];o.legacyRequired=true;const run=await H.start(o),report={...run.metadata,lifecycle:[],controls:[],render:[]};
- const open=async(api,mode='',viewport={width:640,height:360},reduced=false)=>{
+ const open=async(api,mode='',viewport={width:640,height:360},reduced=false,startUrl)=>{
   const context=await run.browser.newContext({viewport,deviceScaleFactor:viewport.width===360?2:1,isMobile:viewport.width===360,hasTouch:viewport.width===360,reducedMotion:reduced?'reduce':'no-preference'}),page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   await page.addInitScript(({mode})=>{
@@ -22,7 +22,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     return d;
    };}
   },{mode});
-  await page.goto(run.url+'/?nointro=1&quality=low&yaw=0.2800&expo=0.0625'+(api?'&api='+api:''));
+  await page.goto(run.url+(startUrl ?? '/?nointro=1&quality=low&yaw=0.2800&expo=0.0625'+(api?'&api='+api:'')));
   if(mode){
    await page.waitForURL(url=>url.pathname==='/legacy/',{timeout:90000});
    await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{polling:100,timeout:90000});
@@ -37,6 +37,14 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   for(const api of o.apis){
    const {page,context,errors}=await open(api);
    assert.equal(await page.evaluate(()=>renderState),'ready');
+   assert.equal(await page.locator('#ui').evaluate(el=>el.classList.contains('dismissed')),false);
+   await page.locator('#c').focus();
+   await page.keyboard.press('?');
+   assert.equal(await page.locator('#shortcuts').evaluate(el=>el.open),true);
+   assert.equal(await page.locator('#ui').evaluate(el=>el.classList.contains('dismissed')),true);
+   await page.keyboard.press('Escape');
+   assert.equal(await page.locator('#shortcuts').evaluate(el=>el.open),false);
+   assert.equal(await page.evaluate(()=>document.activeElement.id),'c');
    await page.evaluate(()=>frame(performance.now()));
    await page.evaluate(()=>{for(const mode of [1,2,0]){settings.hdrMode=mode;applyCanvasHdr();frame(performance.now());}});
    await context.grantPermissions(['clipboard-read','clipboard-write']);
@@ -142,7 +150,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const api=o.apis[0];
    const {page,context,errors}=await open(api);
    assert.equal(await page.evaluate(()=>document.getElementById('oGargantua').textContent),'Preset Interstellar');
-   assert.match(await page.evaluate(()=>document.querySelector('#menu .help').textContent),/I Interstellar/);
+   assert.match(await page.locator('#shortcuts').textContent(),/I\s*Interstellar/);
    const dirty=()=>page.evaluate(()=>{
     settings.metric='schwarzschild';settings.spin=0.2;settings.style='physics';settings.doppler=true;
     settings.expo=0.25;settings.ana=true;settings.ghost=true;settings.ca=true;settings.vig=false;
@@ -226,6 +234,26 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    assert.equal(await page.evaluate(()=>settings.doppler),false);
    assert.deepEqual(errors,[]);
    report.controls.push({interstellarPreset:true,api,dopplerParam:'0',legacyDoppler:true});
+   await context.close();
+  }
+  // U2 — The base URL uses Interstellar only when no saved settings exist.
+  {
+   const {page,context,errors}=await open('', '', undefined, false, '/');
+   const state=()=>page.evaluate(()=>({metric:settings.metric,spin:settings.spin,style:settings.style,
+    doppler:settings.doppler,expo:settings.expo,yaw,pitch,dist}));
+   assert.deepEqual(await state(),{metric:'kerr',spin:.6,style:'cinema',doppler:false,expo:.0625,yaw:.28,pitch:.06,dist:17.5});
+   await page.evaluate(()=>localStorage.setItem('gargantua_settings_v11',
+    JSON.stringify({metric:'schwarzschild',doppler:true,expo:.125,style:'physics'})));
+   await page.reload();
+   await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});
+   const saved=await state();
+   assert.equal(saved.metric,'schwarzschild');assert.equal(saved.doppler,true);
+   assert.equal(saved.expo,.125);assert.equal(saved.style,'physics');
+   await page.goto(run.url+'/?kerr=1&doppler=0&expo=0.0625&yaw=0.5&nointro=1');
+   await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});
+   assert.deepEqual(await state(),{metric:'kerr',spin:.6,style:'cinema',doppler:false,expo:.0625,yaw:.5,pitch:.068,dist:17.5});
+   assert.deepEqual(errors,[]);
+   report.controls.push({freshInterstellar:true,persistedSettings:true,sharedLinkOverrides:true,shortcutHelp:true});
    await context.close();
   }
   H.writeReport(report);console.log(JSON.stringify(report));

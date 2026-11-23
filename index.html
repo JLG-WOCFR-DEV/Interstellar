@@ -14,20 +14,25 @@
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
     color: #cfc8b8; font-family: Georgia, serif; font-size: 12px;
     letter-spacing: 3px; text-transform: uppercase; opacity: .4;
+    width: max-content; text-align: center;
     user-select: none; pointer-events: none; text-shadow: 0 0 8px #000;
     transition: opacity 1s;
   }
-  #gear {
-    position: fixed; top: 14px; right: 14px; z-index: 10;
+  #ui.dismissed { opacity: 0; }
+  .touchHint { display: none; }
+  #gear, #pause {
+    position: fixed; top: 14px; z-index: 11; min-height: 32px;
     background: rgba(10,10,12,.55); color: #cfc8b8;
     border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
     font-family: Georgia, serif; font-size: 11px; letter-spacing: 2px;
     text-transform: uppercase; padding: 7px 12px; cursor: pointer;
     backdrop-filter: blur(6px);
   }
-  #gear:hover { border-color: rgba(207,200,184,.6); }
+  #gear { right: 14px; }
+  #pause { left: 14px; }
+  #gear:hover, #pause:hover { border-color: rgba(207,200,184,.6); }
   #menu {
-    position: fixed; top: 52px; right: 14px; z-index: 10; width: 270px;
+    position: fixed; top: 52px; right: 14px; z-index: 10;
     box-sizing: border-box; width: min(304px, calc(100vw - 28px));
     max-height: calc(100dvh - 70px); overflow-y: auto;
     background: rgba(8,8,10,.96); border: 1px solid rgba(207,200,184,.22);
@@ -60,6 +65,21 @@
   #menu .help {
     margin: 12px 0 0; opacity: .85; font-size: 10px; line-height: 1.5;
     letter-spacing: 0.4px; text-transform: none;
+  }
+  #shortcuts {
+    box-sizing: border-box; width: min(440px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px); overflow: auto;
+    background: #101014; color: #e3dfd5; border: 1px solid #797267;
+    border-radius: 6px; padding: 16px; font: 14px/1.4 Georgia, serif;
+  }
+  #shortcuts::backdrop { background: rgba(0,0,0,.6); }
+  #shortcuts header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #shortcuts h2 { font-size: 16px; margin: 0; }
+  #shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; margin: 16px 0 0; }
+  #shortcuts dd { margin: 0; }
+  #shortcuts button {
+    color: inherit; background: #252529; border: 1px solid #797267;
+    border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer;
   }
   #boot {
     position: fixed; inset: 0; z-index: 20; background: #000;
@@ -102,8 +122,6 @@
   }
   #splitLine.on { display: block; }
   :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
-  #pause { position: fixed; top: 14px; left: 14px; z-index: 11; min-height: 32px;
-    background: #111; color: #cfc8b8; border: 1px solid #797267; border-radius: 4px; cursor: pointer; }
   #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
   #splitLab { top: 55px; padding: 0 16px; letter-spacing: 1px; font-size: 10px; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
@@ -114,8 +132,11 @@
   #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
     #menu button, #menu select, #menu .tgl, #menu input[type=range] { min-height: 44px; }
-    #gear, #pause { min-height: 44px; }
+    #gear, #pause, #shortcuts button { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
+    #ui { letter-spacing: 1px; }
+    .mouseHint { display: none; }
+    .touchHint { display: inline; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -203,12 +224,28 @@
       <option value="2">PQ (expérimental)</option>
     </select></div>
   <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <p class="help">F libre · G géodésique · K Kerr · B S|K · I Interstellar<br>R reset · S capture (libre : Maj+S) · L lien · O options<br>Flèches : orbiter · +/− : zoomer · R : recentrer.<br>Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
+  <div class="row"><button id="oShortcuts" type="button" aria-haspopup="dialog">Raccourcis (?)</button></div>
+  <p class="help">Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
 </div>
+<dialog id="shortcuts" aria-labelledby="shortcutsTitle">
+  <header>
+    <h2 id="shortcutsTitle">Raccourcis clavier</h2>
+    <form method="dialog"><button type="submit" autofocus>Fermer</button></form>
+  </header>
+  <dl>
+    <dt><kbd>Flèches</kbd> · <kbd>+/−</kbd></dt><dd>Orbiter et zoomer</dd>
+    <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
+    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire ou circulariser la géodésique</dd>
+    <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
+    <dt><kbd>I</kbd></dt><dd>Interstellar</dd>
+    <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
+    <dt><kbd>O</kbd> · <kbd>?</kbd></dt><dd>Options et raccourcis</dd>
+  </dl>
+</dialog>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
-<div id="ui">Gargantua &mdash; glisser pour orbiter &middot; molette pour zoomer</div>
+<div id="ui"><span class="mouseHint">Glisser pour orbiter · Molette pour zoomer · ? pour les raccourcis</span><span class="touchHint">Glisser pour orbiter · Pincer pour zoomer</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <script src="stars.js"></script>
@@ -2227,6 +2264,12 @@ function geoBetaAndUt(pos, state = geo, {metric, spin} = settings){
 /* ---------------- shared frame state ---------------- */
 const SETTINGS_KEY = 'gargantua_settings_v11';
 const SETTINGS_LEGACY = 'gargantua_settings_v10';
+const INTERSTELLAR_SETTINGS = {
+  metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
+  ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
+  fov: 46, cam: 'orbit'
+};
+const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
 function readStoredSettings(){
   for(const key of [SETTINGS_KEY, SETTINGS_LEGACY]){
     try {
@@ -2236,8 +2279,10 @@ function readStoredSettings(){
       if(o && typeof o === 'object' && !Array.isArray(o)) return o;
     } catch(e){}
   }
-  return {};
+  return null;
 }
+const storedSettings = readStoredSettings();
+const firstLaunch = storedSettings === null && !location.search;
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -2247,7 +2292,7 @@ const settings = Object.assign({
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
   style: 'cinema', hdrMode: 0, rayCache: true
-}, readStoredSettings());
+}, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
@@ -2336,13 +2381,13 @@ function qNum(name, fallback, lo, hi){
   if(lo !== undefined && hi !== undefined) return Math.max(lo, Math.min(hi, v));
   return v;
 }
-let yaw = qNum('yaw', 0.28);
-let pitch = qNum('pitch', 0.068, -1.35, 1.35);
-let dist = qNum('dist', 17.5, 0.1, 40);
+let yaw = qNum('yaw', INTERSTELLAR_POSE.yaw);
+let pitch = qNum('pitch', firstLaunch ? INTERSTELLAR_POSE.pitch : 0.068, -1.35, 1.35);
+let dist = qNum('dist', INTERSTELLAR_POSE.dist, 0.1, 40);
 let vyaw = 0, vpitch = 0;
 let dragging = false, lastX = 0, lastY = 0;
 let lastInteract = -1e9;
-let introT0 = -1e9, intro = _qs.get('nointro') !== '1';
+let introT0 = -1e9, intro = !firstLaunch && _qs.get('nointro') !== '1';
 if(intro && typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) intro = false;
 const pts = new Map();
 let pinchD = 0;
@@ -2434,21 +2479,9 @@ function applyUrlCamera(){
 }
 
 function applyGargantuaPreset(){
-  settings.metric = 'kerr';
-  settings.spin = 0.6;
-  settings.style = 'cinema';
   // uPhys.y is one switch: off holds g at 1 (no beaming, no color shift).
   // Gravitational g shares that switch. The Doppler checkbox turns it back on.
-  settings.doppler = false;
-  settings.expo = 0.0625;
-  settings.ana = false;
-  settings.ghost = false;
-  settings.ca = false;
-  settings.vig = true;
-  settings.jets = false;
-  settings.compare = false;
-  settings.fov = 46;
-  settings.cam = 'orbit';
+  Object.assign(settings, INTERSTELLAR_SETTINGS);
   $('oMetric').value = 'kerr';
   $('oStyle').value = 'cinema';
   $('oSpin').value = '0.6';
@@ -2462,7 +2495,8 @@ function applyGargantuaPreset(){
   $('oVig').checked = true;
   syncExposure();
   setCameraMode('orbit');
-  yaw = 0.28; pitch = 0.060; dist = 17.5; vyaw = vpitch = 0;
+  ({yaw, pitch, dist} = INTERSTELLAR_POSE);
+  vyaw = vpitch = 0;
   intro = false;
   syncKerrRows();
   syncSplitUi();
@@ -3261,6 +3295,7 @@ function failRendering(reason){
   $('fallback').href = legacyUrl(u).toString();
   $('recoveryMessage').textContent = 'Le moteur graphique est indisponible. La vue est conservée : vous pouvez réessayer ou reprendre avec la V1 de secours.';
   $('recovery').hidden = false;
+  if($('shortcuts').open) $('shortcuts').close();
   $('boot').style.display = 'none';
   menuEl.inert = true; canvas.inert = true; gearBtn.disabled = true; $('pause').disabled = true;
   try { renderer?.destroy(); } catch(e){}
@@ -3432,13 +3467,24 @@ function wireMenu(){
 
 const gearBtn = $('gear');
 const menuEl = $('menu');
+const shortcuts = $('shortcuts');
 function setMenuOpen(open){
+  const hadFocus = menuEl.contains(document.activeElement);
   menuEl.classList.toggle('open', open);
   gearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
   if(open) $('oCam').focus();
-  else if(menuEl.contains(document.activeElement)) gearBtn.focus();
+  else if(hadFocus) gearBtn.focus();
 }
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
+function showShortcuts(){
+  if(renderState === 'failed') return;
+  setMenuOpen(false);
+  shortcuts.showModal();
+}
+$('oShortcuts').addEventListener('click', showShortcuts);
+for(const event of ['pointerdown', 'wheel', 'keydown']){
+  addEventListener(event, () => $('ui').classList.add('dismissed'), {once:true, passive:true});
+}
 
 canvas.addEventListener('pointerdown', e => {
   if(settings.cam === 'cinematic') setCameraMode('orbit');
@@ -3529,12 +3575,16 @@ canvas.addEventListener('dblclick', () => {
 });
 
 addEventListener('keydown', e => {
+  if(shortcuts.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(e.key === '?'){
+    if(!e.repeat) showShortcuts();
+    return;
+  }
   const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label');
   if(inWidget){
     if(e.key === 'Escape') setMenuOpen(false);
     return;
   }
-  if(e.ctrlKey || e.metaKey || e.altKey) return;
   if(settings.cam === 'orbit' && ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Equal','Minus','NumpadAdd','NumpadSubtract'].includes(e.code)){
     e.preventDefault(); intro = false;
     if(e.code === 'ArrowLeft') yaw -= .04;
@@ -4058,7 +4108,6 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     setTimeout(() => { boot.style.display = 'none'; }, 500);
   }
   setTimeout(() => loadRendererAssets(renderer, settings.skyRes), 0);
-  setTimeout(()=>{ $('ui').style.opacity = '0'; }, 8000);
   } catch(e){ failRendering(e.message); }
 })();
 </script>
