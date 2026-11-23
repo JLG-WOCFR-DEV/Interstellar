@@ -33,9 +33,10 @@ function declaration(name){
 }
 const cameraCode = html.slice(html.indexOf('const GEO_M'), html.indexOf('/* ---------------- shared frame state'));
 const controllers = ['lookMatrixToward', 'applyLookOffset', 'posFromOrbit', 'stepCameraInertia',
-  'orbitPose', 'stepOrbitCamera', 'stepFreeCamera', 'stepCinematicCamera', 'stepGeodesicCamera'];
+  'orbitPose', 'stepOrbitCamera', 'stepFreeCamera', 'smootherstep', 'stepCinematicCamera', 'stepGeodesicCamera'];
 const camera = vm.runInNewContext(cameraCode + '\n' +
   html.match(/^const CINEMATIC_PERIOD = .*;/m)[0] + '\n' +
+  html.match(/^const CINEMATIC_SHOTS = \[[^]*?^\];/m)[0] + '\n' +
   controllers.map(declaration).join('\n') +
   '\n;({stepOrbitCamera, stepFreeCamera, stepCinematicCamera, stepGeodesicCamera})');
 
@@ -64,6 +65,28 @@ const wrapped = camera.stepCinematicCamera(start, 55000, tourInputs);
 assert(Math.abs(wrapped.yaw - tour.yaw - 2*Math.PI) < 1e-12, 'one continuous yaw revolution per tour');
 assert.deepEqual(Array.from(wrapped.camPos), Array.from(tour.camPos), 'tour repeats its position');
 assert.deepEqual(Array.from(wrapped.rot), Array.from(tour.rot), 'tour repeats its orientation');
+const step = (ms, inputs = tourInputs) => camera.stepCinematicCamera(start, ms, inputs);
+const position = ms => {
+  const {yaw, pitch, dist} = step(ms);
+  // Use double precision rather than the renderer's Float32 pose for derivatives.
+  return [dist*Math.cos(pitch)*Math.sin(yaw), dist*Math.sin(pitch), dist*Math.cos(pitch)*Math.cos(yaw)];
+};
+assert.deepEqual([step(0).yaw, step(0).pitch, step(0).dist], [start.yaw, start.pitch, start.dist]);
+assert.equal(step(12000).pitch, .34);
+assert.equal(step(26000).dist, 10);
+assert(step(38000).yaw - step(26000).yaw > 2*Math.PI*12/48, 'lateral track accelerates in yaw');
+assert.equal(step(7000, {...tourInputs, paused:true}).camMoved, false);
+assert.deepEqual(step(7000, {...tourInputs, paused:true}).camPos, tour.camPos);
+for(const boundary of [0, 3000, 12000, 26000, 38000, 48000, 96000]){
+  const h = .1; // milliseconds
+  const before = position(boundary-h), at = position(boundary), after = position(boundary+h);
+  const left = at.map((v, i) => (v-before[i])*1000/h);
+  const right = at.map((v, i) => (after[i]-v)*1000/h);
+  assert(Math.hypot(...left)*h/1000 < .001 && Math.hypot(...right)*h/1000 < .001,
+    'continuous Cartesian position at ' + boundary + ' ms');
+  assert(Math.hypot(...left.map((v, i) => v-right[i])) < 1e-4,
+    'continuous Cartesian velocity at ' + boundary + ' ms');
+}
 
 const geo = Object.freeze({r:10, ur:0, en:1, l:2, phi:0, tau:0, playing:true, captured:false,
   e1:Object.freeze([1,0,0]), e2:Object.freeze([0,0,1])});
@@ -77,4 +100,4 @@ for(const metric of ['schwarzschild', 'kerr']){
   assert.equal(paused.camMoved, false);
   assert.equal(paused.orbit.phi, geo.phi);
 }
-console.log('ok    camera inertia, pitch bounds, free motion, cinematic period, geodesic step and pause');
+console.log('ok    camera inertia, pitch bounds, free motion, cinematic continuity and period, geodesic step and pause');

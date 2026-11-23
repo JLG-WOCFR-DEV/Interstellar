@@ -2352,6 +2352,14 @@ let diskTime = 0, lastFrameT = performance.now();
 let frames = 0, lastQ = performance.now();
 let lookYaw = 0, lookPitch = 0;
 const CINEMATIC_PERIOD = 48;
+// Yaw offsets ride on top of a full revolution. The last shot returns to the
+// first pose with the same angular velocity.
+const CINEMATIC_SHOTS = [
+  {at:0, yaw:0, pitch:.025, dist:17.5},  // Grazing view
+  {at:12, yaw:-.2, pitch:.34, dist:18.5}, // Rise above the disk
+  {at:26, yaw:-.32, pitch:.18, dist:10},  // Slow approach
+  {at:38, yaw:.22, pitch:.065, dist:12}   // Lateral tracking
+];
 let cinematicT0 = -1e9;
 let cinematicYaw0 = yaw, cinematicPitch0 = pitch, cinematicDist0 = dist;
 
@@ -2594,6 +2602,7 @@ function enterGeodesic(){
 
 function enterCinematic(){
   if(settings.cam === 'geodesic') setCamFromPos(geoWorldPos());
+  if(settings.cam === 'free') setCamFromPos(freePos);
   settings.cam = 'cinematic';
   saveSettings();
   $('oCam').value = 'cinematic';
@@ -3615,17 +3624,24 @@ function stepOrbitCamera(state, elapsed, {paused, dragging, minDist}){
   return orbitPose(next, minDist);
 }
 
+function smootherstep(k){
+  return k*k*k*(k*(6*k-15)+10);
+}
+
 function stepCinematicCamera(start, elapsedMs, {paused, minDist}){
-  const elapsed = Math.max(0, elapsedMs/1000);
-  const phase = elapsed * Math.PI*2 / CINEMATIC_PERIOD;
-  const k = Math.min(1, elapsed/3);
-  const blend = k*k*(3-2*k);
-  const pitchTarget = 0.08 + 0.16*Math.sin(phase);
-  const distTarget = 16.5 + 2.0*Math.cos(phase + Math.PI/3);
+  const elapsed = Math.max(0, elapsedMs);
+  const periodMs = CINEMATIC_PERIOD*1000;
+  const phase = (elapsed % periodMs)/1000;
+  const index = CINEMATIC_SHOTS.findLastIndex(shot => phase >= shot.at);
+  const from = CINEMATIC_SHOTS[index];
+  const to = CINEMATIC_SHOTS[(index+1) % CINEMATIC_SHOTS.length];
+  const end = to.at || CINEMATIC_PERIOD;
+  const mix = smootherstep((phase-from.at)/(end-from.at));
+  const blend = smootherstep(Math.min(1, elapsed/3000));
   return orbitPose({
-    yaw: start.yaw + phase,
-    pitch: start.pitch + (pitchTarget-start.pitch)*blend,
-    dist: start.dist + (distTarget-start.dist)*blend,
+    yaw: start.yaw + (elapsed/periodMs*Math.PI*2 + from.yaw + (to.yaw-from.yaw)*mix)*blend,
+    pitch: start.pitch + (from.pitch + (to.pitch-from.pitch)*mix-start.pitch)*blend,
+    dist: start.dist + (from.dist + (to.dist-from.dist)*mix-start.dist)*blend,
     camMoved: !paused
   }, minDist);
 }
