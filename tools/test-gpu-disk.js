@@ -31,20 +31,34 @@ const paths = [
   { name: 'thin coplanar', y0: 0, y1: 0, thin: true, miss: true },
   { name: 'thickness threshold', y0: 0.4, y1: -0.4, thick: 1e-4, fraction: 0.00025 }
 ];
+// Independent midpoint quadrature of the Gaussian column at R = 5.
+function gaussianFraction(y0, y1, thick){
+  const height = 5*(0.01 + 0.02*(5 - 3)/(9 - 3));
+  const dy = (y1 - y0)/height, z0 = y0/height;
+  if(dy === 0) return Math.abs(z0) <= 3 ? 2*thick/height*Math.exp(-0.5*z0*z0)/Math.sqrt(2*Math.PI) : 0;
+  const low = Math.max(-3, Math.min(z0,z0+dy)), high = Math.min(3, Math.max(z0,z0+dy));
+  if(high <= low) return 0;
+  const step = (high-low)/4096;
+  let integral = 0;
+  for(let i=0;i<4096;i++) integral += Math.exp(-0.5*(low+(i+0.5)*step)**2);
+  return 2*thick/height * integral*step/(Math.sqrt(2*Math.PI)*Math.abs(dy));
+}
 for(const style of [1, 0]) for(const mode of [1, 2]) for(const p of paths){
   if(mode === 2 && p.thin) continue; // Kerr always uses a finite slab.
   for(const n of [1, 2, 16, 64]){
-    const length = p.thin ? (p.miss ? 0 : 0.030) : Math.hypot(0.03, p.y1 - p.y0) * p.fraction;
+    const thick = p.thin ? 0 : (p.thick ?? 0.020);
+    const fraction = style && mode === 2 ? gaussianFraction(p.y0,p.y1,thick) : p.fraction;
+    const length = p.thin ? (p.miss ? 0 : 0.030) : Math.hypot(0.03, p.y1 - p.y0) * fraction;
     const tau = (mode === 1 || style === 0) ? 0.1 * 0.61 * length / 0.030 : 0.1 * 0.555 * length / 0.028;
     const T = Math.exp(-tau);
     cases.push({ name: (style ? 'Cinema ' : 'Physique ') + (mode === 1 ? 'Sch ' : 'Kerr ') + p.name + ' n=' + n,
-      mode, style, cam: style ? [0,0,17] : [5,0,0], y0: p.y0, y1: p.y1, thick: p.thin ? 0 : (p.thick ?? 0.020), n,
+      mode, style, cam: style ? [0,0,17] : [5,0,0], y0: p.y0, y1: p.y1, thick, n,
       expected: [1 - T, 1 - T, 1 - T, T] });
   }
 }
 
 for(const style of [0,1])for(const sy of [.1,.3,.7,1]){
-  const T=Math.exp(-.1*.61*.04/(sy*.030));
+  const T=Math.exp(-.1*.61*.04*(style ? .9973002039 : 1)/(sy*.030));
   cases.push({name:'table grey slab '+sy,mode:4,style,metric:0,y0:sy,expected:[1-T,1-T,1-T,T]});
 }
 // Actual diskAt, same physical point and photon invariants in both metrics.
@@ -75,7 +89,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
   if(mode < 0.5){ result = vec4f(ntFlux(R,iscoR(u.jitter_pad.w)),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
-  let start = vec3f(5.0,ray.x,0.0); let delta = vec3f(0.03,ray.y-ray.x,0.0);
+  let start = vec3f(5.0,ray.x,0.0); let delta = select(vec3f(0.03,ray.y-ray.x,0.0), vec3f(0.0,ray.y-ray.x,0.03), mode > 1.5 && cinemaLook() > 0.5);
   for(var i=0; i<64; i++){
     if(f32(i) >= ray.w){ break; }
     let a = start + delta*(f32(i)/ray.w); let b = start + delta*(f32(i+1)/ray.w);
