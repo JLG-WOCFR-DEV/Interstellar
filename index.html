@@ -503,6 +503,26 @@ fn diskEnvelope(R: f32, din: f32) -> f32 {
   let inner = 1.0 + 0.20*(1.0-smoothstep(din, din+1.5, R));
   return body * rim * inner;
 }
+fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
+  const LUMA = vec3f(0.2126, 0.7152, 0.0722);
+  let t = clamp((R-din)/(DISK_OUT-din), 0.0, 1.0);
+  let gold = vec3f(1.00, 0.93, 0.80);
+  let amber = vec3f(1.00, 0.72, 0.40);
+  let orange = vec3f(0.85, 0.45, 0.18);
+  let ramp = mix(mix(gold, amber, smoothstep(0.0, 0.5, t)), orange, smoothstep(0.5, 1.0, t));
+  let restScale = mix(0.82, 1.18, (1.0-0.7)/1.3);
+  let rest = bbColor(clamp(temp*restScale, 0.0, 1.0));
+  let tinted = rest*ramp;
+  var c = tinted*(dot(rest,LUMA)/dot(tinted,LUMA));
+  if (g != 1.0) {
+    // Preserve the legacy temperature shift as a channel gain on the tinted emission.
+    let shift = mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0));
+    c *= bbColor(clamp(temp*shift, 0.0, 1.0))/rest;
+  }
+  if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
+  if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
+  return c;
+}
 // Emission at a point for a cached Doppler/gravitational factor.
 fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let din = diskIn();
@@ -525,9 +545,7 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   var dens: f32;
   var emis: vec3f;
   if (cinemaLook() > 0.5) {
-    c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-    if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
-    if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
+    c = cinemaDiskColor(R, din, temp, g);
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
