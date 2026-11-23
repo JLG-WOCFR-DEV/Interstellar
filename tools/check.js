@@ -99,6 +99,26 @@ function grabConst(name){
 
 const shaderList = require('./shaders.json');
 {
+  const entryPoints = new Set(['vertex', 'fragment']);
+  const diagnosticFunctions = new Map([
+    ['shaders/wgsl/scene.wgsl', new Set(['kerrRK4', 'orbitRK4'])]
+  ]);
+  const before = failed;
+  for(const s of shaderList){
+    const src = fs.readFileSync(path.join(root, s.file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+    const declarations = /((?:@\w+(?:\([^)]*\))?\s*)*)\bfn\s+(\w+)\s*\(/g;
+    const calls = src.replace(declarations, '').matchAll(/\b(\w+)\s*\(/g);
+    const called = new Set(Array.from(calls, m => m[1]));
+    for(const [, attributes, name] of src.matchAll(declarations)){
+      const stages = Array.from(attributes.matchAll(/@(\w+)/g), m => m[1]);
+      if(stages.some(stage => entryPoints.has(stage)) || diagnosticFunctions.get(s.file)?.has(name)) continue;
+      if(!called.has(name)) fail(s.file + ': unused WGSL function ' + name);
+    }
+  }
+  if(failed === before) ok('WGSL functions are called or explicitly allowed');
+}
+{
   let count = 0;
   for(const s of shaderList){
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');

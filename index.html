@@ -298,18 +298,6 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn vnoise(x: vec2f) -> f32 {
-  let i = floor(x); var f = fract(x);
-  f = f*f*(3.0-2.0*f);
-  return mix(mix(hash12(i), hash12(i+vec2f(1.0,0.0)), f.x),
-             mix(hash12(i+vec2f(0.0,1.0)), hash12(i+vec2f(1.0,1.0)), f.x), f.y);
-}
-fn fbm(x0: vec2f) -> f32 {
-  var v = 0.0; var a = 0.55; var x = x0;
-  let m = mat2x2f(vec2f(1.6, 1.2), vec2f(-1.2, 1.6));
-  for (var i = 0; i < 3; i++) { v += a*vnoise(x); x = m*x; a *= 0.5; }
-  return v;
-}
 fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   let pole = smoothstep(0.82, 0.995, abs(dir.y));
   var lon = atan2(dir.z, dir.x);
@@ -672,32 +660,6 @@ fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTria
   let ep=h*((37.0/378.0-2825.0/27648.0)*k1.dp+(250.0/621.0-18575.0/48384.0)*k3.dp+(125.0/594.0-13525.0/55296.0)*k4.dp-277.0/14336.0*k5.dp+(512.0/1771.0-0.25)*k6.dp);
   return KerrTrial(xn,pn,max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0)));
 }
-fn kerrFixNull(x: vec3f, p: vec3f, pt: f32, a: f32) -> vec3f {
-  let n = kerrNull(x, a);
-  let k = n.xyz; let f = n.w;
-  let plen = length(p);
-  if (plen < 1e-8) { return p; }
-  let nh = p / plen;
-  let kn = dot(k, nh);
-  let A = 1.0 - f*kn*kn;
-  let B = 2.0*f*pt*kn;
-  let C = -(1.0+f)*pt*pt;
-  var s = plen;
-  if (abs(A) < 1e-7) {
-    if (abs(B) > 1e-8) { s = -C / B; }
-  } else {
-    let disc = B*B - 4.0*A*C;
-    if (disc >= 0.0) {
-      let sq = sqrt(disc);
-      let s1 = (-B - sq)/(2.0*A);
-      let s2 = (-B + sq)/(2.0*A);
-      let d1 = select(1e9, abs(s1 - plen), s1 > 0.0);
-      let d2 = select(1e9, abs(s2 - plen), s2 > 0.0);
-      s = select(s2, s1, d1 < d2);
-    }
-  }
-  return nh * clamp(s, 0.25*plen, 4.0*plen);
-}
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
@@ -1028,16 +990,6 @@ fn lookupInverseRadius(e2: f32, phi: f32) -> vec2f {
   let i = i32(floor(x));
   let fu = x - f32(i);
   return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
-}
-fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
-  if (!emission) { return false; }
-  let uLim = 1.0 / (DISK_OUT + 0.5);
-  if (s.x > uLim) { return true; }
-  if (s.y > 0.0) {
-    let uMax = select(1.0, schUApsis(e2), e2 < SCH_MU);
-    if (uMax > uLim) { return true; }
-  }
-  return false;
 }
 fn schEquatorial(er: vec3f, ep: vec3f) -> bool {
   let nOrbit = cross(er, ep);

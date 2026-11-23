@@ -3,7 +3,7 @@
 
 # Interstellar — roadmap et état de reprise
 
-État au 5 septembre 2026. Lire d'abord [HANDOFF_GROK.md](../../HANDOFF_GROK.md) :
+État au 5 septembre 2026. Lire d'abord [HANDOFF_GROK.md](HANDOFF_GROK.md) :
 il décrit la branche, les corrections de reprise et les commandes de validation.
 Cette roadmap corrige les statuts trop larges de la version
 précédente : tests CPU, exécution GPU et validation physique complète ne

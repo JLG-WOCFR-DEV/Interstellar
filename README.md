@@ -8,7 +8,7 @@ expérimental. La V1 contemplative (`2d7f1f7`, jalon J1) reste figée dans
 pédagogique complète constituent la suite.
 
 Pour reprendre le développement, lire la roadmap et sa fiche active.
-L’[historique de reprise](HANDOFF_GROK.md) conserve les étapes antérieures.
+L’[historique de reprise](docs/roadmap/HANDOFF_GROK.md) conserve les étapes antérieures.
 
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
@@ -39,8 +39,7 @@ Puis ouvrir :
 - [V1 figée de secours](http://127.0.0.1:4173/legacy/)
 
 L’exposition va de **−8 à +1 EV** ; chaque cran de −1 EV divise la lumière
-par deux. Le nouveau réglage initial est −2 EV. Pour un disque trop blanc,
-essayer −4 EV, puis ajuster. Les anciens réglages enregistrés sont conservés.
+par deux. Le réglage initial est −4 EV. Les anciens réglages enregistrés sont conservés.
 Le lien de partage inclut l’exposition (`expo` est le multiplicateur linéaire :
 `0.0625` correspond à −4 EV).
 
@@ -211,11 +210,13 @@ npm run check
 npm run lint
 ```
 
-Les tests numériques et temporels sans dépendance supplémentaire se lancent
-avec :
+La vérification CPU regroupe les tests numériques et temporels, le contrôle
+des sources et le lint. La suite GPU les complète dans un environnement
+Chromium configuré comme indiqué dans le guide de validation.
 
 ```bash
-npm test
+npm run verify
+npm run verify:gpu
 ```
 
 Les commandes `npm run test:gpu`, `npm run test:browser` et `npm run benchmark`

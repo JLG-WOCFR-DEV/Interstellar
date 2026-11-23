@@ -54,6 +54,9 @@ les invariants de certaines prolongations et le coût restent des limites ouvert
   sa convergence ou ses invariants échouent.
 - Modifier uniquement `shaders/wgsl/`, puis `npm run embed`. Ne pas lire
   et éditer simultanément les mêmes shaders dans `index.html`.
+- Le moteur principal conserve un seul pipeline WebGPU/WGSL. `npm run check`
+  vérifie l’identité des huit shaders embarqués et signale leurs fonctions
+  sans appel, avec exceptions pour les points d’entrée et les sondes GPU.
 - Ne pas modifier `legacy/index.html` : copie exacte de `2d7f1f7:index.html`,
   seul `<script src="../stars.js">` est adapté. Les outils refusent `API=webgl2` ;
   les références `BASELINE` sont exécutées en WebGPU.
@@ -61,6 +64,15 @@ les invariants de certaines prolongations et le coût restent des limites ouvert
 - Aucun gain FPS ne se déduit directement d'une latence synchrone `readPixels`.
 
 ## Carte de lecture du dépôt
+
+Dans `index.html`, l’interface et les styles précèdent le catalogue
+`stars.js` et le script principal. Le script commence par les constantes
+`WGSL_*` générées, puis la préparation du ciel (`bakeSky`) et des tables
+(`buildSchwarzschildTables`). Viennent ensuite la physique de la caméra,
+les réglages et les liens, puis le moteur (`createGPURenderer`), les
+contrôles (`wireMenu`, entrées clavier et pointeur) et la boucle `frame`.
+La fin du script gère les ressources asynchrones (`assetWorkerMain`,
+`cachedAssets`, `loadRendererAssets`) et l’amorçage WebGPU.
 
 | Besoin | Fichiers | Symboles à rechercher avant une lecture ciblée |
 | --- | --- | --- |

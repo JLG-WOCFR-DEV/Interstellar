@@ -9,7 +9,7 @@ dépendances et statut : [index](../../ROADMAP.md). Méthode : [exécution IA](E
 **Figer la référence et le format des preuves.**
 
 Entrée : `24d1e5b`, rapports historiques et scripts déjà disponibles.
-Lire `HANDOFF_GROK.md`, `package.json` et les objets `views` des harnais.
+Lire [la passation archivée](HANDOFF_GROK.md), `package.json` et les objets `views` des harnais.
 
 Travail :
 

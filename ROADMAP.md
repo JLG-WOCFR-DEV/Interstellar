@@ -1,10 +1,12 @@
 # Gargantua — roadmap détaillée et exécution par IA
 
-État : 6 septembre 2026. V1 contemplative (J1), référence initiale `24d1e5b`.
-M0 → M1 → M2 → K0, K1, R0 et R1 sont livrés ; [contrat R0](docs/physics/RADIOMETRY.md)
-et [preuve applicative V1](docs/validation/V1.md).
-La reprise a corrigé le profil et l'opacité
-P4, sans achever toute la physique ni la comparaison P5.
+La V2 utilise WebGPU et les shaders WGSL. Les lots W0–W2 couvrent la migration
+et la validation matérielle. La V1 contemplative (J1) reste disponible dans
+`legacy/` comme secours WebGL2. Le cache géodésique WebGPU, le chargement du
+ciel et des tables en arrière-plan, et le bloom allégé sont livrés (F1, F2, F5).
+L’image Cinéma intègre le disque filamentaire, le tone mapping filmique et le
+preset Interstellar (I1–I3). La [passation V2](HANDOFF_CODEX.md) fixe les lots
+restants et leurs critères de validation.
 
 ## Reprise en une minute
 

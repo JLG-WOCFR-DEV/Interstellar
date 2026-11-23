@@ -18,7 +18,7 @@ API=webgl2 BASELINE=24d1e5b REPORT=/tmp/interstellar-m0-reference.json node tool
 
 Les rapports compacts retenus sont versionnés ici. Captures, sorties brutes et
 trajectoires complètes vont dans `artifacts/`, `docs/validation/raw/` (ignorés)
-ou `/tmp` (éphémère). Les anciennes valeurs de HANDOFF_GROK sont historiques :
+ou `/tmp` (éphémère). Les anciennes valeurs de [la passation Grok](../roadmap/HANDOFF_GROK.md) sont historiques :
 leurs fichiers `/tmp` ne constituent pas une archive distribuée. Les suites
 CPU/GPU et les six vues passées à la reprise ne sont pas réexécutées pour M0.
 WebGPU matériel reste non exécuté ; SwiftShader ne le remplace pas.

@@ -114,12 +114,16 @@ Les tests matériels exigent un affichage (`HEADFUL=1`). Configuration :
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
 export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
-export HEADFUL=1
+export HEADFUL=1 API=webgpu
 ```
 
 Les harnais utilisent Vulkan par défaut. Si ce chemin échoue dans Chromium,
 le protocole matériel validé dans [W0](../validation/W0.md) reste
 `HEADFUL=1 GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'`.
+Lancer un seul test GPU à la fois. `npm run verify` exécute `npm test`,
+`npm run check` et `npm run lint`. `npm run verify:gpu` exécute
+séquentiellement `test:gpu`, `test:cache`, `test:render`, `test:v1-render`,
+`test:repeat`, `test:bloom`, `test:browser` et `test:table`.
 Sans affichage ou si le bac à sable empêche Chromium/GPU de démarrer, noter
 la limite et laisser le relecteur exécuter les tests matériels.
 
