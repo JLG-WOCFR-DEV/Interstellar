@@ -333,7 +333,7 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   const FILAMENT_MEAN = 1.25;
   const FILAMENT_CONTRAST = 2.40;
   let LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
-  // Four periodic value-noise octaves: broad lanes + three azimuthal filaments.
+  // Periodic value noise: one octave for lanes and up to five for filaments.
   // Only point/time/scene uniforms enter this material; cached g is irrelevant.
   // Deep lanes and brighter, uneven crests retain contrast at the default -4 EV.
   if (octaves <= 0.0) { return LANE_MEAN*FILAMENT_MEAN; }
@@ -350,7 +350,7 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
     if (weight <= 0.0) { continue; }
     var q = vec2f(radial, (phi - Omega*(phase*6.0))*Kphi);
     var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
-    for (var i=0; i<4; i++) {
+    for (var i=0; i<6; i++) {
       if (f32(i) >= octaves) { break; }
       let cell = floor(q); var f = fract(q);
       f = f*f*(3.0-2.0*f);
@@ -362,7 +362,11 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
       let fade = smoothstep(0.0, 1.0, clamp(octaves - f32(i), 0.0, 1.0));
       v = mix(0.5, v, fade);
       if (i == 0) { lanes = mix(LANE_FLOOR, LANE_CREST, smoothstep(LANE_EDGE0, LANE_EDGE1, v)); }
-      else { detail += amplitude*(v - 0.5); amplitude *= 0.5; }
+      else {
+        let gain = select(1.0, 1.8, i >= 4);
+        detail += amplitude*gain*(v - 0.5);
+        amplitude *= 0.5;
+      }
       q *= 2.0;
       cells *= 2.0;
     }
@@ -534,7 +538,8 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   // then project at this point and convert to the base log-radius frequency.
   let footprint = coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
-  let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, 4.0);
+  let octaveLimit = select(4.0, 6.0, cinemaLook() > 0.5);
+  let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
   var a = 0.0;
   if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
   let n = diskNoise(R, pos.xz, time, a, octaves);
