@@ -124,6 +124,8 @@ Lancer un seul test GPU à la fois. `npm run verify` exécute `npm test`,
 `npm run check` et `npm run lint`. `npm run verify:gpu` exécute
 séquentiellement `test:gpu`, `test:cache`, `test:render`, `test:v1-render`,
 `test:repeat`, `test:bloom`, `test:browser` et `test:table`.
+Le hook local est facultatif. `npm run hooks` configure `core.hooksPath`
+sur `tools/hooks` pour exécuter `verify` avant un push.
 Sans affichage ou si le bac à sable empêche Chromium/GPU de démarrer, noter
 la limite et laisser le relecteur exécuter les tests matériels.
 

@@ -22,65 +22,67 @@ const limit=v=>v.spin>0.99?EXTREME:LIMIT;
   const run=await H.start(o),report={...run.metadata,views:[]};
   try{
     for(const api of o.apis){
-      const page=await H.openApp(run,o,api);
       for(const v of o.views){
-        await H.prepare(page,o,{...v,speed:1});
-        await H.render(page,1);
-        const r=await page.evaluate(async({t0,t1})=>{
-          const device=window.testGPU,w=canvas.width,h=canvas.height,last=window.fixture.last;
-          const base={...last,camPos:Float32Array.from(last.camPos),camRot:Float32Array.from(last.camRot),
-            sampleCount:1,historyWeight:0,jx:0,jy:0,reuseScene:false};
-          const at=(t,extra)=>({...base,diskTime:t,t,...extra});
-          // Draw + capture in one task, as in browser-harness.render;
-          // await GPU completion after the canvas copy.
-          const read=()=>{
-            const c=document.createElement('canvas');c.width=w;c.height=h;
-            const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);
-            const rgba=ctx.getImageData(0,0,w,h).data;
-            const rgb=new Uint8Array(w*h*3);
-            for(let i=0;i<w*h;i++)rgb.set(rgba.subarray(i*4,i*4+3),i*3);
-            return rgb;
-          };
-          const draw=async(state,capture=false)=>{
-            originalDraw(state);const rgb=capture?read():null;
-            await device.queue.onSubmittedWorkDone();
-            return rgb;
-          };
-          const b64=a=>{let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s);};
-          for(let i=0;i<200&&!renderer.cacheInfo().ready;i++){
+        // Each view has a fresh renderer, history, and asset context.
+        const page=await H.openApp(run,o,api);
+        try{
+          await H.prepare(page,o,{...v,speed:1,rayCache:false});
+          await H.render(page,1);
+          const r=await page.evaluate(async({t0,t1})=>{
+            const device=window.testGPU,w=canvas.width,h=canvas.height,last=window.fixture.last;
+            const base={...last,camPos:Float32Array.from(last.camPos),camRot:Float32Array.from(last.camRot),
+              sampleCount:1,historyWeight:0,jx:0,jy:0,reuseScene:false};
+            const at=(t,extra)=>({...base,diskTime:t,t,...extra});
+            // Draw + capture in one task, as in browser-harness.render;
+            // await GPU completion after the canvas copy.
+            const read=()=>{
+              const c=document.createElement('canvas');c.width=w;c.height=h;
+              const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);
+              const rgba=ctx.getImageData(0,0,w,h).data;
+              const rgb=new Uint8Array(w*h*3);
+              for(let i=0;i<w*h;i++)rgb.set(rgba.subarray(i*4,i*4+3),i*3);
+              return rgb;
+            };
+            const draw=async(state,capture=false)=>{
+              originalDraw(state);const rgb=capture?read():null;
+              await device.queue.onSubmittedWorkDone();
+              return rgb;
+            };
+            const b64=a=>{let s='';for(let i=0;i<a.length;i+=0x8000)s+=String.fromCharCode(...a.subarray(i,i+0x8000));return btoa(s);};
+            for(let i=0;i<200&&!renderer.cacheInfo().ready&&!renderer.cacheInfo().failed;i++){
+              await new Promise(r=>setTimeout(r,20));
+            }
+            if(!renderer.cacheInfo().ready)return {error:'cache not ready',info:renderer.cacheInfo()};
             await draw(at(t0,{useCache:true}));
-            if(renderer.cacheInfo().failed)break;
-            await new Promise(r=>setTimeout(r,20));
+            const direct=await draw(at(t1,{useCache:false}),true);
+            const held=await draw(at(t1,{useCache:false,reuseScene:true}),true);
+            const rot=Float32Array.from(base.camRot);rot[0]+=1e-3;
+            await draw({...at(t0,{useCache:true}),camRot:rot});
+            const b0=renderer.cacheInfo().builds;
+            await draw(at(t0,{useCache:true}));
+            const cached=await draw(at(t1,{useCache:true}),true);
+            const b1=renderer.cacheInfo().builds;
+            await draw({...at(t1,{useCache:true}),camRot:rot});
+            const b2=renderer.cacheInfo().builds;
+            return {size:[w,h],direct:b64(direct),held:b64(held),cached:b64(cached),builds:[b0,b1,b2],info:renderer.cacheInfo()};
+          },{t0:v.time,t1:v.time+1.37});
+          assert(!r.error,api+' '+v.name+': '+r.error+' '+JSON.stringify(r.info||{}));
+          const buf=k=>Buffer.from(r[k],'base64');
+          const diff=H.imageStats(buf('direct'),buf('cached')),held=H.imageStats(buf('direct'),buf('held'));
+          assert(diff.mean>1,api+' '+v.name+': black capture');
+          if(process.env.OUTPUT_DIR){
+            const fs=require('node:fs'),path=require('node:path'),[w,h]=r.size;fs.mkdirSync(process.env.OUTPUT_DIR,{recursive:true});
+            for(const k of ['direct','cached'])fs.writeFileSync(path.join(process.env.OUTPUT_DIR,api+'-'+v.name+'-'+k+'.ppm'),Buffer.concat([Buffer.from(`P6\n${w} ${h}\n255\n`),buf(k)]));
           }
-          if(!renderer.cacheInfo().ready)return {error:'cache not ready',info:renderer.cacheInfo()};
-          const direct=await draw(at(t1,{useCache:false}),true);
-          const held=await draw(at(t1,{useCache:false,reuseScene:true}),true);
-          const rot=Float32Array.from(base.camRot);rot[0]+=1e-3;
-          await draw({...at(t0,{useCache:true}),camRot:rot});
-          const b0=renderer.cacheInfo().builds;
-          await draw(at(t0,{useCache:true}));
-          const cached=await draw(at(t1,{useCache:true}),true);
-          const b1=renderer.cacheInfo().builds;
-          await draw({...at(t1,{useCache:true}),camRot:rot});
-          const b2=renderer.cacheInfo().builds;
-          return {size:[w,h],direct:b64(direct),held:b64(held),cached:b64(cached),builds:[b0,b1,b2],info:renderer.cacheInfo()};
-        },{t0:v.time,t1:v.time+1.37});
-        assert(!r.error,api+' '+v.name+': '+r.error+' '+JSON.stringify(r.info||{}));
-        const buf=k=>Buffer.from(r[k],'base64');
-        const diff=H.imageStats(buf('direct'),buf('cached')),held=H.imageStats(buf('direct'),buf('held'));
-        assert(diff.mean>1,api+' '+v.name+': black capture');
-        if(process.env.OUTPUT_DIR){
-          const fs=require('node:fs'),path=require('node:path'),[w,h]=r.size;fs.mkdirSync(process.env.OUTPUT_DIR,{recursive:true});
-          for(const k of ['direct','cached'])fs.writeFileSync(path.join(process.env.OUTPUT_DIR,api+'-'+v.name+'-'+k+'.ppm'),Buffer.concat([Buffer.from(`P6\n${w} ${h}\n255\n`),buf(k)]));
-        }
-        const row={api,name:v.name,...page.testHardware,builds:r.builds,cache:diff,held:{rmse:held.rmse,max:held.max},info:r.info};
-        report.views.push(row);console.log(JSON.stringify(row));
-        assert(r.builds[1]-r.builds[0]===1,api+' '+v.name+': one build for two disk times');
-        assert(r.builds[2]-r.builds[1]===1,api+' '+v.name+': camera change rebuilds');
-        assert(diff.rmse<limit(v).rmse&&diff.hotFrac<limit(v).hotFrac,api+' '+v.name+': cache vs direct '+JSON.stringify(diff));
-        assert(held.max===0,api+' '+v.name+': held scene redraws the same image');
+          const row={api,name:v.name,...page.testHardware,builds:r.builds,cache:diff,held:{rmse:held.rmse,max:held.max},info:r.info};
+          report.views.push(row);console.log(JSON.stringify(row));
+          assert(r.builds[1]-r.builds[0]===1,api+' '+v.name+': one build for two disk times');
+          assert(r.builds[2]-r.builds[1]===1,api+' '+v.name+': camera change rebuilds');
+          assert(diff.rmse<limit(v).rmse&&diff.hotFrac<limit(v).hotFrac,api+' '+v.name+': cache vs direct '+JSON.stringify(diff));
+          assert(held.max===0,api+' '+v.name+': held scene redraws the same image');
+          H.check(page);
+        }finally{await page.close();}
       }
-      H.check(page);await page.close();
     }
     H.writeReport(report);
   }finally{await run.close();}

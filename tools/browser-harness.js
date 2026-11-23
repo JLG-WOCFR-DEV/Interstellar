@@ -19,7 +19,7 @@ async function start(o){
   rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
   const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
-  if(!o.baseline){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
+  if(!o.baseline || o.legacyRequired){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     if(p==='/favicon.ico'){res.writeHead(204).end();return;}

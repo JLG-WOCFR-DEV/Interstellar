@@ -37,37 +37,41 @@ function referencePost(){
     const run = await H.start(o);
     report.runs.push({phase,...run.metadata});
     try {
-      const context = await run.browser.newContext({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
-      if(phase === 'before'){
-        const html = referencePost();
-        await context.route(run.url+'/**', async route=>{
-          const pathname = new URL(route.request().url()).pathname;
-          if(pathname === '/' || pathname === '/index.html') await route.fulfill({status:200, contentType:'text/html', body:html});
-          else await route.continue();
-        });
-      }
-      for(const api of o.apis){
-        const page = await H.openApp(run, o, api, true, o.table, context);
-        report.runs.at(-1).hardware = page.testHardware;
-        for(const ana of [false,true]) for(const v of o.views) for(const [width,height] of [[320,180],[640,360]]){
-          await page.setViewportSize({width,height});
-          await page.waitForTimeout(180);
-          await page.evaluate(()=>clearTimeout(resizeTimer));
-          await H.prepare(page, {...o,width,height}, {...v,ana});
-          const r = await H.render(page, o.samples, true), pixels = Buffer.from(r.b64, 'base64');
-          const key = `${api}-${v.name}-${width}-ana${Number(ana)}`;
-          if(phase === 'before') frames.set(key, pixels);
-          else {
-            const difference = H.imageStats(frames.get(key), pixels);
-            report.results.push({api, name:v.name, width, height, ana, ...difference});
-          }
-          if(process.env.OUTPUT_DIR){
-            fs.mkdirSync(process.env.OUTPUT_DIR, {recursive:true});
-            fs.writeFileSync(path.join(process.env.OUTPUT_DIR, `${phase}-${key}.ppm`), Buffer.concat([Buffer.from(`P6\n${r.w} ${r.h}\n255\n`),pixels]));
-          }
+      for(const [width,height] of [[320,180],[640,360]]){
+        const options = F.options('browser', {...process.env, BASELINE:undefined, SAMPLES:String(o.samples),
+          WIDTH:String(width), HEIGHT:String(height)});
+        // A fixed viewport keeps canvas presentation separate from the comparison.
+        const context = await run.browser.newContext({viewport:{width,height},deviceScaleFactor:o.dpr});
+        if(phase === 'before'){
+          const html = referencePost();
+          await context.route(run.url+'/**', async route=>{
+            const pathname = new URL(route.request().url()).pathname;
+            if(pathname === '/' || pathname === '/index.html') await route.fulfill({status:200, contentType:'text/html', body:html});
+            else await route.continue();
+          });
         }
-        H.check(page);
-        await page.close();
+        for(const api of o.apis){
+          const page = await H.openApp(run, options, api, true, o.table, context);
+          report.runs.at(-1).hardware = page.testHardware;
+          for(const ana of [false,true]) for(const v of o.views){
+            await H.prepare(page, options, {...v,ana});
+            const r = await H.render(page, o.samples, true), pixels = Buffer.from(r.b64, 'base64');
+            assert.deepEqual([r.w,r.h],[width,height],'fixture canvas dimensions');
+            const key = `${api}-${v.name}-${width}-ana${Number(ana)}`;
+            if(phase === 'before') frames.set(key, pixels);
+            else {
+              const difference = H.imageStats(frames.get(key), pixels);
+              report.results.push({api, name:v.name, width, height, ana, ...difference});
+            }
+            if(process.env.OUTPUT_DIR){
+              fs.mkdirSync(process.env.OUTPUT_DIR, {recursive:true});
+              fs.writeFileSync(path.join(process.env.OUTPUT_DIR, `${phase}-${key}.ppm`), Buffer.concat([Buffer.from(`P6\n${r.w} ${r.h}\n255\n`),pixels]));
+            }
+          }
+          H.check(page);
+          await page.close();
+        }
+        await context.close();
       }
     } finally { await run.close(); }
   }

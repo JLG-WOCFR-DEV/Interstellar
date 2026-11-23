@@ -5,7 +5,7 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const F=require('./fixtures'),H=require('./browser-harness');
 const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recursive:true});
 (async()=>{
- const o=F.options('browser',{...process.env,QUALITY:'low'});o.views=[];const run=await H.start(o),report={...run.metadata,lifecycle:[],controls:[],render:[]};
+ const o=F.options('browser',{...process.env,QUALITY:'low'});o.views=[];o.legacyRequired=true;const run=await H.start(o),report={...run.metadata,lifecycle:[],controls:[],render:[]};
  const open=async(api,mode='',viewport={width:640,height:360},reduced=false)=>{
   const context=await run.browser.newContext({viewport,deviceScaleFactor:viewport.width===360?2:1,isMobile:viewport.width===360,hasTouch:viewport.width===360,reducedMotion:reduced?'reduce':'no-preference'}),page=await context.newPage();
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
