@@ -48,6 +48,10 @@
   }
   #menu h3:first-child { margin-top: 0; }
   #menu .row { display: flex; justify-content: space-between; align-items: center; margin: 9px 0; gap: 10px; }
+  #menu .presets { flex-wrap: wrap; gap: 6px; }
+  #menu .presets button { flex: 1; }
+  #advanced { border-top: 1px solid rgba(207,200,184,.22); }
+  #advanced summary { padding: 8px 0; cursor: pointer; }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
@@ -101,13 +105,15 @@
     opacity: 0; pointer-events: none; transition: opacity .25s;
   }
   #toast.show { opacity: 1; }
-  #hud {
+  #hud, #performanceHud {
     position: fixed; top: 14px; left: 14px; z-index: 10; display: none;
     font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.5;
     color: #9fd49f; background: rgba(0,0,0,.5); padding: 8px 10px;
     border: 1px solid rgba(159,212,159,.25); border-radius: 4px;
     white-space: pre; pointer-events: none; text-shadow: 0 0 4px #000;
   }
+  #performanceHud { top: auto; bottom: 14px; display: block; }
+  #performanceHud[hidden] { display: none; }
   #splitLab {
     position: fixed; top: 16px; left: 0; right: 0; z-index: 6;
     display: none; pointer-events: none; justify-content: space-between;
@@ -131,12 +137,23 @@
   #recovery p { max-width: 40rem; }
   #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
-    #menu button, #menu select, #menu .tgl, #menu input[type=range] { min-height: 44px; }
+    #menu button, #menu select, #menu .tgl, #menu input[type=range], #advanced summary { min-height: 44px; }
+    #advanced summary { box-sizing: border-box; padding-block: 13px; }
     #gear, #pause, #shortcuts button { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
     #ui { letter-spacing: 1px; }
     .mouseHint { display: none; }
     .touchHint { display: inline; }
+  }
+  @media (max-width: 510px) {
+    body:has(#performanceHud:not([hidden])) #menu { max-height: calc(100dvh - 162px); }
+  }
+  @media (pointer: coarse) and (min-width: 600px) and (max-height: 480px) {
+    #menu { width: 414px; }
+    #essential { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
+    #essential h3, #essential .presets, #essential .actions { grid-column: 1 / -1; }
+    #essential .row { margin: 5px 0; }
+    #oExpoValue { display: block; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
@@ -150,82 +167,93 @@
 <div id="boot">Chargement…</div>
 <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
 <div id="menu" role="region" aria-label="Options de la visualisation">
-  <h3>Caméra</h3>
-  <div class="row"><label for="oCam">Mode</label>
-    <select id="oCam">
-      <option value="orbit">Orbitale</option>
-      <option value="cinematic">Tour cinématique</option>
-      <option value="free">Libre (F)</option>
-      <option value="geodesic">Géodésique</option>
-    </select></div>
-  <div class="row" id="geoRow">
-    <button id="oPlay" type="button">Lecture (P)</button>
-    <button id="oCirc" type="button">Circulariser</button>
-  </div>
-  <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
-  <div class="row"><button id="oGargantua" type="button">Preset Interstellar</button></div>
-  <div class="row">
-    <button id="oShot" type="button">Capture PNG (S)</button>
-    <button id="oLink" type="button">Lien (L)</button>
-  </div>
-  <h3>Physique</h3>
-  <div class="row"><label for="oMetric">Métrique</label>
-    <select id="oMetric">
-      <option value="schwarzschild">Schwarzschild</option>
-      <option value="kerr">Kerr</option>
-    </select></div>
-  <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
-  <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
-  <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
-  <div class="row"><label for="oStyle">Style d'image</label>
-    <select id="oStyle">
-      <option value="cinema">Cinéma</option>
-      <option value="physics">Physique</option>
-    </select></div>
-  <h3>Graphismes</h3>
-  <div class="row"><label for="oQuality">Qualité</label>
-    <select id="oQuality">
-      <option value="auto">Auto</option>
-      <option value="low">Basse</option>
-      <option value="medium">Moyenne</option>
-      <option value="high">Haute</option>
-      <option value="ultra">Ultra</option>
-      <option value="extreme">Extrême</option>
-      <option value="custom">Perso</option>
-    </select></div>
-  <div class="row"><label for="oScale">Échelle de rendu</label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
-  <div class="row"><label for="oSteps">Pas géodésiques</label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
-  <div class="row"><label for="oFov">Champ de vision</label><input type="range" id="oFov" min="35" max="80" step="1" value="46"></div>
-  <div class="row"><label for="oSkyRes">Taille du ciel</label>
-    <select id="oSkyRes">
-      <option value="1024" selected>1024</option>
-      <option value="2048">2048</option>
-      <option value="4096">4096</option>
-    </select></div>
-  <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−4.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-4"></div>
-  <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
-  <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
-  <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
-  <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
-  <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oVig" checked>Vignettage</label></div>
-  <div class="row tgl"><label><input type="checkbox" id="oCinema">Format cinéma 2,39:1</label></div>
-  <div class="row"><label for="oHdr">HDR</label>
-    <select id="oHdr">
-      <option value="0">SDR</option>
-      <option value="1">Étendu (expérimental)</option>
-      <option value="2">PQ (expérimental)</option>
-    </select></div>
-  <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
-  <div class="row"><button id="oShortcuts" type="button" aria-haspopup="dialog">Raccourcis (?)</button></div>
-  <p class="help">Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
+  <section id="essential" aria-labelledby="essentialTitle">
+    <h3 id="essentialTitle">Essentiel</h3>
+    <div class="row presets" role="group" aria-label="Préréglages">
+      <button id="oGargantua" type="button">Interstellar</button>
+      <button id="oPhysics" type="button">Physique</button>
+      <button id="oPerformance" type="button">Performance</button>
+    </div>
+    <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−4.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-4"></div>
+    <div class="row"><label for="oQuality">Qualité</label>
+      <select id="oQuality">
+        <option value="auto">Auto</option>
+        <option value="low">Basse</option>
+        <option value="medium">Moyenne</option>
+        <option value="high">Haute</option>
+        <option value="ultra">Ultra</option>
+        <option value="extreme">Extrême</option>
+        <option value="custom">Perso</option>
+      </select></div>
+    <div class="row actions">
+      <button id="oPause" type="button" aria-pressed="false">Pause</button>
+      <button id="oShot" type="button">Capture PNG (S)</button>
+      <button id="oLink" type="button">Lien (L)</button>
+    </div>
+    <div class="row"><button id="oShortcuts" type="button" aria-haspopup="dialog">Raccourcis (?)</button></div>
+  </section>
+  <details id="advanced">
+    <summary>Avancé</summary>
+    <h3>Caméra</h3>
+    <div class="row"><label for="oCam">Mode</label>
+      <select id="oCam">
+        <option value="orbit">Orbitale</option>
+        <option value="cinematic">Tour cinématique</option>
+        <option value="free">Libre (F)</option>
+        <option value="geodesic">Géodésique</option>
+      </select></div>
+    <div class="row" id="geoRow">
+      <button id="oPlay" type="button">Lecture (P)</button>
+      <button id="oCirc" type="button">Circulariser</button>
+    </div>
+    <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
+    <h3>Physique</h3>
+    <div class="row"><label for="oMetric">Métrique</label>
+      <select id="oMetric">
+        <option value="schwarzschild">Schwarzschild</option>
+        <option value="kerr">Kerr</option>
+      </select></div>
+    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
+    <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
+    <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
+    <div class="row"><label for="oStyle">Style d'image</label>
+      <select id="oStyle">
+        <option value="cinema">Cinéma</option>
+        <option value="physics">Physique</option>
+      </select></div>
+    <h3>Graphismes</h3>
+    <div class="row"><label for="oScale">Échelle de rendu</label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
+    <div class="row"><label for="oSteps">Pas géodésiques</label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
+    <div class="row"><label for="oFov">Champ de vision</label><input type="range" id="oFov" min="35" max="80" step="1" value="46"></div>
+    <div class="row"><label for="oSkyRes">Taille du ciel</label>
+      <select id="oSkyRes">
+        <option value="1024" selected>1024</option>
+        <option value="2048">2048</option>
+        <option value="4096">4096</option>
+      </select></div>
+    <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
+    <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
+    <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
+    <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
+    <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oVig" checked>Vignettage</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCinema">Format cinéma 2,39:1</label></div>
+    <div class="row"><label for="oHdr">HDR</label>
+      <select id="oHdr">
+        <option value="0">SDR</option>
+        <option value="1">Étendu (expérimental)</option>
+        <option value="2">PQ (expérimental)</option>
+      </select></div>
+    <div class="row"><span>API</span><span class="api" id="oApi">…</span></div>
+    <p class="help">Style Physique : couleur approximative, disque idéalisé. Les effets photographiques restent optionnels.</p>
+  </details>
 </div>
 <dialog id="shortcuts" aria-labelledby="shortcutsTitle">
   <header>
@@ -240,6 +268,7 @@
     <dt><kbd>I</kbd></dt><dd>Interstellar</dd>
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
     <dt><kbd>O</kbd> · <kbd>?</kbd></dt><dd>Options et raccourcis</dd>
+    <dt><kbd>H</kbd></dt><dd>Statistiques de rendu</dd>
   </dl>
 </dialog>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
@@ -248,6 +277,7 @@
 <div id="ui"><span class="mouseHint">Glisser pour orbiter · Molette pour zoomer · ? pour les raccourcis</span><span class="touchHint">Glisser pour orbiter · Pincer pour zoomer</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
+<div id="performanceHud" role="region" aria-label="Statistiques de rendu" hidden></div>
 <script src="stars.js"></script>
 <script>
 /* Units: G=c=1, Rs=2M=1. Sch: adaptive u-φ Cash-Karp, RK4 retained as reference.
@@ -3111,7 +3141,7 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
     },
     invalidate(){ key = null; },
     release,
-    info: () => ({ supported: cacheSupported, ready: !!(trace && shade && shadeUniforms) && !failed,
+    info: () => ({ supported: cacheSupported, ready: !!(trace && shade && shadeUniforms) && !failed, valid: key !== null,
       failed, builds, shades, bytes: texs ? texs[0].width*texs[0].height*16*TARGETS : 0 })
   };
 }
@@ -3157,7 +3187,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
-    if(!(state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc))){
+    const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
+    if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
       pass(enc, pScene, viewOf(sc), sceneBG(!!state.stars));
     }
@@ -3175,6 +3206,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
 
     sceneHeld = true; heldBloom = !!state.bloomOn; heldAna = !!state.ana;
     drawFinal(enc, state, acc);
+    return usedCache;
   }
   return {
     draw,
@@ -3312,13 +3344,17 @@ function resetCamera(){
   resetAccum(); syncViewUrl();
 }
 function syncPause(){
-  $('pause').textContent = settings.paused ? 'Reprendre' : 'Pause';
-  $('pause').setAttribute('aria-pressed', String(settings.paused));
+  for(const id of ['pause', 'oPause']){
+    $(id).textContent = settings.paused ? 'Reprendre' : 'Pause';
+    $(id).setAttribute('aria-pressed', String(settings.paused));
+  }
 }
-$('pause').addEventListener('click', () => {
+function togglePause(){
   settings.paused = !settings.paused; vyaw = vpitch = 0;
   syncPause(); saveSettings(); syncViewUrl(); resetAccum();
-});
+}
+$('pause').addEventListener('click', togglePause);
+$('oPause').addEventListener('click', togglePause);
 addEventListener('pagehide', e => { if(!e.persisted) renderer?.destroy(); });
 
 
@@ -3342,6 +3378,18 @@ function applySettings(){
     autoQuality = true;
   }
   resetAccum();
+}
+
+function setQuality(quality){
+  settings.quality = quality;
+  $('oQuality').value = quality;
+  saveSettings(); applySettings();
+}
+
+function setImageStyle(style){
+  settings.style = style === 'physics' ? 'physics' : 'cinema';
+  $('oStyle').value = settings.style;
+  saveSettings(); resetAccum(); syncViewUrl();
 }
 
 function wireMenu(){
@@ -3378,9 +3426,7 @@ function wireMenu(){
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
   $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' ? 'block' : 'none';
 
-  $('oQuality').addEventListener('change', e => {
-    settings.quality = e.target.value; saveSettings(); applySettings();
-  });
+  $('oQuality').addEventListener('change', e => setQuality(e.target.value));
   const toCustom = () => {
     if(settings.quality !== 'custom'){
       settings.quality = 'custom';
@@ -3426,11 +3472,7 @@ function wireMenu(){
     applyCanvasHdr();
     syncViewUrl();
   });
-  $('oStyle').addEventListener('change', e => {
-    settings.style = e.target.value === 'physics' ? 'physics' : 'cinema';
-    saveSettings(); resetAccum();
-    syncViewUrl();
-  });
+  $('oStyle').addEventListener('change', e => setImageStyle(e.target.value));
   $('oCompare').addEventListener('change', e => {
     settings.compare = e.target.checked;
     syncKerrRows(); syncSplitUi();
@@ -3461,6 +3503,8 @@ function wireMenu(){
   $('oCirc').addEventListener('click', () => { geoCircularize(); resetAccum(); });
   $('oReset').addEventListener('click', resetCamera);
   $('oGargantua').addEventListener('click', () => applyGargantuaPreset());
+  $('oPhysics').addEventListener('click', () => setImageStyle('physics'));
+  $('oPerformance').addEventListener('click', () => setQuality('low'));
   $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
 }
@@ -3472,8 +3516,13 @@ function setMenuOpen(open){
   const hadFocus = menuEl.contains(document.activeElement);
   menuEl.classList.toggle('open', open);
   gearBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
-  if(open) $('oCam').focus();
-  else if(hadFocus) gearBtn.focus();
+  if(open){
+    menuEl.scrollTop = 0;
+    $('oGargantua').focus();
+  } else {
+    $('advanced').open = false;
+    if(hadFocus) gearBtn.focus();
+  }
 }
 gearBtn.addEventListener('click', () => setMenuOpen(!menuEl.classList.contains('open')));
 function showShortcuts(){
@@ -3580,7 +3629,7 @@ addEventListener('keydown', e => {
     if(!e.repeat) showShortcuts();
     return;
   }
-  const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label');
+  const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label,summary');
   if(inWidget){
     if(e.key === 'Escape') setMenuOpen(false);
     return;
@@ -3624,6 +3673,7 @@ addEventListener('keydown', e => {
   }
   if(e.code === 'KeyR' && !e.repeat) resetCamera();
   if(e.code === 'KeyI' && !e.repeat) applyGargantuaPreset();
+  if(e.code === 'KeyH' && !e.repeat) togglePerformanceHud();
   if(e.code === 'KeyS' && !e.repeat){
     if(settings.cam !== 'free' || e.shiftKey){
       armScreenshot();
@@ -3824,6 +3874,40 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
   };
 }
 
+const performanceHud = $('performanceHud');
+let hudT = 0, hudFrames = 0;
+function showPerformanceStats(fps, usedCache){
+  const [width, height] = renderer.sceneSize;
+  const cache = renderer.cacheInfo();
+  let status = 'En attente';
+  if(!settings.rayCache) status = 'Désactivé';
+  else if(!cache.supported || cache.failed) status = 'Indisponible';
+  else if(usedCache) status = 'Construit';
+  else if(cache.valid) status = 'En veille';
+  else if(cache.builds > 0) status = 'Invalidé';
+  performanceHud.textContent = 'FPS (rendu)  ' + fps + '\nScène        ' + width + ' × ' + height +
+    '\nCache        ' + status + '\nTemps GPU    —';
+}
+
+function togglePerformanceHud(){
+  if(renderState !== 'ready') return;
+  performanceHud.hidden = !performanceHud.hidden;
+  if(performanceHud.hidden) return;
+  hudT = lastFrameT;
+  hudFrames = 0;
+  showPerformanceStats('—', false);
+}
+
+function updatePerformanceHud(now, drawn, usedCache){
+  if(performanceHud.hidden) return;
+  if(drawn) hudFrames++;
+  const elapsed = now-hudT;
+  if(elapsed < 500) return;
+  showPerformanceStats((1000*hudFrames/elapsed).toFixed(1), usedCache);
+  hudT = now;
+  hudFrames = 0;
+}
+
 function frame(now){
   requestAnimationFrame(frame);
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
@@ -3858,10 +3942,16 @@ function frame(now){
   // A still, converged image only needs the final pass (grain), or nothing.
   const reuseScene = !moving && sampleCount > 257 && (settings.paused || settings.speed === 0);
   const postKey = [expo, t, settings.bloom, settings.bloomOn, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
-  if(reuseScene && postKey === lastPostKey && !shotArmed){ sampleCount++; return; }
+  if(reuseScene && postKey === lastPostKey && !shotArmed){
+    updatePerformanceHud(now, false, false);
+    sampleCount++;
+    return;
+  }
   lastPostKey = reuseScene ? postKey : '';
   const state = buildRenderState(camera, {dt:dtF, expo, t, jx, jy, cacheMode, reuseScene});
-  try { renderer.draw(state); } catch(e){ failRendering(e.message); return; }
+  let usedCache;
+  try { usedCache = renderer.draw(state); } catch(e){ failRendering(e.message); return; }
+  updatePerformanceHud(now, true, usedCache);
   if(shotArmed){
     shotArmed = false;
     try {

@@ -57,12 +57,34 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const initial=await counts(page);
    await page.evaluate(()=>{for(let i=0;i<5;i++){renderer.resize(320+i*16,240+i*8);renderer.setSky(bakeSky(64));}renderer.resize(innerWidth,innerHeight);frame(performance.now());});
    assert.deepEqual(await counts(page),initial,'resource count stable across resize/sky replacements');
-   await page.locator('#gear').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'oCam');
+   await page.locator('#gear').click();assert.equal(await page.evaluate(()=>document.activeElement.id),'oGargantua');
+   const advanced=page.locator('#advanced');
+   assert.equal(await advanced.evaluate(el=>el.open),false);
+   for(const id of ['oGargantua','oPhysics','oPerformance','oPause','oExpo','oQuality','oShot','oLink'])
+    assert(await page.locator('#'+id).isVisible());
+   await page.locator('#oPhysics').click();
+   assert.equal(await page.evaluate(()=>settings.style),'physics');
+   assert.equal(new URL(page.url()).searchParams.get('style'),'physics');
+   await page.locator('#oQuality').selectOption('medium');
+   await page.locator('#oPerformance').click();
+   assert.equal(await page.evaluate(()=>settings.quality),'low');
+   assert.equal(await page.locator('#oQuality').inputValue(),'low');
+   await page.locator('#oPause').click();
+   assert.equal(await page.locator('#pause').getAttribute('aria-pressed'),'true');
+   await page.locator('#pause').click();
+   assert.equal(await page.locator('#oPause').getAttribute('aria-pressed'),'false');
+   await advanced.locator('summary').click();
+   assert.equal(await advanced.evaluate(el=>el.open),true);
    await page.locator('#oSpin').evaluate(el=>{el.value='.4';});
    await page.locator('#oCam').press('KeyK');assert.equal(await page.evaluate(()=>settings.metric),'schwarzschild','widget does not activate shortcut');
    await page.locator('#oReset').click();assert.equal(await page.evaluate(()=>dist),17.5);
    await page.locator('#oCam').press('Escape');assert.equal(await page.evaluate(()=>document.activeElement.id),'gear');
    await page.locator('#c').focus();const yaw0=await page.evaluate(()=>yaw);await page.keyboard.press('ArrowRight');assert((await page.evaluate(()=>yaw))>yaw0);
+   const hud=page.locator('#performanceHud');
+   await page.keyboard.press('KeyH');assert(await hud.isVisible());
+   await page.evaluate(()=>frame(lastFrameT+600));
+   assert.match(await hud.textContent(),/FPS \(rendu\)\s+\d+\.\d+\s+Scène\s+\d+ × \d+\s+Cache\s+.+\s+Temps GPU\s+—/);
+   await page.keyboard.press('KeyH');assert(!(await hud.isVisible()));
    await page.evaluate(()=>{keys.KeyW=true;vyaw=.1;dispatchEvent(new Event('blur'));});assert.equal(await page.evaluate(()=>keys.KeyW||dragging||vyaw!==0),false);
    // Touch dispatch exercises the actual Pointer Events handlers, including cancellation.
    await page.evaluate(()=>{const send=(type,id,x)=>canvas.dispatchEvent(new PointerEvent(type,{pointerId:id,pointerType:'touch',clientX:x,clientY:100,bubbles:true}));
@@ -136,6 +158,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   await page.locator('#gear').click();await page.locator('#oExpo').scrollIntoViewIfNeeded();
   const bounds=await page.locator('#menu').boundingBox();assert(bounds.x>=0&&bounds.x+bounds.width<=360&&bounds.y+bounds.height<=740);
   await page.waitForTimeout(650);await page.screenshot({path:path.join(out,'mobile-options.png')});
+  await page.locator('#advanced summary').tap();
   await page.locator('#oHdr').scrollIntoViewIfNeeded();assert(await page.locator('#oHdr').isVisible());
   await page.locator('#oHdr').press('Escape');
   const cdp=await context.newCDPSession(page),d0=await page.evaluate(()=>dist);
@@ -144,12 +167,19 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   assert((await page.evaluate(()=>dist))<d0,'native browser pinch zoom');
   assert.equal(await page.evaluate(()=>pts.size),0);await cdp.detach();
-  report.controls.push({viewport:[360,740],dpr:2,reducedMotionPaused:true,nativeTouchPinch:true,menuBounds:bounds});assert.deepEqual(errors,[]);await context.close();
+  await page.setViewportSize({width:844,height:390});
+  await page.locator('#gear').tap();
+  const landscape=await page.locator('#menu').boundingBox();
+  const disclosure=await page.locator('#advanced summary').boundingBox();
+  assert(landscape.y+landscape.height<=390 && disclosure.y+disclosure.height<=landscape.y+landscape.height,
+    'essential controls and advanced disclosure fit on the landscape viewport');
+  report.controls.push({viewport:[360,740],dpr:2,reducedMotionPaused:true,nativeTouchPinch:true,
+   menuBounds:bounds,landscapeMenuBounds:landscape});assert.deepEqual(errors,[]);await context.close();
   // I3 — Interstellar preset: applied settings, produced URL, and doppler round-trip.
   {
    const api=o.apis[0];
    const {page,context,errors}=await open(api);
-   assert.equal(await page.evaluate(()=>document.getElementById('oGargantua').textContent),'Preset Interstellar');
+   assert.equal(await page.evaluate(()=>document.getElementById('oGargantua').textContent),'Interstellar');
    assert.match(await page.locator('#shortcuts').textContent(),/I\s*Interstellar/);
    const dirty=()=>page.evaluate(()=>{
     settings.metric='schwarzschild';settings.spin=0.2;settings.style='physics';settings.doppler=true;
