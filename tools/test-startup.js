@@ -11,6 +11,7 @@ const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 const generators = html.slice(html.indexOf('const _f32 ='), html.indexOf('/* ---------------- geodesic camera'));
 const helpers = html.slice(html.indexOf('/* ---------------- asynchronous startup assets'), html.lastIndexOf('(async () => {'));
 const bootstrap = html.slice(html.lastIndexOf('(async () => {'), html.lastIndexOf('</script>'));
+const skyControl = html.slice(html.indexOf("  $('oSkyRes').addEventListener"), html.indexOf("  $('oExpo').addEventListener"));
 const stars = fs.readFileSync(path.join(__dirname, '../stars.js'), 'utf8');
 
 function memoryDB(){
@@ -193,5 +194,49 @@ function equalData(a, b){
   assert.equal(cancelled.calls.length, 0, 'destroy cancels uploads and fallback');
   assert.equal(cancelled.assetsReady, false);
   assert.equal(f.urls.size, 0); assert.deepEqual(f.warnings, []); assert.deepEqual(f.workerErrors, []);
-  console.log('ok    F2: first draw before assets, transferred Worker/main byte parity, cache hit/invalidation, table=0, deferred fallback, partial failure and cancellation');
+
+  const race = fixture(), ctx = race.context, renderer = race.target(), workers = [];
+  let changeSky;
+  Object.assign(ctx, {
+    crypto: undefined, settings: {skyRes: 64}, _qs: new URLSearchParams(),
+    $: () => ({addEventListener: (event, handler) => { assert.equal(event, 'change'); changeSky = handler; }}),
+    saveSettings(){},
+    Worker: class {
+      constructor(){ this.terminations = 0; workers.push(this); }
+      postMessage(request){ this.request = request; }
+      terminate(){ this.terminations++; }
+      deliver(kind, value){ this.onmessage({data: {kind, value}}); }
+    }
+  });
+  vm.runInContext(skyControl, ctx);
+  const selectSky = value => changeSky({target: {value: String(value)}});
+  const startup = ctx.loadRendererAssets(renderer, 64);
+  selectSky(128);
+  const [initial, replacement] = workers;
+  assert.equal(initial.terminations, 1, 'changing resolution stops the startup Worker');
+  assert.equal(replacement.request.skyRes, 128);
+  assert.equal(replacement.request.tables, true, 'unfinished startup tables are still requested');
+  replacement.deliver('sky', [{w: 128}]);
+  assert.equal(renderer.assetsReady, false, 'sky alone does not complete startup');
+  replacement.deliver('tables', expectedTables);
+  initial.deliver('sky', expectedSky);
+  initial.deliver('tables', expectedTables);
+  await startup;
+  assert.deepEqual(renderer.calls, [['sky', [{w: 128}]], ['tables', expectedTables]], 'late startup messages and fallback cannot replace the new assets');
+  assert.equal(renderer.assetsReady, true);
+
+  selectSky(256);
+  selectSky(64);
+  const [, , superseded, latest] = workers;
+  assert.equal(superseded.terminations, 1);
+  assert.equal(latest.request.tables, false, 'changing the sky does not rebuild installed tables');
+  assert.equal(renderer.calls.length, 2, 'the current sky remains installed during generation');
+  latest.deliver('sky', expectedSky);
+  superseded.deliver('sky', [{w: 256}]);
+  assert.deepEqual(renderer.calls.at(-1), ['sky', expectedSky]);
+  assert.equal(renderer.calls.length, 3);
+  assert.equal(renderer.assetsReady, true);
+  assert.equal(race.urls.size, 0);
+  assert.deepEqual(race.warnings, []);
+  console.log('ok    F2: first draw before assets, Worker/main parity, cache hit/invalidation, table=0, fallback, cancellation and latest sky selection');
 })().catch(e => { console.error(e); process.exitCode = 1; });

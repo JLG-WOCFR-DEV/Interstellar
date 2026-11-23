@@ -3317,11 +3317,7 @@ function wireMenu(){
   $('oFov').addEventListener('change', () => syncViewUrl());
   $('oSkyRes').addEventListener('change', e => {
     settings.skyRes = +e.target.value; saveSettings();
-    clearTimeout(wireMenu.skyTimer);
-    wireMenu.skyTimer = setTimeout(() => {
-      if(renderState !== 'ready') return;
-      try { renderer.setSky(bakeSky(settings.skyRes)); } catch(e){ failRendering(e.message); }
-    }, 100);
+    if(renderState === 'ready') loadRendererAssets(renderer, settings.skyRes);
   });
   $('oExpo').addEventListener('input', e => { settings.expo = Math.pow(2, +e.target.value); syncExposure(); saveSettings(); });
   $('oExpoAuto').addEventListener('change', e => { settings.expoAuto = e.target.checked; saveSettings(); syncViewUrl(); });
@@ -3789,12 +3785,30 @@ function cachedAssets(key, value){
     } catch(e){ finish(null); }
   });
 }
-async function loadRendererAssets(target, skyRes, needTables){
-  let disposed = false, stopWorker = null;
-  const destroy = target.destroy.bind(target);
-  target.destroy = () => { disposed = true; stopWorker?.(); destroy(); };
-  const active = () => !disposed && renderState === 'ready' && renderer === target && !target.contextLost();
-  if(!active()) return;
+const rendererAssetLoads = new WeakMap();
+async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') !== '0' && !!target.setTables){
+  const usable = () => renderState === 'ready' && renderer === target && !target.contextLost();
+  if(!usable()) return;
+  let state = rendererAssetLoads.get(target);
+  if(!state){
+    state = {disposed: false, current: null, tables: null};
+    rendererAssetLoads.set(target, state);
+    const destroy = target.destroy.bind(target);
+    target.destroy = () => {
+      state.disposed = true;
+      state.current?.stopWorker?.();
+      state.tables = null;
+      destroy();
+    };
+  }
+  if(state.disposed) return;
+  const previous = state.current;
+  const load = {stopWorker: null};
+  state.current = load;
+  previous?.stopWorker?.();
+  const active = () => !state.disposed && state.current === load && usable();
+  target.assetsReady = false;
+  delete target.assetsError;
   const source = assetWorkerSource();
   let key = null;
   try {
@@ -3803,13 +3817,19 @@ async function loadRendererAssets(target, skyRes, needTables){
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } catch(e){}
+  if(!active()) return;
   const cached = key ? await cachedAssets(key) : null;
   if(!active()) return;
   const assets = {};
+  // The tables do not depend on the sky resolution. Keep them for the next cache entry.
+  if(needTables && state.tables) assets.tables = state.tables;
   const accept = ({kind, value}) => {
     if(!active()) return;
     if(kind === 'sky') target.setSky(value);
-    else if(kind === 'tables' && needTables) target.setTables(value);
+    else if(kind === 'tables' && needTables){
+      target.setTables(value);
+      state.tables = value;
+    } else return;
     assets[kind] = value;
     // With ?table=0, only the sky is required; tables must stay disabled even on a cache hit.
     target.assetsReady = !!assets.sky && (!needTables || !!assets.tables);
@@ -3824,26 +3844,29 @@ async function loadRendererAssets(target, skyRes, needTables){
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
     });
     if(validSky) accept({kind: 'sky', value: cached.sky});
-    if(needTables && validTables)
+    if(needTables && !assets.tables && validTables)
       accept({kind: 'tables', value: cached.tables});
     if(target.assetsReady) return;
     const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes,
       starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
     const worked = await new Promise((resolve, reject) => {
-      let worker, url;
+      let worker, url, finished = false;
       const finish = (ok, error) => {
+        if(finished) return;
+        finished = true;
         worker?.terminate();
         if(url) URL.revokeObjectURL(url);
-        stopWorker = null;
+        load.stopWorker = null;
         if(error) reject(error); else resolve(ok);
       };
-      stopWorker = () => finish(false);
+      load.stopWorker = () => finish(false);
       try {
         url = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
         worker = new Worker(url);
         worker.onerror = e => { e.preventDefault(); finish(false); };
         worker.onmessageerror = () => finish(false);
         worker.onmessage = ({data}) => {
+          if(finished) return;
           try {
             accept(data);
             if(target.assetsReady) finish(true);
@@ -3914,7 +3937,7 @@ async function loadRendererAssets(target, skyRes, needTables){
     boot.classList.add('hide');
     setTimeout(() => { boot.style.display = 'none'; }, 500);
   }
-  setTimeout(() => loadRendererAssets(renderer, settings.skyRes, _qs.get('table') !== '0' && !!renderer.setTables), 0);
+  setTimeout(() => loadRendererAssets(renderer, settings.skyRes), 0);
   setTimeout(()=>{ $('ui').style.opacity = '0'; }, 8000);
   } catch(e){ failRendering(e.message); }
 })();
