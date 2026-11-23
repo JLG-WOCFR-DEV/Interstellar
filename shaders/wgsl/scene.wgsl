@@ -34,6 +34,7 @@ var<private> rcTau: array<vec4f, 3>;
 var<private> rcG: array<f32, 3> = array<f32, 3>(1.0, 1.0, 1.0);
 var<private> rcCount: i32 = 0;
 var<private> rcEnd: vec3f = vec3f(1e30);
+var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 
@@ -48,6 +49,19 @@ const SQRT_1_3 = 0.5773502691896257;
 
 fn cinemaLook() -> f32 {
   return u.flags.z;
+}
+fn photonRingLight(strength: f32, T: f32) -> vec3f {
+  // The painted ring sits at the end of the ray. Apply six times the
+  // accumulated disk optical depth to keep it behind translucent lanes.
+  let T3 = T*T*T;
+  return vec3f(1.00, 0.68, 0.22) * strength * (T3*T3);
+}
+fn paintPhotonRing(strength: f32, T: f32) -> vec3f {
+  if (rcTrace) {
+    rcRing = strength;
+    return vec3f(0.0);
+  }
+  return photonRingLight(strength, T);
 }
 fn tableOn() -> f32 {
   return u.flags.w;
@@ -618,10 +632,13 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (finalR < rp + 0.008) { captured = true; }
     else if (finalR > 80.0 && dot(x,vel) > 0.0) { escaped = true; }
   }
+  let diskT = Tr;
+  var limbT = 1.0;
   if (cinemaLook() > 0.5 && !captured) {
     let w = max(coneWidth()*1.7, 0.005);
     let limb = 1.0 - smoothstep(rp + 0.35*w, rph + max(0.045, 3.5*w), rMin);
-    Tr *= mix(1.0, 0.28, limb);
+    limbT = mix(1.0, 0.28, limb);
+    Tr *= limbT;
   }
   // Captures share an endpoint near the horizon: rMin cannot locate an image
   // ring there. At high spin rph approaches rp and would paint the whole shadow.
@@ -632,7 +649,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let peak = (s0*s0) / max(s*s, 1e-8);
     let d = rMin - rph;
     let pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 1.12;
+    col += paintPhotonRing(pr * 1.12 * limbT, diskT);
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
@@ -833,7 +850,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   }
   if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
     let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+    col += paintPhotonRing(pr * 0.95, T);
   }
   if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
   if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
@@ -917,7 +934,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     let rph = 1.502;
     if (rMin<rph+0.04 && rMin>rph*0.985) {
       let pr=exp(-pow((rMin-rph)*110.0,2.0));
-      col+=Tr*vec3f(1.00,0.68,0.22)*pr*0.95;
+      col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
   if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
@@ -932,7 +949,7 @@ fn rcLayer(d: vec4f, kTau: f32, kEmit: f32, col: vec3f, T: f32) -> vec4f {
   let tau = select(d.w * mix(0.50, 1.05, c) * (-kTau), d.w * mix(0.55, 1.15, c) * kTau, kTau > 0.0);
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * kEmit, T * exp(-tau));
 }
-// Sixteen uints, radiance/count halves, six unorm16
+// Sixteen uints, terminal radiance/ring strength halves, six unorm16
 // front/back (x,z)/19+0.5 pairs, then fifteen g/kTau/kEmit halves + padding.
 const RC_XZ = 19.0;
 fn rcWrite(col: vec3f) -> CacheOut {
@@ -945,7 +962,7 @@ fn rcWrite(col: vec3f) -> CacheOut {
   var hu: array<u32, 8>;
   for (var i = 0; i < 8; i++) { hu[i] = pack2x16float(vec2f(hs[2*i], hs[2*i+1])); }
   return CacheOut(
-    vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, f32(rcCount))),
+    vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, rcRing)),
       pack2x16unorm(rcPos[0].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[0].zw/RC_XZ + 0.5)),
     vec4u(pack2x16unorm(rcPos[1].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[1].zw/RC_XZ + 0.5),
       pack2x16unorm(rcPos[2].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[2].zw/RC_XZ + 0.5)),
@@ -1094,5 +1111,8 @@ fn rcWrite(col: vec3f) -> CacheOut {
     let db = diskAtG(vec3f(pb.x, 0.0, pb.y), hs[5*k], time);
     if (db.w >= 0.0002) { acc = rcLayer(db, hs[5*k+3], hs[5*k+4], acc.xyz, acc.w); }
   }
-  return vec4f(acc.xyz + acc.w*vec3f(unpack2x16float(q0.x), unpack2x16float(q0.y).x), 1.0);
+  let terminal = unpack2x16float(q0.y);
+  let sky = vec3f(unpack2x16float(q0.x), terminal.x);
+  let ring = photonRingLight(terminal.y, acc.w);
+  return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
 }
