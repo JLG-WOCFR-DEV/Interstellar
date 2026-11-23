@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const html = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const shaders = require('./shaders.json');
 const taps = Object.fromEntries(shaders.map(s=>[s.name,(fs.readFileSync(path.join(__dirname,'..',s.file),'utf8').match(/\btextureSample\(/g)||[]).length]));
-function environment(){
+function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false} = {}){
   const live = new Set(), calls = [];
   function resource(w=0,h=0){
     const r = {width:w,height:h,destroy(){live.delete(r);},createView(){return {texture:r};}};
@@ -23,6 +23,7 @@ function environment(){
     }}
   };
   const device = {
+    limits:{maxTextureDimension2D},
     queue,lost:new Promise(()=>{}),addEventListener(){},pushErrorScope(){},popErrorScope:async()=>null,
     createShaderModule:x=>x, createRenderPipelineAsync:async d=>({name:d.fragment.module.code,getBindGroupLayout:()=>({})}),
     createSampler:()=>({}),createTexture:d=>{
@@ -42,7 +43,9 @@ function environment(){
   const canvas = {width:640,height:360,getContext:kind=>{assert.equal(kind,'webgpu');return context;}};
   const globals = {
     console,Float32Array,Uint8Array,devicePixelRatio:1,_dprCap:1,_q:1,RENDER_VER:'test',isSoftwareGPU:false,
-    navigator:{gpu:{requestAdapter:async()=>({limits:{maxColorAttachmentBytesPerSample:32},requestDevice:async()=>device}),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
+    navigator:{gpu:{requestAdapter:async()=>({
+      limits:{maxColorAttachmentBytesPerSample:32},info:{isFallbackAdapter},requestDevice:async()=>device
+    }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
     GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
     toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16})
@@ -58,8 +61,14 @@ function state(extra={}){
     focal:1,skyGain:1,bloom:.28,bloomOn:true,ana:false,sampleCount:1,historyWeight:0,expo:.0625,jx:0,jy:0,...extra};
 }
 (async()=>{
+  for(const capabilities of [{maxTextureDimension2D:2048}, {isFallbackAdapter:true}]){
+    const e=environment(capabilities), renderer=await e.globals.createGPURenderer(e.canvas);
+    assert.equal(renderer.defaultSkyRes,1024);
+    renderer.destroy();
+  }
   {
     const e=environment(), renderer=await e.globals.createGPURenderer(e.canvas);
+    assert.equal(renderer.defaultSkyRes,2048);
     const draw=s=>{e.calls.length=0;renderer.draw(s);return [...e.calls];};
     let resources;
     for(const [width,height] of [[640,360],[360,640],[1,1],[0,0],[0,1],[1,0]]){

@@ -1624,16 +1624,23 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const o = (yy*W+x)*CH;
     buf[o] += wr; buf[o+1] += wg; buf[o+2] += wb;
   };
-  const stampG = (x, y, sx, sy, amp, col) => {
-    const rx = Math.ceil(sx*3.4), ry = Math.ceil(sy*3.4);
-    const y0 = Math.max(0, Math.floor(y-ry)), y1 = Math.min(H-1, Math.ceil(y+ry));
-    const invx = 1/(2*sx*sx), invy = 1/(2*sy*sy);
+  const stampStar = (x, y, flux, col) => {
+    const cx = Math.round(x), cy = Math.round(y);
+    const y0 = Math.max(0, cy-1), y1 = Math.min(H-1, cy+1);
+    const invSigma2 = 1/(2*0.36**2);
+    const wx = [-1, 0, 1].map(dx => Math.exp(-invSigma2 * (cx+dx-x)**2));
+    const wy = [];
+    let sumY = 0;
     for(let yy=y0; yy<=y1; yy++){
-      const dy = yy-y, dy2 = dy*dy*invy;
-      for(let dx=-rx; dx<=rx; dx++){
-        const w = Math.exp(-(dx*dx)*invx - dy2)*amp;
-        if(w < 1e-5) continue;
-        add(Math.round(x+dx), yy, col[0]*w, col[1]*w, col[2]*w);
+      const w = Math.exp(-invSigma2 * (yy-y)**2);
+      wy.push(w);
+      sumY += w;
+    }
+    const norm = flux / ((wx[0] + wx[1] + wx[2])*sumY);
+    for(let yy=y0; yy<=y1; yy++){
+      for(let i=0; i<3; i++){
+        const w = wx[i]*wy[yy-y0]*norm;
+        add(cx+i-1, yy, col[0]*w, col[1]*w, col[2]*w);
       }
     }
   };
@@ -1680,17 +1687,11 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     if(mag > 6.2) return;
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
-    const x = (lonDeg/360)*W;
-    const y = (0.5 - latDeg/180)*H;
+    const x = (lonDeg/360)*W - 0.5;
+    const y = (0.5 - latDeg/180)*H - 0.5;
     const col = bvToRGB(bv);
-    const sigma = 0.36;
-    const core = vis * 0.95 / (2*Math.PI*sigma*sigma);
-    stampG(x, y, sigma, sigma, core, col);
-    if(vis > 2.2){
-      const ix = Math.round(x), iy = Math.round(y);
-      const a = vis * 0.35;
-      add(ix, iy, col[0]*a, col[1]*a, col[2]*a);
-    }
+    // Keep the stamp compact in texels and scale radiance by inverse texel area.
+    stampStar(x, y, vis * 0.95 * (W/1024)**2, col);
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
@@ -1729,11 +1730,21 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     if(cw === 1 && chh === 1) break;
     const nw = Math.max(1, cw>>1), nh = Math.max(1, chh>>1);
     const next = new Float32Array(nw*nh*CH);
-    for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){
-      const x0 = Math.min(cw-1, x*2), x1 = Math.min(cw-1, x*2+1);
+    for(let y=0;y<nh;y++){
       const y0 = Math.min(chh-1, y*2), y1 = Math.min(chh-1, y*2+1);
-      for(let c=0;c<CH;c++)
-        next[(y*nw+x)*CH+c] = (cur[(y0*cw+x0)*CH+c]+cur[(y0*cw+x1)*CH+c]+cur[(y1*cw+x0)*CH+c]+cur[(y1*cw+x1)*CH+c])*0.25;
+      // Equirectangular rows have different solid angles. Average radiance
+      // by area so the integral of a source survives down to the 1x1 mip.
+      const edge = Math.cos(y1*Math.PI/chh);
+      const area0 = Math.cos(y0*Math.PI/chh) - edge;
+      const area1 = edge - Math.cos((y1+1)*Math.PI/chh);
+      const w0 = 0.5 * area0/(area0+area1), w1 = 0.5 - w0;
+      for(let x=0;x<nw;x++){
+        const x0 = x*2, x1 = x0+1;
+        for(let c=0;c<CH;c++){
+          next[(y*nw+x)*CH+c] = (cur[(y0*cw+x0)*CH+c]+cur[(y0*cw+x1)*CH+c])*w0 +
+            (cur[(y1*cw+x0)*CH+c]+cur[(y1*cw+x1)*CH+c])*w1;
+        }
+      }
     }
     cur = next; cw = nw; chh = nh;
   }
@@ -2208,7 +2219,7 @@ function readStoredSettings(){
   return {};
 }
 const settings = Object.assign({
-  quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: 1024,
+  quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
   expo: 0.0625, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
   stars: true, ana: false, ghost: false, ca: false, vig: true,
@@ -2225,7 +2236,7 @@ if(!['auto','low','medium','high','ultra','extreme','custom'].includes(settings.
 settings.scale = clampNum(settings.scale, 0.35, 1, 0.70);
 settings.steps = clampNum(settings.steps, 48, 220, 130);
 settings.fov = clampNum(settings.fov, 35, 80, 46);
-settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : 1024;
+settings.skyRes = [1024, 2048, 4096].includes(+settings.skyRes) ? +settings.skyRes : null;
 settings.expo = clampNum(settings.expo, 1/256, 2, 0.0625);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
@@ -3197,6 +3208,7 @@ async function createGPURenderer(canvas){
         resetAccum();
       },
       setSky(levels){ assets.uploadSky(levels); invalidateAssets(); },
+      defaultSkyRes: !isSoftwareGPU && device.limits.maxTextureDimension2D >= 4096 ? 2048 : 1024,
       setTables(tables){ if(assets.setTables(tables)) invalidateAssets(); },
       cacheInfo: rayCache.info,
       get sceneSize(){ return targets.scene ? [targets.scene.width, targets.scene.height] : [2,2]; },
@@ -3273,7 +3285,6 @@ function wireMenu(){
   $('oScale').value = settings.scale;
   $('oSteps').value = settings.steps;
   $('oFov').value = settings.fov;
-  $('oSkyRes').value = settings.skyRes;
   syncExposure(); syncPause();
   $('oExpoAuto').checked = settings.expoAuto;
   $('oSky').value = settings.sky;
@@ -3974,6 +3985,8 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   }
   try {
   $('oApi').textContent = renderer.api;
+  settings.skyRes ??= renderer.defaultSkyRes;
+  $('oSkyRes').value = settings.skyRes;
   if(_qs.has('menu')) setMenuOpen(true);
   applyUrlCamera();
   $('oMetric').value = settings.metric;
