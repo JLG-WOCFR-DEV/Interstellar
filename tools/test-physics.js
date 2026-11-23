@@ -181,7 +181,7 @@ console.log('ok    Kerr full-trace refinement (prograde/retrograde, polar, near-
 const html=fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const cameraCode=html.slice(html.indexOf('const GEO_M'),html.indexOf('/* ---------------- shared frame state'));
 const settings={metric:'kerr',spin:0};
-const camera=vm.runInNewContext(cameraCode+'; ({geo,geoInitFromPos,geoWorldPos,geoBetaAndUt,geoStep,kerrObserverBeta})',{settings});
+const camera=vm.runInNewContext(cameraCode+'; ({geo,geoInitFromPos,geoWorldPos,geoBetaAndUt,kerrObserverBeta})',{settings});
 for(const spin of [0,0.6,0.998]){
   settings.spin=spin;camera.geoInitFromPos([6,0,0]);
   const pos=camera.geoWorldPos(),actual=Array.from(camera.geoBetaAndUt(pos).beta);

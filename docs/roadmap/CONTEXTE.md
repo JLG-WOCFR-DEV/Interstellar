@@ -71,6 +71,10 @@ Dans `index.html`, l’interface et les styles précèdent le catalogue
 (`buildSchwarzschildTables`). Viennent ensuite la physique de la caméra,
 les réglages et les liens, puis le moteur (`createGPURenderer`), les
 contrôles (`wireMenu`, entrées clavier et pointeur) et la boucle `frame`.
+`createTargets`, `createBindGroupCache`, `createBloomChain` et
+`createRayCache` gèrent les ressources et les passes WebGPU. La boucle
+applique les contrôleurs de caméra, puis construit l’état de rendu avec
+`buildRenderState`.
 La fin du script gère les ressources asynchrones (`assetWorkerMain`,
 `cachedAssets`, `loadRendererAssets`) et l’amorçage WebGPU.
 
@@ -80,7 +84,7 @@ La fin du script gère les ressources asynchrones (`assetWorkerMain`,
 | Disque et spectre | mêmes shaders, `tools/disk-profile.js`, `tools/test-disk-profile.js` | `ntFlux`, `diskAt`, `bbColor`, `hitPlane`, `hitKerrDisk`, `slabInterval` |
 | Tables Schwarzschild | `tools/schwarzschild-table.js`, shaders scène, JS de `index.html` | `buildSchwarzschildTables`, `tableSchwarzschildSky`, `schEquatorial` |
 | État et liens | JavaScript de `index.html` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applySettings` |
-| Caméras | JavaScript de `index.html` | `frame`, `setCameraMode`, `updateCinematic`, `geoStep`, `geoBetaAndUt` |
+| Caméras | JavaScript de `index.html` | `setCameraMode`, `advanceCamera`, `stepOrbitCamera`, `stepFreeCamera`, `stepCinematicCamera`, `stepGeodesicCamera`, `geoBetaAndUt` |
 | Rendu et accumulation | JavaScript de `index.html`, shaders accum/final | `createGPURenderer`, `draw`, `resize`, `historyWeight` |
 | Exposition et effets | JavaScript de `index.html`, shaders bright/blur/final | `expoAdapt`, `expoEff`, `agx`, `uFx`, `uHdr` |
 | Mesures | `tools/benchmark.js`, `tools/trace-stats.js`, `tools/compare-table-image.js` | `tools/fixtures.js`, `tools/browser-harness.js`, `tools/trace-runner.js`, `REPORT` |

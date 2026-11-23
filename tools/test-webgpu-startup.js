@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const F = require('./fixtures');
 const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 const urls = html.slice(html.indexOf('const _qs ='), html.indexOf('function qNum('));
-const gpu = html.slice(html.indexOf('async function createGPURenderer('), html.indexOf('/* ---------------- UI + main'));
+const gpu = html.slice(html.indexOf('/* ---------------- WebGPU renderer'), html.indexOf('/* ---------------- UI + main'));
 const recovery = html.slice(html.indexOf('function failRendering('), html.indexOf('function resizeRenderer('));
 const boot = html.slice(html.lastIndexOf('(async () => {'), html.lastIndexOf('</script>'));
 

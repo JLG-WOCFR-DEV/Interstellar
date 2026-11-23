@@ -18,7 +18,7 @@ function rendererSource(html, start, end){
 }
 function referencePost(){
   let html = current;
-  const start = 'async function createGPURenderer(canvas){', end = '/* ---------------- UI + main';
+  const start = '/* ---------------- WebGPU renderer', end = '/* ---------------- UI + main';
   html = html.replace(rendererSource(html, start, end), () => rendererSource(before, start, end));
   for(const name of ['BRIGHT','BLUR','FINAL']){
     const re = new RegExp('const WGSL_'+name+' = `[\\s\\S]*?`;');
