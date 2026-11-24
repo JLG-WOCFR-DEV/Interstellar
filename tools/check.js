@@ -9,6 +9,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const vm = require('vm');
+const { createHash } = require('crypto');
 
 const root = path.resolve(__dirname, '..');
 const htmlPath = path.join(root, 'index.html');
@@ -72,6 +73,15 @@ ok('button type attributes');
     else ok('stars.js catalog');
   }
 }
+{
+  // Frozen 2d7f1f7:index.html with only src="../stars.js" adapted.
+  const legacy = path.join(root, 'legacy/index.html');
+  const expected = '90bcc5380459c0cda87c98cf2e4886411c0bbd241a2807babea7e594a78dbd24';
+  if(!fs.existsSync(legacy)) fail('legacy/index.html missing');
+  else if(createHash('sha256').update(fs.readFileSync(legacy)).digest('hex') !== expected)
+    fail('legacy/index.html differs from the frozen V1 (2d7f1f7 + stars.js path)');
+  else ok('frozen V1 fallback integrity');
+}
 // Check every development entry point and helper; new harness files must not
 // silently escape the syntax check when the catalog grows.
 const failuresBeforeSyntax = failed;
@@ -88,6 +98,26 @@ function grabConst(name){
 }
 
 const shaderList = require('./shaders.json');
+{
+  const entryPoints = new Set(['vertex', 'fragment']);
+  const diagnosticFunctions = new Map([
+    ['shaders/wgsl/scene.wgsl', new Set(['kerrRK4', 'orbitRK4'])]
+  ]);
+  const before = failed;
+  for(const s of shaderList){
+    const src = fs.readFileSync(path.join(root, s.file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+    const declarations = /((?:@\w+(?:\([^)]*\))?\s*)*)\bfn\s+(\w+)\s*\(/g;
+    const calls = src.replace(declarations, '').matchAll(/\b(\w+)\s*\(/g);
+    const called = new Set(Array.from(calls, m => m[1]));
+    for(const [, attributes, name] of src.matchAll(declarations)){
+      const stages = Array.from(attributes.matchAll(/@(\w+)/g), m => m[1]);
+      if(stages.some(stage => entryPoints.has(stage)) || diagnosticFunctions.get(s.file)?.has(name)) continue;
+      if(!called.has(name)) fail(s.file + ': unused WGSL function ' + name);
+    }
+  }
+  if(failed === before) ok('WGSL functions are called or explicitly allowed');
+}
 {
   let count = 0;
   for(const s of shaderList){
@@ -129,7 +159,7 @@ const shaderList = require('./shaders.json');
   const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|fwidth)\s*\(/;
   let derOk = true;
   for(const s of shaderList){
-    if(!String(s.name).startsWith('WGSL_')) continue;
+    if(!String(s.name).startsWith('WGSL_')) fail('non-WGSL shader entry: ' + s.name);
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');
     if(derRe.test(src)){
       fail(s.name + ' uses dpdx/dpdy (Tint rejects derivatives in non-uniform helper flow)');
@@ -137,55 +167,6 @@ const shaderList = require('./shaders.json');
     }
   }
   if(derOk) ok('WGSL has no dpdx/dpdy helpers');
-}
-{
-  for(const s of shaderList){
-    if(!s.stage) continue;
-    const file = path.join(root, s.file);
-    const r = run('glslangValidator', ['-S', s.stage, file]);
-    if(r.error && r.error.code === 'ENOENT'){
-      console.log('skip  glslangValidator not in PATH');
-      break;
-    }
-    if(r.status !== 0){
-      fail(s.name + ':\n' + ((r.stdout || '') + (r.stderr || '')).trim());
-    } else {
-      ok(s.name + ' glslang');
-    }
-  }
-}
-
-{
-  const glsl = fs.readFileSync(path.join(root, 'shaders/glsl/scene.glsl'), 'utf8');
-  const wgsl = fs.readFileSync(path.join(root, 'shaders/wgsl/scene.wgsl'), 'utf8');
-  const gFns = new Set([...glsl.matchAll(/^(?:void|float|vec[234]|mat[234]|bool|int|uint|Disk|TraceResult)\s+(\w+)\s*\(/gm)].map(x => x[1]));
-  const wFns = new Set([...wgsl.matchAll(/^fn\s+(\w+)\s*\(/gm)].map(x => x[1]));
-  gFns.delete('main');
-  const onlyG = [...gFns].filter(n => !wFns.has(n)).sort();
-  const onlyW = [...wFns].filter(n => !gFns.has(n)).sort();
-  if(onlyG.length || onlyW.length){
-    fail('GLSL/WGSL scene fn drift — GLSL-only: ' + (onlyG.join(', ') || '—') + ' ; WGSL-only: ' + (onlyW.join(', ') || '—'));
-  } else {
-    ok('GLSL/WGSL scene fns aligned (' + gFns.size + ')');
-  }
-  if(!glsl.includes('void orbitRK4')) fail('GLSL missing orbitRK4');
-  else if(!wgsl.includes('fn orbitRK4')) fail('WGSL missing orbitRK4');
-  else ok('Sch orbitRK4 present in both scenes');
-  if(!glsl.includes('rph = 1.502') && !glsl.includes('rph=1.502')) fail('GLSL Sch photon ring constant missing');
-  else if(!wgsl.includes('rph = 1.502')) fail('WGSL Sch photon ring constant missing');
-  else ok('Sch photon ring rph=1.502 in both scenes');
-  for(const c of ['DISK_IN = 3.0', 'DISK_OUT = 9.0', 'NT_PEAK = 0.00091671575', 'SCH_MU = 4.0/27.0']){
-    if(!glsl.includes(c) || !wgsl.includes(c)) fail('constant mismatch: ' + c);
-  }
-  ok('shared scene constants match');
-}
-{
-  const gb = fs.readFileSync(path.join(root, 'shaders/glsl/bright.glsl'), 'utf8');
-  const wb = fs.readFileSync(path.join(root, 'shaders/wgsl/bright.wgsl'), 'utf8');
-  for(const c of ['0.03125', '0.0625', '0.125', '6.8', '4.0']){
-    if(!gb.includes(c) || !wb.includes(c)) fail('Karis/knee mismatch: ' + c);
-  }
-  ok('Karis bloom weights match GLSL/WGSL');
 }
 
 if(failed){

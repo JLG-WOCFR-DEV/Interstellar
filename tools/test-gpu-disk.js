@@ -1,12 +1,13 @@
 #!/usr/bin/env node
 'use strict';
-// Execute the production flux and disk intersection functions on both APIs.
+// Execute the production flux and disk intersection functions on WebGPU.
 // A uniform emitting medium replaces diskAt only, so the analytic Beer law
 // can test geometry independently of spatial texture and temperature changes.
 const { chromium } = require('playwright');
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
-const D = require('./disk-profile');
+const D = require('./disk-profile'), F = require('./fixtures');
+F.selectedAPIs();
 const root = path.join(__dirname, '..');
 const cases = [];
 for(const spin of [0, 1e-5, 1e-4, 0.001, 0.01, 0.6, 0.998]){
@@ -30,20 +31,34 @@ const paths = [
   { name: 'thin coplanar', y0: 0, y1: 0, thin: true, miss: true },
   { name: 'thickness threshold', y0: 0.4, y1: -0.4, thick: 1e-4, fraction: 0.00025 }
 ];
+// Independent midpoint quadrature of the Gaussian column at R = 5.
+function gaussianFraction(y0, y1, thick){
+  const height = 5*(0.01 + 0.02*(5 - 3)/(9 - 3));
+  const dy = (y1 - y0)/height, z0 = y0/height;
+  if(dy === 0) return Math.abs(z0) <= 3 ? 2*thick/height*Math.exp(-0.5*z0*z0)/Math.sqrt(2*Math.PI) : 0;
+  const low = Math.max(-3, Math.min(z0,z0+dy)), high = Math.min(3, Math.max(z0,z0+dy));
+  if(high <= low) return 0;
+  const step = (high-low)/4096;
+  let integral = 0;
+  for(let i=0;i<4096;i++) integral += Math.exp(-0.5*(low+(i+0.5)*step)**2);
+  return 2*thick/height * integral*step/(Math.sqrt(2*Math.PI)*Math.abs(dy));
+}
 for(const style of [1, 0]) for(const mode of [1, 2]) for(const p of paths){
   if(mode === 2 && p.thin) continue; // Kerr always uses a finite slab.
   for(const n of [1, 2, 16, 64]){
-    const length = p.thin ? (p.miss ? 0 : 0.030) : Math.hypot(0.03, p.y1 - p.y0) * p.fraction;
+    const thick = p.thin ? 0 : (p.thick ?? 0.020);
+    const fraction = style && mode === 2 ? gaussianFraction(p.y0,p.y1,thick) : p.fraction;
+    const length = p.thin ? (p.miss ? 0 : 0.030) : Math.hypot(0.03, p.y1 - p.y0) * fraction;
     const tau = (mode === 1 || style === 0) ? 0.1 * 0.61 * length / 0.030 : 0.1 * 0.555 * length / 0.028;
     const T = Math.exp(-tau);
     cases.push({ name: (style ? 'Cinema ' : 'Physique ') + (mode === 1 ? 'Sch ' : 'Kerr ') + p.name + ' n=' + n,
-      mode, style, cam: style ? [0,0,17] : [5,0,0], y0: p.y0, y1: p.y1, thick: p.thin ? 0 : (p.thick ?? 0.020), n,
+      mode, style, cam: style ? [0,0,17] : [5,0,0], y0: p.y0, y1: p.y1, thick, n,
       expected: [1 - T, 1 - T, 1 - T, T] });
   }
 }
 
 for(const style of [0,1])for(const sy of [.1,.3,.7,1]){
-  const T=Math.exp(-.1*.61*.04/(sy*.030));
+  const T=Math.exp(-.1*.61*.04*(style ? .9973002039 : 1)/(sy*.030));
   cases.push({name:'table grey slab '+sy,mode:4,style,metric:0,y0:sy,expected:[1-T,1-T,1-T,T]});
 }
 // Actual diskAt, same physical point and photon invariants in both metrics.
@@ -58,35 +73,15 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
   let browser;
   try {
-    browser = await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-      args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '').split(' ').filter(Boolean)] });
+    browser = await chromium.launch({ headless: process.env.HEADFUL !== '1', executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
+      args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)] });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
-    for(const api of process.env.API ? [process.env.API] : ['webgl2', 'webgpu']){
-      let src = fs.readFileSync(path.join(root, 'shaders', api === 'webgl2' ? 'glsl/scene.glsl' : 'wgsl/scene.wgsl'), 'utf8');
-      if(api === 'webgl2'){
-        src = src.slice(0, src.indexOf('void main(){'));
-        src = src.replace('uniform vec4 uPhys;', 'uniform vec4 uPhys;\nuniform vec4 testRay;\nuniform vec2 testModeRadius;');
-        src = src.replace(/Disk diskAt\([^]*?\n}\n/, m=>m.replace('Disk diskAt(', 'Disk realDiskAt(')+'Disk diskAt(vec3 pos, float E, float Lz){ if(abs(testModeRadius.x-3.0) < 0.25) return realDiskAt(pos,E,Lz); return Disk(vec3(1.0), 0.1); }\n');
-        src += `
-void main(){
-  if(testModeRadius.x > 3.5){ vec3 col=vec3(0); float T=1.0; tableApplyHit(col,T,vec3(5,0,0),1.0,0.0,0.0,vec3(sqrt(1.0-testRay.x*testRay.x),-testRay.x,0)); fragColor=vec4(col,T); return; }
-  if(abs(testModeRadius.x-3.0) < 0.25){ Disk d=diskAt(vec3(testModeRadius.y*cos(testRay.z),0.0,testModeRadius.y*sin(testRay.z)),testRay.x,testRay.y); fragColor=vec4(d.emis,d.dens); return; }
-  if(testModeRadius.x < 0.5){ fragColor = vec4(ntFlux(testModeRadius.y, iscoR(uPhys.w)), 0, 0, 0); return; }
-  vec3 col = vec3(0.0); float T = 1.0;
-  vec3 start = vec3(5.0, testRay.x, 0.0), delta = vec3(0.03, testRay.y-testRay.x, 0.0);
-  for(int i=0; i<64; i++){
-    if(float(i) >= testRay.w) break;
-    vec3 a = start + delta*(float(i)/testRay.w), b = start + delta*(float(i+1)/testRay.w);
-    if(testModeRadius.x < 1.5) hitPlane(col,T,a,b,1.0,0.0,0.0,testRay.z);
-    else hitKerrDisk(col,T,a,b,delta,1.0/testRay.w,1.0,0.0,1.0,testRay.z);
-  }
-  fragColor = vec4(col,T);
-}`;
-      } else {
-        src = src.slice(0, src.indexOf('@fragment fn fs'));
-        src = src.replace(/fn diskAt\([^]*?\n}\n/, m=>m.replace('fn diskAt(', 'fn realDiskAt(')+'fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f { if(abs(u.rot1_physx.x-3.0) < 0.25){ return realDiskAt(pos,E,Lz,time,doppler); } return vec4f(1.0,1.0,1.0,0.1); }\n');
-        src += `
+    for(const api of F.selectedAPIs()){
+      let src = fs.readFileSync(path.join(root, 'shaders', 'wgsl/scene.wgsl'), 'utf8');
+      src = src.slice(0, src.indexOf('@fragment fn fs'));
+      src = src.replace(/fn diskAt\([^]*?\n}\n/, m=>m.replace('fn diskAt(', 'fn realDiskAt(')+'fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f { if(abs(u.rot1_physx.x-3.0) < 0.25){ return realDiskAt(pos,E,Lz,time,doppler); } return vec4f(1.0,1.0,1.0,0.1); }\n');
+      src += `
 @group(0) @binding(6) var<storage, read_write> result: vec4f;
 @compute @workgroup_size(1) fn test(){
   let ray = u.rot0_sky; let mode = u.rot1_physx.x; let R = u.rot1_physx.y;
@@ -94,7 +89,7 @@ void main(){
   if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
   if(mode < 0.5){ result = vec4f(ntFlux(R,iscoR(u.jitter_pad.w)),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
-  let start = vec3f(5.0,ray.x,0.0); let delta = vec3f(0.03,ray.y-ray.x,0.0);
+  let start = vec3f(5.0,ray.x,0.0); let delta = select(vec3f(0.03,ray.y-ray.x,0.0), vec3f(0.0,ray.y-ray.x,0.03), mode > 1.5 && cinemaLook() > 0.5);
   for(var i=0; i<64; i++){
     if(f32(i) >= ray.w){ break; }
     let a = start + delta*(f32(i)/ray.w); let b = start + delta*(f32(i+1)/ray.w);
@@ -103,43 +98,7 @@ void main(){
   }
   result = acc;
 }`;
-      }
       const values = await page.evaluate(async ({ api, src, cases }) => {
-        if(api === 'webgl2'){
-          const canvas = document.createElement('canvas'); canvas.width = canvas.height = 1;
-          const gl = canvas.getContext('webgl2');
-          if(!gl?.getExtension('EXT_color_buffer_float')) throw new Error('float WebGL2 unavailable');
-          const compile = (type, code) => {
-            const s = gl.createShader(type); gl.shaderSource(s, code); gl.compileShader(s);
-            if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
-            return s;
-          };
-          const p = gl.createProgram();
-          gl.attachShader(p, compile(gl.VERTEX_SHADER, '#version 300 es\nout vec2 vUv; void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);vUv=p;gl_Position=vec4(p*2.-1.,0.,1.);}'));
-          gl.attachShader(p, compile(gl.FRAGMENT_SHADER, src)); gl.linkProgram(p);
-          if(!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(p));
-          gl.useProgram(p);
-          const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
-          gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, 1, 1);
-          const fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-          gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) throw new Error('float framebuffer');
-          const loc = name => gl.getUniformLocation(p, name);
-          gl.uniform3f(loc('uCamPos'), 0, 0, 17); gl.viewport(0, 0, 1, 1);
-          const values = cases.map(c => {
-            gl.uniform4f(loc('uPhys'), 1, c.doppler||0, c.metric??1, c.spin || 0);
-            gl.uniform1f(loc('uLook'),c.style??1);gl.uniform1f(loc('uTime'),2);
-            gl.uniform3fv(loc('uCamPos'),c.cam||[0,0,17]);
-            gl.uniform4f(loc('testRay'), c.y0 || 0, c.y1 || 0, c.thick || 0, c.n || 1);
-            gl.uniform2f(loc('testModeRadius'), c.mode, c.R || 5);
-            gl.drawArrays(gl.TRIANGLES, 0, 3);
-            const out = new Float32Array(4); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, out);
-            return Array.from(out);
-          });
-          if(gl.getError() !== gl.NO_ERROR) throw new Error('WebGL disk readback');
-          gl.getExtension('WEBGL_lose_context')?.loseContext();
-          return values;
-        }
         const adapter = await navigator.gpu?.requestAdapter();
         if(!adapter) throw new Error('WebGPU unavailable');
         const device = await adapter.requestDevice();

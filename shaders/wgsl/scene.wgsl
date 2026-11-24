@@ -15,6 +15,28 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+// Integer cache textures live in a separate group: fsCacheShade uses only
+// the scene uniform from group 0 (auto layouts omit its unused sky/tables).
+@group(1) @binding(0) var rcTex0: texture_2d<u32>;
+@group(1) @binding(1) var rcTex1: texture_2d<u32>;
+@group(1) @binding(2) var rcTex2: texture_2d<u32>;
+@group(1) @binding(3) var rcTex3: texture_2d<u32>;
+override rcTraversals: i32 = 3;
+struct CacheOut {
+  @location(0) q0: vec4u,
+  @location(1) q1: vec4u,
+  @location(2) q2: vec4u,
+  @location(3) q3: vec4u,
+}
+// Per traversal: front/back (x,z), front/back (kTau,kEmit), front/back g.
+var<private> rcTrace: bool = false;
+var<private> rcPos: array<vec4f, 3>;
+var<private> rcTau: array<vec4f, 3>;
+var<private> rcG: array<f32, 3> = array<f32, 3>(1.0, 1.0, 1.0);
+var<private> rcBackG: array<f32, 3>;
+var<private> rcCount: i32 = 0;
+var<private> rcEnd: vec3f = vec3f(1e30);
+var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 
@@ -30,6 +52,19 @@ const SQRT_1_3 = 0.5773502691896257;
 fn cinemaLook() -> f32 {
   return u.flags.z;
 }
+fn photonRingLight(strength: f32, T: f32) -> vec3f {
+  // The painted ring sits at the end of the ray. Apply six times the
+  // accumulated disk optical depth to keep it behind translucent lanes.
+  let T3 = T*T*T;
+  return vec3f(1.00, 0.68, 0.22) * strength * (T3*T3);
+}
+fn paintPhotonRing(strength: f32, T: f32) -> vec3f {
+  if (rcTrace) {
+    rcRing = strength;
+    return vec3f(0.0);
+  }
+  return photonRingLight(strength, T);
+}
 fn tableOn() -> f32 {
   return u.flags.w;
 }
@@ -37,18 +72,6 @@ fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
-}
-fn vnoise(x: vec2f) -> f32 {
-  let i = floor(x); var f = fract(x);
-  f = f*f*(3.0-2.0*f);
-  return mix(mix(hash12(i), hash12(i+vec2f(1.0,0.0)), f.x),
-             mix(hash12(i+vec2f(0.0,1.0)), hash12(i+vec2f(1.0,1.0)), f.x), f.y);
-}
-fn fbm(x0: vec2f) -> f32 {
-  var v = 0.0; var a = 0.55; var x = x0;
-  let m = mat2x2f(vec2f(1.6, 1.2), vec2f(-1.2, 1.6));
-  for (var i = 0; i < 3; i++) { v += a*vnoise(x); x = m*x; a *= 0.5; }
-  return v;
 }
 fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   let pole = smoothstep(0.82, 0.995, abs(dir.y));
@@ -62,18 +85,54 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain * 1.0;
 }
-fn diskNoise(r: f32, xz: vec2f, t: f32, lod0: f32) -> f32 {
+fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
+  let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
+  const LANE_CREST = 1.28;
+  const LANE_EDGE0 = 0.30;
+  const LANE_EDGE1 = 0.70;
+  const FILAMENT_MEAN = 1.25;
+  const FILAMENT_CONTRAST = 2.40;
+  let LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
+  // Periodic value noise: one octave for lanes and up to five for filaments.
+  // Only point/time/scene uniforms enter this material; cached g is irrelevant.
+  // Deep lanes and brighter, uneven crests retain contrast at the default -4 EV.
+  if (octaves <= 0.0) { return LANE_MEAN*FILAMENT_MEAN; }
+  let Omega = 1.0 / (pow(max(r, 0.2), 1.5)/0.70710678118 + a);
   let phi = atan2(xz.y, xz.x);
-  let lr = log(max(r, 1.0));
-  var arm = pow(0.5 + 0.5*sin(2.0*phi + 6.4*lr - t*0.90), 2.4);
-  let ang = phi - 0.85*lr;
-  let q = vec2f(1.65*cos(ang), 1.65*sin(ang) + r*0.20 - t*0.07);
-  let turb = fbm(q);
-  var lanes = mix(0.80, 1.20, fbm(q*2.15 + vec2f(3.7, 1.1)));
-  let lod = clamp(lod0, 0.0, 1.0);
-  arm = mix(1.0, arm, 1.0 - lod);
-  lanes = mix(1.0, lanes, 1.0 - lod*0.65);
-  return mix(0.48, 1.55, turb)*mix(0.55, 1.45, arm)*lanes;
+  let Kphi = 8.0 / (2.0*PI);
+  let radial = log(max(r, 0.2)) * (10.0*Kphi);
+  let cycle = fract(t/6.0);
+  var n = 0.0;
+  for (var k=0; k<2; k++) {
+    // A phase has zero weight when it wraps; the two triangular weights sum to 1.
+    let phase = fract(cycle + f32(k)*0.5);
+    let weight = 1.0 - abs(2.0*phase - 1.0);
+    if (weight <= 0.0) { continue; }
+    var q = vec2f(radial, (phi - Omega*(phase*6.0))*Kphi);
+    var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
+    for (var i=0; i<6; i++) {
+      if (f32(i) >= octaves) { break; }
+      let cell = floor(q); var f = fract(q);
+      f = f*f*(3.0-2.0*f);
+      // Wrap both lattice rows, including the neighbour across phi = +/- pi.
+      var rows = vec2f(cell.y, cell.y + 1.0);
+      rows -= floor(rows/cells)*cells;
+      var v = mix(mix(hash12(vec2f(cell.x, rows.x)), hash12(vec2f(cell.x + 1.0, rows.x)), f.x),
+                  mix(hash12(vec2f(cell.x, rows.y)), hash12(vec2f(cell.x + 1.0, rows.y)), f.x), f.y);
+      let fade = smoothstep(0.0, 1.0, clamp(octaves - f32(i), 0.0, 1.0));
+      v = mix(0.5, v, fade);
+      if (i == 0) { lanes = mix(LANE_FLOOR, LANE_CREST, smoothstep(LANE_EDGE0, LANE_EDGE1, v)); }
+      else {
+        let gain = select(1.0, 1.8, i >= 4);
+        detail += amplitude*gain*(v - 0.5);
+        amplitude *= 0.5;
+      }
+      q *= 2.0;
+      cells *= 2.0;
+    }
+    n += weight * lanes * (FILAMENT_MEAN + FILAMENT_CONTRAST*detail);
+  }
+  return n;
 }
 fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
@@ -182,22 +241,8 @@ fn ntFlux(R: f32, rIn: f32) -> f32 {
   // Surface flux from Page–Thorne (15n), normalized to F ~ R^-3 for Rs=1.
   return max(8.0 * brace / (x*x*x*x * (x*x*x - 3.0*x + 2.0*astar)), 0.0);
 }
-fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
-  let din = diskIn();
-  let R = diskR(pos);
-  if (R < din || R > DISK_OUT) { return vec4f(0.0); }
-  let env = smoothstep(din, din+0.06, R)*pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
-  if (env < 0.001) { return vec4f(0.0); }
-  var lod = 0.0;
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
-    let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    lod = clamp(coneWidth()*8.0 + close*0.35, 0.0, 0.85);
-  }
-  var n = diskNoise(R, pos.xz, time, lod);
-  if (kerrOn() > 0.5 && cinemaLook() > 0.5) {
-    let close = 1.0 - clamp(length(u.camPos_focal.xyz)/12.0, 0.0, 1.0);
-    n = mix(n, 1.05, close*0.45);
-  }
+// Ratio of observed to emitted frequency, with the direct path's arithmetic.
+fn diskG(R: f32, E: f32, Lz: f32, doppler: f32) -> f32 {
   var g = 1.0;
   if (doppler > 0.5) {
     var a = 0.0;
@@ -212,6 +257,52 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
     g = clamp(g, 0.18, 2.15);
   }
+  return g;
+}
+fn diskEnvelope(R: f32, din: f32) -> f32 {
+  let body = smoothstep(din, din+0.06, R)
+    * pow(1.0-smoothstep(DISK_OUT*0.52, DISK_OUT, R), 1.35);
+  if (cinemaLook() < 0.5) { return body; }
+  let rim = smoothstep(0.0, 0.15*DISK_OUT, DISK_OUT-R);
+  let inner = 1.0 + 0.20*(1.0-smoothstep(din, din+1.5, R));
+  return body * rim * inner;
+}
+fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
+  const LUMA = vec3f(0.2126, 0.7152, 0.0722);
+  let t = clamp((R-din)/(DISK_OUT-din), 0.0, 1.0);
+  let gold = vec3f(1.00, 0.93, 0.80);
+  let amber = vec3f(1.00, 0.72, 0.40);
+  let orange = vec3f(0.85, 0.45, 0.18);
+  let ramp = mix(mix(gold, amber, smoothstep(0.0, 0.5, t)), orange, smoothstep(0.5, 1.0, t));
+  let restScale = mix(0.82, 1.18, (1.0-0.7)/1.3);
+  let rest = bbColor(clamp(temp*restScale, 0.0, 1.0));
+  let tinted = rest*ramp;
+  var c = tinted*(dot(rest,LUMA)/dot(tinted,LUMA));
+  if (g != 1.0) {
+    // Preserve the legacy temperature shift as a channel gain on the tinted emission.
+    let shift = mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0));
+    c *= bbColor(clamp(temp*shift, 0.0, 1.0))/rest;
+  }
+  if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
+  if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
+  return c;
+}
+// Emission at a point for a cached Doppler/gravitational factor.
+fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
+  let din = diskIn();
+  let R = diskR(pos);
+  if (R < din || R > DISK_OUT) { return vec4f(0.0); }
+  let env = diskEnvelope(R, din);
+  if (env < 0.001) { return vec4f(0.0); }
+  // coneWidth already includes camera distance: recover its angular aperture,
+  // then project at this point and convert to the base log-radius frequency.
+  let footprint = coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0);
+  let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
+  let octaveLimit = select(4.0, 6.0, cinemaLook() > 0.5);
+  let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
+  var a = 0.0;
+  if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
+  let n = diskNoise(R, pos.xz, time, a, octaves);
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
   var c: vec3f;
@@ -219,9 +310,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var dens: f32;
   var emis: vec3f;
   if (cinemaLook() > 0.5) {
-    c = bbColor(clamp(temp * mix(0.82, 1.18, clamp((g-0.7)/1.3, 0.0, 1.0)), 0.0, 1.0));
-    if (g > 1.08) { c = mix(c, vec3f(1.00, 0.86, 0.42), smoothstep(1.08, 2.0, g)*0.35); }
-    if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
+    c = cinemaDiskColor(R, din, temp, g);
     beam = pow(g, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
@@ -236,11 +325,81 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   }
   return vec4f(emis, dens);
 }
+fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
+  let R = diskR(pos);
+  if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
+  return diskAtG(pos, diskG(R, E, Lz, doppler), time);
+}
+// Up to three traversals, with two layers each. Joined segments accumulate in
+// the back layer, which keeps its first point (averaging can enter the ISCO).
+fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
+  let din = diskIn();
+  let R = diskR(p);
+  if (R < din || R > DISK_OUT || kTau == 0.0) { return; }
+  if (diskEnvelope(R, din) < 0.001) { return; }
+  var joined = rcCount > 0 && all(a == rcEnd);
+  let cinema = cinemaLook() > 0.5;
+  if (cinema && joined && rcCount < rcTraversals) {
+    let i = rcCount - 1;
+    // A broad Gaussian chord can cross multiple filaments. Use another
+    // pair of cache samples when there is still room to resolve it.
+    if (rcTau[i].z != 0.0 && distance(rcPos[i].zw, p.xz) > 0.04) { joined = false; }
+  }
+  rcEnd = b;
+  if (!joined) { rcCount++; }
+  if (!joined && rcCount <= rcTraversals) {
+    rcPos[rcCount-1] = vec4f(p.xz, p.xz);
+    rcTau[rcCount-1] = vec4f(kTau, kEmit, 0.0, 0.0);
+    rcG[rcCount-1] = diskG(R, E, Lz, doppler);
+    return;
+  }
+  let i = min(rcCount, rcTraversals) - 1;
+  var t = rcTau[i];
+  let w0 = abs(t.z); let w1 = abs(kTau); let w = w0 + w1;
+  if (w0 == 0.0) {
+    rcPos[i] = vec4f(rcPos[i].xy, p.xz);
+    rcBackG[i] = rcG[i];
+    if (cinema) { rcBackG[i] = diskG(R, E, Lz, doppler); }
+  }
+  t.w = (t.w*w0 + kEmit*w1)/w;
+  t.z = sign(t.x)*w;
+  rcTau[i] = t;
+}
 // Clip the segment to the slab in parameter space, including parallel rays.
 fn slabInterval(y0: f32, y1: f32, thick: f32) -> vec2f {
   if (y0 == y1) { return select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), abs(y0) <= thick); }
   let t0 = (-thick-y0)/(y1-y0); let t1 = (thick-y0)/(y1-y0);
   return clamp(vec2f(min(t0,t1), max(t0,t1)), vec2f(0.0), vec2f(1.0));
+}
+fn cinemaSlabMayHit(a: vec3f, b: vec3f) -> bool {
+  let bound = vec3f(DISK_OUT+0.15, 0.09*DISK_OUT, DISK_OUT+0.15);
+  return all(min(a,b) <= bound) && all(max(a,b) >= -bound);
+}
+// The Cinema scale height flares from 1% at the ISCO to 3% at the rim.
+fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
+  let R = min(length(mix(a.xz, b.xz, 0.5)), DISK_OUT);
+  return max(R, 0.2) * mix(0.01, 0.03, clamp((R-DISK_IN)/(DISK_OUT-DISK_IN), 0.0, 1.0));
+}
+// Approximate the integral of the unit Gaussian from zero to z, divided
+// by sqrt(pi/2). The clip at three scale heights omits 0.27% of the column.
+fn gaussianIntegral(z: f32) -> f32 {
+  let x = abs(z)*0.70710678118;
+  let t = 1.0/(1.0+0.3275911*x);
+  let poly = (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t;
+  return sign(z)*(1.0 - poly*exp(-x*x));
+}
+fn cinemaPath(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> f32 {
+  let y0 = mix(a.y, b.y, span.x)/height;
+  let y1 = mix(a.y, b.y, span.y)/height;
+  let delta = y1-y0;
+  var mean: f32;
+  if (abs(delta) < 0.05) {
+    let mid = 0.5*(y0+y1);
+    mean = 0.39894228*exp(-0.5*mid*mid);
+  } else {
+    mean = 0.5*(gaussianIntegral(y1)-gaussianIntegral(y0))/delta;
+  }
+  return mean * (column/height) * length(b-a) * (span.y-span.x);
 }
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
@@ -260,6 +419,12 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
   var p = mix(a, b, s);
   p.y = 0.0;
+  if (rcTrace) {
+    var wrap = 1.0;
+    if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
+    rcRecord(p, a, b, E, Lz, doppler, path/0.030, wrap);
+    return vec4f(col, T);
+  }
   let d = diskAt(p, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
@@ -342,37 +507,13 @@ fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTria
   let ep=h*((37.0/378.0-2825.0/27648.0)*k1.dp+(250.0/621.0-18575.0/48384.0)*k3.dp+(125.0/594.0-13525.0/55296.0)*k4.dp-277.0/14336.0*k5.dp+(512.0/1771.0-0.25)*k6.dp);
   return KerrTrial(xn,pn,max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0)));
 }
-fn kerrFixNull(x: vec3f, p: vec3f, pt: f32, a: f32) -> vec3f {
-  let n = kerrNull(x, a);
-  let k = n.xyz; let f = n.w;
-  let plen = length(p);
-  if (plen < 1e-8) { return p; }
-  let nh = p / plen;
-  let kn = dot(k, nh);
-  let A = 1.0 - f*kn*kn;
-  let B = 2.0*f*pt*kn;
-  let C = -(1.0+f)*pt*pt;
-  var s = plen;
-  if (abs(A) < 1e-7) {
-    if (abs(B) > 1e-8) { s = -C / B; }
-  } else {
-    let disc = B*B - 4.0*A*C;
-    if (disc >= 0.0) {
-      let sq = sqrt(disc);
-      let s1 = (-B - sq)/(2.0*A);
-      let s2 = (-B + sq)/(2.0*A);
-      let d1 = select(1e9, abs(s1 - plen), s1 > 0.0);
-      let d2 = select(1e9, abs(s2 - plen), s2 > 0.0);
-      s = select(s2, s1, d1 < d2);
-    }
-  }
-  return nh * clamp(s, 0.25*plen, 4.0*plen);
-}
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
   let y0 = a.y; let y1 = b.y;
-  let span = slabInterval(y0, y1, thick);
+  if (!cinemaSlabMayHit(a, b)) { return vec4f(col, T); }
+  let height = cinemaHeight(a, b);
+  let span = slabInterval(y0, y1, 3.0*height);
   if (span.y <= span.x) { return vec4f(col, T); }
   var s = -1.0;
   if (y0*y1 >= 0.0) {
@@ -408,11 +549,16 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
   var hp = a + s*(h*da) + (s*s)*(b - a - h*da);
   hp.y = 0.0;
-  let d = diskAt(hp, E, Lz, time, doppler);
-  if (d.w < 0.0002) { return vec4f(col, T); }
   let nearFade = smoothstep(0.9, 2.8, length(hp - u.camPos_focal.xyz));
   if (nearFade < 0.02) { return vec4f(col, T); }
-  let path = length(b-a)*(span.y-span.x);
+  if (rcTrace) {
+    let path = cinemaPath(a, b, span, height, 2.0*thick);
+    rcRecord(hp, a, b, E, Lz, doppler, -((path/0.028) * nearFade), fade);
+    return vec4f(col, T);
+  }
+  let d = diskAt(hp, E, Lz, time, doppler);
+  if (d.w < 0.0002) { return vec4f(col, T); }
+  let path = cinemaPath(a, b, span, height, 2.0*thick);
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
 }
@@ -560,10 +706,13 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (finalR < rp + 0.008) { captured = true; }
     else if (finalR > 80.0 && dot(x,vel) > 0.0) { escaped = true; }
   }
+  let diskT = Tr;
+  var limbT = 1.0;
   if (cinemaLook() > 0.5 && !captured) {
     let w = max(coneWidth()*1.7, 0.005);
     let limb = 1.0 - smoothstep(rp + 0.35*w, rph + max(0.045, 3.5*w), rMin);
-    Tr *= mix(1.0, 0.28, limb);
+    limbT = mix(1.0, 0.28, limb);
+    Tr *= limbT;
   }
   // Captures share an endpoint near the horizon: rMin cannot locate an image
   // ring there. At high spin rph approaches rp and would paint the whole shadow.
@@ -574,7 +723,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let peak = (s0*s0) / max(s*s, 1e-8);
     let d = rMin - rph;
     let pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += Tr * vec3f(1.00, 0.68, 0.22) * pr * 1.12;
+    col += paintPhotonRing(pr * 1.12 * limbT, diskT);
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
@@ -692,35 +841,56 @@ fn lookupInverseRadius(e2: f32, phi: f32) -> vec2f {
   let fu = x - f32(i);
   return mix(sampleInvColumn(i, phi), sampleInvColumn(min(i + 1, n - 1), phi), fu);
 }
-fn schMayHitDisk(s: vec2f, e2: f32, emission: bool) -> bool {
-  if (!emission) { return false; }
-  let uLim = 1.0 / (DISK_OUT + 0.5);
-  if (s.x > uLim) { return true; }
-  if (s.y > 0.0) {
-    let uMax = select(1.0, schUApsis(e2), e2 < SCH_MU);
-    if (uMax > uLim) { return true; }
-  }
-  return false;
-}
 fn schEquatorial(er: vec3f, ep: vec3f) -> bool {
   let nOrbit = cross(er, ep);
-  return length(vec3f(nOrbit.z, 0.0, -nOrbit.x)) < 1e-3;
+  return length(nOrbit.xz) < 1e-3;
 }
 fn tableHitDir(er: vec3f, ep: vec3f, phiOut: f32, uHit: f32, wHit: f32) -> vec3f {
   let rhat = er * cos(phiOut) + ep * sin(phiOut);
   let phat = -er * sin(phiOut) + ep * cos(phiOut);
   return -wHit * rhat + uHit * phat;
 }
-fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
-  let d = diskAt(pHit, E, Lz, time, doppler);
-  if (d.w < 0.0002) { return vec4f(col, T); }
-  var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
-  let sy = abs(normalize(dir).y);
-  let path = 0.040 / max(sy, 1e-4);
-  tau *= path / 0.030;
+fn tableDiskColumn(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, path: f32) -> vec4f {
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
+  if (rcTrace) {
+    rcRecord(pHit, vec3f(-1e30), vec3f(1e30), E, Lz, doppler, path/0.030, wrap);
+    return vec4f(col, T);
+  }
+  let d = diskAt(pHit, E, Lz, time, doppler);
+  if (d.w < 0.0002) { return vec4f(col, T); }
+  let tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0)) * (path/0.030);
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
+}
+fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
+  let column = select(0.040, 0.039892008, cinemaLook() > 0.5);
+  return tableDiskColumn(col, T, pHit, E, Lz, time, doppler, phi, column/max(abs(normalize(dir).y), 1e-4));
+}
+fn schDiskHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32) -> vec4f {
+  if (cinemaLook() < 0.5) { return hitPlane(col, T, a, b, E, Lz, time, doppler, phi, 0.020); }
+  // Use the same projected Gaussian column as the table path.
+  if (!((a.y > 0.0 && b.y <= 0.0) || (a.y < 0.0 && b.y >= 0.0))) { return vec4f(col, T); }
+  let p = mix(a, b, a.y/(a.y-b.y));
+  return tableApplyHit(col, T, p, E, Lz, time, doppler, phi, b-a);
+}
+// Schwarzschild resolves the crossings as projected columns. For nearly
+// coplanar rays, approximate the foreground chord through the flared disk.
+fn tableGrazingDisk(pos: vec3f, dir: vec3f, inclination: f32, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
+  let speed2 = max(dot(dir.xz, dir.xz), 1e-6);
+  let closest = -dot(pos.xz, dir.xz)/speed2;
+  let closestXZ = pos.xz + closest*dir.xz;
+  let r2 = dot(closestXZ, closestXZ);
+  let entry = max(0.0, closest - sqrt(max(0.0, (DISK_OUT*DISK_OUT-r2)/speed2)));
+  let exit = closest - sqrt(max(0.0, (4.5*4.5-r2)/speed2));
+  if (exit <= entry) { return vec4f(0,0,0,1); }
+  let a = pos + entry*dir;
+  let b = pos + exit*dir;
+  let height = cinemaHeight(a, b);
+  let span = slabInterval(a.y, b.y, 3.0*height);
+  if (span.y <= span.x) { return vec4f(0,0,0,1); }
+  let p = mix(a.xz, b.xz, mix(span.x, span.y, 0.65));
+  let path = cinemaPath(a, b, span, height, 0.040) * (1.0-smoothstep(0.015, 0.055, inclination));
+  return tableDiskColumn(vec3f(0), 1.0, vec3f(p.x, 0.0, p.y), E, Lz, time, doppler, 0.0, path);
 }
 fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec2f, L: f32, time: f32, doppler: f32, emission: bool) -> TraceResult {
   let uu = s.x; let w = s.y; let E = photon.w;
@@ -737,6 +907,10 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
     let nOrbit = cross(er, ep);
     var tvec = vec3f(nOrbit.z, 0.0, -nOrbit.x);
     let tlen = length(tvec);
+    if (cinemaLook() > 0.5 && tlen < 0.055) {
+      let acc = tableGrazingDisk(pos, normalize(velCam), tlen, E, Lz, time, doppler);
+      col = acc.xyz; T = acc.w;
+    }
     if (tlen >= 1e-3) {
       tvec = tvec / tlen;
       if (dot(tvec, ep) < 0.0) { tvec = -tvec; }
@@ -777,7 +951,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   }
   if (cinemaLook() > 0.5 && emission && rMin < 1.542 && rMin > 1.502 * 0.985) {
     let pr = exp(-pow((rMin - 1.502) * 110.0, 2.0));
-    col += T * vec3f(1.00, 0.68, 0.22) * pr * 0.95;
+    col += paintPhotonRing(pr * 0.95, T);
   }
   if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
   if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
@@ -814,7 +988,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let ep=normalize(cross(angular,pos));
   var s=vec2f(1.0/length(pos),-dot(vel,er)/L);
   let e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if (tableOn() > 0.5 && (!emission || !schEquatorial(er, ep))) {
+  if (tableOn() > 0.5 && (!emission || cinemaLook() > 0.5 || !schEquatorial(er, ep))) {
     return tableSchwarzschildSky(pos, photon, er, ep, s, L, time, doppler, emission);
   }
   let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
@@ -823,6 +997,13 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let budget=min(640.0,max(96.0,steps*2.0));
   let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
   var col=vec3f(0.0); var point=pos;
+  if (emission && cinemaLook() > 0.5) {
+    let inclination = length(cross(er, ep).xz);
+    if (inclination < 0.055) {
+      let acc = tableGrazingDisk(pos, normalize(vel), inclination, E, Lz, time, doppler);
+      col = acc.xyz; Tr = acc.w;
+    }
+  }
   for (var i=0; i<640; i++) {
     if (f32(i)>=budget) { break; }
     attempts=f32(i+1);
@@ -847,7 +1028,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
-      let acc=hitPlane(col,Tr,point,nextPoint,E,Lz,time,doppler,phi,0.020);
+      let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
       col=acc.xyz; Tr=acc.w;
     }
     point=nextPoint;
@@ -861,12 +1042,41 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     let rph = 1.502;
     if (rMin<rph+0.04 && rMin>rph*0.985) {
       let pr=exp(-pow((rMin-rph)*110.0,2.0));
-      col+=Tr*vec3f(1.00,0.68,0.22)*pr*0.95;
+      col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
   if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
+}
+
+// Same transfer as hitPlane/hitKerrDisk, for one cached layer.
+fn rcLayer(d: vec4f, kTau: f32, kEmit: f32, col: vec3f, T: f32) -> vec4f {
+  if (kTau == 0.0) { return vec4f(col, T); }
+  let c = clamp(d.w, 0.0, 1.0);
+  let tau = select(d.w * mix(0.50, 1.05, c) * (-kTau), d.w * mix(0.55, 1.15, c) * kTau, kTau > 0.0);
+  return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * kEmit, T * exp(-tau));
+}
+// Sixteen uints: terminal radiance and ring, six positions in unorm16 pairs,
+// six (g, kTau) half pairs, and two packed triples of kEmit in hundredths.
+const RC_XZ = 19.0;
+fn rcWrite(col: vec3f) -> CacheOut {
+  var layers: array<u32, 6>;
+  var emitFront: vec4f;
+  var emitBack: vec4f;
+  for (var k = 0; k < 3; k++) {
+    layers[2*k] = pack2x16float(vec2f(rcG[k], rcTau[k].x));
+    layers[2*k+1] = pack2x16float(vec2f(rcBackG[k], rcTau[k].z));
+    emitFront[k] = rcTau[k].y;
+    emitBack[k] = rcTau[k].w;
+  }
+  return CacheOut(
+    vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, rcRing)),
+      pack2x16unorm(rcPos[0].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[0].zw/RC_XZ + 0.5)),
+    vec4u(pack2x16unorm(rcPos[1].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[1].zw/RC_XZ + 0.5),
+      pack2x16unorm(rcPos[2].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[2].zw/RC_XZ + 0.5)),
+    vec4u(layers[0], layers[1], layers[2], layers[3]),
+    vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
@@ -931,4 +1141,113 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
 
   if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
   return vec4f(col, 1.0);
+}
+
+// Keep cache entry points after fs: diagnostic tools replace fs and its tail.
+fn rcTraceRay(inp: FSIn) -> vec3f {
+  rcTrace = true;
+  gUvX = inp.uv.x;
+  let res = u.res_time_steps.xy;
+  let time = u.res_time_steps.z;
+  let steps = u.res_time_steps.w;
+  let camPos = u.camPos_focal.xyz;
+  let focal = u.camPos_focal.w;
+  let skyGain = u.rot0_sky.w;
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let lensing = u.rot1_physx.w;
+  let doppler = u.rot2_physy.w;
+  let jitter = u.jitter_pad.xy;
+  let beta = u.beta_pad.xyz;
+  let jets = u.beta_pad.w;
+
+  // Camera coordinates point upward, unlike top-left texture coordinates.
+  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
+  uv.x *= res.x/res.y;
+
+  var pos = camPos;
+  let nCam = normalize(vec3f(uv, -focal));
+  let photon = launchPhoton(nCam, camRot, pos, beta);
+  var vel = kerrVel(pos,photon.xyz,photon.w,select(0.0,u.jitter_pad.w*0.5,kerrOn()>0.5));
+  let E = photon.w;
+  let Lz = -cross(pos,photon.xyz).y;
+
+  var col = vec3f(0.0);
+  var Tr = 1.0;
+
+  if (lensing < 0.5) {
+    if (abs(vel.y) > 1e-6) {
+      let tHit = -pos.y / vel.y;
+      if (tHit > 0.0) {
+        let hit = pos + vel*tHit;
+        let acc = hitPlane(col, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);
+        col = acc.xyz; Tr = acc.w;
+      }
+    }
+  } else if (kerrOn() > 0.5) {
+    {
+      let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+      // Cache holds a single ray per pixel; 2x2 bundles are disabled.
+      col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
+    }
+    return col;
+  } else {
+    return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
+  }
+
+  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  return col;
+}
+
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  let col = rcTraceRay(inp);
+  return rcWrite(col);
+}
+
+struct CompactCacheOut {
+  @location(0) q0: vec4u,
+  @location(1) q1: vec4u,
+  @location(2) q2: vec4u,
+}
+@fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
+  let col = rcTraceRay(inp);
+  let q = rcWrite(col);
+  return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
+}
+
+fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
+  let xz = array<u32, 6>(q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
+  let layers = array<u32, 6>(q2.x, q2.y, q2.z, q2.w, q3.x, q3.y);
+  let emitFront = unpack4x8unorm(q3.z)*2.55;
+  let emitBack = unpack4x8unorm(q3.w)*2.55;
+  var acc = vec4f(0.0, 0.0, 0.0, 1.0);
+  let time = u.res_time_steps.z;
+  for (var k = 0; k < rcTraversals*2; k++) {
+    let layer = unpack2x16float(layers[k]);
+    if (layer.y == 0.0) { continue; }
+    let p = (unpack2x16unorm(xz[k]) - 0.5)*RC_XZ;
+    let d = diskAtG(vec3f(p.x, 0.0, p.y), layer.x, time);
+    if (d.w >= 0.0002) {
+      let emit = select(emitFront[k/2], emitBack[k/2], k % 2 == 1);
+      acc = rcLayer(d, layer.y, select(1.0, emit, cinemaLook() > 0.5), acc.xyz, acc.w);
+    }
+  }
+  let terminal = unpack2x16float(q0.y);
+  let sky = vec3f(unpack2x16float(q0.x), terminal.x);
+  let ring = photonRingLight(terminal.y, acc.w);
+  return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
+}
+
+@fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  return rcShade(textureLoad(rcTex0, px, 0), textureLoad(rcTex1, px, 0),
+    textureLoad(rcTex2, px, 0), textureLoad(rcTex3, px, 0));
+}
+
+@fragment fn fsCompactCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  let q1 = textureLoad(rcTex1, px, 0);
+  return rcShade(textureLoad(rcTex0, px, 0), vec4u(q1.xy, 0, 0),
+    textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
 }

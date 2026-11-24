@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 'use strict';
-// Run the actual shader functions on each backend and compare to a CPU oracle.
+// Run the actual shader functions on WebGPU and compare to a CPU oracle.
 const { chromium }=require('playwright');
 const fs=require('node:fs'), path=require('node:path'), http=require('node:http');
 const assert=require('node:assert/strict'), P=require('./physics-reference');
-const T=require('./schwarzschild-table');
+const T=require('./schwarzschild-table'),F=require('./fixtures');
+F.selectedAPIs();
 const root=path.join(__dirname,'..');
 const referenceCache=new Map();
 const reports=[];
@@ -38,74 +39,13 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   let browser;
   try{
-    browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
-      args:['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'').split(' ').filter(Boolean)]});
+    browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
+      args:['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)]});
     const page=await browser.newPage();
     await page.goto('http://127.0.0.1:'+server.address().port);
-    for(const api of (process.env.API?[process.env.API]:['webgl2','webgpu'])){
-      const src=fs.readFileSync(path.join(root,'shaders/'+(api==='webgl2'?'glsl/scene.glsl':'wgsl/scene.wgsl')),'utf8');
+    for(const api of F.selectedAPIs()){
+      const src=fs.readFileSync(path.join(root,'shaders/wgsl/scene.wgsl'),'utf8');
       const values=await page.evaluate(async({api,src,cases,tables})=>{
-        if(api==='webgl2'){
-          const canvas=document.createElement('canvas'); canvas.width=12; canvas.height=1;
-          const gl=canvas.getContext('webgl2');
-          if(!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('float WebGL2 unavailable');
-          const compile=(type,code)=>{const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);
-            if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;};
-          const p=gl.createProgram();
-          gl.attachShader(p,compile(gl.VERTEX_SHADER,'#version 300 es\nout vec2 vUv; void main(){ vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);vUv=p;gl_Position=vec4(p*2.-1.,0.,1.);}'));
-          gl.attachShader(p,compile(gl.FRAGMENT_SHADER,src.slice(0,src.indexOf('void main(){'))+`
-uniform vec3 testDirection;
-void main(){
- vec4 p=launchPhoton(testDirection); vec3 dx,dp;
- kerrFlow(uCamPos,p.xyz,p.w,uPhys.w*0.5,dx,dp);
- vec3 x=uCamPos, q=p.xyz;
- for(int i=0;i<100;i++) kerrRK4(x,q,p.w,uPhys.w*0.5,0.01);
- TraceResult ray=traceKerrSky(uCamPos,p,0.0,false);
- TraceResult sch=traceSchwarzschildSky(uCamPos,p,false);
- int mode=int(gl_FragCoord.x);
- fragColor=mode==0?p:(mode==1?vec4(dx,0):mode==2?vec4(dp,0):mode==3?vec4(x,0):mode==4?vec4(q,0):mode==5?vec4(ray.x,0):mode==6?vec4(ray.p,0):mode==7?ray.stats:mode==8?vec4(sch.x,0):mode==9?vec4(sch.p,0):mode==10?sch.stats:vec4(sch.color,1));
-}`));
-          gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(p));
-          gl.useProgram(p);
-          const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,12,1,0,gl.RGBA,gl.FLOAT,null);
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-          const fb=gl.createFramebuffer();gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
-          if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)throw new Error('float framebuffer');
-          const loc=name=>gl.getUniformLocation(p,name);
-          const sky=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,sky);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA8,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
-          gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-          gl.uniform1i(loc('uSky'),0);
-          const dummyTable=()=>{const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);
-            gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,2,2,0,gl.RGBA,gl.FLOAT,new Float32Array(16));
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);
-            gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);return t;};
-          const deflTex=dummyTable(), apsisTex=dummyTable(), invTex=dummyTable();
-          gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,deflTex);if(loc('uDefl')) gl.uniform1i(loc('uDefl'),1);
-          gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,apsisTex);if(loc('uApsis')) gl.uniform1i(loc('uApsis'),2);
-          gl.activeTexture(gl.TEXTURE3);gl.bindTexture(gl.TEXTURE_2D,invTex);if(loc('uInv')) gl.uniform1i(loc('uInv'),3);
-          if(loc('uTable')) gl.uniform1f(loc('uTable'),0);
-          gl.uniform1f(loc('uSkyGain'),1);gl.uniform2f(loc('uRes'),640,360);gl.uniform1f(loc('uFocal'),2.35);
-          gl.uniformMatrix3fv(loc('uCamRot'),false,[1,0,0,0,1,0,0,0,1]);
-          gl.viewport(0,0,12,1);
-          const drawCase=c=>{
-            gl.uniform3fv(loc('uCamPos'),c.x);gl.uniform3fv(loc('testDirection'),c.n);
-            gl.uniform4fv(loc('uBeta'),[...c.beta,0]);gl.uniform4f(loc('uPhys'),1,1,1,c.spin);
-            gl.uniform1f(loc('uSteps'),c.steps||130);
-            gl.drawArrays(gl.TRIANGLES,0,3);const out=new Float32Array(48);gl.readPixels(0,0,12,1,gl.RGBA,gl.FLOAT,out);return Array.from(out);
-          };
-          const all=cases.map(drawCase);
-          if(gl.getError()!==gl.NO_ERROR)throw new Error('WebGL numerical readback');
-          gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_2D,deflTex);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,tables.defl.width,tables.defl.height,0,gl.RGBA,gl.FLOAT,new Float32Array(tables.defl.data));
-          gl.activeTexture(gl.TEXTURE2);gl.bindTexture(gl.TEXTURE_2D,apsisTex);
-          gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,tables.apsis.width,tables.apsis.height,0,gl.RGBA,gl.FLOAT,new Float32Array(tables.apsis.data));
-          if(loc('uTable')) gl.uniform1f(loc('uTable'),1);
-          const table=cases.map(c=>c.impact?drawCase(c):null);
-          if(gl.getError()!==gl.NO_ERROR)throw new Error('WebGL table readback');
-          gl.getExtension('WEBGL_lose_context')?.loseContext();
-          return {numerical:all, table};
-        }
         const adapter=await navigator.gpu?.requestAdapter();if(!adapter)throw new Error('WebGPU unavailable');
         const device=await adapter.requestDevice();
         const shader=device.createShaderModule({code:src.slice(0,src.indexOf('@fragment fn fs'))+`

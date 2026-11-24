@@ -120,7 +120,7 @@ problème ne compte pas comme amélioration numérique.
 **Stabiliser qualité automatique et caméra en mouvement.**
 
 Lire `frame`, `setInterval` de qualité, `resetAccum`, `historyWeight`, les
-entrées clavier/pointeur et `updateCinematic`.
+entrées clavier/pointeur et `stepCinematicCamera`.
 
 1. Mesurer les oscillations de qualité et les ruptures de netteté pendant
    rotation, zoom, tour automatique et caméra géodésique.

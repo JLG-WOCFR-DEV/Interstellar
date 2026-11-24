@@ -1,0 +1,167 @@
+#!/usr/bin/env node
+'use strict';
+// Exercise the real renderer scheduling/bindings without a browser. These mocks
+// do not compile WGSL or prove pixel fidelity; test:bloom covers that separately.
+const assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm');
+const html = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
+const shaders = require('./shaders.json');
+const taps = Object.fromEntries(shaders.map(s=>[s.name,(fs.readFileSync(path.join(__dirname,'..',s.file),'utf8').match(/\btextureSample\(/g)||[]).length]));
+function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, maxColorAttachmentBytesPerSample = 32} = {}){
+  const live = new Set(), calls = [];
+  function resource(w=0,h=0){
+    const r = {width:w,height:h,destroy(){live.delete(r);},createView(){return {texture:r};}};
+    live.add(r);return r;
+  }
+  const queue = {
+    writeTexture(){},writeBuffer:(buffer,_offset,data)=>{buffer.data=Array.from(data);},
+    submit:encoders=>{for(const enc of encoders)for(const c of enc.calls){
+      if(!c.pipeline)continue; // Initial clear of the black texture.
+      const entries = c.bind.entries, at=n=>entries.find(e=>e.binding === n)?.resource;
+      const uniform=at(2)?.buffer;
+      calls.push({name:c.pipeline.name,target:c.target,reads:entries.filter(e=>e.resource.texture).map(e=>e.resource.texture),
+        offset:uniform?.data,buffer:uniform,ana:at(3)?.texture});
+    }}
+  };
+  const device = {
+    limits:{maxTextureDimension2D},
+    queue,lost:new Promise(()=>{}),addEventListener(){},pushErrorScope(){},popErrorScope:async()=>null,
+    createShaderModule:x=>x, createRenderPipelineAsync:async d=>({name:d.fragment.module.code,getBindGroupLayout:()=>({})}),
+    createSampler:()=>({}),createTexture:d=>{
+      assert(d.size.every(n=>Number.isInteger(n) && n >= 1),'every GPU texture is nonempty');
+      return resource(...d.size);
+    },createBuffer:()=>resource(),
+    createBindGroup:d=>d,
+    createCommandEncoder:()=>{
+      const enc={calls:[],finish:()=>enc,beginRenderPass:d=>{
+        const c={target:d.colorAttachments[0].view.texture};enc.calls.push(c);
+        return {setPipeline:p=>{c.pipeline=p;},setBindGroup:(_i,b)=>{c.bind=b;},draw(){},end(){}};
+      }};
+      return enc;
+    },destroy(){}
+  };
+  const context = {configure(){},unconfigure(){},getCurrentTexture:()=>({createView:()=>({})})};
+  const canvas = {width:640,height:360,getContext:kind=>{assert.equal(kind,'webgpu');return context;}};
+  const globals = {
+    console,Float32Array,Uint8Array,devicePixelRatio:1,_dprCap:1,_q:1,RENDER_VER:'test',isSoftwareGPU:false,
+    navigator:{gpu:{requestAdapter:async()=>({
+      limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
+    }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
+    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
+    hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
+    toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16})
+  };
+  for(const shader of shaders)globals[shader.name]=shader.name;
+  const start=html.indexOf('const BLOOM_RADII ='),end=html.indexOf('/* ---------------- UI + main',start);
+  assert(start >= 0 && end > start);
+  vm.runInNewContext(html.slice(start,end),globals);
+  return {globals,canvas,calls,live};
+}
+function state(extra={}){
+  return {camPos:[0,0,17.5],camRot:[1,0,0,0,1,0,0,0,1],beta:[0,0,0],steps:130,diskTime:2,t:2,
+    focal:1,skyGain:1,bloom:.28,bloomOn:true,ana:false,sampleCount:1,historyWeight:0,expo:.0625,jx:0,jy:0,...extra};
+}
+(async()=>{
+  for(const capabilities of [{maxTextureDimension2D:2048}, {isFallbackAdapter:true}]){
+    const e=environment(capabilities), renderer=await e.globals.createGPURenderer(e.canvas);
+    assert.equal(renderer.defaultSkyRes,1024);
+    renderer.destroy();
+  }
+  {
+    const e=environment({maxColorAttachmentBytesPerSample:64});
+    const renderer=await e.globals.createGPURenderer(e.canvas);
+    await new Promise(resolve => setImmediate(resolve));
+    assert(renderer.cacheInfo().ready);
+    const draw = extra => renderer.draw(state({bloomOn:false, motionScale:.6, frameDelta:16, ...extra}));
+    const bytes = () => renderer.cacheInfo().bytes;
+    renderer.resize(1024,768);
+    draw({useCache:true});
+    assert.equal(bytes(), 48*1024*1024, 'full cache at the budget');
+    renderer.resize(1024,769);
+    draw({useCache:true});
+    assert.equal(bytes(), 1024*769*48, 'compact cache above the full-cache budget');
+    renderer.resize(640,360);
+    draw({useCache:true,quality:'low'});
+    assert.equal(bytes(), 640*360*48, 'compact cache in low quality');
+    draw({useCache:true,quality:'low',kerr:true});
+    assert.equal(bytes(), 640*360*64, 'Kerr uses the full cache');
+    draw({useCache:true,quality:'low',compare:true});
+    assert.equal(bytes(), 640*360*64, 'comparison includes Kerr and uses the full cache');
+    draw({moving:true,frameNow:0});
+    draw({moving:true,frameNow:9999});
+    assert.equal(bytes(), 640*360*64, 'short movement retains the cache');
+    draw({moving:false,frameNow:9999});
+    draw({moving:true,frameNow:10000});
+    draw({moving:true,frameNow:19999});
+    assert.equal(bytes(), 640*360*64, 'stationary frame resets the movement timer');
+    draw({moving:true,frameNow:20000});
+    assert.equal(bytes(), 0, 'release after ten seconds of continuous movement');
+    assert.equal(renderer.cacheInfo().valid, false);
+    const builds = renderer.cacheInfo().builds;
+    draw({useCache:true,quality:'low',frameNow:20016});
+    assert.equal(bytes(), 640*360*48);
+    assert.equal(renderer.cacheInfo().builds, builds+1, 'rest rebuilds the released cache');
+    renderer.destroy();
+    assert.equal(e.live.size, 0);
+    console.log('ok    WebGPU F6: cache budget, compact selection, motion retirement and rebuild');
+  }
+  {
+    const e=environment(), renderer=await e.globals.createGPURenderer(e.canvas);
+    assert.equal(renderer.defaultSkyRes,2048);
+    const draw=s=>{e.calls.length=0;renderer.draw(s);return [...e.calls];};
+    let resources;
+    for(const [width,height] of [[640,360],[360,640],[1,1],[0,0],[0,1],[1,0]]){
+      renderer.resize(width,height);
+      assert.equal(e.canvas.width,Math.max(1,width));
+      assert.equal(e.canvas.height,Math.max(1,height));
+      if(resources !== undefined)assert.equal(e.live.size,resources,'stable resource count on resize');
+      resources=e.live.size;
+      for(const ana of [false,true]){
+        const calls=draw(state({ana})), post=calls.filter(c=>/BRIGHT|BLOOM_|BLUR/.test(c.name));
+        assert.equal(post.length,ana ? 11 : 7,'WebGPU bloom pass count');
+        assert.equal(post.filter(c=>c.name.endsWith('BLOOM_DOWN')).length,3);
+        assert.equal(post.filter(c=>c.name.endsWith('BLOOM_UP')).length,3);
+        assert.equal(post.filter(c=>c.name.endsWith('BLUR')).length,ana ? 4 : 0);
+        const [sw,sh]=renderer.sceneSize;
+        const [H,Q,E,S]=[1,2,3,4].map(i=>Math.max(1,sw>>i)*Math.max(1,sh>>i));
+        const samples=post.reduce((n,c)=>n+taps[c.name]*c.target.width*c.target.height,0);
+        assert.equal(samples,22*H+14*Q+14*E+5*S+(ana ? 20*Q : 0),'logical texture reads per frame');
+        for(const c of post){
+          assert(c.target.width >= 1 && c.target.height >= 1,'nonempty target');
+          assert(!c.reads.includes(c.target),'no texture attachment feedback');
+          if(c.name.includes('BLOOM_'))assert(Math.abs(c.offset[0]*e.canvas.width-c.offset[1]*e.canvas.height) < 1e-5,'height-normalized isotropic radius');
+        }
+        const final=calls.at(-1), bloom=post.findLast(c=>c.name.endsWith('BLOOM_UP')).target;
+        assert.equal(final.name,'WGSL_FINAL');
+        assert.equal(final.reads[4],bloom,'ghosts use the filtered half-resolution bloom');
+        if(ana)assert.equal(final.ana,post.at(-1).target,'anamorphic source bound');
+        else assert.equal(final.ana.width*final.ana.height,1,'black fallback bound');
+        assert.equal(new Set(post.filter(c=>c.name.includes('BLOOM_')).map(c=>c.buffer)).size,6,'independent uniforms per encoded filter pass');
+        assert.equal(draw(state({ana,reuseScene:true})).length,1,'converged frame reuses post-processing');
+      }
+      // Reactivating/disabling ana while frozen must not reuse an absent/stale
+      // streak texture. Also exercise all three cached final bind groups.
+      assert.equal(draw(state({ana:false,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,0);
+      assert.equal(draw(state({ana:true,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,4);
+      const off=draw(state({bloomOn:false,reuseScene:true}));
+      assert.equal(off.length,3,'bloom disabled skips all filter passes');
+      for(const t of off.at(-1).reads.slice(1))assert.equal(t.width*t.height,1,'black bloom inputs');
+    }
+    for(const [width,height] of [[640,360],[0,0]]){
+      renderer.resize(width,height);
+      const [sw,sh]=renderer.sceneSize;
+      const moving=draw(state({moving:true,motionScale:.6,bloomOn:false}));
+      assert.deepEqual(moving.map(p=>p.name),['WGSL_SCENE','WGSL_UPSCALE','WGSL_ACCUM','WGSL_FINAL']);
+      assert.equal(moving[0].target.width,Math.max(1,Math.round(sw*.6)));
+      assert.equal(moving[0].target.height,Math.max(1,Math.round(sh*.6)));
+      assert.equal(moving[1].reads[0],moving[0].target,'upscale reads traced motion');
+      assert.equal(moving[2].reads[1],moving[1].target,'history reads full-resolution upscale');
+
+      const resting=draw(state({frameDelta:16,bloomOn:false}));
+      assert.deepEqual(resting.map(p=>p.name),['WGSL_SCENE','WGSL_ACCUM','WGSL_FINAL']);
+      assert.equal(resting[0].target,moving[1].target,'stationary rays use the full scene');
+      assert.equal(resting[1].reads[0],moving[2].target,'stationary history fades from motion');
+    }
+    renderer.destroy();assert.equal(e.live.size,0,'all textures and buffers released');
+    console.log('ok    WebGPU F5: pass counts, radii, bindings, frozen toggles, tiny/empty viewports, resize and disposal');
+  }
+})().catch(e=>{console.error(e);process.exitCode=1;});

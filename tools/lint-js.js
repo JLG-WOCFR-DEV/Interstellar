@@ -8,7 +8,7 @@ const fs = require('fs');
 const path = require('path');
 
 function stripShaders(js){
-  return js.replace(/const (?:GLSL|WGSL)_\w+ = `[\s\S]*?`;/g, 'const SHADER="";');
+  return js.replace(/const WGSL_\w+ = `[\s\S]*?`;/g, 'const SHADER="";');
 }
 
 function lintJs(js){
@@ -17,15 +17,16 @@ function lintJs(js){
   const body = stripShaders(js);
   const lines = body.split(/\n/);
 
-  const funcs = [];
-  for(const line of lines){
-    const m = line.match(/^function (\w+)/);
-    if(m) funcs.push(m[1]);
-  }
+  // Keep template interpolations (notably the Worker source) visible.
+  const code = body.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|`(?:\\[\s\S]|[^`\\])*`/g,
+    token => token.startsWith('`') ? token : token.replace(/[^\n]/g, ' '));
+  // Top-level declarations in the page use column zero. Indented declarations
+  // belong to the renderer, a Worker helper or another nested scope.
+  const funcs = Array.from(code.matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm), m => m[1]);
   const unused = [];
   for(const f of funcs){
     const re = new RegExp('\\b' + f + '\\b', 'g');
-    const n = (body.match(re) || []).length;
+    const n = (code.match(re) || []).length;
     if(n <= 1) unused.push(f);
   }
   if(unused.length) fails.push('unused function: ' + unused.join(', '));

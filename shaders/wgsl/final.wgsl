@@ -12,8 +12,57 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn aces(x: vec3f) -> vec3f {
-  return (x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14);
+// AgX minimal (Filament / Blender inset, three.js constants). The sigmoid is
+// display-encoded (about gamma 2.2): linearize it for the linear Rec.2020→sRGB
+// matrix, then re-encode, since this pass writes the framebuffer signal.
+// The shoulder mix pulls highlights toward neutral and leaves midtones alone.
+fn agxContrast(x: vec3f) -> vec3f {
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  return 15.5 * x4 * x2
+       - 40.14 * x4 * x
+       + 31.96 * x4
+       - 6.868 * x2 * x
+       + 0.4298 * x2
+       + 0.1191 * x
+       - 0.00232;
+}
+fn agx(colorIn: vec3f) -> vec3f {
+  let toRec2020 = mat3x3f(
+    vec3f(0.6274, 0.0691, 0.0164),
+    vec3f(0.3293, 0.9195, 0.0880),
+    vec3f(0.0433, 0.0113, 0.8956)
+  );
+  let fromRec2020 = mat3x3f(
+    vec3f(1.6605, -0.1246, -0.0182),
+    vec3f(-0.5876, 1.1329, -0.1006),
+    vec3f(-0.0728, -0.0083, 1.1187)
+  );
+  let inset = mat3x3f(
+    vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
+    vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
+    vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859)
+  );
+  let outset = mat3x3f(
+    vec3f(1.1271005818144368, -0.1413297634984383, -0.14132976349843826),
+    vec3f(-0.11060664309660323, 1.157823702216272, -0.11060664309660294),
+    vec3f(-0.016493938717834573, -0.016493938717834257, 1.2519364065950405)
+  );
+  let minEv = -12.47393;
+  let maxEv = 4.026069;
+  var color = inset * (toRec2020 * colorIn);
+  color = max(color, vec3f(1e-10));
+  color = log2(color);
+  color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
+  color = outset * agxContrast(color);
+  color = pow(max(color, vec3f(0.0)), vec3f(2.2));
+  color = clamp(fromRec2020 * color, vec3f(0.0), vec3f(1.0));
+  color = pow(color, vec3f(1.0/2.2));
+  let peak = max(color.r, max(color.g, color.b));
+  let luma = dot(color, vec3f(0.2126, 0.7152, 0.0722));
+  let t = smoothstep(0.72, 1.0, peak);
+  color = mix(color, vec3f(luma), t * 0.55);
+  return color;
 }
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
@@ -49,7 +98,7 @@ fn aces(x: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  col = aces(col*u.x);
+  col = agx(col*u.x);
   if (u.w > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));

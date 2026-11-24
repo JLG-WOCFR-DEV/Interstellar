@@ -31,11 +31,15 @@ function integer(value, fallback, name, min=1, max=4096){
   const n=value===undefined?fallback:Number(value);
   assert(Number.isInteger(n)&&n>=min&&n<=max,`${name} must be an integer in [${min}, ${max}]`);return n;
 }
+function selectedAPIs(env=process.env){
+  assert(!env.API || env.API === 'webgpu', 'API=' + env.API + ' unsupported: only WebGPU is maintained; the frozen V1 is in legacy/.');
+  return ['webgpu'];
+}
 function options(group, env=process.env){
   const quality=env.QUALITY||'medium';assert(qualities[quality],'unknown QUALITY: '+quality);
   const names=env.VIEW?env.VIEW.split(','):groups[group];assert(names,'unknown fixture group');
   const views=names.map(name=>{const v=catalog.find(v=>v.name===name);assert(v,'unknown VIEW: '+name);return {...v};});
-  const apis=env.API?[env.API]:['webgl2','webgpu'];apis.forEach(a=>assert(['webgl2','webgpu'].includes(a),'unknown API: '+a));
+  const apis=selectedAPIs(env);
   const width=integer(env.WIDTH,640,'WIDTH'),height=integer(env.HEIGHT,360,'HEIGHT');
   const steps=integer(env.STEPS,qualities[quality].steps,'STEPS',48,300);
   const samples=integer(env.SAMPLES,24,'SAMPLES',1,256);
@@ -52,4 +56,4 @@ function camera(v, time=v.time){
   const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
   return {pos,rot:[...r,...u,...f.map(x=>-x)]};
 }
-module.exports={catalog,groups,qualities,options,camera,integer};
+module.exports={catalog,groups,qualities,options,camera,integer,selectedAPIs};

@@ -2,7 +2,6 @@
 'use strict';
 const assert=require('node:assert/strict'),F=require('./fixtures'),H=require('./browser-harness');
 (async()=>{
- if(process.env.API==='webgl2'){console.log('skip  WebGPU orientation (API=webgl2)');return;}
  const o=F.options('repeat'),run=await H.start(o);
  try{
   const page=await run.browser.newPage();await page.goto(run.url+'/diagnostic');

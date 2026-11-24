@@ -24,9 +24,14 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
         const view=F.catalog.find(v=>v.name===name),selected=cases.filter(c=>c.view===name);
         const legacy=await R.trace(page,{...o,baseline:'b58b9e4'},api,view,selected,{budget:4096});
         const now=await R.trace(page,o,api,view,selected),extended=await R.trace(page,o,api,view,selected,{budget:4096});
+        // Escape versus absorption depends on the disk texture; compare K0/K1 geometry through a transparent disk.
+        const legacyGeometry=await R.trace(page,{...o,baseline:'b58b9e4'},api,view,selected,{budget:4096,densityScale:0});
+        const extendedGeometry=await R.trace(page,o,api,view,selected,{budget:4096,densityScale:0});
         selected.forEach((c,i)=>{
           const b=now.records[i],e=extended.records[i],old=legacy.records[i];
-          assert.notEqual(b.status,4,'invalid production ray');assert.equal(e.status,old.status,'extended terminal status changed');
+          assert.notEqual(b.status,4,'invalid production ray');
+          assert.equal(extendedGeometry.records[i].status,legacyGeometry.records[i].status,'extended terminal status changed');
+          if(e.status===3)assert(e.transmission<.012,'absorption requires physical opacity');
           assert(b.reconstructedInvariants.angularMomentumRelativeDrift<3e-4,'production Lz');
           assert(b.reconstructedInvariants.carterRelativeDrift<3e-4,'production reconstructed Q');
           assert(e.reconstructedInvariants.angularMomentumRelativeDrift<3e-4,'extended Lz');
@@ -48,13 +53,35 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
       const c=cases.find(c=>c.name==='high-spin-emitting-unresolved'),view=F.catalog.find(v=>v.name===c.view);
       const old=(await R.trace(page,{...o,baseline:'b58b9e4'},api,view,[c],{budget:1024})).records[0];
       assert(old.status===3&&old.transmission>=.012,'legacy artistic absorption witness');
-      let witness=false;
       for(const budget of [0,64,128,260,320,1024]){
         const s=(await R.trace(page,o,api,view,[c],{budget})).records[0];
         assert(!(s.status===3&&s.transmission>=.012),'art must not turn budget exhaustion into absorption');
-        if(s.status===0){assert.deepEqual(s.art,[0,0,0],'unresolved ray has no painted ring');if(s.transmission>=.012&&s.transmission<.012/.28)witness=true;}
+        if(s.status===0)assert.deepEqual(s.art,[0,0,0],'unresolved ray has no painted ring');
         result.physicalStops.push({budget,status:s.status,transmission:s.transmission});
       }
+      // The termination regression must survive disk texture changes. Calibrate
+      // density only in the diagnostic shader, targeting the middle of the
+      // original interval; do not replace transmission or bypass the transfer.
+      const witnessBudget=128,target=.024,calibration=[];
+      let low=0,high=64,densityScale;
+      for(let i=0;i<12;i++){
+        densityScale=(low+high)/2;
+        const s=(await R.trace(page,o,api,view,[c],{budget:witnessBudget,densityScale})).records[0];
+        assert(Number.isFinite(s.transmission)&&s.transmission>=0&&s.transmission<=1,'density calibration transmission');
+        assert(s.status===0||s.status===3,'density calibration must exhaust budget or physically absorb');
+        calibration.push({densityScale,status:s.status,transmission:s.transmission});
+        if(Math.abs(s.transmission-target)<=target*.05)break;
+        if(s.transmission>target)low=densityScale;else high=densityScale;
+      }
+      const stops=[];
+      let witness=false;
+      for(const budget of [0,64,128,260,320,1024]){
+        const s=(await R.trace(page,o,api,view,[c],{budget,densityScale})).records[0];
+        assert(!(s.status===3&&s.transmission>=.012),'art must not turn budget exhaustion into absorption');
+        if(s.status===0){assert.deepEqual(s.art,[0,0,0],'unresolved ray has no painted ring');if(s.transmission>=.012&&s.transmission<.012/.28)witness=true;}
+        stops.push({budget,status:s.status,transmission:s.transmission});
+      }
+      result.densityWitness={budget:witnessBudget,target,densityScale,calibration,stops};
       assert(witness,'unfinished ray with transmission in the artistic-threshold interval');
       report.results.push(result);console.log(JSON.stringify(result));
     }

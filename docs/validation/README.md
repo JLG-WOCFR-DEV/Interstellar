@@ -18,7 +18,7 @@ API=webgl2 BASELINE=24d1e5b REPORT=/tmp/interstellar-m0-reference.json node tool
 
 Les rapports compacts retenus sont versionnés ici. Captures, sorties brutes et
 trajectoires complètes vont dans `artifacts/`, `docs/validation/raw/` (ignorés)
-ou `/tmp` (éphémère). Les anciennes valeurs de HANDOFF_GROK sont historiques :
+ou `/tmp` (éphémère). Les anciennes valeurs de [la passation Grok](../roadmap/HANDOFF_GROK.md) sont historiques :
 leurs fichiers `/tmp` ne constituent pas une archive distribuée. Les suites
 CPU/GPU et les six vues passées à la reprise ne sont pas réexécutées pour M0.
 WebGPU matériel reste non exécuté ; SwiftShader ne le remplace pas.
@@ -173,7 +173,7 @@ VIEW=kerr-zero-physics,kerr-high-physics REPORT=artifacts/physics.json npm run t
 valeur par défaut, minimum transmis au moteur, stockage, ancien multiplicateur
 et lien partagé rechargés. Puis dix fixtures explicites par API comparent quatre
 expositions Cinéma et deux vues Physique à spin nul sans bloom/étoiles.
-Le contrôle Cinéma avant/après utilise `b3b4550` en WebGL2 à exposition identique.
+Le contrôle Cinéma avant/après contre `b3b4550` est retiré par I2 (changement de courbe voulu) ; voir [I2](I2.md).
 Le presque blanc signifie min(R,G,B) ≥245 ; l’écrêtage signifie max(R,G,B) ≥250,
 sur les pixels affichés 8 bits. Ce sont des indicateurs visuels, pas des erreurs
 radiométriques. Les preuves historiques M0–R0 restent inchangées.

@@ -1,13 +1,13 @@
 # Reprise d'Interstellar après Grok
 
 État du 5 septembre 2026. Cette passation décrit les corrections livrées au
-commit `24d1e5b`. La [roadmap active](ROADMAP.md) est désormais découpée en lots
+commit `24d1e5b`. La [roadmap active](../../ROADMAP.md) est désormais découpée en lots
 avec dépendances, budgets IA indicatifs et critères de livraison. Pour une
 nouvelle tâche, lire son index et sa fiche ciblée, sans recharger tout l'historique.
 
 ## V1 contemplative
 
-Le jalon J1 est livré : [notes V1](RELEASE_V1.md), [preuve](docs/validation/V1.md).
+Le jalon J1 est livré : [notes V1](../../RELEASE_V1.md), [preuve](../validation/V1.md).
 R4 SDR et S0/S1/S2 complètent la reprise. Les sections ci-dessous conservent
 l’historique ; R2 et la comparaison pédagogique restent la suite optionnelle
 du développement après cette V1.
@@ -19,13 +19,13 @@ pas radial près de l’horizon, Q régulier, événements au dernier pas, sépa
 de l’absorption et des effets Cinéma, correction de l’anneau dans l’ombre.
 Les non résolus de la grille passent de 39,5 % à 33,6 % à haut spin ; ceux des
 vues Kerr loin/près passent à zéro. Aucun gain global de fluidité n’est établi.
-R0 livre ensuite le [contrat radiométrique cible](docs/physics/RADIOMETRY.md)
+R0 livre ensuite le [contrat radiométrique cible](../physics/RADIOMETRY.md)
 et neuf cas CPU. R1 est désormais livré dans `826664e` : dalle Physique commune,
 opacité indépendante de la température et de la caméra, dédoublement WebGPU
 corrigé. Le volet exposition de R4 ajoute −8 à +1 EV, défaut −2 EV, persistance
-et liens compatibles. [Preuves R1](docs/validation/R1.md). À cette étape, R2 était la prochaine action ; R4 a ensuite été achevé pour la V1.
+et liens compatibles. [Preuves R1](../validation/R1.md). À cette étape, R2 était la prochaine action ; R4 a ensuite été achevé pour la V1.
 Les mesures ci-dessous
-de reprise sont historiques ; les [preuves actuelles](docs/validation/README.md)
+de reprise sont historiques ; les [preuves actuelles](../validation/README.md)
 font autorité pour la nouvelle instrumentation.
 
 ## Dépôt et état réel

@@ -10,15 +10,16 @@ function revision(o){
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
 function source(o,file){
-  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
   const {chromium}=require('playwright');
   const rev=revision(o);
   const hash=text=>createHash('sha256').update(text).digest('hex');
-  rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/glsl/scene.glsl','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
+  rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
   const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  if(!o.baseline || o.legacyRequired){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
     if(p==='/favicon.ico'){res.writeHead(204).end();return;}
@@ -26,7 +27,7 @@ async function start(o){
     res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':'text/html');res.end(files[p]);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'').split(' ').filter(Boolean)];
+  const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)];
   let browser;
   try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args});}
   catch(e){await new Promise(r=>server.close(r));throw e;}
@@ -41,27 +42,33 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
   await page.addInitScript(({manual,timestamps})=>{
     localStorage.clear();localStorage.setItem('gargantua_settings_v11',JSON.stringify({speed:0,cam:'orbit',hdrMode:0,skyRes:1024}));
-    if(manual)window.requestAnimationFrame=()=>0;
-    const orig=HTMLCanvasElement.prototype.getContext;
-    HTMLCanvasElement.prototype.getContext=function(kind,...args){const c=orig.call(this,kind,...args);if(kind==='webgl2')window.testGL=c;return c;};
+    if(manual){
+      window.fixtureRaf=window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame=()=>0;
+    }
     if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
         const d=await request.apply(this,args);window.testGPU=d;return d;};}
   },{manual,timestamps:!!o.timestamps});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
+  await waitForAssets(page);
   const hardware=await page.evaluate(()=>{
-    const gl=window.testGL,info=window.testAdapter?.info;
-    const ext=gl?.getExtension('WEBGL_debug_renderer_info');
-    const adapter=gl?(ext?gl.getParameter(ext.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER)):
-      [info?.vendor,info?.architecture,info?.device,info?.description].filter(Boolean).join(' / ');
-    return {api:renderer.api,adapter:adapter||null,software:adapter?/swiftshader|llvmpipe|lavapipe|software/i.test(adapter):null,
+    const info=window.testAdapter?.info;
+    const adapter=[info?.vendor,info?.architecture,info?.device,info?.description].filter(Boolean).join(' / ');
+    return {api:renderer.api,adapter:adapter||null,software:info?.isFallbackAdapter ?? null,
       sceneSize:renderer.sceneSize,canvas:[canvas.width,canvas.height]};
   });
   assert(hardware.api.toLowerCase().includes(api),'requested API unavailable: '+hardware.api);
   assert.deepEqual(hardware.sceneSize,o.sceneSize,'fixture scene dimensions');
   page.testErrors=errors;page.testHardware=hardware;
   return page;
+}
+async function waitForAssets(page){
+  // Older BASELINE commits load synchronously before hiding #boot and have no readiness flag.
+  await page.waitForFunction(()=>renderer && (renderer.assetsReady === true ||
+    (!('assetsReady' in renderer) && document.getElementById('boot')?.classList.contains('hide'))),
+  null,{timeout:90000,polling:100});
 }
 async function prepare(page,o,v){
   await page.evaluate(({o,v})=>{
@@ -89,8 +96,8 @@ async function prepare(page,o,v){
 async function render(page,count,capture=false,timing=false){
   return page.evaluate(async({count,capture,timing})=>{
     let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0,gpuMs=null;
+    let firstPassGpuMs=null;
     let gpuReason=timing?'Timestamp capability unavailable': 'Not requested';
-    const gl=window.testGL,ext=timing?gl?.getExtension('EXT_disjoint_timer_query_webgl2'):null;
     const device=window.testGPU;
     if(timing&&device?.features.has('timestamp-query')&&!window.gpuTimer){
       const q=device.createQuerySet({type:'timestamp',count:32});
@@ -113,38 +120,27 @@ async function render(page,count,capture=false,timing=false){
     for(let i=0;i<count;i++){
       const f=window.fixture,t=(f.index+1)*f.v.dt*1000;
       yaw=f.v.yaw+(f.v.animated?f.index*f.v.dt*.15:0);
-      const query=ext?gl.createQuery():null;
       if(window.gpuTimer)window.gpuTimer.count=0;
-      if(query)gl.beginQuery(ext.TIME_ELAPSED_EXT,query);
       const start=performance.now();frame(t);
-      if(query)gl.endQuery(ext.TIME_ELAPSED_EXT);
       const submitted=performance.now();
       if(capture&&i===count-1){
-        let rgba;
-        if(window.testGL){const gl=testGL,p=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,p);
-          rgba=new Uint8Array(w*h*4);for(let y=0;y<h;y++)rgba.set(p.subarray((h-1-y)*w*4,(h-y)*w*4),y*w*4);
-        }else{const c=document.createElement('canvas');c.width=w;c.height=h;const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);rgba=ctx.getImageData(0,0,w,h).data;}
+        const c=document.createElement('canvas');c.width=w;c.height=h;
+        const ctx=c.getContext('2d');ctx.drawImage(canvas,0,0);
+        const rgba=ctx.getImageData(0,0,w,h).data;
         rgb=new Uint8Array(w*h*3);for(let p=0;p<w*h;p++)rgb.set(rgba.subarray(p*4,p*4+3),p*3);
       }
-      if(window.testGL){testGL.finish();testGL.readPixels(0,0,1,1,testGL.RGBA,testGL.UNSIGNED_BYTE,new Uint8Array(4));if(testGL.getError()!==testGL.NO_ERROR)throw new Error('GL draw/readback error');}
-      else await window.testGPU.queue.onSubmittedWorkDone();
+      await device.queue.onSubmittedWorkDone();
       submitMs+=submitted-start;completionMs+=performance.now()-start;f.index++;
-      if(query){
-        const deadline=performance.now()+2000;
-        while(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)&&performance.now()<deadline)await new Promise(r=>setTimeout(r,2));
-        if(gl.getParameter(ext.GPU_DISJOINT_EXT))gpuReason='Disjoint GPU clock';
-        else if(!gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE))gpuReason='Timestamp readback timeout';
-        else{gpuMs=(gpuMs||0)+gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6;gpuReason=null;}
-        gl.deleteQuery(query);
-      }else if(timing&&window.gpuTimer){
+      if(timing&&window.gpuTimer){
         const t=window.gpuTimer;await t.read.mapAsync(GPUMapMode.READ);
         const times=new BigUint64Array(t.read.getMappedRange());let ns=0n;
         for(let j=0;j<t.count;j+=2)ns+=times[j+1]-times[j];
+        if(t.count>=2)firstPassGpuMs=(firstPassGpuMs||0)+Number(times[1]-times[0])/1e6;
         gpuMs=(gpuMs||0)+Number(ns)/1e6;gpuReason=null;t.read.unmap();
       }
     }
     let b64=null;if(rgb){let bin='';for(let i=0;i<rgb.length;i+=0x8000)bin+=String.fromCharCode(...rgb.subarray(i,i+0x8000));b64=btoa(bin);}
-    return {w,h,b64,submitMs,completionMs,gpuMs,gpuReason,state:window.fixture.last};
+    return {w,h,b64,submitMs,completionMs,gpuMs,firstPassGpuMs,gpuReason,state:window.fixture.last};
   },{count,capture,timing});
 }
 function check(page){assert.deepEqual(page.testErrors,[],'browser render errors');}
@@ -155,4 +151,4 @@ function imageStats(a,b){
   for(let i=0;i<a.length;i+=3){let mag=0;for(let j=0;j<3;j++){const d=a[i+j]-b[i+j];sum+=d*d;mag=Math.max(mag,Math.abs(d));mean+=a[i+j];}max=Math.max(max,mag);if(mag>32)hot++;}
   return {rmse:Math.sqrt(sum/a.length),max,hotFrac:hot/(a.length/3),mean:mean/a.length};
 }
-module.exports={start,source,openApp,prepare,render,check,writeReport,imageStats};
+module.exports={start,source,openApp,waitForAssets,prepare,render,check,writeReport,imageStats};
