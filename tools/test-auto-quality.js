@@ -2,7 +2,7 @@
 'use strict';
 // Exercise the live RAF loop. For the historical comparison use BASELINE and
 // MEASURE_ONLY=1. HEADFUL=0 avoids occlusion throttling in nested desktops.
-const assert=require('node:assert/strict'),fs=require('node:fs');
+const assert=require('node:assert/strict');
 const F=require('./fixtures'),H=require('./browser-harness');
 (async()=>{
   const o=F.options('benchmark'),run=await H.start(o);
@@ -15,20 +15,9 @@ const F=require('./fixtures'),H=require('./browser-harness');
         _q=.4;_steps=36;resizeRenderer();
       }
       const dimensions=[];
-      let draws=0, moving=true, pendingCapture=null;
+      let draws=0, moving=true;
       const draw=renderer.draw, resize=renderer.resize;
-      renderer.draw=state=>{
-        draws++;
-        const result=draw(state);
-        if(pendingCapture){
-          const copy=document.createElement('canvas');
-          copy.width=canvas.width;copy.height=canvas.height;
-          copy.getContext('2d').drawImage(canvas,0,0);
-          pendingCapture(copy.toDataURL().split(',')[1]);
-          pendingCapture=null;
-        }
-        return result;
-      };
+      renderer.draw=state=>{draws++;return draw(state);};
       renderer.resize=(...args)=>{resize(...args);dimensions.push(renderer.sceneSize);};
       function drag(now){
         if(!moving) return;
@@ -42,7 +31,6 @@ const F=require('./fixtures'),H=require('./browser-harness');
       requestAnimationFrame(frame);
       window.qualityRun={
         count:()=>draws,
-        capture:()=>new Promise(resolve=>{pendingCapture=resolve;}),
         stop(){moving=false;settings.rayCache=true;dimensions.length=0;},
         stats:()=>({draws,dimensions,size:renderer.sceneSize,scale:_q,steps:_steps,
           timer:typeof qualityPilot==='undefined'?null:qualityPilot.stats,
@@ -51,23 +39,16 @@ const F=require('./fixtures'),H=require('./browser-harness');
       };
       document.dispatchEvent(new KeyboardEvent('keydown',{key:'h',code:'KeyH',bubbles:true}));
     });
-    async function capture(tag){
-      if(!process.env.OUTPUT_DIR) return;
-      const png=await page.evaluate(()=>qualityRun.capture());
-      fs.writeFileSync(process.env.OUTPUT_DIR+'-'+tag+'.png',Buffer.from(png,'base64'));
-    }
     await page.waitForTimeout(Number(process.env.WARMUP_MS||12000));
     const before=await page.evaluate(()=>({draws:qualityRun.count(),now:performance.now()}));
     await page.waitForTimeout(5000);
     const moving=await page.evaluate(()=>({...qualityRun.stats(),now:performance.now()}));
     moving.fps=(moving.draws-before.draws)*1000/(moving.now-before.now);
     console.log(JSON.stringify({adapter:page.testHardware.adapter,moving}));
-    await capture('moving');
     await page.evaluate(()=>qualityRun.stop());
     await page.waitForTimeout(Number(process.env.REST_MS||60000));
     const rest=await page.evaluate(()=>qualityRun.stats());
     console.log(JSON.stringify({rest}));
-    await capture('rest');
     H.check(page);
     H.writeReport({...run.metadata,hardware:page.testHardware,moving,rest});
     if(process.env.MEASURE_ONLY!=='1'){
