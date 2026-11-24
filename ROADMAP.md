@@ -147,7 +147,7 @@ Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’a
 | U2 | Premier lancement sur le preset Interstellar, finitions UI, mobile | Interface | S | Élevé | Validé ([preuve](docs/validation/U2.md)) |
 | F6 | Cache petite mémoire | Fluidité | S | Moyen | Validé pour Schwarzschild ([preuve](docs/validation/F6.md)) |
 | F7 | Anticrénelage des bords | Fluidité | M | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
-| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | Candidat local ([preuve](docs/validation/V2.md)) |
+| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | Candidat local validé sur GTX 1070 ([preuve](docs/validation/V2.md)) |
 
 ## Expériences optionnelles
 
@@ -230,7 +230,7 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lots : N1–N3, I4–I9, U1–U2, F3, F4 et F6 validés ; candidat L1 préparé
+Lots : N1–N3, I4–I9, U1–U2, F3, F4 et F6 validés ; candidat L1 vérifié (8 suites GPU sur 8)
 F7 et F8 : prototypes non retenus, preuves dans docs/validation/
 Preuve de livraison : docs/validation/V2.md ; paquet : artifacts/gargantua/
 Matériel testé : GTX 1070, Chromium, WebGPU Vulkan
