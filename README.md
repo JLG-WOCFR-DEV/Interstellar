@@ -1,18 +1,13 @@
 # Gargantua
 
-Depuis la décision du 15 octobre 2026, l’application utilise **WebGPU uniquement**.
-La [validation matérielle W0](docs/validation/W0.md) couvre ce moteur ; HDR reste
-expérimental. La V1 contemplative (`2d7f1f7`, jalon J1) reste figée dans
-[`legacy/`](legacy/) comme secours : [notes historiques](RELEASE_V1.md) et
-[validation V1](docs/validation/V1.md). La physique approfondie et la comparaison
-pédagogique complète constituent la suite.
-
-Pour reprendre le développement, lire la roadmap et sa fiche active.
-L’[historique de reprise](docs/roadmap/HANDOFF_GROK.md) conserve les étapes antérieures.
-
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
-la trajectoire de la lumière autour d'un espace-temps de Schwarzschild ou de
-Kerr.
+la trajectoire de la lumière autour d’un espace-temps de Schwarzschild ou de Kerr.
+La V2 s’ouvre sur le preset **Interstellar** à la première visite. Les réglages
+enregistrés et ceux d’un lien partagé gardent la priorité.
+
+La V1 WebGL2 figée est incluse dans [`legacy/`](legacy/).
+[Notes V2](RELEASE_V2.md) · [Validation V2](docs/validation/V2.md) ·
+[Roadmap](ROADMAP.md).
 
 L'application tient dans une page web autonome, sans framework ni étape de
 compilation obligatoire. Le rendu requiert WebGPU et un contexte sécurisé (HTTPS ou localhost).
@@ -135,7 +130,9 @@ chute libre ou l'orbite physique d'un observateur.
 - `R` : réinitialiser la vue ;
 - `S` : enregistrer une capture ;
 - `L` : copier un lien vers la vue ;
-- `O` : ouvrir les options.
+- `O` : ouvrir les options Essentiel et Avancé ;
+- `H` : afficher le HUD de performance ;
+- `?` : afficher les raccourcis.
 
 ## Stack technique
 
@@ -179,7 +176,13 @@ et pour chaque pixel. Le RK4 de référence reste disponible dans les outils de
 validation CPU afin de contrôler la convergence de cette intégration.
 
 Le nombre de pas et la résolution interne changent selon le preset de qualité.
-Le mode automatique adapte également ces paramètres au débit d'images mesuré.
+Le mode Auto s’appuie sur le temps GPU, avec l’intervalle entre images
+en repli. En mouvement, le tracé utilise une scène réduite puis un upscale
+Catmull–Rom. Au repos, caméra fixe et disque animé, le cache permet de
+ré-ombrer les trajectoires. Schwarzschild utilise un cache compact dans les
+configurations à faible qualité ou au-delà de 48 Mio pour le format complet.
+Le ciel et les tables se préparent en arrière-plan et sont conservés dans
+IndexedDB.
 
 ### Ciel étoilé
 
@@ -233,7 +236,8 @@ Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien comm
 
 Pour distribuer la page et son secours : `npm run package` génère
 `artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
-les instructions de lancement et un manifeste SHA-256.
+les instructions de lancement et un manifeste SHA-256. Le dossier fonctionne
+hors ligne quand il est servi sur localhost.
 Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).
 
 Le style **Physique** (`?style=physics`) retire l'anneau émissif peint, le

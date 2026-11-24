@@ -4,6 +4,6 @@ const fs=require('node:fs'),path=require('node:path'),{createHash}=require('node
 const root=path.join(__dirname,'..'),dest=path.resolve(process.env.OUTPUT_DIR||path.join(root,'artifacts/gargantua'));
 fs.mkdirSync(dest,{recursive:true});
 const files={};for(const file of ['index.html','stars.js','legacy/index.html']){const data=fs.readFileSync(path.join(root,file));fs.mkdirSync(path.dirname(path.join(dest,file)),{recursive:true});fs.writeFileSync(path.join(dest,file),data);files[file]=createHash('sha256').update(data).digest('hex');}
-fs.writeFileSync(path.join(dest,'DEMARRER.txt'),'Gargantua\n\nDans ce dossier : python3 -m http.server 4173 --bind 127.0.0.1\nPuis ouvrir http://127.0.0.1:4173/\n\nWebGPU requis. Sans WebGPU : redirection automatique vers legacy/ (V1 figée). HDR expérimental.\nPhysique approximative ; cas Kerr extrêmes incomplets.\nPause : bouton en haut à gauche. Options : bouton en haut à droite.\nExposition : essayer -4 EV si le disque paraît trop blanc.\n');
-fs.writeFileSync(path.join(dest,'manifest.json'),JSON.stringify({version:'1.0.0',files},null,2)+'\n');
+fs.writeFileSync(path.join(dest,'DEMARRER.txt'),'Gargantua\n\nDans ce dossier : python3 -m http.server 4173 --bind 127.0.0.1\nPuis ouvrir http://127.0.0.1:4173/\n\nWebGPU requis. Sans WebGPU : redirection automatique vers legacy/ (V1 figée). HDR expérimental.\nPhysique approximative ; cas Kerr extrêmes incomplets.\nPause : bouton en haut à gauche. Options : bouton en haut à droite.\nExposition initiale : -4 EV. H affiche les mesures de rendu, ? affiche les raccourcis.\n');
+fs.writeFileSync(path.join(dest,'manifest.json'),JSON.stringify({version:'2.0.0',files},null,2)+'\n');
 console.log(JSON.stringify({directory:dest,files}));

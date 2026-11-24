@@ -1,8 +1,9 @@
 # Passation à Codex — finalisation de Gargantua (V2)
 
-État du 16 octobre 2026, branche `perf/ray-cache` à `0e1d366`. WebGPU seul,
-V1 WebGL2 figée dans `legacy/`. Lots validés : F0–F2, F5, I1–I3, W0–W2, Q1
-(preuves dans `docs/validation/`). L’ancien cahier des charges (F1, F2, I1–I3,
+Candidat V2.0.0 sur `codex/phase-f`. WebGPU seul, V1 WebGL2 figée dans
+`legacy/`. La [roadmap](ROADMAP.md) donne les statuts actuels, dont F6
+validé pour Schwarzschild et F7/F8 prototypes non retenus. La
+[preuve L1](docs/validation/V2.md) accompagne le candidat. L’ancien cahier des charges (F1, F2, I1–I3,
 W1/W2, entièrement livrés) est archivé :
 [HANDOFF_CODEX-2026-10-13](docs/roadmap/HANDOFF_CODEX-2026-10-13.md).
 
@@ -33,7 +34,7 @@ finir la fluidité et l’interface (F, U), puis livrer la V2 (L1).
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
 export CHROMIUM_PATH=/usr/bin/chromium
-export GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'
+export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
 export HEADFUL=1 API=webgpu
 ```
 

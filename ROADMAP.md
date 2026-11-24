@@ -5,11 +5,14 @@ et la validation matérielle. La V1 contemplative (J1) reste disponible dans
 `legacy/` comme secours WebGL2. Le cache géodésique WebGPU, le chargement du
 ciel et des tables en arrière-plan, et le bloom allégé sont livrés (F1, F2, F5).
 L’image Cinéma intègre le disque filamentaire, le tone mapping filmique et le
-preset Interstellar (I1–I3). La [passation V2](HANDOFF_CODEX.md) fixe les lots
-restants et leurs critères de validation.
+preset Interstellar (I1–I3). Le [candidat V2.0.0](RELEASE_V2.md) ajoute
+la qualité pilotée au temps GPU, le tracé de mouvement à résolution réduite,
+la nouvelle interface et le cache compact Schwarzschild.
+[Preuve matérielle V2](docs/validation/V2.md).
 
 ## Reprise en une minute
 
+- **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - Le développement nécessaire à la V1 est terminé. La suite scientifique commence
@@ -100,22 +103,22 @@ Ordre initial (W0 → W2, I1, F5 livrés) ; la suite est planifiée dans **Final
 | [F0](docs/roadmap/FLUIDITE-LOOK.md#f0--cache-géodésique--livré-webgl2) | Cache géodésique WebGL2, image figée | L | V1 | Très élevé | Validé WebGL2 ([preuve](docs/validation/F0.md)) |
 | F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | Validé ([preuve](docs/validation/F1.md)) |
 | F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | Validé ([preuve](docs/validation/F2.md)) |
-| F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | À faire |
-| F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | À faire |
+| F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | Validé avec limite SwiftShader ([preuve](docs/validation/F3.md)) |
+| F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | Validé ([preuve](docs/validation/F4.md)) |
 | F5 | Bloom allégé | S | — | Moyen | Validé ([preuve](docs/validation/F5.md)) |
-| F6 | Cache petite mémoire | S | F0 | Moyen | À faire |
-| F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | À faire |
+| F6 | Cache petite mémoire | S | F0 | Moyen | Validé pour Schwarzschild ([preuve](docs/validation/F6.md)) |
+| F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
 | I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | Validé ([preuve](docs/validation/I1.md)) |
 | I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | Validé ([preuve](docs/validation/I2.md)) |
 | I3 | Preset Interstellar | S | I2 | Élevé | Validé ([preuve](docs/validation/I3.md)) |
-| I4 | Épaisseur et bords doux | M | I1 | Moyen | À faire |
-| I5 | Étoiles nettes | M | F2 | Élevé | À faire |
-| I6 | Tour cinématique v2 | S | — | Moyen | À faire |
-| U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | À faire |
+| I4 | Épaisseur et bords doux | M | I1 | Moyen | Validé ([preuve](docs/validation/I4.md)) |
+| I5 | Étoiles nettes | M | F2 | Élevé | Validé ([preuve](docs/validation/I5.md)) |
+| I6 | Tour cinématique v2 | S | — | Moyen | Validé ([preuve](docs/validation/I6.md)) |
+| U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | Validé ([preuve](docs/validation/U1.md)) |
 | W0 | Tests sur WebGPU matériel (ferme M3) | S | — | Très élevé | Validé ([preuve](docs/validation/W0.md)) |
 | W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | Validé ([preuve](docs/validation/W.md)) |
 | W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | Validé ([preuve](docs/validation/W.md)) |
-| F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | À faire |
+| F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | Prototype non retenu ([preuve](docs/validation/F8.md)) |
 | Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2 → N2 ; Q3 remplacé par N3 (pas de CI hébergée) |
 
 ## Finalisation V2 (16 octobre 2026)
@@ -128,22 +131,23 @@ Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’a
 
 | ID | Livrable | Phase | Effort | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
-| N1 | Code mort WGSL/JS/outils, documentation à jour | Nettoyage | S | Élevé | À faire |
-| N3 | Tests indépendants de l’ordre, `npm run verify` / `verify:gpu`, hook local | Nettoyage | S | Élevé | À faire |
-| N2 | Découpage de `createGPURenderer` et `frame()` (ex-Q2), image identique | Nettoyage | M | Moyen | À faire |
-| I5 | Étoiles nettes (traits en arcs visibles partout), ciel 2048 | Image | M | Très élevé | À faire |
-| I7 | Anneau photonique visible à travers le disque avant | Image | S | Élevé | À faire |
-| F8 | Cache réutilisé en rotation de lacet | Fluidité | M–L | Très élevé | À faire |
-| F3 | Pilote de qualité au temps GPU | Fluidité | M | Très élevé | À faire |
-| F4 | Résolution réduite en mouvement | Fluidité | M | Élevé | À faire |
-| I4 | Épaisseur et bords doux du disque | Image | M | Moyen | À faire |
-| I8 | Dégradé de couleur chaud du disque (Cinéma) | Image | S | Élevé | À faire |
-| I9 | Détail du disque en vue rapprochée | Image | S–M | Élevé | À faire |
-| I6 | Tour cinématique v2 | Image | S | Moyen | À faire |
-| U1 | Menu Essentiel / Avancé, HUD performance | Interface | S–M | Élevé | À faire |
-| U2 | Premier lancement sur le preset Interstellar, finitions UI, mobile | Interface | S | Élevé | À faire |
-| F6, F7 | Cache petite mémoire ; anticrénelage des bords | Fluidité | S, M | Moyen | Optionnel |
-| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | À faire |
+| N1 | Code mort WGSL/JS/outils, documentation à jour | Nettoyage | S | Élevé | Validé ([preuve](docs/validation/N1.md)) |
+| N3 | Tests indépendants de l’ordre, `npm run verify` / `verify:gpu`, hook local | Nettoyage | S | Élevé | Validé ([preuve](docs/validation/N3.md)) |
+| N2 | Découpage de `createGPURenderer` et `frame()` (ex-Q2), image identique | Nettoyage | M | Moyen | Validé ([preuve](docs/validation/N2.md)) |
+| I5 | Étoiles nettes (traits en arcs visibles partout), ciel 2048 | Image | M | Très élevé | Validé ([preuve](docs/validation/I5.md)) |
+| I7 | Anneau photonique visible à travers le disque avant | Image | S | Élevé | Validé ([preuve](docs/validation/I7.md)) |
+| F8 | Cache réutilisé en rotation de lacet | Fluidité | M–L | Très élevé | Prototype non retenu ([preuve](docs/validation/F8.md)) |
+| F3 | Pilote de qualité au temps GPU | Fluidité | M | Très élevé | Validé avec limite SwiftShader ([preuve](docs/validation/F3.md)) |
+| F4 | Résolution réduite en mouvement | Fluidité | M | Élevé | Validé ([preuve](docs/validation/F4.md)) |
+| I4 | Épaisseur et bords doux du disque | Image | M | Moyen | Validé ([preuve](docs/validation/I4.md)) |
+| I8 | Dégradé de couleur chaud du disque (Cinéma) | Image | S | Élevé | Validé ([preuve](docs/validation/I8.md)) |
+| I9 | Détail du disque en vue rapprochée | Image | S–M | Élevé | Validé ([preuve](docs/validation/I9.md)) |
+| I6 | Tour cinématique v2 | Image | S | Moyen | Validé ([preuve](docs/validation/I6.md)) |
+| U1 | Menu Essentiel / Avancé, HUD performance | Interface | S–M | Élevé | Validé ([preuve](docs/validation/U1.md)) |
+| U2 | Premier lancement sur le preset Interstellar, finitions UI, mobile | Interface | S | Élevé | Validé ([preuve](docs/validation/U2.md)) |
+| F6 | Cache petite mémoire | Fluidité | S | Moyen | Validé pour Schwarzschild ([preuve](docs/validation/F6.md)) |
+| F7 | Anticrénelage des bords | Fluidité | M | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
+| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | Candidat local ([preuve](docs/validation/V2.md)) |
 
 ## Expériences optionnelles
 
@@ -226,13 +230,12 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lots : F0 (moi), Q1 + F1 + F2 + W1 + W2 + I1 + F5 (Codex), I2 + I3 (Grok) validés et fusionnés dans perf/ray-cache
-Preuves : docs/validation/F0, F1, F2, Q1, I2, I3, W0, W, I1, F5 ; test : npm run test:cache
-Gain mesuré (GTX 1070, repos, disque animé) : Kerr 23,5 → 0,75 ms, Sch 2,35 → 0,48 ms
-Démarrage (CPU ×6) : première image 8,0 s → 0,5–0,8 s
-Prochain : Finalisation V2, en commençant par N1 puis N3 ; relecture et tests GPU avant fusion
-Limites : temps GPU WebGPU matériel non mesuré (M3)
-Cahier des charges : HANDOFF_CODEX.md
+Lots : N1–N3, I4–I9, U1–U2, F3, F4 et F6 validés ; candidat L1 préparé
+F7 et F8 : prototypes non retenus, preuves dans docs/validation/
+Preuve de livraison : docs/validation/V2.md ; paquet : artifacts/gargantua/
+Matériel testé : GTX 1070, Chromium, WebGPU Vulkan
+Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à Schwarzschild
+Prochain : relecture du candidat local ; suite scientifique dans la roadmap
 ```
 
 Passation précédente :
