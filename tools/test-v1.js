@@ -82,8 +82,18 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    await page.locator('#c').focus();const yaw0=await page.evaluate(()=>yaw);await page.keyboard.press('ArrowRight');assert((await page.evaluate(()=>yaw))>yaw0);
    const hud=page.locator('#performanceHud');
    await page.keyboard.press('KeyH');assert(await hud.isVisible());
-   await page.evaluate(()=>frame(lastFrameT+600));
-   assert.match(await hud.textContent(),/FPS \(rendu\)\s+\d+\.\d+\s+Scène\s+\d+ × \d+\s+Cache\s+.+\s+Temps GPU\s+—/);
+   const gpuTiming=await page.evaluate(()=>renderer.timestamps === true);
+   for(let i=0;i<3;i++) await page.evaluate(async()=>{
+    frame(lastFrameT+600);
+    await device.queue.onSubmittedWorkDone();
+   });
+   if(gpuTiming){
+    await page.waitForFunction(()=>qualityPilot.stats.source==='gpu',null,{polling:50});
+    await page.evaluate(()=>frame(lastFrameT+600));
+   }
+   const stats=await hud.textContent();
+   assert.match(stats,/FPS \(rendu\)\s+\d+\.\d+\s+Scène\s+\d+ × \d+(?: \(\d+\.\d+×(?: \/ mouvement \d+\.\d+×)?\))?\s+Cache\s+.+/);
+   assert.match(stats,gpuTiming?/Temps GPU\s+\d+\.\d+ ms/:/Temps GPU\s+—/);
    await page.keyboard.press('KeyH');assert(!(await hud.isVisible()));
    await page.evaluate(()=>{keys.KeyW=true;vyaw=.1;dispatchEvent(new Event('blur'));});assert.equal(await page.evaluate(()=>keys.KeyW||dragging||vyaw!==0),false);
    // Touch dispatch exercises the actual Pointer Events handlers, including cancellation.

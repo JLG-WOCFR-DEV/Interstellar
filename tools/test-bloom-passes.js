@@ -108,6 +108,21 @@ function state(extra={}){
       assert.equal(off.length,3,'bloom disabled skips all filter passes');
       for(const t of off.at(-1).reads.slice(1))assert.equal(t.width*t.height,1,'black bloom inputs');
     }
+    for(const [width,height] of [[640,360],[0,0]]){
+      renderer.resize(width,height);
+      const [sw,sh]=renderer.sceneSize;
+      const moving=draw(state({moving:true,motionScale:.6,bloomOn:false}));
+      assert.deepEqual(moving.map(p=>p.name),['WGSL_SCENE','WGSL_UPSCALE','WGSL_ACCUM','WGSL_FINAL']);
+      assert.equal(moving[0].target.width,Math.max(1,Math.round(sw*.6)));
+      assert.equal(moving[0].target.height,Math.max(1,Math.round(sh*.6)));
+      assert.equal(moving[1].reads[0],moving[0].target,'upscale reads traced motion');
+      assert.equal(moving[2].reads[1],moving[1].target,'history reads full-resolution upscale');
+
+      const resting=draw(state({frameDelta:16,bloomOn:false}));
+      assert.deepEqual(resting.map(p=>p.name),['WGSL_SCENE','WGSL_ACCUM','WGSL_FINAL']);
+      assert.equal(resting[0].target,moving[1].target,'stationary rays use the full scene');
+      assert.equal(resting[1].reads[0],moving[2].target,'stationary history fades from motion');
+    }
     renderer.destroy();assert.equal(e.live.size,0,'all textures and buffers released');
     console.log('ok    WebGPU F5: pass counts, radii, bindings, frozen toggles, tiny/empty viewports, resize and disposal');
   }

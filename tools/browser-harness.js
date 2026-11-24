@@ -96,6 +96,7 @@ async function prepare(page,o,v){
 async function render(page,count,capture=false,timing=false){
   return page.evaluate(async({count,capture,timing})=>{
     let rgb=null,w=canvas.width,h=canvas.height,submitMs=0,completionMs=0,gpuMs=null;
+    let firstPassGpuMs=null;
     let gpuReason=timing?'Timestamp capability unavailable': 'Not requested';
     const device=window.testGPU;
     if(timing&&device?.features.has('timestamp-query')&&!window.gpuTimer){
@@ -134,11 +135,12 @@ async function render(page,count,capture=false,timing=false){
         const t=window.gpuTimer;await t.read.mapAsync(GPUMapMode.READ);
         const times=new BigUint64Array(t.read.getMappedRange());let ns=0n;
         for(let j=0;j<t.count;j+=2)ns+=times[j+1]-times[j];
+        if(t.count>=2)firstPassGpuMs=(firstPassGpuMs||0)+Number(times[1]-times[0])/1e6;
         gpuMs=(gpuMs||0)+Number(ns)/1e6;gpuReason=null;t.read.unmap();
       }
     }
     let b64=null;if(rgb){let bin='';for(let i=0;i<rgb.length;i+=0x8000)bin+=String.fromCharCode(...rgb.subarray(i,i+0x8000));b64=btoa(bin);}
-    return {w,h,b64,submitMs,completionMs,gpuMs,gpuReason,state:window.fixture.last};
+    return {w,h,b64,submitMs,completionMs,gpuMs,firstPassGpuMs,gpuReason,state:window.fixture.last};
   },{count,capture,timing});
 }
 function check(page){assert.deepEqual(page.testErrors,[],'browser render errors');}

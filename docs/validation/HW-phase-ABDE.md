@@ -20,6 +20,6 @@ Commit applicatif testé `b21126335fe522117b173df227afe73c03add859`, Chromium 15
 | Kerr près | 3,164 | 3,142 | 3,155 |
 | Kerr spin 0,998 | 6,723 | 6,742 | 6,754 |
 
-Captures PNG inspectées à `expo=0.0625`, après 24 échantillons, dans `/tmp/garg-phase-c/` (`base-schwarzschild-far.png`, `base-kerr-far.png`, `base-kerr-near.png`). Aux vues lointaines, disque doré stratifié et arêtes de lentille visibles. Au témoin Kerr proche, l’ombre occupe le cadre avec un arc fin à gauche.
+Captures PNG inspectées à `expo=0.0625`, après 24 échantillons, ([Schwarzschild loin](raw/phase-c/baseline/base-schwarzschild-far.png), [Kerr loin](raw/phase-c/baseline/base-kerr-far.png), [Kerr près](raw/phase-c/baseline/base-kerr-near.png)). Aux vues lointaines, disque doré stratifié et arêtes de lentille visibles. Au témoin Kerr proche, l’ombre occupe le cadre avec un arc fin à gauche.
 
 Aucune suite demandée omise. Les mesures excluent la présentation, les copies et les intervalles entre passes.

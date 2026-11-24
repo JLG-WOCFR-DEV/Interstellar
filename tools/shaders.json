@@ -1,6 +1,7 @@
 [
   {"name": "WGSL_VS", "file": "shaders/wgsl/vs.wgsl", "stage": null},
   {"name": "WGSL_SCENE", "file": "shaders/wgsl/scene.wgsl", "stage": null},
+  {"name": "WGSL_UPSCALE", "file": "shaders/wgsl/upscale.wgsl", "stage": null},
   {"name": "WGSL_ACCUM", "file": "shaders/wgsl/accum.wgsl", "stage": null},
   {"name": "WGSL_BRIGHT", "file": "shaders/wgsl/bright.wgsl", "stage": null},
   {"name": "WGSL_BLUR", "file": "shaders/wgsl/blur.wgsl", "stage": null},
