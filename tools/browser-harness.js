@@ -42,7 +42,10 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
   await page.addInitScript(({manual,timestamps})=>{
     localStorage.clear();localStorage.setItem('gargantua_settings_v11',JSON.stringify({speed:0,cam:'orbit',hdrMode:0,skyRes:1024}));
-    if(manual)window.requestAnimationFrame=()=>0;
+    if(manual){
+      window.fixtureRaf=window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame=()=>0;
+    }
     if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
         const d=await request.apply(this,args);window.testGPU=d;return d;};}

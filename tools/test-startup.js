@@ -104,6 +104,7 @@ function equalData(a, b){
     createGPURenderer: async () => ({resize(){}, setTables(){}, assetsReady: undefined}),
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, applyUrlCamera(){}, syncKerrRows(){}, syncSplitUi(){},
     hdrMode: () => 0, applySettings(){}, setMenuOpen(){},
+    createQualityPilot: () => ({}),
     frame(){ order.push('draw'); assert.equal(init.renderer.assetsReady, false); },
     loadRendererAssets(){ order.push('assets'); },
     failRendering(reason){ assert.fail(reason); }, setTimeout(fn, ms){ timers.push({fn, ms}); }});

@@ -2483,7 +2483,7 @@ const PRESETS = {
 
 let autoQuality = settings.quality === 'auto';
 let _dprCap = 1.25, _q = 0.7, _steps = 120.0;
-let lastAutoResize = 0;
+let qualityPilot = null;
 let isSoftwareGPU = false;
 let sampleCount = 1, wasMoving = false, expoAdapt = 0;
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
@@ -2531,7 +2531,6 @@ let pinchD = 0;
 const freePos = [0, 0, 0];
 const keys = {};
 let diskTime = 0, lastFrameT = performance.now();
-let frames = 0, lastQ = performance.now();
 let lookYaw = 0, lookPitch = 0;
 const CINEMATIC_PERIOD = 48;
 // Yaw offsets ride on top of a full revolution. The last shot returns to the
@@ -3253,15 +3252,66 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
   };
 }
 
+// A busy readback slot drops the sample. Rendering never waits for mapping.
+function createGpuFrameTimer(device){
+  if(!device.features?.has('timestamp-query')) return null;
+  const count = 32;
+  const querySet = device.createQuerySet({type:'timestamp', count:3*count});
+  const resolve = device.createBuffer({size:256, usage:GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC});
+  const slots = Array.from({length:3}, (_, i) => ({
+    first:i*count, busy:false,
+    read:device.createBuffer({size:256, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ})
+  }));
+  let next = 0;
+  return {
+    begin(encoder){
+      const slot = slots[next];
+      if(slot.busy) return null;
+      next = (next+1)%slots.length;
+      const begin = encoder.beginRenderPass.bind(encoder);
+      let used = 0;
+      encoder.beginRenderPass = descriptor => {
+        if(used+2 > count) return begin(descriptor);
+        const start = slot.first+used;
+        used += 2;
+        return begin({...descriptor, timestampWrites:{
+          querySet, beginningOfPassWriteIndex:start, endOfPassWriteIndex:start+1
+        }});
+      };
+      return {
+        resolve(){
+          encoder.resolveQuerySet(querySet, slot.first, used, resolve, 0);
+          encoder.copyBufferToBuffer(resolve, 0, slot.read, 0, used*8);
+        },
+        read(report){
+          slot.busy = true;
+          slot.read.mapAsync(GPUMapMode.READ).then(() => {
+            const times = new BigUint64Array(slot.read.getMappedRange(0, used*8));
+            let total = 0n;
+            for(let i=0; i<used; i+=2) total += times[i+1]-times[i];
+            slot.read.unmap();
+            if(total > 0n) report(Number(total)/1e6);
+          }).catch(() => {}).finally(() => { slot.busy = false; });
+        }
+      };
+    },
+    destroy(){
+      for(const slot of slots) slot.read.destroy();
+      resolve.destroy();
+      querySet.destroy();
+    }
+  };
+}
+
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, pScene, pAccum, pFinal, unavailable }){
+  sceneData, tmp4, uniforms, pScene, pAccum, pFinal, timer, unavailable }){
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
-  let accumI = 0;
+  let accumI = 0, pending = 0;
   let sceneHeld = false, heldBloom = false, heldAna = false;
   function accumOf(i){ return i ? targets.accumB : targets.accumA; }
 
-  function drawFinal(enc, state, acc){
+  function drawFinal(enc, state, acc, measurement, eligible){
     let h = state.hdr||0;
     if(h >= 2 && !swap.pq) h = swap.hdr ? 1 : 0;
     tmp4[0]=state.expo; tmp4[1]=state.bloom; tmp4[2]=state.t; tmp4[3]=h;
@@ -3269,10 +3319,17 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     tmp4[0]=state.ana?1:0; tmp4[1]=state.ghost?1:0; tmp4[2]=state.ca?1:0; tmp4[3]=state.vig?1:0;
     device.queue.writeBuffer(fxUB, 0, tmp4);
     pass(enc, pFinal, swap.context.getCurrentTexture().createView(), getFinalBG(acc, !!state.bloomOn, !!state.ana));
+    if(eligible) measurement?.resolve();
     device.queue.submit([enc.finish()]);
+    if(eligible) measurement?.read(state.timing.report);
+    if(state.trackQueue){
+      pending++;
+      device.queue.onSubmittedWorkDone().catch(() => {}).finally(() => { pending--; });
+    }
     device.popErrorScope().then(err => {
       if(err && !unavailable()) failRendering(err.message);
     });
+    state.timing?.submitted(eligible);
   }
 
   function draw(state){
@@ -3285,6 +3342,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       drawFinal(enc, state, accumOf(accumI));
       return;
     }
+    const measurement = state.timing ? timer?.begin(enc) : null;
+    const priorBuilds = state.timing && state.useCache ? rayCache.info().builds : null;
     const ub = sceneData;
     ub[0]=sc.width; ub[1]=sc.height; ub[2]=state.diskTime; ub[3]=state.steps;
     ub[4]=state.camPos[0]; ub[5]=state.camPos[1]; ub[6]=state.camPos[2]; ub[7]=state.focal;
@@ -3312,11 +3371,13 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     if(state.bloomOn) bloom.encode(enc, acc, sc, canvas.width / canvas.height, state.ana);
 
     sceneHeld = true; heldBloom = !!state.bloomOn; heldAna = !!state.ana;
-    drawFinal(enc, state, acc);
+    const cacheBuilt = usedCache && priorBuilds !== null && rayCache.info().builds !== priorBuilds;
+    drawFinal(enc, state, acc, measurement, !cacheBuilt);
     return usedCache;
   }
   return {
     draw,
+    readyForFrame: () => pending < 2,
     reset(){ accumI = 0; sceneHeld = false; },
     invalidate(){ sceneHeld = false; }
   };
@@ -3330,9 +3391,11 @@ async function createGPURenderer(canvas){
   // Four rgba32uint attachments need 64 bytes/sample (default is only 32).
   // Unsupported adapters retain the direct renderer without extra pipelines.
   const cacheSupported = adapter.limits.maxColorAttachmentBytesPerSample >= 64;
-  const device = await adapter.requestDevice(cacheSupported ? {
-    requiredLimits: { maxColorAttachmentBytesPerSample: 64 }
-  } : {});
+  const timestamps = adapter.features?.has('timestamp-query') === true;
+  const device = await adapter.requestDevice({
+    requiredLimits: cacheSupported ? {maxColorAttachmentBytesPerSample:64} : {},
+    requiredFeatures: timestamps ? ['timestamp-query'] : []
+  });
   let gpuLost = false, disposed = false;
   const unavailable = () => disposed || gpuLost;
   try {
@@ -3367,8 +3430,9 @@ async function createGPURenderer(canvas){
     const bloom = attachBloom({sampClamp, viewOf, targets, tmp4});
     const rayCache = createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB:uniforms.sceneUB,
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
+    const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, pScene, pAccum, pFinal, unavailable});
+      sceneData, tmp4, uniforms, pScene, pAccum, pFinal, timer, unavailable});
 
     function invalidateAssets(){
       invalidateSkyBG();
@@ -3384,6 +3448,7 @@ async function createGPURenderer(canvas){
         if(want && !swap.pq) toast('PQ indisponible — sortie de repli');
       },
       contextLost: () => gpuLost,
+      adapterInfo: adapter.info, timestamps: !!timer, readyForFrame: passes.readyForFrame,
       destroy(){
         if(disposed) return;
         disposed = gpuLost = true;
@@ -3391,6 +3456,7 @@ async function createGPURenderer(canvas){
         targetPool.destroy();
         assets.destroy();
         bloom.destroy();
+        timer?.destroy();
         for(const buffer of Object.values(uniforms)) buffer.destroy();
         swap.context.unconfigure();
         device.destroy();
@@ -3442,6 +3508,7 @@ function failRendering(reason){
 }
 function resizeRenderer(){
   if(!renderer || renderState === 'failed') return;
+  qualityPilot?.reset();
   try { renderer.resize(innerWidth, innerHeight); } catch(e){ failRendering(e.message); }
 }
 function resetCamera(){
@@ -3483,6 +3550,8 @@ function applySettings(){
     resizeRenderer();
   } else {
     autoQuality = true;
+    qualityPilot?.start();
+    resizeRenderer();
   }
   resetAccum();
 }
@@ -3981,6 +4050,90 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
   };
 }
 
+function createQualityPilot(info={}){
+  const identity = [info.vendor, info.architecture, info.device, info.description, info.isFallbackAdapter];
+  const key = 'gargantua_auto_v1:' + JSON.stringify(identity);
+  const samples = [];
+  let epoch = 0, motion = null, mode = null, changedAt = -Infinity;
+  let calibrated = false, tunedAtRest = false, previous = null;
+  let ms = null, source = null;
+  function start(){
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch(e){}
+    calibrated = !!saved;
+    _q = clampNum(saved?.scale, 0.35, 1, info.isFallbackAdapter ? 0.4 : 0.7);
+    _steps = clampNum(saved?.steps, 48, 260, info.isFallbackAdapter ? 48 : 120);
+    _dprCap = 1.25;
+    mode = null;
+    changedAt = -Infinity;
+    reset();
+  }
+  function reset(){
+    epoch++;
+    samples.length = 0;
+    previous = null;
+    tunedAtRest = false;
+  }
+  function observe(value, frame){
+    if(frame.epoch !== epoch || !Number.isFinite(value) || value <= 0) return;
+    samples.push(value);
+    if(samples.length > 30) samples.shift();
+    const values = [...samples].sort((a,b) => a-b);
+    const middle = Math.floor(values.length/2);
+    ms = (values[middle] + values[Math.floor((values.length-1)/2)])/2;
+    source = frame.source;
+    const calibrating = !calibrated && frame.moving && (frame.intro || samples.length === 30);
+    if(!autoQuality || samples.length < (calibrating ? 20 : 30) ||
+        frame.now-changedAt < 2000 || (!frame.moving && tunedAtRest)) return;
+    const budget = frame.moving ? 28 : 14;
+    const ratio = budget/ms;
+    let next = _q, steps = _steps;
+    if(Math.abs(ms-budget)>budget*0.1){
+      // At rest retain image quality when already under budget. This also
+      // keeps the cache from being repeatedly rebuilt after a motion streak.
+      if(frame.moving || ratio < 1){
+        next = Math.max(0.35, Math.min(1, _q * Math.max(0.85, Math.min(1.1, Math.sqrt(ratio)))));
+      }
+      if(next === 0.35 && _q === 0.35 && ratio < 1) steps = Math.max(48, _steps-15);
+      if(frame.moving && next === 1 && _q === 1 && ratio > 1) steps = Math.min(kerrVisual()?260:200, _steps+15);
+    }
+    const resized = Math.abs(next-_q) > 0.005;
+    if(resized || steps !== _steps){
+      _q = next;
+      _steps = steps;
+      changedAt = frame.now;
+      if(resized) resizeRenderer();
+      else { reset(); resetAccum(); }
+      tunedAtRest = !frame.moving;
+    }
+    if(frame.moving && (calibrating || resized || changedAt === frame.now)){
+      calibrated = true;
+      try { localStorage.setItem(key, JSON.stringify({scale:_q,steps:_steps})); } catch(e){}
+    }
+  }
+  return {
+    start,
+    reset,
+    track({moving, intro, now, timestamps}){
+      const nextMode = autoQuality ? 'auto' : 'fixed';
+      if(motion !== moving || nextMode !== mode){
+        motion = moving;
+        mode = nextMode;
+        reset();
+      }
+      const frame = {epoch, moving, intro, now, source:timestamps?'gpu':'frame'};
+      return {
+        report(value){ observe(value, frame); },
+        submitted(eligible){
+          if(!timestamps && eligible && previous !== null) observe(now-previous, frame);
+          previous = eligible && frame.epoch === epoch ? now : null;
+        }
+      };
+    },
+    get stats(){ return {ms, source}; }
+  };
+}
+
 const performanceHud = $('performanceHud');
 let hudT = 0, hudFrames = 0;
 function showPerformanceStats(fps, usedCache){
@@ -3992,8 +4145,11 @@ function showPerformanceStats(fps, usedCache){
   else if(usedCache) status = 'Construit';
   else if(cache.valid) status = 'En veille';
   else if(cache.builds > 0) status = 'Invalidé';
+  const {ms, source} = qualityPilot?.stats ?? {};
+  const gpu = source === 'gpu' ? ms.toFixed(1) + ' ms' : '—';
+  const frameTime = source === 'frame' ? '\nIntervalle   ' + ms.toFixed(1) + ' ms' : '';
   performanceHud.textContent = 'FPS (rendu)  ' + fps + '\nScène        ' + width + ' × ' + height +
-    '\nCache        ' + status + '\nTemps GPU    —';
+    ' (' + _q.toFixed(2) + '×)\nCache        ' + status + '\nTemps GPU    ' + gpu + frameTime;
 }
 
 function togglePerformanceHud(){
@@ -4018,6 +4174,7 @@ function updatePerformanceHud(now, drawn, usedCache){
 function frame(now){
   requestAnimationFrame(frame);
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
+  if(autoQuality && renderer.readyForFrame && !renderer.readyForFrame()) return;
   const delta = Math.max(0, now-lastFrameT);
   const dtF = settings.paused ? 0 : Math.min(0.1, delta/1000);
   if(settings.paused){ cinematicT0 += delta; introT0 += delta; }
@@ -4056,6 +4213,10 @@ function frame(now){
   }
   lastPostKey = reuseScene ? postKey : '';
   const state = buildRenderState(camera, {dt:dtF, expo, t, jx, jy, cacheMode, reuseScene});
+  if(renderer.assetsReady && qualityPilot && (autoQuality || !performanceHud.hidden)){
+    state.timing = qualityPilot.track({moving, intro, now, timestamps:renderer.timestamps});
+  }
+  state.trackQueue = autoQuality;
   let usedCache;
   try { usedCache = renderer.draw(state); } catch(e){ failRendering(e.message); return; }
   updatePerformanceHud(now, true, usedCache);
@@ -4074,30 +4235,7 @@ function frame(now){
     } catch(err){}
   }
   sampleCount++;
-  frames++;
 }
-
-setInterval(()=>{
-  if(renderState !== 'ready' || !autoQuality || isSoftwareGPU) return;
-  const elapsed = (performance.now()-lastQ)/1000;
-  lastQ = performance.now();
-  if(frames < 10 || elapsed < 0.5){ frames = 0; return; }
-  const fps = frames/elapsed;
-  frames = 0;
-  let q = _q, s = _steps;
-  if(fps < 30){ q = Math.max(0.45, q-0.15); s = Math.max(50, s-25); }
-  else if(fps > 55 && q < 1.0){ q = Math.min(1.0, q+0.1); }
-  else if(fps > 55 && s < (kerrVisual() ? 260 : 200)){ s = Math.min(kerrVisual() ? 260 : 200, s+15); }
-  const qChanged = Math.abs(q-_q) > 0.01;
-  const sChanged = Math.abs(s-_steps) > 1;
-  if(qChanged || sChanged){
-    _steps = s;
-    if(qChanged && performance.now()-lastAutoResize > 2500){
-      _q = q; lastAutoResize = performance.now();
-      resizeRenderer();
-    } else if(sChanged) resetAccum();
-  }
-}, 1500);
 
 /* ---------------- asynchronous startup assets (also embedded in the Blob Worker) ---------------- */
 function assetWorkerMain(){
@@ -4288,7 +4426,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     settings.quality = qParam;
     $('oQuality').value = qParam;
   }
-  if(isSoftwareGPU){ _q = 0.4; _steps = 36; autoQuality = false; }
+  qualityPilot = createQualityPilot(renderer.adapterInfo);
   applySettings();
   renderer.resize(innerWidth, innerHeight);
   if(renderState === 'failed') return;
