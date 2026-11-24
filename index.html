@@ -329,6 +329,7 @@ struct U {
 @group(1) @binding(1) var rcTex1: texture_2d<u32>;
 @group(1) @binding(2) var rcTex2: texture_2d<u32>;
 @group(1) @binding(3) var rcTex3: texture_2d<u32>;
+override rcTraversals: i32 = 3;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -637,7 +638,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
   return diskAtG(pos, diskG(R, E, Lz, doppler), time);
 }
-// Three traversals / two layers. Joined segments accumulate in
+// Up to three traversals, with two layers each. Joined segments accumulate in
 // the back layer, which keeps its first point (averaging can enter the ISCO).
 fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
   let din = diskIn();
@@ -646,7 +647,7 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
   if (diskEnvelope(R, din) < 0.001) { return; }
   var joined = rcCount > 0 && all(a == rcEnd);
   let cinema = cinemaLook() > 0.5;
-  if (cinema && joined && rcCount < 3) {
+  if (cinema && joined && rcCount < rcTraversals) {
     let i = rcCount - 1;
     // A broad Gaussian chord can cross multiple filaments. Use another
     // pair of cache samples when there is still room to resolve it.
@@ -654,13 +655,13 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
   }
   rcEnd = b;
   if (!joined) { rcCount++; }
-  if (!joined && rcCount <= 3) {
+  if (!joined && rcCount <= rcTraversals) {
     rcPos[rcCount-1] = vec4f(p.xz, p.xz);
     rcTau[rcCount-1] = vec4f(kTau, kEmit, 0.0, 0.0);
     rcG[rcCount-1] = diskG(R, E, Lz, doppler);
     return;
   }
-  let i = min(rcCount, 3) - 1;
+  let i = min(rcCount, rcTraversals) - 1;
   var t = rcTau[i];
   let w0 = abs(t.z); let w1 = abs(kTau); let w = w0 + w1;
   if (w0 == 0.0) {
@@ -1451,7 +1452,7 @@ fn rcWrite(col: vec3f) -> CacheOut {
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
-@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+fn rcTraceRay(inp: FSIn) -> vec3f {
   rcTrace = true;
   gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
@@ -1496,27 +1497,39 @@ fn rcWrite(col: vec3f) -> CacheOut {
       // Cache holds a single ray per pixel; 2x2 bundles are disabled.
       col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
     }
-    return rcWrite(col);
+    return col;
   } else {
-    return rcWrite(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color);
+    return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
   if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  return col;
+}
+
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  let col = rcTraceRay(inp);
   return rcWrite(col);
 }
 
-@fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
-  gUvX = inp.uv.x;
-  let px = vec2i(fragPos.xy);
-  let q0 = textureLoad(rcTex0, px, 0); let q1 = textureLoad(rcTex1, px, 0);
-  let q2 = textureLoad(rcTex2, px, 0); let q3 = textureLoad(rcTex3, px, 0);
+struct CompactCacheOut {
+  @location(0) q0: vec4u,
+  @location(1) q1: vec4u,
+  @location(2) q2: vec4u,
+}
+@fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
+  let col = rcTraceRay(inp);
+  let q = rcWrite(col);
+  return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
+}
+
+fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let xz = array<u32, 6>(q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
   let layers = array<u32, 6>(q2.x, q2.y, q2.z, q2.w, q3.x, q3.y);
   let emitFront = unpack4x8unorm(q3.z)*2.55;
   let emitBack = unpack4x8unorm(q3.w)*2.55;
   var acc = vec4f(0.0, 0.0, 0.0, 1.0);
   let time = u.res_time_steps.z;
-  for (var k = 0; k < 6; k++) {
+  for (var k = 0; k < rcTraversals*2; k++) {
     let layer = unpack2x16float(layers[k]);
     if (layer.y == 0.0) { continue; }
     let p = (unpack2x16unorm(xz[k]) - 0.5)*RC_XZ;
@@ -1530,6 +1543,21 @@ fn rcWrite(col: vec3f) -> CacheOut {
   let sky = vec3f(unpack2x16float(q0.x), terminal.x);
   let ring = photonRingLight(terminal.y, acc.w);
   return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
+}
+
+@fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  return rcShade(textureLoad(rcTex0, px, 0), textureLoad(rcTex1, px, 0),
+    textureLoad(rcTex2, px, 0), textureLoad(rcTex3, px, 0));
+}
+
+@fragment fn fsCompactCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  let q1 = textureLoad(rcTex1, px, 0);
+  return rcShade(textureLoad(rcTex0, px, 0), vec4u(q1.xy, 0, 0),
+    textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
 }
 `;
 
@@ -3204,43 +3232,41 @@ function pass(encoder, pipeline, view, bind){
 }
 
 function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB, sceneData, assets, makeTex, viewOf, sceneBG, unavailable}){
-  const TARGETS = 4;
-  let failed = !cacheSupported, trace = null, shade = null;
-  let traceLayout = null, shadeUniforms = null, shadeTextures = null;
-  let texs = null, key = null, builds = 0, shades = 0;
-  // These optional pipelines compile in the background; frames trace directly
-  // until both are ready. Compilation failure also retains the direct path.
+  const cacheBudget = 48 * 1024 * 1024;
+  let failed = !cacheSupported, full = null, compact = null, active = null;
+  let texs = null, shadeTextures = null, key = null, builds = 0, shades = 0;
+  let movingSince = null;
+  // Compile optional pipelines in the background. Each layout follows the
+  // attachments its entry point actually uses.
   async function init(){
-    device.pushErrorScope('validation');
-    let error = null, pipes = null;
-    try {
-      const module = makeModule(WGSL_SCENE);
-      const make = (entryPoint, formats) => device.createRenderPipelineAsync({
-        label: entryPoint, layout: 'auto',
-        vertex: { module: vsMod, entryPoint: 'vs' },
-        fragment: { module, entryPoint, targets: formats.map(format => ({ format })) },
-        primitive: { topology: 'triangle-list' }
-      });
-      // Finish both promises before popping the shared validation scope.
-      const results = await Promise.allSettled([
-        make('fsCacheTrace', Array(TARGETS).fill('rgba32uint')),
-        make('fsCacheShade', [hdr])
-      ]);
-      pipes = results.map(r => {
-        if(r.status === 'rejected'){ error = r.reason; return null; }
-        return r.value;
-      });
-    } catch(e){ error = e; }
-    const validation = await device.popErrorScope();
-    if(unavailable()) return;
-    if(error || validation){ failed = true; console.warn('ray cache', (error || validation).message); return; }
-    [trace, shade] = pipes;
-    traceLayout = trace.getBindGroupLayout(0);
-    // fsCacheShade does not reference sky/sampler/tables, so group 0 has only U.
-    shadeUniforms = device.createBindGroup({
-      layout: shade.getBindGroupLayout(0),
-      entries: [{ binding: 0, resource: { buffer: sceneUB } }]
+    const module = makeModule(WGSL_SCENE);
+    const make = (entryPoint, formats, rcTraversals) => device.createRenderPipelineAsync({
+      label: entryPoint, layout: 'auto',
+      vertex: { module: vsMod, entryPoint: 'vs' },
+      fragment: { module, entryPoint, constants: {rcTraversals}, targets: formats.map(format => ({ format })) },
+      primitive: { topology: 'triangle-list' }
     });
+    async function variant(prefix, count){
+      const [trace, shade] = await Promise.all([
+        make(prefix + 'Trace', Array(count).fill('rgba32uint'), count - 1),
+        make(prefix + 'Shade', [hdr], count - 1)
+      ]);
+      if(unavailable()) return null;
+      const traceLayout = trace.getBindGroupLayout(0);
+      const shadeUniforms = device.createBindGroup({
+        layout: shade.getBindGroupLayout(0),
+        entries: [{ binding: 0, resource: { buffer: sceneUB } }]
+      });
+      return {count, trace, shade, traceLayout, shadeUniforms};
+    }
+    const [fullResult, compactResult] = await Promise.allSettled([
+      variant('fsCache', 4), variant('fsCompactCache', 3)
+    ]);
+    if(unavailable()) return;
+    if(fullResult.status === 'fulfilled') full = fullResult.value;
+    else { failed = true; console.warn('ray cache', fullResult.reason.message); }
+    if(compactResult.status === 'fulfilled') compact = compactResult.value;
+    else console.warn('compact ray cache', compactResult.reason.message);
   }
   if(cacheSupported) init().catch(e => {
     failed = true;
@@ -3248,21 +3274,31 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
   });
   function release(){
     for(const tex of texs || []) tex.destroy();
-    texs = null; shadeTextures = null; key = null;
+    texs = null; shadeTextures = null; key = null; active = null;
   }
-  function ensureTarget(w, h){
-    if(texs && texs[0].width === w && texs[0].height === h) return;
+  function updateMotion(moving, now){
+    if(!moving){ movingSince = null; return; }
+    movingSince ??= now;
+    if(texs && now-movingSince >= 10000) release();
+  }
+  function ensureTarget(w, h, variant){
+    if(texs && active === variant && texs[0].width === w && texs[0].height === h) return;
     release();
-    texs = Array.from({length: TARGETS}, () => makeTex(w, h, 'rgba32uint'));
+    active = variant;
+    texs = Array.from({length: variant.count}, () => makeTex(w, h, 'rgba32uint'));
     shadeTextures = device.createBindGroup({
-      layout: shade.getBindGroupLayout(1),
+      layout: variant.shade.getBindGroupLayout(1),
       entries: texs.map((tex, binding) => ({ binding, resource: viewOf(tex) }))
     });
   }
   return {
     draw(state, sc, encoder){
-      if(failed || !trace || !shade || !shadeUniforms) return false;
-      ensureTarget(sc.width, sc.height);
+      if(failed || !full) return false;
+      const small = state.quality === 'low' || sc.width*sc.height*64 > cacheBudget;
+      // Kerr's longer disk chords need the third traversal to preserve fidelity.
+      const variant = small && !state.kerr && !state.compare && compact ? compact : full;
+      const {trace, shade, traceLayout, shadeUniforms} = variant;
+      ensureTarget(sc.width, sc.height, variant);
       // Geodesic invalidation key; disk time is excluded.
       const k = [assets.tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
@@ -3287,9 +3323,9 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
       return true;
     },
     invalidate(){ key = null; },
-    release,
-    info: () => ({ supported: cacheSupported, ready: !!(trace && shade && shadeUniforms) && !failed, valid: key !== null,
-      failed, builds, shades, bytes: texs ? texs[0].width*texs[0].height*16*TARGETS : 0 })
+    release, updateMotion,
+    info: () => ({ supported: cacheSupported, ready: !!full && !failed, valid: key !== null,
+      failed, builds, shades, bytes: texs ? texs[0].width*texs[0].height*16*active.count : 0 })
   };
 }
 
@@ -3393,6 +3429,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   function draw(state){
     if(unavailable() || !targets.scene) return;
     device.pushErrorScope('validation');
+    rayCache.updateMotion(state.moving, state.frameNow);
     const sc = targets.scene;
     const enc = device.createCommandEncoder();
     if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn && heldAna === !!state.ana){
@@ -4123,7 +4160,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
-    beta, stars: settings.stars, sampleCount, useCache: cacheMode, reuseScene,
+    beta, stars: settings.stars, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
@@ -4299,7 +4336,7 @@ function frame(now){
   if(renderer.assetsReady && qualityPilot && (autoQuality || !performanceHud.hidden)){
     state.timing = qualityPilot.track({moving, intro, now, timestamps:renderer.timestamps});
   }
-  Object.assign(state, {moving, motionScale:_motionScale, frameDelta:delta, trackQueue:autoQuality});
+  Object.assign(state, {moving, motionScale:_motionScale, frameDelta:delta, frameNow:now, trackQueue:autoQuality});
   let usedCache;
   try { usedCache = renderer.draw(state); } catch(e){ failRendering(e.message); return; }
   updatePerformanceHud(now, true, usedCache);

@@ -6,7 +6,7 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const html = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const shaders = require('./shaders.json');
 const taps = Object.fromEntries(shaders.map(s=>[s.name,(fs.readFileSync(path.join(__dirname,'..',s.file),'utf8').match(/\btextureSample\(/g)||[]).length]));
-function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false} = {}){
+function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, maxColorAttachmentBytesPerSample = 32} = {}){
   const live = new Set(), calls = [];
   function resource(w=0,h=0){
     const r = {width:w,height:h,destroy(){live.delete(r);},createView(){return {texture:r};}};
@@ -44,7 +44,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false} =
   const globals = {
     console,Float32Array,Uint8Array,devicePixelRatio:1,_dprCap:1,_q:1,RENDER_VER:'test',isSoftwareGPU:false,
     navigator:{gpu:{requestAdapter:async()=>({
-      limits:{maxColorAttachmentBytesPerSample:32},info:{isFallbackAdapter},requestDevice:async()=>device
+      limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
     GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
@@ -65,6 +65,44 @@ function state(extra={}){
     const e=environment(capabilities), renderer=await e.globals.createGPURenderer(e.canvas);
     assert.equal(renderer.defaultSkyRes,1024);
     renderer.destroy();
+  }
+  {
+    const e=environment({maxColorAttachmentBytesPerSample:64});
+    const renderer=await e.globals.createGPURenderer(e.canvas);
+    await new Promise(resolve => setImmediate(resolve));
+    assert(renderer.cacheInfo().ready);
+    const draw = extra => renderer.draw(state({bloomOn:false, motionScale:.6, frameDelta:16, ...extra}));
+    const bytes = () => renderer.cacheInfo().bytes;
+    renderer.resize(1024,768);
+    draw({useCache:true});
+    assert.equal(bytes(), 48*1024*1024, 'full cache at the budget');
+    renderer.resize(1024,769);
+    draw({useCache:true});
+    assert.equal(bytes(), 1024*769*48, 'compact cache above the full-cache budget');
+    renderer.resize(640,360);
+    draw({useCache:true,quality:'low'});
+    assert.equal(bytes(), 640*360*48, 'compact cache in low quality');
+    draw({useCache:true,quality:'low',kerr:true});
+    assert.equal(bytes(), 640*360*64, 'Kerr uses the full cache');
+    draw({useCache:true,quality:'low',compare:true});
+    assert.equal(bytes(), 640*360*64, 'comparison includes Kerr and uses the full cache');
+    draw({moving:true,frameNow:0});
+    draw({moving:true,frameNow:9999});
+    assert.equal(bytes(), 640*360*64, 'short movement retains the cache');
+    draw({moving:false,frameNow:9999});
+    draw({moving:true,frameNow:10000});
+    draw({moving:true,frameNow:19999});
+    assert.equal(bytes(), 640*360*64, 'stationary frame resets the movement timer');
+    draw({moving:true,frameNow:20000});
+    assert.equal(bytes(), 0, 'release after ten seconds of continuous movement');
+    assert.equal(renderer.cacheInfo().valid, false);
+    const builds = renderer.cacheInfo().builds;
+    draw({useCache:true,quality:'low',frameNow:20016});
+    assert.equal(bytes(), 640*360*48);
+    assert.equal(renderer.cacheInfo().builds, builds+1, 'rest rebuilds the released cache');
+    renderer.destroy();
+    assert.equal(e.live.size, 0);
+    console.log('ok    WebGPU F6: cache budget, compact selection, motion retirement and rebuild');
   }
   {
     const e=environment(), renderer=await e.globals.createGPURenderer(e.canvas);

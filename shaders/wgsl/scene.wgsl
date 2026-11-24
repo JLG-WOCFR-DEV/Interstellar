@@ -21,6 +21,7 @@ struct U {
 @group(1) @binding(1) var rcTex1: texture_2d<u32>;
 @group(1) @binding(2) var rcTex2: texture_2d<u32>;
 @group(1) @binding(3) var rcTex3: texture_2d<u32>;
+override rcTraversals: i32 = 3;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -329,7 +330,7 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
   return diskAtG(pos, diskG(R, E, Lz, doppler), time);
 }
-// Three traversals / two layers. Joined segments accumulate in
+// Up to three traversals, with two layers each. Joined segments accumulate in
 // the back layer, which keeps its first point (averaging can enter the ISCO).
 fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
   let din = diskIn();
@@ -338,7 +339,7 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
   if (diskEnvelope(R, din) < 0.001) { return; }
   var joined = rcCount > 0 && all(a == rcEnd);
   let cinema = cinemaLook() > 0.5;
-  if (cinema && joined && rcCount < 3) {
+  if (cinema && joined && rcCount < rcTraversals) {
     let i = rcCount - 1;
     // A broad Gaussian chord can cross multiple filaments. Use another
     // pair of cache samples when there is still room to resolve it.
@@ -346,13 +347,13 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
   }
   rcEnd = b;
   if (!joined) { rcCount++; }
-  if (!joined && rcCount <= 3) {
+  if (!joined && rcCount <= rcTraversals) {
     rcPos[rcCount-1] = vec4f(p.xz, p.xz);
     rcTau[rcCount-1] = vec4f(kTau, kEmit, 0.0, 0.0);
     rcG[rcCount-1] = diskG(R, E, Lz, doppler);
     return;
   }
-  let i = min(rcCount, 3) - 1;
+  let i = min(rcCount, rcTraversals) - 1;
   var t = rcTau[i];
   let w0 = abs(t.z); let w1 = abs(kTau); let w = w0 + w1;
   if (w0 == 0.0) {
@@ -1143,7 +1144,7 @@ fn rcWrite(col: vec3f) -> CacheOut {
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
-@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+fn rcTraceRay(inp: FSIn) -> vec3f {
   rcTrace = true;
   gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
@@ -1188,27 +1189,39 @@ fn rcWrite(col: vec3f) -> CacheOut {
       // Cache holds a single ray per pixel; 2x2 bundles are disabled.
       col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
     }
-    return rcWrite(col);
+    return col;
   } else {
-    return rcWrite(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color);
+    return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
   if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  return col;
+}
+
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  let col = rcTraceRay(inp);
   return rcWrite(col);
 }
 
-@fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
-  gUvX = inp.uv.x;
-  let px = vec2i(fragPos.xy);
-  let q0 = textureLoad(rcTex0, px, 0); let q1 = textureLoad(rcTex1, px, 0);
-  let q2 = textureLoad(rcTex2, px, 0); let q3 = textureLoad(rcTex3, px, 0);
+struct CompactCacheOut {
+  @location(0) q0: vec4u,
+  @location(1) q1: vec4u,
+  @location(2) q2: vec4u,
+}
+@fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
+  let col = rcTraceRay(inp);
+  let q = rcWrite(col);
+  return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
+}
+
+fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let xz = array<u32, 6>(q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
   let layers = array<u32, 6>(q2.x, q2.y, q2.z, q2.w, q3.x, q3.y);
   let emitFront = unpack4x8unorm(q3.z)*2.55;
   let emitBack = unpack4x8unorm(q3.w)*2.55;
   var acc = vec4f(0.0, 0.0, 0.0, 1.0);
   let time = u.res_time_steps.z;
-  for (var k = 0; k < 6; k++) {
+  for (var k = 0; k < rcTraversals*2; k++) {
     let layer = unpack2x16float(layers[k]);
     if (layer.y == 0.0) { continue; }
     let p = (unpack2x16unorm(xz[k]) - 0.5)*RC_XZ;
@@ -1222,4 +1235,19 @@ fn rcWrite(col: vec3f) -> CacheOut {
   let sky = vec3f(unpack2x16float(q0.x), terminal.x);
   let ring = photonRingLight(terminal.y, acc.w);
   return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
+}
+
+@fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  return rcShade(textureLoad(rcTex0, px, 0), textureLoad(rcTex1, px, 0),
+    textureLoad(rcTex2, px, 0), textureLoad(rcTex3, px, 0));
+}
+
+@fragment fn fsCompactCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let px = vec2i(fragPos.xy);
+  let q1 = textureLoad(rcTex1, px, 0);
+  return rcShade(textureLoad(rcTex0, px, 0), vec4u(q1.xy, 0, 0),
+    textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
 }
