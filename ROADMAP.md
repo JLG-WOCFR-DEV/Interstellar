@@ -13,6 +13,7 @@ la nouvelle interface et le cache compact Schwarzschild.
 ## Reprise en une minute
 
 - **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
+- **E5 — étoiles du catalogue en points en Cinéma et en Physique** ([preuve](docs/validation/E5.md)).
 - **E4 — fond de Voie lactée NASA, bande de repli et cache distinct** ([preuve](docs/validation/E4.md)).
 - **E1 : scènes, son, vues g/n, sonde de rayon, spin rétrograde** ([preuve](docs/validation/E1.md)).
 - **E3 : reprise de la branche Mac (Voie lactée et galLB, Catmull-Rom, explications)** ([preuve](docs/validation/E3.md)).

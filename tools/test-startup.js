@@ -73,7 +73,7 @@ function fixture(){
     terminate(){ threads.delete(this.thread); this.thread.terminate(); }
   }
   const context = vm.createContext({
-    Float32Array, Int32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
+    Float32Array, Int32Array, Uint32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
     setTimeout, clearTimeout, performance, crypto: webcrypto, indexedDB: db, Worker: BrowserWorker,
     Blob: class { constructor(parts){ this.source = parts.join(''); } },
     URL: {createObjectURL(blob){ const url = 'blob:' + serial++; urls.set(url, blob.source); return url; },
@@ -95,6 +95,38 @@ function fixture(){
 function equalData(a, b){
   assert.equal(a.byteLength, b.byteLength);
   assert(Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength)), 'generator bytes identical');
+}
+function equalSky(a, b){
+  for(const kind of ['full', 'diffuse']){
+    assert.equal(a[kind].length, b[kind].length);
+    a[kind].forEach((level, i) => equalData(level.data, b[kind][i].data));
+  }
+  equalData(a.points, b.points);
+}
+function verifyStarBins(c, atlas){
+  const {cubeFace, packStarBins, STAR_GRID} = vm.runInContext('({cubeFace, packStarBins, STAR_GRID})', c);
+  const cell = v => Math.max(0, Math.min(STAR_GRID-1, Math.floor((v+1)*STAR_GRID/2)));
+  const contains = (data, coords, face, s, t) => {
+    const header = 4*((face*STAR_GRID+cell(t))*STAR_GRID+cell(s));
+    for(let i=data[header]; i<data[header+1]; i++){
+      if(coords[4*i] === Math.fround(s) && coords[4*i+1] === Math.fround(t)) return true;
+    }
+    return false;
+  };
+  const coords = new Float32Array(atlas.buffer), bin = atob(c.STARS_B64);
+  for(let i=0; i<c.STAR_COUNT; i++){
+    const o = 6*i;
+    const ra = (((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536)*360 * Math.PI/180;
+    const dec = ((((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)-0.5)*180 * Math.PI/180;
+    const dir = [Math.cos(dec)*Math.cos(ra), Math.sin(dec), Math.cos(dec)*Math.sin(ra)];
+    assert(contains(atlas, coords, ...cubeFace(dir)), 'missing catalogue point ' + i);
+  }
+  const corner = packStarBins([{dir:[1, 0.997, 0.996], rgb:[1, 1, 1]}]);
+  const st = new Float32Array(corner.buffer);
+  assert(contains(corner, st, 0, -0.996, -0.997), 'point on the dominant face');
+  assert(contains(corner, st, 2, 1/0.997, 0.996/0.997), 'point extends across the +Y seam');
+  assert(contains(corner, st, 4, 1/0.996, -0.997/0.996), 'point extends across the +Z seam');
+  console.log('ok    E5: ' + c.STAR_COUNT + ' catalogue points, three-face corner, ' + atlas.byteLength + ' atlas bytes');
 }
 
 async function testMilkyWay(expectedSky){
@@ -119,12 +151,13 @@ async function testMilkyWay(expectedSky){
   const expected = c.bakeSky(64, c.STARS_B64, c.STAR_COUNT, {w: 2, h: 2, data: pixels, lut: c.milkyWayLut(params.gamma, params.max)});
   const verifySky = (target, sky) => {
     assert(target.assetsReady);
-    target.calls[0][1].forEach((level, i) => equalData(level.data, sky[i].data));
+    equalSky(target.calls[0][1], sky);
   };
   const reload = () => vm.runInContext('milkyWayLoad = undefined;', c);
   const cold = f.target(); await c.loadRendererAssets(cold, 64, false);
   verifySky(cold, expected);
-  assert(!Buffer.from(expected[0].data.buffer).equals(Buffer.from(expectedSky[0].data.buffer)), 'the NASA sky replaces the procedural band');
+  assert(!Buffer.from(expected.diffuse[0].data.buffer).equals(Buffer.from(expectedSky.diffuse[0].data.buffer)), 'the NASA sky replaces the diffuse procedural band');
+  equalData(expected.points, expectedSky.points);
   assert.deepEqual(f.messages, ['sky']);
   assert.equal(f.requests[0].milkyWay.data.byteLength, 0);
   assert.equal(c.milkyWayStatus.source, 'nasa');
@@ -212,6 +245,7 @@ async function testMilkyWay(expectedSky){
   assert.deepEqual(order, ['draw', 'hide', 'assets']);
 
   const expectedSky = c.bakeSky(64), expectedTables = c.buildSchwarzschildTables();
+  verifyStarBins(c, expectedSky.points);
   await testMilkyWay(expectedSky);
   let ticks = 0;
   const heartbeat = setInterval(() => ticks++, 1);
@@ -223,7 +257,7 @@ async function testMilkyWay(expectedSky){
   assert.deepEqual(f.workerErrors, []);
   assert.equal(f.requests[0].starsB64, c.STARS_B64);
   assert.equal(first.calls[0][0], 'sky'); assert.equal(first.calls[1][0], 'tables');
-  first.calls[0][1].forEach((level, i) => equalData(level.data, expectedSky[i].data));
+  equalSky(first.calls[0][1], expectedSky);
   for(const name of ['defl', 'apsis', 'inv']) equalData(first.calls[1][1][name].data, expectedTables[name].data);
   assert.equal(f.urls.size, 0); assert.equal(f.threads.size, 0);
   assert.match(f.db.writes[0], /^[a-f0-9]{64}$/);
@@ -240,10 +274,14 @@ async function testMilkyWay(expectedSky){
   assert.notEqual(f.db.writes[0], f.db.writes[1], 'resolution invalidates cache');
 
   const stored = f.db.entries.get(f.db.writes[0]);
-  stored.sky[0].data = new Uint16Array(4);
+  stored.sky.diffuse[0].data = new Uint16Array(4);
   const repaired = f.target(); await c.loadRendererAssets(repaired, 64, true);
   assert(repaired.assetsReady);
   assert.equal(f.requests.at(-1).sky, true); assert.equal(f.requests.at(-1).tables, false, 'malformed cached sky is regenerated without rebuilding valid tables');
+  f.db.entries.get(f.db.writes.at(-1)).sky.points = new Uint32Array(4);
+  const missingAtlas = f.target(); await c.loadRendererAssets(missingAtlas, 64, true);
+  assert(missingAtlas.assetsReady);
+  assert.equal(f.requests.at(-1).sky, true); assert.equal(f.requests.at(-1).tables, false, 'an incomplete atlas is regenerated');
   const oldKey = f.db.writes.at(-1);
   vm.runInContext('bakeSky = (' + c.bakeSky.toString().replace('const CH =', '/* generation revision */ const CH =') + ');', c);
   const revised = f.target(); await c.loadRendererAssets(revised, 64, false);
@@ -318,13 +356,14 @@ async function testMilkyWay(expectedSky){
   assert.equal(initial.terminations, 1, 'changing resolution stops the startup Worker');
   assert.equal(replacement.request.skyRes, 128);
   assert.equal(replacement.request.tables, true, 'unfinished startup tables are still requested');
-  replacement.deliver('sky', [{w: 128}]);
+  const newSky = {full: [{w: 128}]};
+  replacement.deliver('sky', newSky);
   assert.equal(renderer.assetsReady, false, 'sky alone does not complete startup');
   replacement.deliver('tables', expectedTables);
   initial.deliver('sky', expectedSky);
   initial.deliver('tables', expectedTables);
   await startup;
-  assert.deepEqual(renderer.calls, [['sky', [{w: 128}]], ['tables', expectedTables]], 'late startup messages and fallback cannot replace the new assets');
+  assert.deepEqual(renderer.calls, [['sky', newSky], ['tables', expectedTables]], 'late startup messages and fallback cannot replace the new assets');
   assert.equal(renderer.assetsReady, true);
 
   selectSky(256);
@@ -336,7 +375,7 @@ async function testMilkyWay(expectedSky){
   assert.equal(latest.request.tables, false, 'changing the sky does not rebuild installed tables');
   assert.equal(renderer.calls.length, 2, 'the current sky remains installed during generation');
   latest.deliver('sky', expectedSky);
-  superseded.deliver('sky', [{w: 256}]);
+  superseded.deliver('sky', {full: [{w: 256}]});
   assert.deepEqual(renderer.calls.at(-1), ['sky', expectedSky]);
   assert.equal(renderer.calls.length, 3);
   assert.equal(renderer.assetsReady, true);

@@ -156,17 +156,20 @@ const shaderList = require('./shaders.json');
 }
 
 {
-  const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|fwidth)\s*\(/;
+  const derRe = /\b(?:dpdx|dpdy|fwidth)(?:Fine|Coarse)?\s*\(/;
+  // These two derivatives lead the uniformly called sky resolve. Keep the
+  // guard for every other call site, including fine/coarse variants.
+  const skyDerivatives = /^(fn resolveStarSky\(ray: SkyRay\) -> vec3f \{\n  let d = ray\.dirT\.xyz;\n)  let dx = dpdxFine\(d\);\n  let dy = dpdyFine\(d\);\n/m;
   let derOk = true;
   for(const s of shaderList){
     if(!String(s.name).startsWith('WGSL_')) fail('non-WGSL shader entry: ' + s.name);
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');
-    if(derRe.test(src)){
-      fail(s.name + ' uses dpdx/dpdy (Tint rejects derivatives in non-uniform helper flow)');
+    if(derRe.test(s.name === 'WGSL_SCENE' ? src.replace(skyDerivatives, '$1') : src)){
+      fail(s.name + ' uses derivatives outside the uniform sky resolve');
       derOk = false;
     }
   }
-  if(derOk) ok('WGSL has no dpdx/dpdy helpers');
+  if(derOk) ok('WGSL derivatives confined to the uniform sky resolve');
 }
 
 if(failed){

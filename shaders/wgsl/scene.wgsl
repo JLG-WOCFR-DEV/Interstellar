@@ -7,6 +7,7 @@ struct U {
   rot2_physy: vec4f,
   jitter_pad: vec4f,
   beta_pad: vec4f,
+  // flags.y is scene pixels per CSS pixel, positive for 2x2 bundles.
   flags: vec4f,
   // x scientific view (0 image, 1 g map, 2 image order), y hot spot,
   // z sky spectral shift, w effective exposure (view palettes only).
@@ -18,6 +19,9 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+// The trace diagnostics use group 0 bindings 6 and 7 for their buffers.
+@group(0) @binding(8) var diffuseSky: texture_cube<f32>;
+@group(0) @binding(9) var<storage, read> starBins: array<vec4u>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -50,6 +54,12 @@ var<private> vmSky: bool = false;
 // Split Kerr tracing: pass 1 caps the attempts and defers unresolved rays.
 var<private> gStepCap: f32 = 1e9;
 var<private> gDeferred: bool = false;
+// Resolve image sky after the geodesics, when the whole fragment quad can
+// differentiate escaped directions. Diagnostics and sparse compute use the bake.
+struct SkyRay { dirT: vec4f, closest: f32, energy: f32 }
+var<private> gPointSky: bool = false;
+var<private> gSky: SkyRay;
+var<private> gBundleSky: array<SkyRay, 4>;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -125,13 +135,14 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
+fn skyLimb(rMin: f32) -> f32 {
+  return select(1.0, 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)), cinemaLook() > 0.5);
+}
 // The sky is a cubemap sampled by direction: no polar pinch, no pole blur.
 fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   var lod = 0.0;
   if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
-  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain * 1.0;
+  return textureSampleLevel(skyTex, skySamp, dir, lod).rgb * skyLimb(rMin) * gain;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -523,8 +534,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
     let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain;
+  return cat * skyLimb(rMin) * gain;
 }
 // A ray that escapes with conserved energy E reaches the camera with unit
 // local energy, so the sky is shifted by g = 1/E (gravitational blueshift,
@@ -537,6 +547,99 @@ fn skyShift(c: vec3f, E: f32) -> vec3f {
   let g = clamp(1.0/max(E, 1e-3), 0.2, 5.0);
   let x = vec3f(4.067, 4.511, 5.335);
   return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
+}
+fn recordSky(dir: vec3f, rMin: f32, T: f32, E: f32, kerr: bool) -> vec3f {
+  if (gPointSky) {
+    gSky = SkyRay(vec4f(dir, T), rMin, E);
+    return vec3f(0.0);
+  }
+  if (kerr) { return T * skyShift(backgroundFoot(dir, u.rot0_sky.w, rMin, skyFoot(dir, rMin)), E); }
+  return T * skyShift(background(dir, u.rot0_sky.w, rMin), E);
+}
+// Signed axes (s, t, denominator) in WebGPU cubemap layer order. Project the
+// derivatives onto the same face even when the neighbouring ray crosses it.
+fn skyFaceAxes(face: u32, d: vec3f) -> vec3f {
+  switch face {
+    case 0u: { return vec3f(-d.z, -d.y, d.x); }
+    case 1u: { return vec3f(d.z, -d.y, -d.x); }
+    case 2u: { return vec3f(d.x, d.z, d.y); }
+    case 3u: { return vec3f(d.x, -d.z, -d.y); }
+    case 4u: { return vec3f(d.x, -d.y, d.z); }
+    default: { return vec3f(-d.x, -d.y, -d.z); }
+  }
+}
+fn starPixelIntegral(offset: vec2f, sigma: f32) -> f32 {
+  let x = (offset.xxyy + vec4f(0.5, -0.5, 0.5, -0.5))/(1.41421356*sigma);
+  let t = 1.0/(1.0+0.3275911*abs(x));
+  let e = sign(x)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-x*x));
+  return max(0.0, 0.25*(e.x-e.y)*(e.z-e.w));
+}
+fn resolveStarSky(ray: SkyRay) -> vec3f {
+  let d = ray.dirT.xyz;
+  let dx = dpdxFine(d);
+  let dy = dpdyFine(d);
+  if (ray.dirT.w == 0.0) { return vec3f(0.0); }
+  let kerr = kerrOn() > 0.5 && u.rot1_physx.w > 0.5;
+  let foot = select(0.0, skyFoot(d, ray.closest), kerr);
+  let a = abs(d);
+  var face = select(5u, 4u, d.z > 0.0);
+  if (a.x >= a.y && a.x >= a.z) { face = select(1u, 0u, d.x > 0.0); }
+  else if (a.y >= a.z) { face = select(3u, 2u, d.y > 0.0); }
+  let p = skyFaceAxes(face, d);
+  let invW = 1.0/p.z;
+  let st = p.xy*invW;
+  let px = skyFaceAxes(face, dx);
+  let py = skyFaceAxes(face, dy);
+  let gx = (px.xy - st*px.z)*invW;
+  let gy = (py.xy - st*py.z)*invW;
+  let det = gx.x*gy.y - gx.y*gy.x;
+  let area = abs(det)*p.z*p.z*p.z;
+  let scale = max(abs(u.flags.y), 0.01);
+  let sigma = clamp(0.00044*inverseSqrt(max(area, 1e-12)), 0.65*scale, 1.10*scale);
+  let radius = 3.0*sigma + 0.5;
+  let spread = abs(gx) + abs(gy);
+  let reach = radius*max(spread.x, spread.y);
+  let angular = max(length(dx), length(dy));
+  // No reliable inverse at a trace discontinuity (shadow, opaque disk, or
+  // comparison divider). Keep the conservative lensing filter there.
+  let valid = angular < 0.25 && area > 1e-10;
+  let resolved = select(0.0, (1.0-smoothstep(0.013, 0.022, reach)) *
+    (1.0-smoothstep(0.006, 0.016, foot)), valid);
+  let major = select(0.0, max(length(gx), length(gy)), valid);
+  let ringLod = (1.0-smoothstep(1.502, 1.65, ray.closest))*1.55;
+  var sky = vec3f(0.0);
+  if (resolved < 1.0) {
+    let footprint = max(major * f32(textureDimensions(skyTex).x)*0.5, foot/max(pixAng(), 1e-6));
+    let lod = min(8.0, max(ringLod, log2(max(footprint, 1.0))));
+    sky = textureSampleLevel(skyTex, skySamp, d, lod).rgb;
+    let mist = smoothstep(0.08, 1.0, foot/0.052);
+    if (mist > 0.0) {
+      sky = mix(sky, textureSampleLevel(skyTex, skySamp, d, min(lod+2.4, 8.0)).rgb, mist);
+    }
+  }
+  if (resolved > 0.0) {
+    let lod = log2(max(1.0, major * f32(textureDimensions(diffuseSky).x)*0.5));
+    var points = vec3f(0.0);
+    let cell = vec2u(clamp((st+1.0)*64.0, vec2f(0.0), vec2f(127.0)));
+    let range = starBins[(face*128u+cell.y)*128u+cell.x].xy;
+    if (range.x < range.y) {
+      let invJ = mat2x2f(vec2f(gy.y,-gx.y), vec2f(-gy.x,gx.x))*(1.0/det);
+      for (var i = range.x; i < range.y; i++) {
+        let star = starBins[i];
+        let offset = invJ*(st-bitcast<vec2f>(star.xy));
+        if (max(abs(offset.x), abs(offset.y)) <= radius) {
+          let flux = vec3f(unpack2x16float(star.z), unpack2x16float(star.w).x);
+          points += flux*starPixelIntegral(offset, sigma);
+        }
+      }
+    }
+    // Radiance is flux per angular pixel. Bound the magnification close
+    // to critical curves, where the first-order footprint stops being exact.
+    let gain = 1e-6/max(area, 2.316e-7/(scale*scale));
+    let diffuse = textureSampleLevel(diffuseSky, skySamp, d, lod).rgb;
+    sky = mix(sky, diffuse + points*gain, resolved);
+  }
+  return ray.dirT.w * skyShift(sky * skyLimb(ray.closest) * u.rot0_sky.w, ray.energy);
 }
 // Record the first disk layer that is at least 5% opaque.
 fn vmNote(R: f32, E: f32, Lz: f32, w: f32) {
@@ -1171,8 +1274,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
-    let foot = skyFoot(D, rMin);
-    col += Tr * skyShift(backgroundFoot(D, u.rot0_sky.w, rMin, foot), E);
+    col += recordSky(D, rMin, Tr, E, true);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -1421,7 +1523,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * skyShift(background(vel, u.rot0_sky.w, rMin), E); }
+  if (T > 0.008) { col += recordSky(vel, rMin, T, E, false); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -1432,7 +1534,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=skyShift(background(normalize(vel),u.rot0_sky.w,length(pos)),E); }
+    if (!inward) { color = recordSky(normalize(vel), length(pos), 1.0, E, false); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1503,7 +1605,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),u.rot0_sky.w,rMin),E); }
+  if (status==2.0 && Tr>0.008) { col += recordSky(normalize(vel), rMin, Tr, E, false); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1546,7 +1648,6 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
   let doppler = panelDoppler(u.rot2_physy.w);
@@ -1580,7 +1681,7 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
   } else if (kerrOn() > 0.5) {
     {
       let dither0 = fract(dot(pixelUv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
+      if (u.flags.y > 0.0) {
         let px = 2.0 / max(res.y, 8.0);
         var acc = vec3f(0.0);
         for (var k = 0u; k < 4u; k++) {
@@ -1588,6 +1689,10 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
           let oy = select(-0.25, 0.25, (k & 2u) != 0u);
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          if (gPointSky) {
+            gBundleSky[k] = gSky;
+            gSky.dirT = vec4f(0.0);
+          }
         }
         col = acc * 0.25;
       } else {
@@ -1600,12 +1705,18 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
     return vec4f(scienceView(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color, E) + guideLight(),1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
   return vec4f(scienceView(col, E) + guideLight(), 1.0);
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  return shadeScene(inp.uv);
+  gPointSky = u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  let col = shadeScene(inp.uv);
+  var sky = resolveStarSky(gSky);
+  if (u.flags.y > 0.0) {
+    for (var k = 0u; k < 4u; k++) { sky += 0.25*resolveStarSky(gBundleSky[k]); }
+  }
+  return vec4f(col.rgb + sky, col.a);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -1617,7 +1728,6 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
   let doppler = panelDoppler(u.rot2_physy.w);
@@ -1658,13 +1768,17 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
-  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
   return col;
 }
 
-@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+fn rcTraceWithSky(inp: FSIn) -> CacheOut {
+  gPointSky = arrayLength(&starBins) > 1u;
   let col = rcTraceRay(inp);
-  return rcWrite(col);
+  return rcWrite(col + resolveStarSky(gSky));
+}
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  return rcTraceWithSky(inp);
 }
 
 struct CompactCacheOut {
@@ -1673,8 +1787,7 @@ struct CompactCacheOut {
   @location(2) q2: vec4u,
 }
 @fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
-  let col = rcTraceRay(inp);
-  let q = rcWrite(col);
+  let q = rcTraceWithSky(inp);
   return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
 }
 

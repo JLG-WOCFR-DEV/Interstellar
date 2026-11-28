@@ -46,7 +46,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     navigator:{gpu:{requestAdapter:async()=>({
       limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
-    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
+    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2,STORAGE:4},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
     toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16})
   };

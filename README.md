@@ -211,10 +211,13 @@ IndexedDB.
 
 Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
 position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-combine ces étoiles avec le fond de Voie lactée de `milkyway.js` pour produire
-une cubemap. Le fond est un WebP 2048 × 1024 en coordonnées ICRF/J2000. Si le
-fichier manque ou si le décodage échoue ou dépasse 4 s, la bande procédurale
-sert de repli.
+prépare le fond de Voie lactée de `milkyway.js`, un atlas des 41 411 étoiles
+et leur cubemap de repli. En Cinéma et en Physique, la taille apparente des
+points tient compte des rayons voisins. Le rendu passe progressivement à la
+cubemap filtrée si ces rayons couvrent une trop grande portion du ciel.
+Le fond est un WebP 2048 × 1024 en coordonnées ICRF/J2000. Si le fichier
+manque ou si le décodage échoue ou dépasse 4 s, la bande procédurale sert
+de repli. [Mesures des étoiles à l'écran](docs/validation/E5.md).
 
 Fond de Voie lactée : NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020, SVS 4851). Gaia DR2 : ESA/Gaia/DPAC. Cette utilisation n’implique aucune approbation de la NASA.
 [Source NASA](https://svs.gsfc.nasa.gov/4851/) · [Mesures et question de licence Gaia](docs/validation/E4.md).

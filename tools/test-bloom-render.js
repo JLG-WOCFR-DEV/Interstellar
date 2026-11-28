@@ -19,21 +19,38 @@ function rendererSource(html, start, end){
 function referencePost(){
   let html = current;
   const start = '/* ---------------- WebGPU renderer', end = '/* ---------------- UI + main';
+  const legacy = rendererSource(before, start, end);
+  let legacyRenderer = legacy;
+  function patch(from, to){
+    assert.equal(legacyRenderer.split(from).length, 2, 'reference renderer anchor: '+from.split('\n')[0]);
+    legacyRenderer = legacyRenderer.replace(from, () => to);
+  }
   // The reference renderer predates the 144-byte scene uniform (fx block);
   // zeroed extra fields keep the new scene features off on both sides.
-  const legacyRenderer = rendererSource(before, start, end)
-    .replace('const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });', 'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });')
-    .replace('const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);')
-    // The current scene shader samples a sky cubemap (E2): upload and bind the
-    // baked cube faces in the reference renderer too.
-    .replace('    skyTex = blackTex;\n  }', '    skyTex = blackTex;\n  }\n  const blackCube = device.createTexture({ size: [1,1,6], format: hdr, usage: GPUTextureUsage.TEXTURE_BINDING });')
-    .replace('size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,', 'size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,')
-    .replace('const padded = padHalfRows(lv.data, lv.w, lv.h);', 'const padded = padHalfRows(lv.data, lv.w, lv.h*6);')
-    .replace('{ bytesPerRow: padded.bytesPerRow },\n        { width: lv.w, height: lv.h }', '{ bytesPerRow: padded.bytesPerRow, rowsPerImage: lv.h },\n        { width: lv.w, height: lv.h, depthOrArrayLayers: 6 }')
-    .replace('{ binding: 1, resource: viewOf(starsOn ? skyTex : blackTex) },', "{ binding: 1, resource: (starsOn && skyTex !== blackTex ? skyTex : blackCube).createView({ dimension: 'cube' }) },");
-  for(const marker of ['const blackCube', 'depthOrArrayLayers: 6', "dimension: 'cube'", 'lv.h*6'])
-    assert(legacyRenderer.includes(marker), 'reference renderer cube patch: '+marker);
-  html = html.replace(rendererSource(html, start, end), () => legacyRenderer);
+  patch('const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });', 'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });');
+  patch('const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);');
+  // Use the same scene resources and bindings on both sides. The reference
+  // still runs its own accumulation, bloom and final pass.
+  patch(rendererSource(legacy, '  const sampSky', '  const ubUsage'),
+    '  const assets = createSceneAssets(device, hdr);\n  const {blackTex} = assets;\n');
+  patch('  let skyTex = null;\n  let blackTex = null;', '  let cssHeight = 1;');
+  patch('  const sceneLayout  = pScene.getBindGroupLayout(0);\n', '');
+  patch(rendererSource(legacy, '  const sceneGroups', '  const accBG'),
+    '  const {sceneBG, invalidateSkyBG} = createBindGroupCache(device, {pScene, pAccum, pFinal, sampClamp, sceneUB, wUB, finalUB, fxUB, targets, assets});\n');
+  patch(rendererSource(legacy, '  {\n    blackTex =', '  function pass'), '');
+  patch('for(const tex of new Set([skyTex, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();', 'assets.destroy();');
+  patch(rendererSource(legacy, '    setSky(', '    cacheInfo:'),
+    '    setSky(sky){ assets.uploadSky(sky); invalidateAssets(); },\n' +
+    '    setTables(tables){ if(assets.setTables(tables)) invalidateAssets(); },\n');
+  patch('  function drawFinal(', '  function invalidateAssets(){\n' +
+    '    invalidateSkyBG(); rayCache.invalidate(); sceneHeld = false; resetAccum();\n' +
+    '  }\n\n  function drawFinal(');
+  patch('    resize(cssW, cssH){', '    resize(cssW, cssH){\n      cssHeight = Math.max(1, cssH);');
+  patch('state.bundles?1:0; ub[30]', '(state.bundles?1:-1)*sc.height/cssHeight; ub[30]');
+  patch('ub[31]=tableReady;', 'ub[31]=assets.tableReady;');
+  patch('[tableReady, state.steps', '[assets.tableReady, state.steps');
+  const sceneSupport = rendererSource(current, 'function createSceneAssets', 'async function createBloomChain');
+  html = html.replace(rendererSource(html, start, end), () => sceneSupport + legacyRenderer);
   // The final pass gained a Catmull-Rom upscale (E3, from the Mac branch):
   // both sides use the current one so the comparison still isolates bloom.
   for(const name of ['BRIGHT','BLUR']){

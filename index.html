@@ -435,6 +435,7 @@ struct U {
   rot2_physy: vec4f,
   jitter_pad: vec4f,
   beta_pad: vec4f,
+  // flags.y is scene pixels per CSS pixel, positive for 2x2 bundles.
   flags: vec4f,
   // x scientific view (0 image, 1 g map, 2 image order), y hot spot,
   // z sky spectral shift, w effective exposure (view palettes only).
@@ -446,6 +447,9 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+// The trace diagnostics use group 0 bindings 6 and 7 for their buffers.
+@group(0) @binding(8) var diffuseSky: texture_cube<f32>;
+@group(0) @binding(9) var<storage, read> starBins: array<vec4u>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -478,6 +482,12 @@ var<private> vmSky: bool = false;
 // Split Kerr tracing: pass 1 caps the attempts and defers unresolved rays.
 var<private> gStepCap: f32 = 1e9;
 var<private> gDeferred: bool = false;
+// Resolve image sky after the geodesics, when the whole fragment quad can
+// differentiate escaped directions. Diagnostics and sparse compute use the bake.
+struct SkyRay { dirT: vec4f, closest: f32, energy: f32 }
+var<private> gPointSky: bool = false;
+var<private> gSky: SkyRay;
+var<private> gBundleSky: array<SkyRay, 4>;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -553,13 +563,14 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
+fn skyLimb(rMin: f32) -> f32 {
+  return select(1.0, 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)), cinemaLook() > 0.5);
+}
 // The sky is a cubemap sampled by direction: no polar pinch, no pole blur.
 fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   var lod = 0.0;
   if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
-  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain * 1.0;
+  return textureSampleLevel(skyTex, skySamp, dir, lod).rgb * skyLimb(rMin) * gain;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -951,8 +962,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
     let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain;
+  return cat * skyLimb(rMin) * gain;
 }
 // A ray that escapes with conserved energy E reaches the camera with unit
 // local energy, so the sky is shifted by g = 1/E (gravitational blueshift,
@@ -965,6 +975,99 @@ fn skyShift(c: vec3f, E: f32) -> vec3f {
   let g = clamp(1.0/max(E, 1e-3), 0.2, 5.0);
   let x = vec3f(4.067, 4.511, 5.335);
   return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
+}
+fn recordSky(dir: vec3f, rMin: f32, T: f32, E: f32, kerr: bool) -> vec3f {
+  if (gPointSky) {
+    gSky = SkyRay(vec4f(dir, T), rMin, E);
+    return vec3f(0.0);
+  }
+  if (kerr) { return T * skyShift(backgroundFoot(dir, u.rot0_sky.w, rMin, skyFoot(dir, rMin)), E); }
+  return T * skyShift(background(dir, u.rot0_sky.w, rMin), E);
+}
+// Signed axes (s, t, denominator) in WebGPU cubemap layer order. Project the
+// derivatives onto the same face even when the neighbouring ray crosses it.
+fn skyFaceAxes(face: u32, d: vec3f) -> vec3f {
+  switch face {
+    case 0u: { return vec3f(-d.z, -d.y, d.x); }
+    case 1u: { return vec3f(d.z, -d.y, -d.x); }
+    case 2u: { return vec3f(d.x, d.z, d.y); }
+    case 3u: { return vec3f(d.x, -d.z, -d.y); }
+    case 4u: { return vec3f(d.x, -d.y, d.z); }
+    default: { return vec3f(-d.x, -d.y, -d.z); }
+  }
+}
+fn starPixelIntegral(offset: vec2f, sigma: f32) -> f32 {
+  let x = (offset.xxyy + vec4f(0.5, -0.5, 0.5, -0.5))/(1.41421356*sigma);
+  let t = 1.0/(1.0+0.3275911*abs(x));
+  let e = sign(x)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-x*x));
+  return max(0.0, 0.25*(e.x-e.y)*(e.z-e.w));
+}
+fn resolveStarSky(ray: SkyRay) -> vec3f {
+  let d = ray.dirT.xyz;
+  let dx = dpdxFine(d);
+  let dy = dpdyFine(d);
+  if (ray.dirT.w == 0.0) { return vec3f(0.0); }
+  let kerr = kerrOn() > 0.5 && u.rot1_physx.w > 0.5;
+  let foot = select(0.0, skyFoot(d, ray.closest), kerr);
+  let a = abs(d);
+  var face = select(5u, 4u, d.z > 0.0);
+  if (a.x >= a.y && a.x >= a.z) { face = select(1u, 0u, d.x > 0.0); }
+  else if (a.y >= a.z) { face = select(3u, 2u, d.y > 0.0); }
+  let p = skyFaceAxes(face, d);
+  let invW = 1.0/p.z;
+  let st = p.xy*invW;
+  let px = skyFaceAxes(face, dx);
+  let py = skyFaceAxes(face, dy);
+  let gx = (px.xy - st*px.z)*invW;
+  let gy = (py.xy - st*py.z)*invW;
+  let det = gx.x*gy.y - gx.y*gy.x;
+  let area = abs(det)*p.z*p.z*p.z;
+  let scale = max(abs(u.flags.y), 0.01);
+  let sigma = clamp(0.00044*inverseSqrt(max(area, 1e-12)), 0.65*scale, 1.10*scale);
+  let radius = 3.0*sigma + 0.5;
+  let spread = abs(gx) + abs(gy);
+  let reach = radius*max(spread.x, spread.y);
+  let angular = max(length(dx), length(dy));
+  // No reliable inverse at a trace discontinuity (shadow, opaque disk, or
+  // comparison divider). Keep the conservative lensing filter there.
+  let valid = angular < 0.25 && area > 1e-10;
+  let resolved = select(0.0, (1.0-smoothstep(0.013, 0.022, reach)) *
+    (1.0-smoothstep(0.006, 0.016, foot)), valid);
+  let major = select(0.0, max(length(gx), length(gy)), valid);
+  let ringLod = (1.0-smoothstep(1.502, 1.65, ray.closest))*1.55;
+  var sky = vec3f(0.0);
+  if (resolved < 1.0) {
+    let footprint = max(major * f32(textureDimensions(skyTex).x)*0.5, foot/max(pixAng(), 1e-6));
+    let lod = min(8.0, max(ringLod, log2(max(footprint, 1.0))));
+    sky = textureSampleLevel(skyTex, skySamp, d, lod).rgb;
+    let mist = smoothstep(0.08, 1.0, foot/0.052);
+    if (mist > 0.0) {
+      sky = mix(sky, textureSampleLevel(skyTex, skySamp, d, min(lod+2.4, 8.0)).rgb, mist);
+    }
+  }
+  if (resolved > 0.0) {
+    let lod = log2(max(1.0, major * f32(textureDimensions(diffuseSky).x)*0.5));
+    var points = vec3f(0.0);
+    let cell = vec2u(clamp((st+1.0)*64.0, vec2f(0.0), vec2f(127.0)));
+    let range = starBins[(face*128u+cell.y)*128u+cell.x].xy;
+    if (range.x < range.y) {
+      let invJ = mat2x2f(vec2f(gy.y,-gx.y), vec2f(-gy.x,gx.x))*(1.0/det);
+      for (var i = range.x; i < range.y; i++) {
+        let star = starBins[i];
+        let offset = invJ*(st-bitcast<vec2f>(star.xy));
+        if (max(abs(offset.x), abs(offset.y)) <= radius) {
+          let flux = vec3f(unpack2x16float(star.z), unpack2x16float(star.w).x);
+          points += flux*starPixelIntegral(offset, sigma);
+        }
+      }
+    }
+    // Radiance is flux per angular pixel. Bound the magnification close
+    // to critical curves, where the first-order footprint stops being exact.
+    let gain = 1e-6/max(area, 2.316e-7/(scale*scale));
+    let diffuse = textureSampleLevel(diffuseSky, skySamp, d, lod).rgb;
+    sky = mix(sky, diffuse + points*gain, resolved);
+  }
+  return ray.dirT.w * skyShift(sky * skyLimb(ray.closest) * u.rot0_sky.w, ray.energy);
 }
 // Record the first disk layer that is at least 5% opaque.
 fn vmNote(R: f32, E: f32, Lz: f32, w: f32) {
@@ -1599,8 +1702,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
-    let foot = skyFoot(D, rMin);
-    col += Tr * skyShift(backgroundFoot(D, u.rot0_sky.w, rMin, foot), E);
+    col += recordSky(D, rMin, Tr, E, true);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -1849,7 +1951,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * skyShift(background(vel, u.rot0_sky.w, rMin), E); }
+  if (T > 0.008) { col += recordSky(vel, rMin, T, E, false); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -1860,7 +1962,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=skyShift(background(normalize(vel),u.rot0_sky.w,length(pos)),E); }
+    if (!inward) { color = recordSky(normalize(vel), length(pos), 1.0, E, false); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1931,7 +2033,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),u.rot0_sky.w,rMin),E); }
+  if (status==2.0 && Tr>0.008) { col += recordSky(normalize(vel), rMin, Tr, E, false); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1974,7 +2076,6 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
   let doppler = panelDoppler(u.rot2_physy.w);
@@ -2008,7 +2109,7 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
   } else if (kerrOn() > 0.5) {
     {
       let dither0 = fract(dot(pixelUv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
+      if (u.flags.y > 0.0) {
         let px = 2.0 / max(res.y, 8.0);
         var acc = vec3f(0.0);
         for (var k = 0u; k < 4u; k++) {
@@ -2016,6 +2117,10 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
           let oy = select(-0.25, 0.25, (k & 2u) != 0u);
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          if (gPointSky) {
+            gBundleSky[k] = gSky;
+            gSky.dirT = vec4f(0.0);
+          }
         }
         col = acc * 0.25;
       } else {
@@ -2028,12 +2133,18 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
     return vec4f(scienceView(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color, E) + guideLight(),1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
   return vec4f(scienceView(col, E) + guideLight(), 1.0);
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  return shadeScene(inp.uv);
+  gPointSky = u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  let col = shadeScene(inp.uv);
+  var sky = resolveStarSky(gSky);
+  if (u.flags.y > 0.0) {
+    for (var k = 0u; k < 4u; k++) { sky += 0.25*resolveStarSky(gBundleSky[k]); }
+  }
+  return vec4f(col.rgb + sky, col.a);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -2045,7 +2156,6 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
   let doppler = panelDoppler(u.rot2_physy.w);
@@ -2086,13 +2196,17 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
-  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
   return col;
 }
 
-@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+fn rcTraceWithSky(inp: FSIn) -> CacheOut {
+  gPointSky = arrayLength(&starBins) > 1u;
   let col = rcTraceRay(inp);
-  return rcWrite(col);
+  return rcWrite(col + resolveStarSky(gSky));
+}
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  return rcTraceWithSky(inp);
 }
 
 struct CompactCacheOut {
@@ -2101,8 +2215,7 @@ struct CompactCacheOut {
   @location(2) q2: vec4u,
 }
 @fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
-  let col = rcTraceRay(inp);
-  let q = rcWrite(col);
+  let q = rcTraceWithSky(inp);
   return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
 }
 
@@ -2649,11 +2762,56 @@ function cubeDir(face, s, t){
     default: return [-s, -t, -1];
   }
 }
+function cubeAxes(face, [x, y, z]){
+  switch(face){
+    case 0: return [-z, -y, x];
+    case 1: return [z, -y, -x];
+    case 2: return [x, z, y];
+    case 3: return [x, -z, -y];
+    case 4: return [x, -y, z];
+    default: return [-x, -y, -z];
+  }
+}
 function cubeFace(d){
   const ax = Math.abs(d[0]), ay = Math.abs(d[1]), az = Math.abs(d[2]);
-  if(ax >= ay && ax >= az) return d[0] > 0 ? [0, -d[2]/ax, -d[1]/ax] : [1, d[2]/ax, -d[1]/ax];
-  if(ay >= az) return d[1] > 0 ? [2, d[0]/ay, d[2]/ay] : [3, d[0]/ay, -d[2]/ay];
-  return d[2] > 0 ? [4, d[0]/az, -d[1]/az] : [5, -d[0]/az, -d[1]/az];
+  let face = d[2] > 0 ? 4 : 5;
+  if(ax >= ay && ax >= az) face = d[0] > 0 ? 0 : 1;
+  else if(ay >= az) face = d[1] > 0 ? 2 : 3;
+  const [s, t, w] = cubeAxes(face, d);
+  return [face, s/w, t/w];
+}
+// Must match the grid and maximum support in resolveStarSky (scene.wgsl).
+const STAR_GRID = 128, STAR_MARGIN = 0.022;
+function packStarBins(stars){
+  const cells = Array.from({length: 6*STAR_GRID**2}, () => []);
+  const cell = v => Math.max(0, Math.min(STAR_GRID-1, Math.floor((v+1)*STAR_GRID/2)));
+  for(const {dir, rgb} of stars){
+    const rg = toHalf(rgb[0]) | (toHalf(rgb[1]) << 16);
+    const b = toHalf(rgb[2]);
+    for(let face=0; face<6; face++){
+      // Project onto nearby faces too, so a point can span a seam or corner.
+      const [x, y, w] = cubeAxes(face, dir);
+      if(w <= 0) continue;
+      const s = x/w, t = y/w;
+      if(Math.max(Math.abs(s), Math.abs(t)) > 1+STAR_MARGIN) continue;
+      const item = [s, t, rg, b];
+      for(let y=cell(t-STAR_MARGIN); y<=cell(t+STAR_MARGIN); y++){
+        for(let x=cell(s-STAR_MARGIN); x<=cell(s+STAR_MARGIN); x++) cells[(face*STAR_GRID+y)*STAR_GRID+x].push(item);
+      }
+    }
+  }
+  const data = new Uint32Array(4*(cells.length + cells.reduce((n, items) => n+items.length, 0)));
+  const coords = new Float32Array(data.buffer);
+  let entry = cells.length;
+  for(let i=0; i<cells.length; i++){
+    data[4*i] = entry;
+    for(const [s, t, rg, b] of cells[i]){
+      const j = 4*entry++;
+      coords[j] = s; coords[j+1] = t; data[j+2] = rg; data[j+3] = b;
+    }
+    data[4*i+1] = entry;
+  }
+  return data;
 }
 // Sky cubemap: six N×N faces, N = 3/8 of the former equirectangular width, so
 // every texel is at most as wide as the former equatorial texel and the poles
@@ -2696,21 +2854,29 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   }
 
-  const drawStarF = (lonDeg, latDeg, mag, bv) => {
-    if(mag > 6.2) return;
+  // The diffuse cube contains only the Milky Way. At the highest sky setting,
+  // start at mip 1: the NASA map has 2048×1024 source samples.
+  const diffuse = skyMipLevels(buf, N, 768);
+  const stars = [];
+  const drawStar = (lonDeg, latDeg, mag, bv) => {
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
     const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
-    const [face, fs, ft] = cubeFace([Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)]);
+    const dir = [Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)];
+    const [face, fs, ft] = cubeFace(dir);
     // Same integrated flux as the former equatorial stamp (4π²/1024² per unit).
-    stampStar(face, (fs+1)/2*N - 0.5, (ft+1)/2*N - 0.5, vis * 0.95 * 4*Math.PI*Math.PI/(1024*1024), bvToRGB(bv));
+    const energy = vis * 0.95 * 4*Math.PI*Math.PI/(1024*1024);
+    const rgb = bvToRGB(bv);
+    stampStar(face, (fs+1)/2*N - 0.5, (ft+1)/2*N - 0.5, energy, rgb);
+    // Store flux in micro-steradians so faint RGB channels retain half precision.
+    stars.push({dir, rgb: rgb.map(c => c*energy*1e6)});
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
     const bin = atob(starsB64);
     for(let i=0;i<starCount;i++){
       const o = i*6;
-      drawStarF(
+      drawStar(
         (((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536)*360,
         ((((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)-0.5)*180,
         ((bin.charCodeAt(o+4))/255)*11 - 2,
@@ -2724,21 +2890,26 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
       const [l, b] = galLB(lon, lat);
       const band = Math.exp(-(b*180/Math.PI)*(b*180/Math.PI)/80);
       if(Math.random() > 0.12+0.88*band) continue;
-      drawStarF(lon, lat, 2.2 + 6.0*Math.pow(Math.random(),0.52), Math.random()*1.7-0.15);
+      drawStar(lon, lat, 2.2 + 6.0*Math.pow(Math.random(),0.52), Math.random()*1.7-0.15);
     }
   }
 
-  const levels = [];
+  return {full: skyMipLevels(buf, N, N), diffuse, points: packStarBins(stars)};
+}
+function skyMipLevels(buf, N, maxSize){
+  const CH = 3, levels = [];
   let cur = buf, n = N;
   while(true){
-    const count = 6*n*n, u16 = new Uint16Array(count*4);
-    for(let i=0, j=0; i<count; i++, j+=4){
-      u16[j]   = toHalf(cur[i*CH]);
-      u16[j+1] = toHalf(cur[i*CH+1]);
-      u16[j+2] = toHalf(cur[i*CH+2]);
-      u16[j+3] = toHalf(1.0);
+    if(n <= maxSize){
+      const count = 6*n*n, u16 = new Uint16Array(count*4);
+      for(let i=0, j=0; i<count; i++, j+=4){
+        u16[j]   = toHalf(cur[i*CH]);
+        u16[j+1] = toHalf(cur[i*CH+1]);
+        u16[j+2] = toHalf(cur[i*CH+2]);
+        u16[j+3] = toHalf(1.0);
+      }
+      levels.push({ data: u16, w: n, h: n, faces: 6 });
     }
-    levels.push({ data: u16, w: n, h: n, faces: 6 });
     if(n === 1) break;
     const m = Math.max(1, n>>1), next = new Float32Array(6*m*m*CH);
     for(let f=0; f<6; f++) for(let y=0; y<m; y++) for(let x=0; x<m; x++){
@@ -3792,16 +3963,17 @@ function createSceneAssets(device, hdr){
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
   });
   // WebGPU zero-initializes textures: the six faces start black.
-  let skyTex = blackCube;
+  const emptyPoints = device.createBuffer({size: 16, usage: GPUBufferUsage.STORAGE});
+  let skyTex = blackCube, diffuseTex = blackCube, starPoints = emptyPoints;
   const cubeViews = new WeakMap();
-  function skyView(starsOn){
-    const tex = starsOn ? skyTex : blackCube;
+  function skyView(starsOn, diffuse=false){
+    const tex = starsOn ? (diffuse ? diffuseTex : skyTex) : blackCube;
     let v = cubeViews.get(tex);
     if(!v){ v = tex.createView({ dimension: 'cube' }); cubeViews.set(tex, v); }
     return v;
   }
 
-  function uploadSky(levels){
+  function makeSkyCube(levels){
     const tex = device.createTexture({
       size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
@@ -3816,8 +3988,18 @@ function createSceneAssets(device, hdr){
         { width: lv.w, height: lv.h, depthOrArrayLayers: 6 }
       );
     }
+    return tex;
+  }
+  function uploadSky({full, diffuse, points}){
+    const nextFull = makeSkyCube(full), nextDiffuse = makeSkyCube(diffuse);
+    const nextPoints = device.createBuffer({size: points.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
+    device.queue.writeBuffer(nextPoints, 0, points);
     if(skyTex !== blackCube) skyTex.destroy();
-    skyTex = tex;
+    if(diffuseTex !== blackCube) diffuseTex.destroy();
+    if(starPoints !== emptyPoints) starPoints.destroy();
+    skyTex = nextFull;
+    diffuseTex = nextDiffuse;
+    starPoints = nextPoints;
   }
 
   function setTables(tables){
@@ -3838,12 +4020,13 @@ function createSceneAssets(device, hdr){
     return true;
   }
   return {
-    get skyTex(){ return skyTex; }, blackTex, skyView,
+    blackTex, skyView,
+    starBuffer: starsOn => starsOn ? starPoints : emptyPoints,
     get deflTex(){ return deflTex; }, get apsisTex(){ return apsisTex; },
     get invTexGpu(){ return invTexGpu; }, get tableReady(){ return tableReady; },
     uploadSky, setTables,
     destroy(){
-      for(const tex of new Set([skyTex, blackCube, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();
+      for(const resource of new Set([skyTex, diffuseTex, starPoints, emptyPoints, blackCube, blackTex, deflTex, apsisTex, invTexGpu])) resource.destroy();
     }
   };
 }
@@ -3861,7 +4044,7 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
   }
   const sceneGroups = new Map();
   function invalidateSkyBG(){ sceneGroups.clear(); }
-  function sceneBG(starsOn, layout=sceneLayout){
+  function sceneBG(starsOn, layout=sceneLayout, pointSky=true){
     let pair = sceneGroups.get(layout);
     if(!pair){ pair = [null, null]; sceneGroups.set(layout, pair); }
     const k = starsOn ? 1 : 0;
@@ -3873,7 +4056,11 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(assets.deflTex) },
         { binding: 4, resource: viewOf(assets.apsisTex) },
-        { binding: 5, resource: viewOf(assets.invTexGpu) }
+        { binding: 5, resource: viewOf(assets.invTexGpu) },
+        ...(pointSky ? [
+          { binding: 8, resource: assets.skyView(starsOn, true) },
+          { binding: 9, resource: { buffer: assets.starBuffer(starsOn) } }
+        ] : [])
       ]
     });
     return pair[k];
@@ -4114,7 +4301,7 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
       const {trace, shade, traceLayout, shadeUniforms} = variant;
       ensureTarget(sc.width, sc.height, variant);
       // Geodesic invalidation key; disk time is excluded.
-      const k = [assets.tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
+      const k = [assets.tableReady, state.steps, state.focal, state.skyGain, sceneData[29], ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
         state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
         state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.skyShift?1:0, state.compareIndex||0];
@@ -4242,7 +4429,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }).catch(() => {}).finally(() => { meterBusy = false; });
   }
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
-  let accumI = 0, pending = 0;
+  let accumI = 0, pending = 0, cssHeight = 1;
   let sceneHeld = false, heldBloom = false, heldAna = false;
   let motionPose = null, transitionMs = 0;
   const upscaleLayout = pUpscale.getBindGroupLayout(0);
@@ -4279,14 +4466,14 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     const p = enc.beginRenderPass({colorAttachments: [{view: viewOf(color), loadOp: 'clear', storeOp: 'store',
       clearValue: {r:0, g:0, b:0, a:1}}]});
     p.setPipeline(split.fragment);
-    p.setBindGroup(0, sceneBG(!!state.stars, split.fragment.getBindGroupLayout(0)));
+    p.setBindGroup(0, sceneBG(!!state.stars, split.fragment.getBindGroupLayout(0), false));
     p.setBindGroup(1, splitEmpty[0]);
     p.setBindGroup(2, g.frag);
     p.draw(3); p.end();
     enc.copyBufferToBuffer(splitWork, 0, splitArgs, 0, 12);
     const c = enc.beginComputePass();
     c.setPipeline(split.compute);
-    c.setBindGroup(0, sceneBG(!!state.stars, split.compute.getBindGroupLayout(0)));
+    c.setBindGroup(0, sceneBG(!!state.stars, split.compute.getBindGroupLayout(0), false));
     c.setBindGroup(1, splitEmpty[1]);
     c.setBindGroup(2, g.comp);
     c.dispatchWorkgroupsIndirect(splitArgs, 0);
@@ -4369,7 +4556,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
-    ub[28]=state.compare?(state.compareIndex||1):0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
+    ub[28]=state.compare?(state.compareIndex||1):0; ub[29]=(state.bundles?1:-1)*color.height/cssHeight;
+    ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
     ub[32]=Math.max(0, state.view|0); ub[33]=(state.hotspot?1:0)+(state.guides?2:0); ub[34]=state.skyShift?1:0; ub[35]=state.expo||1;
     const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
     if(!usedCache){
@@ -4430,7 +4618,10 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       splitWork?.destroy(); splitWork = null; splitArgs?.destroy(); splitArgs = null;
     },
     readyForFrame: () => pending < 2,
-    reset(){ accumI = 0; sceneHeld = false; motionPose = null; transitionMs = 0; heldPose = null; taaGroups = new WeakMap(); },
+    resize(height){
+      cssHeight = Math.max(1, height);
+      accumI = 0; sceneHeld = false; motionPose = null; transitionMs = 0; heldPose = null; taaGroups = new WeakMap();
+    },
     invalidate(){ sceneHeld = false; motionPose = null; transitionMs = 0; heldPose = null; }
   };
 }
@@ -4531,10 +4722,10 @@ async function createGPURenderer(canvas){
         const sw = Math.max(2, Math.round(canvas.width*_q));
         const sh = Math.max(2, Math.round(canvas.height*_q));
         targetPool.allocate(sw, sh);
-        passes.reset();
+        passes.resize(cssH);
         resetAccum();
       },
-      setSky(levels){ assets.uploadSky(levels); invalidateAssets(); },
+      setSky(sky){ assets.uploadSky(sky); invalidateAssets(); },
       defaultSkyRes: !isSoftwareGPU && device.limits.maxTextureDimension2D >= 4096 ? 2048 : 1024,
       setTables(tables){ if(assets.setTables(tables)) invalidateAssets(); },
       cacheInfo: rayCache.info,
@@ -5870,7 +6061,8 @@ function assetWorkerMain(){
   self.onmessage = ({data}) => {
     if(data.sky){
       const value = bakeSky(data.skyRes, data.starsB64, data.starCount, data.milkyWay);
-      self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
+      const {full, diffuse, points} = value;
+      self.postMessage({kind: 'sky', value}, [points.buffer, ...[...full, ...diffuse].map(level => level.data.buffer)]);
     }
     if(data.tables){
       const value = buildSchwarzschildTables();
@@ -5881,8 +6073,9 @@ function assetWorkerMain(){
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
     'const MW_SCALE = ' + MW_SCALE + ';\n' +
+    'const STAR_GRID = ' + STAR_GRID + ', STAR_MARGIN = ' + STAR_MARGIN + ';\n' +
     [toHalf, bvToRGB, n2, fbm2, galLB, milkyWayRgb, proceduralMilkyWay, sampleMilkyWay,
-      cubeDir, cubeFace, bakeSky, buildSchwarzschildTables, assetWorkerMain]
+      cubeDir, cubeAxes, cubeFace, packStarBins, bakeSky, skyMipLevels, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
 // Cache failures (including blocked upgrades/private browsing) never delay generation indefinitely.
@@ -5973,11 +6166,17 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   };
   try {
     const face = Math.max(4, Math.round(skyRes*3/8));
-    const validSky = cached?.skyBackground === skyBackground &&
-      Array.isArray(cached.sky) && cached.sky.length === Math.floor(Math.log2(face)) + 1 &&
-      cached.sky.every((level, i) => level.w === Math.max(1, face >> i) && level.h === level.w &&
+    const validCube = (levels, size) =>
+      Array.isArray(levels) && levels.length === Math.floor(Math.log2(size)) + 1 &&
+      levels.every((level, i) => level.w === Math.max(1, size >> i) && level.h === level.w &&
         level.faces === 6 && level.data instanceof Uint16Array &&
         level.data.length === level.w * level.h * 4 * 6);
+    const points = cached?.sky?.points;
+    const headerWords = 4*6*STAR_GRID**2;
+    const validSky = cached?.skyBackground === skyBackground &&
+      validCube(cached.sky?.full, face) && validCube(cached.sky?.diffuse, face > 768 ? face >> 1 : face) &&
+      points instanceof Uint32Array && points.length >= headerWords && points.length%4 === 0 &&
+      points[headerWords-3] === points.length/4;
     const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
       const table = cached?.tables?.[name];
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
