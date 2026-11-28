@@ -13,6 +13,7 @@ la nouvelle interface et le cache compact Schwarzschild.
 ## Reprise en une minute
 
 - **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
+- **E4 — fond de Voie lactée NASA, bande de repli et cache distinct** ([preuve](docs/validation/E4.md)).
 - **E1 : scènes, son, vues g/n, sonde de rayon, spin rétrograde** ([preuve](docs/validation/E1.md)).
 - **E3 : reprise de la branche Mac (Voie lactée et galLB, Catmull-Rom, explications)** ([preuve](docs/validation/E3.md)).
 - **E2 : R2 Planck, ciel cubemap, Dormand–Prince, comparaison complète et repères, exposition mesurée, reprojection** ([preuve](docs/validation/E2.md)).

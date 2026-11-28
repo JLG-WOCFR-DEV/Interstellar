@@ -211,14 +211,24 @@ IndexedDB.
 
 Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
 position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-transforme ces données en texture céleste et y ajoute un fond procédural pour la
-Voie lactée.
+combine ces étoiles avec le fond de Voie lactée de `milkyway.js` pour produire
+une cubemap. Le fond est un WebP 2048 × 1024 en coordonnées ICRF/J2000. Si le
+fichier manque ou si le décodage échoue ou dépasse 4 s, la bande procédurale
+sert de repli.
+
+Fond de Voie lactée : NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020, SVS 4851). Gaia DR2 : ESA/Gaia/DPAC. Cette utilisation n’implique aucune approbation de la NASA.
+[Source NASA](https://svs.gsfc.nasa.gov/4851/) · [Mesures et question de licence Gaia](docs/validation/E4.md).
+
+Pour régénérer le fond, lancer `node tools/build-milkyway.js /chemin/vers/milkyway_2020_4k.exr`
+avec FFmpeg et cwebp. L’EXR source (36,4 Mo) reste hors Git et l’outil vérifie
+son empreinte SHA-256.
 
 ## Organisation du projet
 
 ```text
 index.html             application autonome et shaders embarqués
 stars.js               catalogue stellaire compressé
+milkyway.js            fond de Voie lactée NASA compressé
 legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
@@ -237,7 +247,8 @@ npm run lint
 ```
 
 La vérification CPU regroupe les tests numériques et temporels, le contrôle
-des sources et le lint. La suite GPU les complète dans un environnement
+des sources et le lint. Le test du fond NASA utilise FFmpeg pour décoder le
+WebP sur le CPU. La suite GPU complète ces vérifications dans un environnement
 Chromium configuré comme indiqué dans le guide de validation.
 
 ```bash
@@ -258,7 +269,7 @@ Les essais matériels exigent `HEADFUL=1` (affichage disponible), voir
 Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
 
 Pour distribuer la page et son secours : `npm run package` génère
-`artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
+`artifacts/gargantua/` avec `index.html`, `stars.js`, `milkyway.js`, `legacy/index.html`,
 les instructions de lancement et un manifeste SHA-256. Le dossier fonctionne
 hors ligne quand il est servi sur localhost.
 Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).

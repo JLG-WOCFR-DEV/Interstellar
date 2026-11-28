@@ -10,15 +10,20 @@ function revision(o){
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
 function source(o,file){
-  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','milkyway.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
   const {chromium}=require('playwright');
   const rev=revision(o);
   const hash=text=>createHash('sha256').update(text).digest('hex');
-  rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
+  const app=source(o,'index.html'), skyFiles=['stars.js'];
+  if(app.includes('src="milkyway.js"')) skyFiles.push('milkyway.js');
+  const sky=Object.fromEntries(skyFiles.map(f=>[f,source(o,f)]));
+  const sources={'index.html':app,...sky,'shaders/wgsl/scene.wgsl':source(o,'shaders/wgsl/scene.wgsl')};
+  rev.applicationHashes=Object.fromEntries(Object.entries(sources).map(([f,data])=>[f,hash(data)]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
-  const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':app,'/index.html':app};
+  for(const [f,data] of Object.entries(sky)) files['/'+f]=data;
   if(!o.baseline || o.legacyRequired){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;

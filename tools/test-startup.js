@@ -65,12 +65,16 @@ function fixture(){
       this.thread.on('message', data => { messages.push(data.kind); this.onmessage?.({data}); });
       this.thread.on('error', error => { workerErrors.push(error.message); this.onerror?.({preventDefault(){}}); });
     }
-    postMessage(data){ requests.push(data); this.thread.postMessage(data); }
+    postMessage(data, buffers = []){
+      requests.push(data);
+      this.thread.postMessage(data, buffers);
+      assert(buffers.every(buffer => buffer.byteLength === 0), 'input buffers transferred');
+    }
     terminate(){ threads.delete(this.thread); this.thread.terminate(); }
   }
   const context = vm.createContext({
     Float32Array, Int32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
-    setTimeout, clearTimeout, crypto: webcrypto, indexedDB: db, Worker: BrowserWorker,
+    setTimeout, clearTimeout, performance, crypto: webcrypto, indexedDB: db, Worker: BrowserWorker,
     Blob: class { constructor(parts){ this.source = parts.join(''); } },
     URL: {createObjectURL(blob){ const url = 'blob:' + serial++; urls.set(url, blob.source); return url; },
       revokeObjectURL(url){ urls.delete(url); }},
@@ -91,6 +95,100 @@ function fixture(){
 function equalData(a, b){
   assert.equal(a.byteLength, b.byteLength);
   assert(Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength)), 'generator bytes identical');
+}
+
+async function testMilkyWay(expectedSky){
+  const f = fixture(), c = f.context;
+  const pixels = Uint8ClampedArray.of(24, 40, 80, 255, 215, 160, 96, 255, 32, 18, 16, 255, 120, 72, 50, 255);
+  const params = {width: 2, height: 2, format: 'image/webp', gamma: 4, max: 2.62, sha256: 'a'.repeat(64)};
+  let decodes = 0, closed = 0, failure = null;
+  Object.assign(c, {
+    MILKY_WAY_PARAMS: params, MILKY_WAY_B64: 'AA==',
+    async createImageBitmap(blob, options){
+      decodes++;
+      assert.equal(options.colorSpaceConversion, 'none');
+      assert.equal(options.premultiplyAlpha, 'none');
+      if(failure) throw new Error(failure);
+      return {width: 2, height: 2, close(){ closed++; }};
+    },
+    document: {createElement: () => ({getContext: () => ({
+      drawImage(){},
+      getImageData: () => ({data: pixels})
+    })})}
+  });
+  const expected = c.bakeSky(64, c.STARS_B64, c.STAR_COUNT, {w: 2, h: 2, data: pixels, lut: c.milkyWayLut(params.gamma, params.max)});
+  const verifySky = (target, sky) => {
+    assert(target.assetsReady);
+    target.calls[0][1].forEach((level, i) => equalData(level.data, sky[i].data));
+  };
+  const reload = () => vm.runInContext('milkyWayLoad = undefined;', c);
+  const cold = f.target(); await c.loadRendererAssets(cold, 64, false);
+  verifySky(cold, expected);
+  assert(!Buffer.from(expected[0].data.buffer).equals(Buffer.from(expectedSky[0].data.buffer)), 'the NASA sky replaces the procedural band');
+  assert.deepEqual(f.messages, ['sky']);
+  assert.equal(f.requests[0].milkyWay.data.byteLength, 0);
+  assert.equal(c.milkyWayStatus.source, 'nasa');
+  const nasaKey = f.db.writes[0];
+  assert.match(f.db.entries.get(nasaKey).skyBackground, /^nasa:a{16}:/);
+
+  const warm = f.target(); await c.loadRendererAssets(warm, 64, false);
+  verifySky(warm, expected);
+  assert.equal(decodes, 1, 'the page decodes the image only once');
+  assert.equal(f.requests.length, 1, 'cached NASA sky bypasses Worker');
+  f.db.entries.get(nasaKey).skyBackground = 'procedural';
+  const repaired = f.target(); await c.loadRendererAssets(repaired, 64, false);
+  verifySky(repaired, expected);
+  assert.equal(f.requests.length, 2, 'cached sky with a mismatched source is regenerated');
+
+  reload(); c.MILKY_WAY_B64 = 'AQ=='; params.sha256 = 'b'.repeat(64);
+  const revised = f.target(); await c.loadRendererAssets(revised, 64, false);
+  verifySky(revised, expected);
+  const revisedKey = f.db.writes.at(-1);
+  assert.notEqual(revisedKey, nasaKey, 'new image checksum invalidates NASA sky');
+  assert.equal(closed, 2);
+
+  reload(); failure = 'image decode failed';
+  const fallback = f.target(); await c.loadRendererAssets(fallback, 64, false);
+  verifySky(fallback, expectedSky);
+  assert.equal(c.milkyWayStatus.source, 'procedural');
+  assert.equal(c.milkyWayStatus.reason, failure);
+  const fallbackKey = f.db.writes.at(-1);
+  assert.notEqual(fallbackKey, revisedKey, 'decode fallback has a separate cache entry');
+  assert.equal(f.db.entries.get(fallbackKey).skyBackground, 'procedural');
+  assert.equal(f.requests.at(-1).milkyWay, undefined);
+
+  reload(); failure = null;
+  f.db.entries.delete(revisedKey);
+  let transferred = false;
+  c.Worker = class {
+    postMessage(request, buffers){
+      assert.equal(buffers[0], request.milkyWay.data.buffer);
+      structuredClone(request, {transfer: buffers});
+      assert.equal(request.milkyWay.data.byteLength, 0);
+      transferred = true;
+      queueMicrotask(() => this.onerror({preventDefault(){}}));
+    }
+    terminate(){}
+  };
+  const main = f.target(); await c.loadRendererAssets(main, 64, false);
+  verifySky(main, expected);
+  assert(transferred, 'the main-thread fallback runs after input transfer');
+  assert.equal(f.db.writes.at(-1), revisedKey, 'successful decode bypasses the procedural cache');
+  assert.equal(f.warnings.length, 1);
+  assert.deepEqual(f.workerErrors, []);
+
+  reload();
+  let finishDecode, lateBitmapClosed = false, readback = false;
+  c.createImageBitmap = () => new Promise(resolve => { finishDecode = resolve; });
+  c.document = {createElement(){ readback = true; }};
+  c.setTimeout = (fn, ms) => setTimeout(fn, ms === 4000 ? 0 : ms);
+  const timedOut = f.target(); await c.loadRendererAssets(timedOut, 64, false);
+  verifySky(timedOut, expectedSky);
+  assert.equal(c.milkyWayStatus.source, 'procedural');
+  assert.match(c.milkyWayStatus.reason, /4000 ms/);
+  finishDecode({close(){ lateBitmapClosed = true; }});
+  await new Promise(setImmediate);
+  assert(lateBitmapClosed && !readback, 'late bitmap is discarded after the timeout');
 }
 
 (async () => {
@@ -114,6 +212,7 @@ function equalData(a, b){
   assert.deepEqual(order, ['draw', 'hide', 'assets']);
 
   const expectedSky = c.bakeSky(64), expectedTables = c.buildSchwarzschildTables();
+  await testMilkyWay(expectedSky);
   let ticks = 0;
   const heartbeat = setInterval(() => ticks++, 1);
   try { await c.loadRendererAssets(first, 64, true); }
@@ -146,7 +245,7 @@ function equalData(a, b){
   assert(repaired.assetsReady);
   assert.equal(f.requests.at(-1).sky, true); assert.equal(f.requests.at(-1).tables, false, 'malformed cached sky is regenerated without rebuilding valid tables');
   const oldKey = f.db.writes.at(-1);
-  vm.runInContext('bakeSky = (' + c.bakeSky.toString().replace('const W =', '/* generation revision */ const W =') + ');', c);
+  vm.runInContext('bakeSky = (' + c.bakeSky.toString().replace('const CH =', '/* generation revision */ const CH =') + ');', c);
   const revised = f.target(); await c.loadRendererAssets(revised, 64, false);
   assert(revised.assetsReady); assert.notEqual(f.db.writes.at(-1), oldKey, 'generator code invalidates cache');
   const codeKey = f.db.writes.at(-1);
@@ -194,7 +293,7 @@ function equalData(a, b){
   await workerStarted; cancelled.destroy(); await loading;
   assert.equal(cancelled.calls.length, 0, 'destroy cancels uploads and fallback');
   assert.equal(cancelled.assetsReady, false);
-  assert.equal(f.urls.size, 0); assert.deepEqual(f.warnings, []); assert.deepEqual(f.workerErrors, []);
+  assert.equal(f.urls.size, 0); assert.equal(f.warnings.length, 1); assert.deepEqual(f.workerErrors, []);
 
   const race = fixture(), ctx = race.context, renderer = race.target(), workers = [];
   let changeSky;
@@ -212,7 +311,9 @@ function equalData(a, b){
   vm.runInContext(skyControl, ctx);
   const selectSky = value => changeSky({target: {value: String(value)}});
   const startup = ctx.loadRendererAssets(renderer, 64);
+  await Promise.resolve();
   selectSky(128);
+  await Promise.resolve();
   const [initial, replacement] = workers;
   assert.equal(initial.terminations, 1, 'changing resolution stops the startup Worker');
   assert.equal(replacement.request.skyRes, 128);
@@ -227,7 +328,9 @@ function equalData(a, b){
   assert.equal(renderer.assetsReady, true);
 
   selectSky(256);
+  await Promise.resolve();
   selectSky(64);
+  await Promise.resolve();
   const [, , superseded, latest] = workers;
   assert.equal(superseded.terminations, 1);
   assert.equal(latest.request.tables, false, 'changing the sky does not rebuild installed tables');
@@ -238,6 +341,6 @@ function equalData(a, b){
   assert.equal(renderer.calls.length, 3);
   assert.equal(renderer.assetsReady, true);
   assert.equal(race.urls.size, 0);
-  assert.deepEqual(race.warnings, []);
-  console.log('ok    F2: first draw before assets, Worker/main parity, cache hit/invalidation, table=0, fallback, cancellation and latest sky selection');
+  assert.equal(race.warnings.length, 1);
+  console.log('ok    F2/E4: first draw before assets, procedural and NASA Worker/main parity, cache hit/invalidation, table=0, fallback, cancellation and latest sky selection');
 })().catch(e => { console.error(e); process.exitCode = 1; });

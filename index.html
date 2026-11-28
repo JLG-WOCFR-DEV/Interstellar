@@ -382,6 +382,7 @@
   <p>Glissez pour tourner, molette ou pincement pour zoomer. Les scènes (1 à 4) proposent des vues prêtes, la sonde de rayon (X) explique un pixel, la plongée (J) emmène la caméra jusqu’à l’horizon et le son (M) suit l’horloge de la caméra.</p>
   <h3>Une visualisation, avec des simplifications</h3>
   <p>Les trajets de la lumière suivent la relativité générale ; le disque, lui, reste un modèle simplifié. Le style Cinéma privilégie l’ambiance du film, le style Physique un spectre de corps noir. Ce n’est ni une photographie, ni une simulation astrophysique complète.</p>
+  <p class="help">Fond de Voie lactée : NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020, SVS 4851). Gaia DR2 : ESA/Gaia/DPAC. Cette utilisation n’implique aucune approbation de la NASA.</p>
 </dialog>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span id="splitA">Schwarzschild</span><span id="splitB">Kerr</span></div>
@@ -397,6 +398,7 @@
 </section>
 <div id="viewLegend" aria-live="polite" hidden></div>
 <script src="stars.js"></script>
+<script src="milkyway.js"></script>
 <script>
 /* Units: G=c=1, Rs=2M=1. Sch: adaptive u-φ Cash-Karp, RK4 retained as reference.
    Kerr: adaptive Kerr–Schild Cartesian Cash-Karp, spin +Y.
@@ -2603,6 +2605,38 @@ function milkyWayRgb(l, b){
   ];
 }
 
+// Common radiance scale for the fallback grid and the calibrated NASA map.
+const MW_SCALE = 0.128;
+function proceduralMilkyWay(w, h){
+  const data = new Float32Array(w*h*3);
+  for(let y=0;y<h;y++){
+    const lat = (0.5 - (y+0.5)/h)*180;
+    for(let x=0;x<w;x++){
+      const lon = ((x+0.5)/w)*360;
+      const [l, b] = galLB(lon, lat);
+      const c = milkyWayRgb(l, b), o = (y*w+x)*3;
+      data[o] = c[0]*MW_SCALE; data[o+1] = c[1]*MW_SCALE; data[o+2] = c[2]*MW_SCALE;
+    }
+  }
+  return {w, h, data};
+}
+// RA in degrees from 0 to 360, increasing rightward. Dec increases upward.
+// Convert encoded channels to linear light before interpolating.
+function sampleMilkyWay({w, h, data, lut}, lon, lat, out, o){
+  const fx = lon/360*w - 0.5, fy = (0.5 - lat/180)*h - 0.5;
+  const y0 = Math.max(0, Math.min(h-1, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy-y0));
+  let x0 = Math.floor(fx); const tx = fx-x0;
+  if(x0 < 0) x0 += w;
+  const x1 = (x0+1)%w, y1 = Math.min(h-1, y0+1);
+  const stride = lut ? 4 : 3;
+  const ia = (y0*w+x0)*stride, ib = (y0*w+x1)*stride, id = (y1*w+x0)*stride, ie = (y1*w+x1)*stride;
+  for(let c=0;c<3;c++){
+    let a = data[ia+c], b = data[ib+c], d = data[id+c], e = data[ie+c];
+    if(lut){ a = lut[a]; b = lut[b]; d = lut[d]; e = lut[e]; }
+    out[o+c] = (a*(1-tx)+b*tx)*(1-ty) + (d*(1-tx)+e*tx)*ty;
+  }
+}
+
 // Cube face texel (s, t) in [-1, 1], t downward, in WebGPU layer order
 // +X, -X, +Y, -Y, +Z, -Z (same convention as the sampler).
 function cubeDir(face, s, t){
@@ -2624,8 +2658,8 @@ function cubeFace(d){
 // Sky cubemap: six N×N faces, N = 3/8 of the former equirectangular width, so
 // every texel is at most as wide as the former equatorial texel and the poles
 // are no longer pinched. Direction d has RA = atan2(d.z, d.x), Dec = asin(d.y).
-function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
-  const W = skyRes, H = skyRes>>1, CH = 3, N = Math.max(4, Math.round(skyRes*3/8));
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, milkyWay = null){
+  const CH = 3, N = Math.max(4, Math.round(skyRes*3/8));
   const buf = new Float32Array(6*N*N*CH);
   const texelSolidAngle = (si, ti) => (4/(N*N))/Math.pow(1 + si*si + ti*ti, 1.5);
   const add = (face, xx, yy, wr, wg, wb) => {
@@ -2649,19 +2683,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   };
 
-  // 768x384 grid; 0.128 keeps the former mean sky radiance (the Mac model is
-  // 7.8 times brighter on average, with more contrast).
-  const mwW = Math.min(W, 768), mwH = Math.min(H, 384), MW_SCALE = 0.128;
-  const mw = new Float32Array(mwW*mwH*CH);
-  for(let y=0;y<mwH;y++){
-    const lat = (0.5 - (y+0.5)/mwH)*180;
-    for(let x=0;x<mwW;x++){
-      const lon = ((x+0.5)/mwW)*360;
-      const [l, b] = galLB(lon, lat);
-      const c = milkyWayRgb(l, b), o = (y*mwW+x)*CH;
-      mw[o] = c[0]*MW_SCALE; mw[o+1] = c[1]*MW_SCALE; mw[o+2] = c[2]*MW_SCALE;
-    }
-  }
+  const mw = milkyWay ?? proceduralMilkyWay(Math.min(skyRes, 768), Math.min(skyRes>>1, 384));
   for(let face=0; face<6; face++){
     for(let y=0; y<N; y++){
       for(let x=0; x<N; x++){
@@ -2669,17 +2691,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
         const len = Math.hypot(d[0], d[1], d[2]);
         let lon = Math.atan2(d[2], d[0])*180/Math.PI; if(lon < 0) lon += 360;
         const lat = Math.asin(d[1]/len)*180/Math.PI;
-        const fx = lon/360*mwW - 0.5, fy = (0.5 - lat/180)*mwH - 0.5;
-        const y0 = Math.max(0, Math.min(mwH-2, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy-y0));
-        let x0 = Math.floor(fx); const tx = fx-x0;
-        if(x0 < 0) x0 += mwW;
-        const x1 = (x0+1)%mwW, y1 = y0+1;
-        const o = ((face*N + y)*N + x)*CH;
-        for(let c=0;c<3;c++){
-          const a = mw[(y0*mwW+x0)*CH+c], b = mw[(y0*mwW+x1)*CH+c];
-          const dd = mw[(y1*mwW+x0)*CH+c], e = mw[(y1*mwW+x1)*CH+c];
-          buf[o+c] = (a*(1-tx)+b*tx)*(1-ty) + (dd*(1-tx)+e*tx)*ty;
-        }
+        sampleMilkyWay(mw, lon, lat, buf, ((face*N + y)*N + x)*CH);
       }
     }
   }
@@ -5801,10 +5813,63 @@ function frame(now){
 }
 
 /* ---------------- asynchronous startup assets (also embedded in the Blob Worker) ---------------- */
+const MILKY_WAY_TIMEOUT_MS = 4000;
+// The source gain matches the procedural band within 10° of the galactic
+// plane. Match the full-sphere mean here, in addition to the shared scale.
+const NASA_MW_MEAN_SCALE = 0.74;
+let milkyWayLoad;
+function milkyWayLut(gamma, max){
+  return Float32Array.from({length: 256}, (_, i) => Math.pow(i/255, gamma)*max*MW_SCALE*NASA_MW_MEAN_SCALE);
+}
+// Decode once per page, before looking up or baking the corresponding sky.
+async function loadMilkyWay(){
+  const t0 = performance.now();
+  const p = window.MILKY_WAY_PARAMS, b64 = window.MILKY_WAY_B64;
+  const done = (source, reason) => {
+    window.milkyWayStatus = {source, reason, decodeMs: performance.now() - t0};
+    if(source !== 'nasa') console.warn('Voie lactée : bande procédurale de repli (' + reason + ')');
+  };
+  let timer, expired = false;
+  try {
+    if(!p || typeof b64 !== 'string' || !b64) throw new Error('milkyway.js absent ou vide');
+    if(!Number.isInteger(p.width) || p.width < 1 || !Number.isInteger(p.height) || p.height < 1 ||
+       !Number.isFinite(p.gamma) || p.gamma <= 0 || !Number.isFinite(p.max) || p.max <= 0 ||
+       !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('paramètres invalides');
+    const decode = (async () => {
+      const bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: p.format}),
+        {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+      try {
+        if(expired) return null;
+        if(bitmap.width !== p.width || bitmap.height !== p.height) throw new Error('taille ' + bitmap.width + 'x' + bitmap.height);
+        const c = document.createElement('canvas');
+        c.width = p.width; c.height = p.height;
+        const ctx = c.getContext('2d', {willReadFrequently: true});
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, p.width, p.height).data;
+      } finally { bitmap.close(); }
+    })();
+    const data = await Promise.race([decode, new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('décodage plus long que ' + MILKY_WAY_TIMEOUT_MS + ' ms'));
+      }, MILKY_WAY_TIMEOUT_MS);
+    })]);
+    const lut = milkyWayLut(p.gamma, p.max);
+    const key = ['nasa', p.sha256.slice(0, 16), p.width, p.height, p.gamma, p.max, NASA_MW_MEAN_SCALE].join(':');
+    done('nasa', null);
+    return {w: p.width, h: p.height, data, lut, key};
+  } catch(e){
+    done('procedural', e && e.message || String(e));
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
 function assetWorkerMain(){
   self.onmessage = ({data}) => {
     if(data.sky){
-      const value = bakeSky(data.skyRes, data.starsB64, data.starCount);
+      const value = bakeSky(data.skyRes, data.starsB64, data.starCount, data.milkyWay);
       self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
     }
     if(data.tables){
@@ -5815,7 +5880,9 @@ function assetWorkerMain(){
 }
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
-    [toHalf, bvToRGB, n2, fbm2, galLB, milkyWayRgb, cubeDir, cubeFace, bakeSky, buildSchwarzschildTables, assetWorkerMain]
+    'const MW_SCALE = ' + MW_SCALE + ';\n' +
+    [toHalf, bvToRGB, n2, fbm2, galLB, milkyWayRgb, proceduralMilkyWay, sampleMilkyWay,
+      cubeDir, cubeFace, bakeSky, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
 // Cache failures (including blocked upgrades/private browsing) never delay generation indefinitely.
@@ -5875,11 +5942,13 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   const active = () => !state.disposed && state.current === load && usable();
   target.assetsReady = false;
   delete target.assetsError;
+  const milkyWay = await (milkyWayLoad ??= loadMilkyWay());
+  if(!active()) return;
+  const skyBackground = milkyWay?.key ?? 'procedural';
   const source = assetWorkerSource();
   let key = null;
   try {
-    // Include the catalog too: a stars.js update must invalidate baked skies.
-    const bytes = new TextEncoder().encode(source + '\n' + skyRes + '\n' + window.STAR_COUNT + '\n' + window.STARS_B64);
+    const bytes = new TextEncoder().encode([source, skyRes, skyBackground, window.STAR_COUNT, window.STARS_B64].join('\n'));
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } catch(e){}
@@ -5891,8 +5960,10 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   if(needTables && state.tables) assets.tables = state.tables;
   const accept = ({kind, value}) => {
     if(!active()) return;
-    if(kind === 'sky') target.setSky(value);
-    else if(kind === 'tables' && needTables){
+    if(kind === 'sky'){
+      target.setSky(value);
+      assets.skyBackground = skyBackground;
+    } else if(kind === 'tables' && needTables){
       target.setTables(value);
       state.tables = value;
     } else return;
@@ -5902,7 +5973,8 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   };
   try {
     const face = Math.max(4, Math.round(skyRes*3/8));
-    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.floor(Math.log2(face)) + 1 &&
+    const validSky = cached?.skyBackground === skyBackground &&
+      Array.isArray(cached.sky) && cached.sky.length === Math.floor(Math.log2(face)) + 1 &&
       cached.sky.every((level, i) => level.w === Math.max(1, face >> i) && level.h === level.w &&
         level.faces === 6 && level.data instanceof Uint16Array &&
         level.data.length === level.w * level.h * 4 * 6);
@@ -5939,7 +6011,11 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
             if(target.assetsReady) finish(true);
           } catch(e){ finish(false, e); }
         };
-        worker.postMessage(request);
+        if(request.sky && milkyWay){
+          // Keep the original for future resolutions and a Worker failure after transfer.
+          request.milkyWay = {w: milkyWay.w, h: milkyWay.h, data: milkyWay.data.slice(), lut: milkyWay.lut};
+          worker.postMessage(request, [request.milkyWay.data.buffer]);
+        } else worker.postMessage(request);
       } catch(e){ finish(false); }
     });
     if(!worked){
@@ -5948,7 +6024,8 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
         if(assets[kind] || (kind === 'tables' && !needTables)) continue;
         await new Promise(resolve => setTimeout(resolve, 0));
         if(!active()) return;
-        accept({kind, value: kind === 'sky' ? bakeSky(skyRes) : buildSchwarzschildTables()});
+        accept({kind, value: kind === 'sky' ?
+          bakeSky(skyRes, request.starsB64, request.starCount, milkyWay) : buildSchwarzschildTables()});
       }
     }
     if(active() && key) await cachedAssets(key, assets);
