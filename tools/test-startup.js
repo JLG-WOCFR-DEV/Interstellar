@@ -75,6 +75,7 @@ function fixture(){
   const context = vm.createContext({
     Float32Array, Int32Array, Uint32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
     setTimeout, clearTimeout, performance, crypto: webcrypto, indexedDB: db, Worker: BrowserWorker,
+    settings: {starPoints: true},
     Blob: class { constructor(parts){ this.source = parts.join(''); } },
     URL: {createObjectURL(blob){ const url = 'blob:' + serial++; urls.set(url, blob.source); return url; },
       revokeObjectURL(url){ urls.delete(url); }},
@@ -98,10 +99,12 @@ function equalData(a, b){
 }
 function equalSky(a, b){
   for(const kind of ['full', 'diffuse']){
+    if(b[kind] === null){ assert.equal(a[kind], null); continue; }
     assert.equal(a[kind].length, b[kind].length);
     a[kind].forEach((level, i) => equalData(level.data, b[kind][i].data));
   }
-  equalData(a.points, b.points);
+  if(b.points === null) assert.equal(a.points, null);
+  else equalData(a.points, b.points);
 }
 function verifyStarBins(c, atlas){
   const {cubeFace, packStarBins, STAR_GRID} = vm.runInContext('({cubeFace, packStarBins, STAR_GRID})', c);
@@ -148,7 +151,7 @@ async function testMilkyWay(expectedSky){
       getImageData: () => ({data: pixels})
     })})}
   });
-  const expected = c.bakeSky(64, c.STARS_B64, c.STAR_COUNT, {w: 2, h: 2, data: pixels, lut: c.milkyWayLut(params.gamma, params.max)});
+  const expected = c.bakeSky(64, c.STARS_B64, c.STAR_COUNT, {w: 2, h: 2, data: pixels, lut: c.milkyWayLut(params.gamma, params.max)}, true);
   const verifySky = (target, sky) => {
     assert(target.assetsReady);
     equalSky(target.calls[0][1], sky);
@@ -244,7 +247,7 @@ async function testMilkyWay(expectedSky){
   timers.find(t => t.ms === 0).fn();
   assert.deepEqual(order, ['draw', 'hide', 'assets']);
 
-  const expectedSky = c.bakeSky(64), expectedTables = c.buildSchwarzschildTables();
+  const expectedSky = c.bakeSky(64, undefined, undefined, null, true), expectedTables = c.buildSchwarzschildTables();
   verifyStarBins(c, expectedSky.points);
   await testMilkyWay(expectedSky);
   let ticks = 0;
@@ -268,10 +271,19 @@ async function testMilkyWay(expectedSky){
   const numeric = f.target();
   await c.loadRendererAssets(numeric, 64, false);
   assert(numeric.assetsReady); assert.deepEqual(numeric.calls.map(c => c[0]), ['sky'], '?table=0 ignores cached tables');
+  c.settings.starPoints = false;
+  await c.loadRendererAssets(numeric, 64, false);
+  const baked = c.bakeSky(64);
+  equalSky(numeric.calls.at(-1)[1], baked);
+  assert.equal(baked.points, null, 'the baked sky needs no atlas');
+  assert.equal(baked.diffuse, null, 'the baked sky needs no separate diffuse cube');
+  assert.notDeepEqual(baked.full[0].data, expectedSky.full[0].data, 'the baked sky keeps the magnitude cutoff');
+  assert.notEqual(f.db.writes[0], f.db.writes.at(-1), 'star mode has a separate asset cache entry');
+  c.settings.starPoints = true;
   const otherResolution = f.target();
   await c.loadRendererAssets(otherResolution, 128, false);
-  assert(otherResolution.assetsReady); assert.equal(f.requests[1].tables, false);
-  assert.notEqual(f.db.writes[0], f.db.writes[1], 'resolution invalidates cache');
+  assert(otherResolution.assetsReady); assert.equal(f.requests.at(-1).tables, false);
+  assert.notEqual(f.db.writes[0], f.db.writes.at(-1), 'resolution invalidates cache');
 
   const stored = f.db.entries.get(f.db.writes[0]);
   stored.sky.diffuse[0].data = new Uint16Array(4);

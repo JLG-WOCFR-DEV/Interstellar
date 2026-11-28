@@ -56,6 +56,7 @@ var<private> gStepCap: f32 = 1e9;
 var<private> gDeferred: bool = false;
 // Resolve image sky after the geodesics, when the whole fragment quad can
 // differentiate escaped directions. Diagnostics and sparse compute use the bake.
+override useStarPoints: bool = false;
 struct SkyRay { dirT: vec4f, closest: f32, energy: f32 }
 var<private> gPointSky: bool = false;
 var<private> gSky: SkyRay;
@@ -549,7 +550,7 @@ fn skyShift(c: vec3f, E: f32) -> vec3f {
   return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
 }
 fn recordSky(dir: vec3f, rMin: f32, T: f32, E: f32, kerr: bool) -> vec3f {
-  if (gPointSky) {
+  if (useStarPoints && gPointSky) {
     gSky = SkyRay(vec4f(dir, T), rMin, E);
     return vec3f(0.0);
   }
@@ -1689,7 +1690,7 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
           let oy = select(-0.25, 0.25, (k & 2u) != 0u);
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
-          if (gPointSky) {
+          if (useStarPoints && gPointSky) {
             gBundleSky[k] = gSky;
             gSky.dirT = vec4f(0.0);
           }
@@ -1710,8 +1711,10 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  gPointSky = u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  let points = useStarPoints && u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  gPointSky = points;
   let col = shadeScene(inp.uv);
+  if (!points) { return col; }
   var sky = resolveStarSky(gSky);
   if (u.flags.y > 0.0) {
     for (var k = 0u; k < 4u; k++) { sky += 0.25*resolveStarSky(gBundleSky[k]); }
@@ -1773,8 +1776,10 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
 }
 
 fn rcTraceWithSky(inp: FSIn) -> CacheOut {
-  gPointSky = arrayLength(&starBins) > 1u;
+  let points = useStarPoints && arrayLength(&starBins) > 1u;
+  gPointSky = points;
   let col = rcTraceRay(inp);
+  if (!points) { return rcWrite(col); }
   return rcWrite(col + resolveStarSky(gSky));
 }
 @fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {

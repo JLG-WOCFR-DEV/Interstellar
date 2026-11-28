@@ -329,6 +329,7 @@
     <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
     <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oStarPoints">Étoiles ponctuelles (plus fin, plus coûteux)</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
@@ -484,6 +485,7 @@ var<private> gStepCap: f32 = 1e9;
 var<private> gDeferred: bool = false;
 // Resolve image sky after the geodesics, when the whole fragment quad can
 // differentiate escaped directions. Diagnostics and sparse compute use the bake.
+override useStarPoints: bool = false;
 struct SkyRay { dirT: vec4f, closest: f32, energy: f32 }
 var<private> gPointSky: bool = false;
 var<private> gSky: SkyRay;
@@ -977,7 +979,7 @@ fn skyShift(c: vec3f, E: f32) -> vec3f {
   return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
 }
 fn recordSky(dir: vec3f, rMin: f32, T: f32, E: f32, kerr: bool) -> vec3f {
-  if (gPointSky) {
+  if (useStarPoints && gPointSky) {
     gSky = SkyRay(vec4f(dir, T), rMin, E);
     return vec3f(0.0);
   }
@@ -2117,7 +2119,7 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
           let oy = select(-0.25, 0.25, (k & 2u) != 0u);
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
-          if (gPointSky) {
+          if (useStarPoints && gPointSky) {
             gBundleSky[k] = gSky;
             gSky.dirT = vec4f(0.0);
           }
@@ -2138,8 +2140,10 @@ fn shadeScene(pixelUv: vec2f) -> vec4f {
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  gPointSky = u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  let points = useStarPoints && u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  gPointSky = points;
   let col = shadeScene(inp.uv);
+  if (!points) { return col; }
   var sky = resolveStarSky(gSky);
   if (u.flags.y > 0.0) {
     for (var k = 0u; k < 4u; k++) { sky += 0.25*resolveStarSky(gBundleSky[k]); }
@@ -2201,8 +2205,10 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
 }
 
 fn rcTraceWithSky(inp: FSIn) -> CacheOut {
-  gPointSky = arrayLength(&starBins) > 1u;
+  let points = useStarPoints && arrayLength(&starBins) > 1u;
+  gPointSky = points;
   let col = rcTraceRay(inp);
+  if (!points) { return rcWrite(col); }
   return rcWrite(col + resolveStarSky(gSky));
 }
 @fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
@@ -2816,7 +2822,7 @@ function packStarBins(stars){
 // Sky cubemap: six N×N faces, N = 3/8 of the former equirectangular width, so
 // every texel is at most as wide as the former equatorial texel and the poles
 // are no longer pinched. Direction d has RA = atan2(d.z, d.x), Dec = asin(d.y).
-function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, milkyWay = null){
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, milkyWay = null, starPoints = false){
   const CH = 3, N = Math.max(4, Math.round(skyRes*3/8));
   const buf = new Float32Array(6*N*N*CH);
   const texelSolidAngle = (si, ti) => (4/(N*N))/Math.pow(1 + si*si + ti*ti, 1.5);
@@ -2856,9 +2862,10 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
 
   // The diffuse cube contains only the Milky Way. At the highest sky setting,
   // start at mip 1: the NASA map has 2048×1024 source samples.
-  const diffuse = skyMipLevels(buf, N, 768);
+  const diffuse = starPoints ? skyMipLevels(buf, N, 768) : null;
   const stars = [];
   const drawStar = (lonDeg, latDeg, mag, bv) => {
+    if(!starPoints && mag > 6.2) return;
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
     const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
@@ -2869,7 +2876,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const rgb = bvToRGB(bv);
     stampStar(face, (fs+1)/2*N - 0.5, (ft+1)/2*N - 0.5, energy, rgb);
     // Store flux in micro-steradians so faint RGB channels retain half precision.
-    stars.push({dir, rgb: rgb.map(c => c*energy*1e6)});
+    if(starPoints) stars.push({dir, rgb: rgb.map(c => c*energy*1e6)});
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
@@ -2894,7 +2901,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   }
 
-  return {full: skyMipLevels(buf, N, N), diffuse, points: packStarBins(stars)};
+  return {full: skyMipLevels(buf, N, N), diffuse, points: starPoints ? packStarBins(stars) : null};
 }
 function skyMipLevels(buf, N, maxSize){
   const CH = 3, levels = [];
@@ -3409,7 +3416,7 @@ const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
   expo: 0.0625, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
-  stars: true, ana: false, ghost: false, ca: false, vig: true,
+  stars: true, starPoints: false, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
@@ -3437,6 +3444,7 @@ if(!['image','g','order'].includes(settings.view)) settings.view = 'image';
 if(!COMPARE_MODES.includes(settings.compareMode)) settings.compareMode = 'metric';
 for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','skyShift','hotspot','guides','taa','split'])
   settings[k] = !!settings[k];
+settings.starPoints = settings.starPoints === true;
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
 delete settings.hdr;
@@ -3567,6 +3575,8 @@ function applyUrlPhysics(){
   if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, -0.998, 0.998);
   if(_qs.has('skyshift')) settings.skyShift = _qs.get('skyshift') === '1';
   else if(viewLink) settings.skyShift = false;
+  if(_qs.has('stars')) settings.starPoints = _qs.get('stars') === 'points';
+  else if(viewLink) settings.starPoints = false;
   if(_qs.has('hotspot')) settings.hotspot = _qs.get('hotspot') === '1';
   else if(viewLink) settings.hotspot = false;
   if(['image','g','order'].includes(_qs.get('view'))) settings.view = _qs.get('view');
@@ -3679,6 +3689,7 @@ function viewUrl(){
   else u.searchParams.delete('compare');
   if(settings.guides) u.searchParams.set('guides', '1'); else u.searchParams.delete('guides');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
+  if(settings.starPoints) u.searchParams.set('stars', 'points'); else u.searchParams.delete('stars');
   if(settings.skyShift) u.searchParams.set('skyshift', '1'); else u.searchParams.delete('skyshift');
   if(settings.hotspot) u.searchParams.set('hotspot', '1'); else u.searchParams.delete('hotspot');
   if(settings.view !== 'image') u.searchParams.set('view', settings.view); else u.searchParams.delete('view');
@@ -3874,12 +3885,12 @@ function createPipelineFactory(device){
     return device.createShaderModule({ code });
   }
   const vsMod = makeModule(WGSL_VS);
-  async function makePipe2(fsCode, format, label){
+  async function makePipe2(fsCode, format, label, constants){
     device.pushErrorScope('validation');
     const pipe = await device.createRenderPipelineAsync({
       layout: 'auto',
       vertex: { module: vsMod, entryPoint: 'vs' },
-      fragment: { module: makeModule(fsCode), entryPoint: 'fs', targets: [{ format }] },
+      fragment: { module: makeModule(fsCode), entryPoint: 'fs', constants, targets: [{ format }] },
       primitive: { topology: 'triangle-list' }
     });
     const err = await device.popErrorScope();
@@ -3991,9 +4002,12 @@ function createSceneAssets(device, hdr){
     return tex;
   }
   function uploadSky({full, diffuse, points}){
-    const nextFull = makeSkyCube(full), nextDiffuse = makeSkyCube(diffuse);
-    const nextPoints = device.createBuffer({size: points.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
-    device.queue.writeBuffer(nextPoints, 0, points);
+    const nextFull = makeSkyCube(full), nextDiffuse = diffuse ? makeSkyCube(diffuse) : blackCube;
+    let nextPoints = emptyPoints;
+    if(points){
+      nextPoints = device.createBuffer({size: points.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
+      device.queue.writeBuffer(nextPoints, 0, points);
+    }
     if(skyTex !== blackCube) skyTex.destroy();
     if(diffuseTex !== blackCube) diffuseTex.destroy();
     if(starPoints !== emptyPoints) starPoints.destroy();
@@ -4021,7 +4035,7 @@ function createSceneAssets(device, hdr){
   }
   return {
     blackTex, skyView,
-    starBuffer: starsOn => starsOn ? starPoints : emptyPoints,
+    starBuffer: pointsOn => pointsOn ? starPoints : emptyPoints,
     get deflTex(){ return deflTex; }, get apsisTex(){ return apsisTex; },
     get invTexGpu(){ return invTexGpu; }, get tableReady(){ return tableReady; },
     uploadSky, setTables,
@@ -4044,11 +4058,11 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
   }
   const sceneGroups = new Map();
   function invalidateSkyBG(){ sceneGroups.clear(); }
-  function sceneBG(starsOn, layout=sceneLayout, pointSky=true){
-    let pair = sceneGroups.get(layout);
-    if(!pair){ pair = [null, null]; sceneGroups.set(layout, pair); }
-    const k = starsOn ? 1 : 0;
-    if(!pair[k]) pair[k] = device.createBindGroup({
+  function sceneBG(starsOn, pointsOn=false, layout=sceneLayout, hasPointBindings=true){
+    let groups = sceneGroups.get(layout);
+    if(!groups){ groups = []; sceneGroups.set(layout, groups); }
+    const k = starsOn ? (pointsOn ? 2 : 1) : 0;
+    if(!groups[k]) groups[k] = device.createBindGroup({
       layout,
       entries: [
         { binding: 0, resource: { buffer: sceneUB } },
@@ -4057,13 +4071,13 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
         { binding: 3, resource: viewOf(assets.deflTex) },
         { binding: 4, resource: viewOf(assets.apsisTex) },
         { binding: 5, resource: viewOf(assets.invTexGpu) },
-        ...(pointSky ? [
-          { binding: 8, resource: assets.skyView(starsOn, true) },
-          { binding: 9, resource: { buffer: assets.starBuffer(starsOn) } }
+        ...(hasPointBindings ? [
+          { binding: 8, resource: assets.skyView(pointsOn, true) },
+          { binding: 9, resource: { buffer: assets.starBuffer(pointsOn) } }
         ] : [])
       ]
     });
-    return pair[k];
+    return groups[k];
   }
   const accBG = new WeakMap();
   function accumBG(prevTex){
@@ -4241,24 +4255,28 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
   // attachments its entry point actually uses.
   async function init(){
     const module = makeModule(WGSL_SCENE);
-    const make = (entryPoint, formats, rcTraversals) => device.createRenderPipelineAsync({
+    const make = (entryPoint, formats, constants) => device.createRenderPipelineAsync({
       label: entryPoint, layout: 'auto',
       vertex: { module: vsMod, entryPoint: 'vs' },
-      fragment: { module, entryPoint, constants: {rcTraversals}, targets: formats.map(format => ({ format })) },
+      fragment: { module, entryPoint, constants, targets: formats.map(format => ({ format })) },
       primitive: { topology: 'triangle-list' }
     });
     async function variant(prefix, count){
-      const [trace, shade] = await Promise.all([
-        make(prefix + 'Trace', Array(count).fill('rgba32uint'), count - 1),
-        make(prefix + 'Shade', [hdr], count - 1)
+      const rcTraversals = count - 1;
+      const formats = Array(count).fill('rgba32uint');
+      const [trace, tracePoints, shade] = await Promise.all([
+        make(prefix + 'Trace', formats, {rcTraversals}),
+        make(prefix + 'Trace', formats, {rcTraversals, useStarPoints:1}),
+        make(prefix + 'Shade', [hdr], {rcTraversals})
       ]);
       if(unavailable()) return null;
       const traceLayout = trace.getBindGroupLayout(0);
+      const tracePointsLayout = tracePoints.getBindGroupLayout(0);
       const shadeUniforms = device.createBindGroup({
         layout: shade.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: { buffer: sceneUB } }]
       });
-      return {count, trace, shade, traceLayout, shadeUniforms};
+      return {count, trace, tracePoints, shade, traceLayout, tracePointsLayout, shadeUniforms};
     }
     const [fullResult, compactResult] = await Promise.allSettled([
       variant('fsCache', 4), variant('fsCompactCache', 3)
@@ -4298,13 +4316,14 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
       const small = state.quality === 'low' || sc.width*sc.height*64 > cacheBudget;
       // Kerr's longer disk chords need the third traversal to preserve fidelity.
       const variant = small && !state.kerr && !state.compare && compact ? compact : full;
-      const {trace, shade, traceLayout, shadeUniforms} = variant;
+      const {trace, tracePoints, shade, traceLayout, tracePointsLayout, shadeUniforms} = variant;
       ensureTarget(sc.width, sc.height, variant);
       // Geodesic invalidation key; disk time is excluded.
       const k = [assets.tableReady, state.steps, state.focal, state.skyGain, sceneData[29], ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
         state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
-        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.skyShift?1:0, state.compareIndex||0];
+        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.starPoints?1:0,
+        state.skyShift?1:0, state.compareIndex||0];
       sceneData[20] = sceneData[21] = 0;
       device.queue.writeBuffer(sceneUB, 0, sceneData);
       if(!key || k.some((v, i) => v !== key[i])){
@@ -4312,7 +4331,10 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
           colorAttachments: texs.map(tex => ({ view: viewOf(tex), loadOp: 'clear', storeOp: 'store',
             clearValue: { r:0, g:0, b:0, a:0 } }))
         });
-        p.setPipeline(trace); p.setBindGroup(0, sceneBG(!!state.stars, traceLayout)); p.draw(3); p.end();
+        const pointsOn = !!(state.stars && state.starPoints);
+        p.setPipeline(pointsOn ? tracePoints : trace);
+        p.setBindGroup(0, sceneBG(!!state.stars, pointsOn, pointsOn ? tracePointsLayout : traceLayout));
+        p.draw(3); p.end();
         key = k; builds++;
       }
       const p = encoder.beginRenderPass({
@@ -4393,7 +4415,7 @@ function createGpuFrameTimer(device){
 }
 
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, pScene, pAccum, pUpscale, pFinal, pMeter, pTaa, split, motionTarget, sampClamp, timer, unavailable }){
+  sceneData, tmp4, uniforms, pScene, pScenePoints, pAccum, pUpscale, pFinal, pMeter, pTaa, split, motionTarget, sampClamp, timer, unavailable }){
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
   // Exposure meter, created on first use: a 32x18 log-luminance grid of the
   // accumulated image, read back asynchronously (one readback in flight).
@@ -4429,6 +4451,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }).catch(() => {}).finally(() => { meterBusy = false; });
   }
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
+  const scenePointsLayout = pScenePoints.getBindGroupLayout(0);
   let accumI = 0, pending = 0, cssHeight = 1;
   let sceneHeld = false, heldBloom = false, heldAna = false;
   let motionPose = null, transitionMs = 0;
@@ -4466,14 +4489,14 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     const p = enc.beginRenderPass({colorAttachments: [{view: viewOf(color), loadOp: 'clear', storeOp: 'store',
       clearValue: {r:0, g:0, b:0, a:1}}]});
     p.setPipeline(split.fragment);
-    p.setBindGroup(0, sceneBG(!!state.stars, split.fragment.getBindGroupLayout(0), false));
+    p.setBindGroup(0, sceneBG(!!state.stars, false, split.fragment.getBindGroupLayout(0), false));
     p.setBindGroup(1, splitEmpty[0]);
     p.setBindGroup(2, g.frag);
     p.draw(3); p.end();
     enc.copyBufferToBuffer(splitWork, 0, splitArgs, 0, 12);
     const c = enc.beginComputePass();
     c.setPipeline(split.compute);
-    c.setBindGroup(0, sceneBG(!!state.stars, split.compute.getBindGroupLayout(0), false));
+    c.setBindGroup(0, sceneBG(!!state.stars, false, split.compute.getBindGroupLayout(0), false));
     c.setBindGroup(1, splitEmpty[1]);
     c.setBindGroup(2, g.comp);
     c.dispatchWorkgroupsIndirect(splitArgs, 0);
@@ -4563,6 +4586,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
       if(state.split && split && state.kerr && state.lensing && !state.bundles && !state.compare) encodeSplit(enc, state, color);
+      else if(state.stars && state.starPoints && !state.view)
+        pass(enc, pScenePoints, viewOf(color), sceneBG(true, true, scenePointsLayout));
       else pass(enc, pScene, viewOf(color), sceneBG(!!state.stars));
       if(color !== sc) upscale(enc, color, sc);
     }
@@ -4651,6 +4676,7 @@ async function createGPURenderer(canvas){
     const hdr = 'rgba16float';
     const { makeModule, makePipe2, vsMod } = createPipelineFactory(device);
     const pScene = await makePipe2(WGSL_SCENE, hdr, 'scene');
+    const pScenePoints = await makePipe2(WGSL_SCENE, hdr, 'point stars', {useStarPoints:1});
     const pAccum = await makePipe2(WGSL_ACCUM, hdr, 'accum');
     const pUpscale = await makePipe2(WGSL_UPSCALE, hdr, 'upscale');
     const attachBloom = await createBloomChain(device, hdr, makePipe2);
@@ -4680,7 +4706,7 @@ async function createGPURenderer(canvas){
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, pScene, pAccum, pUpscale, pFinal, pMeter, pTaa, split,
+      sceneData, tmp4, uniforms, pScene, pScenePoints, pAccum, pUpscale, pFinal, pMeter, pTaa, split,
       motionTarget:targetPool.motionTarget, sampClamp, timer, unavailable});
 
     function invalidateAssets(){
@@ -4834,6 +4860,7 @@ function wireMenu(){
   $('oBloom').value = settings.bloom;
   $('oBloomOn').checked = settings.bloomOn;
   $('oStars').checked = settings.stars;
+  $('oStarPoints').checked = settings.starPoints;
   $('oAna').checked = settings.ana;
   $('oGhost').checked = settings.ghost;
   $('oCA').checked = settings.ca;
@@ -4893,6 +4920,11 @@ function wireMenu(){
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
   $('oBloomOn').addEventListener('change', e => { settings.bloomOn = e.target.checked; saveSettings(); resetAccum(); });
+  $('oStarPoints').addEventListener('change', e => {
+    settings.starPoints = e.target.checked;
+    saveSettings(); resetAccum(); syncViewUrl();
+    if(renderState === 'ready') loadRendererAssets(renderer, settings.skyRes);
+  });
   for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
@@ -5794,7 +5826,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
     bundles: kerrVisual() && settings.bundles, style: settings.style,
     taaWeight: settings.taa ? 0.75 : 0, split: settings.split,
     view: VIEW_MODES.indexOf(settings.view), hotspot: settings.hotspot, skyShift: settings.skyShift,
-    beta, stars: settings.stars, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
+    beta, stars: settings.stars, starPoints: settings.starPoints, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
@@ -6060,9 +6092,11 @@ async function loadMilkyWay(){
 function assetWorkerMain(){
   self.onmessage = ({data}) => {
     if(data.sky){
-      const value = bakeSky(data.skyRes, data.starsB64, data.starCount, data.milkyWay);
+      const value = bakeSky(data.skyRes, data.starsB64, data.starCount, data.milkyWay, data.starPoints);
       const {full, diffuse, points} = value;
-      self.postMessage({kind: 'sky', value}, [points.buffer, ...[...full, ...diffuse].map(level => level.data.buffer)]);
+      const buffers = [...full, ...(diffuse || [])].map(level => level.data.buffer);
+      if(points) buffers.push(points.buffer);
+      self.postMessage({kind: 'sky', value}, buffers);
     }
     if(data.tables){
       const value = buildSchwarzschildTables();
@@ -6128,6 +6162,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     };
   }
   if(state.disposed) return;
+  const starPoints = settings.starPoints === true;
   const previous = state.current;
   const load = {stopWorker: null};
   state.current = load;
@@ -6141,7 +6176,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   const source = assetWorkerSource();
   let key = null;
   try {
-    const bytes = new TextEncoder().encode([source, skyRes, skyBackground, window.STAR_COUNT, window.STARS_B64].join('\n'));
+    const bytes = new TextEncoder().encode([source, skyRes, skyBackground, starPoints, window.STAR_COUNT, window.STARS_B64].join('\n'));
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } catch(e){}
@@ -6171,12 +6206,12 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
       levels.every((level, i) => level.w === Math.max(1, size >> i) && level.h === level.w &&
         level.faces === 6 && level.data instanceof Uint16Array &&
         level.data.length === level.w * level.h * 4 * 6);
-    const points = cached?.sky?.points;
+    const {full, diffuse, points} = cached?.sky ?? {};
     const headerWords = 4*6*STAR_GRID**2;
-    const validSky = cached?.skyBackground === skyBackground &&
-      validCube(cached.sky?.full, face) && validCube(cached.sky?.diffuse, face > 768 ? face >> 1 : face) &&
+    const validPoints = starPoints ? validCube(diffuse, face > 768 ? face >> 1 : face) &&
       points instanceof Uint32Array && points.length >= headerWords && points.length%4 === 0 &&
-      points[headerWords-3] === points.length/4;
+      points[headerWords-3] === points.length/4 : diffuse === null && points === null;
+    const validSky = cached?.skyBackground === skyBackground && validCube(full, face) && validPoints;
     const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
       const table = cached?.tables?.[name];
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
@@ -6185,7 +6220,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     if(needTables && !assets.tables && validTables)
       accept({kind: 'tables', value: cached.tables});
     if(target.assetsReady) return;
-    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes,
+    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes, starPoints,
       starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
     const worked = await new Promise((resolve, reject) => {
       let worker, url, finished = false;
@@ -6224,7 +6259,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
         await new Promise(resolve => setTimeout(resolve, 0));
         if(!active()) return;
         accept({kind, value: kind === 'sky' ?
-          bakeSky(skyRes, request.starsB64, request.starCount, milkyWay) : buildSchwarzschildTables()});
+          bakeSky(skyRes, request.starsB64, request.starCount, milkyWay, starPoints) : buildSchwarzschildTables()});
       }
     }
     if(active() && key) await cachedAssets(key, assets);

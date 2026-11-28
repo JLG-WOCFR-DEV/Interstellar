@@ -211,10 +211,12 @@ IndexedDB.
 
 Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
 position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-prépare le fond de Voie lactée de `milkyway.js`, un atlas des 41 411 étoiles
-et leur cubemap de repli. En Cinéma et en Physique, la taille apparente des
-points tient compte des rayons voisins. Le rendu passe progressivement à la
-cubemap filtrée si ces rayons couvrent une trop grande portion du ciel.
+prépare une cubemap étoilée avec le fond de Voie lactée de `milkyway.js`.
+L'option **Étoiles ponctuelles** dans **Graphismes** charge un atlas des
+41 411 étoiles et affine leur rendu en Cinéma et en Physique, avec un coût
+GPU plus élevé. La taille apparente des points tient compte des rayons
+voisins. Le rendu passe progressivement à la cubemap filtrée si ces rayons
+couvrent une trop grande portion du ciel.
 Le fond est un WebP 2048 × 1024 en coordonnées ICRF/J2000. Si le fichier
 manque ou si le décodage échoue ou dépasse 4 s, la bande procédurale sert
 de repli. [Mesures des étoiles à l'écran](docs/validation/E5.md).
