@@ -38,6 +38,11 @@ export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE
 export HEADFUL=1 API=webgpu
 ```
 
+Les navigateurs de test portent `--class=gargantua-gpu-test` : une règle
+Hyprland locale (`~/.config/hypr/gargantua-tests.lua`) les envoie sur l’espace
+spécial caché `gargantua`, sans focus et en rendu continu. Le mode sans tête
+n’obtient que SwiftShader, pas le GPU matériel.
+
 - Validation minimale d’un lot touchant le rendu : `npm test`, `npm run check`,
   `npm run lint` (CPU, à faire soi-même), puis `test:gpu`, `test:cache`,
   `test:render`, `test:v1-render`, `test:repeat`, `test:bloom` (GPU). Si le bac à

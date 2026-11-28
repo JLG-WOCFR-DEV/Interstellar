@@ -105,6 +105,29 @@ Le calcul utilise les unités géométriques `G = c = 1`. Le rayon de Schwarzsch
 vaut `Rs = 1`, ce qui donne une masse géométrique `M = 0,5`. Les distances
 affichées sont exprimées en rayons de Schwarzschild plutôt qu'en kilomètres.
 
+## Scènes, son et outils scientifiques
+
+- **Scènes** (menu Essentiel ou touches 1–4) : Gargantua extrême (a★ = 0,998),
+  M87\* (vue à 17° avec jet), Sgr A\* (point chaud en orbite), anneau
+  d’Einstein (centre galactique derrière le trou noir).
+- **Son** (M) : nappe générative dont la hauteur suit l’horloge de la caméra
+  vue de l’infini (dτ/dt) ; le souffle du plasma grandit près du disque.
+- **Vue scientifique** (V) : carte du décalage g ou ordre d’image n (0 direct,
+  1 secondaire, 2+ sous-anneaux photoniques).
+- **Sonde de rayon** (X puis clic) : retrace le rayon d’un pixel et affiche
+  r_min, E, b, Carter Q, les traversées du disque avec leur g et un tracé 2D.
+- **Décalage du ciel** (g = 1/E), **point chaud**, **spin rétrograde**
+  (a★ négatif) et **plongée** géodésique (J) dans Options.
+
+- **Comparaison côte à côte** (B) : deux images complètes, Schwarzschild | Kerr,
+  sans | avec Doppler, ou Cinéma | Physique ; **repères** lentillés (horizon,
+  ergosphère, orbites photoniques, ISCO).
+- Le style **Physique** utilise un vrai spectre de corps noir (R2) ; le ciel
+  est une cubemap ; l’adaptation d’exposition est mesurée sur le GPU ; une
+  reprojection temporelle adoucit le mouvement.
+
+Détails et limites : [E1](docs/validation/E1.md), [E2](docs/validation/E2.md).
+
 ## Modes de caméra
 
 - **Orbitale** : rotation manuelle autour du trou noir.
@@ -188,14 +211,29 @@ IndexedDB.
 
 Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
 position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-transforme ces données en texture céleste et y ajoute un fond procédural pour la
-Voie lactée.
+prépare une cubemap étoilée avec le fond de Voie lactée de `milkyway.js`.
+L'option **Étoiles ponctuelles** dans **Graphismes** charge un atlas des
+41 411 étoiles et affine leur rendu en Cinéma et en Physique, avec un coût
+GPU plus élevé. La taille apparente des points tient compte des rayons
+voisins. Le rendu passe progressivement à la cubemap filtrée si ces rayons
+couvrent une trop grande portion du ciel.
+Le fond est un WebP 2048 × 1024 en coordonnées ICRF/J2000. Si le fichier
+manque ou si le décodage échoue ou dépasse 4 s, la bande procédurale sert
+de repli. [Mesures des étoiles à l'écran](docs/validation/E5.md).
+
+Fond de Voie lactée : NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020, SVS 4851). Gaia DR2 : ESA/Gaia/DPAC. Cette utilisation n’implique aucune approbation de la NASA.
+[Source NASA](https://svs.gsfc.nasa.gov/4851/) · [Mesures et question de licence Gaia](docs/validation/E4.md).
+
+Pour régénérer le fond, lancer `node tools/build-milkyway.js /chemin/vers/milkyway_2020_4k.exr`
+avec FFmpeg et cwebp. L’EXR source (36,4 Mo) reste hors Git et l’outil vérifie
+son empreinte SHA-256.
 
 ## Organisation du projet
 
 ```text
 index.html             application autonome et shaders embarqués
 stars.js               catalogue stellaire compressé
+milkyway.js            fond de Voie lactée NASA compressé
 legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
@@ -214,7 +252,8 @@ npm run lint
 ```
 
 La vérification CPU regroupe les tests numériques et temporels, le contrôle
-des sources et le lint. La suite GPU les complète dans un environnement
+des sources et le lint. Le test du fond NASA utilise FFmpeg pour décoder le
+WebP sur le CPU. La suite GPU complète ces vérifications dans un environnement
 Chromium configuré comme indiqué dans le guide de validation.
 
 ```bash
@@ -235,7 +274,7 @@ Les essais matériels exigent `HEADFUL=1` (affichage disponible), voir
 Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
 
 Pour distribuer la page et son secours : `npm run package` génère
-`artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
+`artifacts/gargantua/` avec `index.html`, `stars.js`, `milkyway.js`, `legacy/index.html`,
 les instructions de lancement et un manifeste SHA-256. Le dossier fonctionne
 hors ligne quand il est servi sur localhost.
 Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).

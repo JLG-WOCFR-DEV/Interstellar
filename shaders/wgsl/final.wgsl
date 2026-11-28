@@ -64,15 +64,33 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = mix(color, vec3f(luma), t * 0.55);
   return color;
 }
+// Catmull-Rom in five bilinear taps (from the Mac branch, AG6): sharper than
+// bilinear when the scene is traced below display resolution. The negative
+// lobe is clipped at zero; at scale 1 it returns the texel.
+fn sceneBicubic(uv: vec2f) -> vec3f {
+  let size = vec2f(textureDimensions(sceneT, 0));
+  let p = uv*size; let t1 = floor(p - 0.5) + 0.5; let f = p - t1;
+  let w0 = f*(-0.5 + f*(1.0 - 0.5*f));
+  let w1 = 1.0 + f*f*(-2.5 + 1.5*f);
+  let w2 = f*(0.5 + f*(2.0 - 1.5*f));
+  let w3 = f*f*(-0.5 + 0.5*f);
+  let w12 = w1 + w2;
+  let t0 = (t1 - 1.0)/size; let t3 = (t1 + 2.0)/size; let t12 = (t1 + w2/w12)/size;
+  let c = textureSample(sceneT, samp, vec2f(t12.x, t0.y)).rgb*(w12.x*w0.y)
+        + textureSample(sceneT, samp, vec2f(t0.x, t12.y)).rgb*(w0.x*w12.y)
+        + textureSample(sceneT, samp, t12).rgb*(w12.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t3.x, t12.y)).rgb*(w3.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t12.x, t3.y)).rgb*(w12.x*w3.y);
+  let w = w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y;
+  return max(c/w, vec3f(0.0));
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
   let off = cc*r2*0.015*fx.z;
-  var col = vec3f(
-    textureSample(sceneT, samp, uv-off).r,
-    textureSample(sceneT, samp, uv).g,
-    textureSample(sceneT, samp, uv+off).b
-  );
+  // fx is uniform: both branches keep textureSample in uniform control flow.
+  var col = sceneBicubic(uv);
+  if (fx.z > 0.0) { col.r = sceneBicubic(uv-off).r; col.b = sceneBicubic(uv+off).b; }
   col += (textureSample(bloomT, samp, uv).rgb*0.38 + textureSample(wideT, samp, uv).rgb*0.16)*u.y;
   col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
   var ghosts = vec3f(0.0);

@@ -74,7 +74,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   let browser;
   try {
     browser = await chromium.launch({ headless: process.env.HEADFUL !== '1', executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-      args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)] });
+      args: ['--no-sandbox', '--enable-unsafe-webgpu', '--class=gargantua-gpu-test', ...(process.env.GPU_ARGS || '--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)] });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
     for(const api of F.selectedAPIs()){
@@ -107,7 +107,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           const info = await module.getCompilationInfo();
           if(info.messages.some(m => m.type === 'error')) throw new Error(info.messages.map(m => m.message).join('\n'));
           const pipe = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'test' } });
-          const ub = device.createBuffer({ size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          const ub = device.createBuffer({ size: 144, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
           const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
           const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
@@ -115,7 +115,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           ] });
           const values = [];
           for(const c of cases){
-            const u = new Float32Array(32); u.set(c.cam||[0,0,17],4);u[2]=2;
+            const u = new Float32Array(36); u.set(c.cam||[0,0,17],4);u[2]=2;
             u.set([c.y0 || 0, c.y1 || 0, c.thick || 0, c.n || 1], 8);
             u[12] = c.mode; u[13] = c.R || 5; u[19]=c.doppler||0;u[22] = c.metric??1; u[23] = c.spin || 0;u[30]=c.style??1;
             device.queue.writeBuffer(ub, 0, u);

@@ -19,17 +19,18 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
       const entries = c.bind.entries, at=n=>entries.find(e=>e.binding === n)?.resource;
       const uniform=at(2)?.buffer;
       calls.push({name:c.pipeline.name,target:c.target,reads:entries.filter(e=>e.resource.texture).map(e=>e.resource.texture),
-        offset:uniform?.data,buffer:uniform,ana:at(3)?.texture});
+        offset:uniform?.data,buffer:uniform,ana:at(3)?.texture,starBins:at(9)?.buffer.size,
+        entryPoint:c.pipeline.entryPoint,constants:c.pipeline.constants});
     }}
   };
   const device = {
     limits:{maxTextureDimension2D},
     queue,lost:new Promise(()=>{}),addEventListener(){},pushErrorScope(){},popErrorScope:async()=>null,
-    createShaderModule:x=>x, createRenderPipelineAsync:async d=>({name:d.fragment.module.code,getBindGroupLayout:()=>({})}),
+    createShaderModule:x=>x, createRenderPipelineAsync:async d=>({...d.fragment,name:d.fragment.module.code,getBindGroupLayout:()=>({})}),
     createSampler:()=>({}),createTexture:d=>{
       assert(d.size.every(n=>Number.isInteger(n) && n >= 1),'every GPU texture is nonempty');
       return resource(...d.size);
-    },createBuffer:()=>resource(),
+    },createBuffer:d=>Object.assign(resource(),{size:d.size}),
     createBindGroup:d=>d,
     createCommandEncoder:()=>{
       const enc={calls:[],finish:()=>enc,beginRenderPass:d=>{
@@ -46,9 +47,9 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     navigator:{gpu:{requestAdapter:async()=>({
       limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
-    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
+    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2,STORAGE:4},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
-    toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16})
+    toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16}),padHalfRows:(data,w)=>({data,bytesPerRow:w*8})
   };
   for(const shader of shaders)globals[shader.name]=shader.name;
   const start=html.indexOf('const BLOOM_RADII ='),end=html.indexOf('/* ---------------- UI + main',start);
@@ -100,6 +101,20 @@ function state(extra={}){
     draw({useCache:true,quality:'low',frameNow:20016});
     assert.equal(bytes(), 640*360*48);
     assert.equal(renderer.cacheInfo().builds, builds+1, 'rest rebuilds the released cache');
+    const cube = [{w:1,h:1,data:new Uint16Array(24)}];
+    renderer.setSky({full:cube,diffuse:cube,points:new Uint32Array(8)});
+    for(const [entryPoint, extra] of [['fs',{}], ['fsCacheTrace',{useCache:true}],
+      ['fsCompactCacheTrace',{useCache:true,quality:'low'}]]){
+      for(const starPoints of [false,true,false]){
+        e.calls.length = 0;
+        const builds = renderer.cacheInfo().builds;
+        draw({stars:true,starPoints,...extra});
+        const scene = e.calls.find(c => c.entryPoint === entryPoint);
+        assert.equal(scene?.starBins,starPoints ? 32 : 16,entryPoint + ' selects the requested star buffer');
+        assert.equal(!!scene.constants?.useStarPoints,starPoints,entryPoint + ' selects the requested pipeline');
+        if(extra.useCache) assert.equal(renderer.cacheInfo().builds,builds+1,'changing star mode rebuilds cached rays');
+      }
+    }
     renderer.destroy();
     assert.equal(e.live.size, 0);
     console.log('ok    WebGPU F6: cache budget, compact selection, motion retirement and rebuild');

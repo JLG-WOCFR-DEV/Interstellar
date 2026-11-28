@@ -20,7 +20,7 @@
   }
   #ui.dismissed { opacity: 0; }
   .touchHint { display: none; }
-  #gear, #pause {
+  #gear, #pause, #explainBtn {
     position: fixed; top: 14px; z-index: 11; min-height: 32px;
     background: rgba(10,10,12,.55); color: #cfc8b8;
     border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
@@ -29,8 +29,35 @@
     backdrop-filter: blur(6px);
   }
   #gear { right: 14px; }
-  #pause { left: 14px; }
-  #gear:hover, #pause:hover { border-color: rgba(207,200,184,.6); }
+  #explainBtn { right: 112px; }
+  #gear:hover, #pause:hover, #explainBtn:hover { border-color: rgba(207,200,184,.6); }
+  /* Animated pause control (from the Mac branch): a live ring while playing. */
+  #pause { left: 14px; width: 40px; height: 40px; min-height: 0; padding: 0; border: 0; border-radius: 50%;
+    background: transparent; color: #8ff0b8; display: grid; place-items: center; isolation: isolate; backdrop-filter: none; }
+  #pause::before, #pause::after { content: ""; position: absolute; border-radius: 50%; pointer-events: none; }
+  #pause::before { inset: 0; background: conic-gradient(#8ff0b8 0deg, #8ff0b8 95deg, #245b40 205deg, #8ff0b8 360deg);
+    animation: pause-live-ring 1.8s linear infinite; }
+  #pause::after { inset: 3px; background: #111; }
+  #pause svg { position: relative; z-index: 1; width: 18px; height: 18px; fill: currentColor; }
+  #pause .glyph-play { display: none; }
+  #pause[aria-pressed="true"] { color: #f2ac59; }
+  #pause[aria-pressed="true"]::before { background: #f2ac59; animation: none; }
+  #pause[aria-pressed="true"] .glyph-pause { display: none; }
+  #pause[aria-pressed="true"] .glyph-play { display: block; }
+  @keyframes pause-live-ring { to { transform: rotate(1turn); } }
+  #explanations {
+    box-sizing: border-box; width: min(480px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px); overflow: auto;
+    background: #101014; color: #e3dfd5; border: 1px solid #797267;
+    border-radius: 6px; padding: 18px 20px; font: 15px/1.6 Georgia, serif;
+  }
+  #explanations::backdrop { background: rgba(0,0,0,.6); }
+  #explanations header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+  #explanations h2 { font-size: 19px; margin: 0; }
+  #explanations h3 { font-size: 15px; margin: 18px 0 4px; }
+  #explanations p { margin: 6px 0 0; }
+  #explanations button { color: inherit; background: #252529; border: 1px solid #797267;
+    border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer; }
   #menu {
     position: fixed; top: 52px; right: 14px; z-index: 10;
     box-sizing: border-box; width: min(304px, calc(100vw - 28px));
@@ -91,7 +118,10 @@
     font-family: Georgia, serif; letter-spacing: 4px; text-transform: uppercase;
     font-size: 13px; pointer-events: none;
   }
-  #boot.hide { opacity: 0; transition: opacity .6s; }
+  /* hide = loading done; revealed = first frames settled: the veil fades out. */
+  #boot.hide { color: transparent; }
+  #boot.hide.revealed { opacity: 0; transition: opacity 1.2s ease-out; }
+  @media (prefers-reduced-motion: reduce) { #boot.hide.revealed { transition-duration: .2s; } }
   #bars { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; }
   #bars.on { display: block; }
   #bars i { position: absolute; left: 0; right: 0; background: #000; display: block; height: 0; }
@@ -139,7 +169,8 @@
   @media (pointer: coarse) {
     #menu button, #menu select, #menu .tgl, #menu input[type=range], #advanced summary { min-height: 44px; }
     #advanced summary { box-sizing: border-box; padding-block: 13px; }
-    #gear, #pause, #shortcuts button { min-height: 44px; }
+    #gear, #explainBtn, #shortcuts button, #explanations button { min-height: 44px; }
+    #pause { width: 44px; height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
     #ui { letter-spacing: 1px; }
     .mouseHint { display: none; }
@@ -155,16 +186,45 @@
     #essential .row { margin: 5px 0; }
     #oExpoValue { display: block; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  #probe {
+    position: fixed; left: 14px; bottom: 14px; z-index: 10; width: min(330px, calc(100vw - 28px));
+    box-sizing: border-box; background: rgba(6,6,9,.88); color: #d8d2c4;
+    border: 1px solid rgba(207,200,184,.28); border-radius: 6px; padding: 10px 12px;
+    font: 11px/1.45 'Courier New', monospace; backdrop-filter: blur(6px);
+  }
+  #probe[hidden] { display: none; }
+  #probe header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;
+    font-family: Georgia, serif; letter-spacing: 2px; text-transform: uppercase; font-size: 10px; }
+  #probe header button { background: none; color: inherit; border: 1px solid rgba(207,200,184,.3);
+    border-radius: 3px; cursor: pointer; font: inherit; padding: 2px 6px; }
+  #probe canvas { display: block; width: 100%; height: 150px; cursor: default; touch-action: auto;
+    background: #000; border: 1px solid rgba(207,200,184,.15); border-radius: 3px; margin-top: 6px; }
+  #probe pre { margin: 0; white-space: pre-wrap; }
+  #viewLegend {
+    position: fixed; right: 14px; bottom: 14px; z-index: 9; pointer-events: none;
+    background: rgba(6,6,9,.72); color: #d8d2c4; border: 1px solid rgba(207,200,184,.22);
+    border-radius: 4px; padding: 7px 10px; font: 11px/1.5 Georgia, serif;
+  }
+  #viewLegend[hidden] { display: none; }
+  #viewLegend .bar { height: 8px; width: 180px; border-radius: 2px; margin: 4px 0 2px; }
+  #viewLegend .ticks { display: flex; justify-content: space-between; font-size: 10px; opacity: .8; }
+  #viewLegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; }
+  canvas.probing { cursor: crosshair; }
+  @media (prefers-reduced-motion: reduce) {
+    * { transition: none !important; }
+    #pause::before { animation: none; background: #8ff0b8; }
+    #pause[aria-pressed="true"]::before { background: #f2ac59; }
+  }
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua"></canvas>
-<button id="pause" type="button" aria-pressed="false">Pause</button>
+<button id="pause" type="button" aria-pressed="false" aria-label="Mettre en pause" title="Mettre en pause"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="glyph-pause" d="M7 5h3v14H7zm7 0h3v14h-3z"/><path class="glyph-play" d="M8 5.5 19 12 8 18.5z"/></svg></button>
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
   <a id="fallback" href="legacy/">Reprendre avec la V1 de secours</a></section>
 <div id="boot">Chargement…</div>
+<button id="explainBtn" type="button" aria-haspopup="dialog">Explications</button>
 <button id="gear" type="button" aria-expanded="false" aria-controls="menu">Options</button>
 <div id="menu" role="region" aria-label="Options de la visualisation">
   <section id="essential" aria-labelledby="essentialTitle">
@@ -173,6 +233,12 @@
       <button id="oGargantua" type="button">Interstellar</button>
       <button id="oPhysics" type="button">Physique</button>
       <button id="oPerformance" type="button">Performance</button>
+    </div>
+    <div class="row presets" role="group" aria-label="Scènes">
+      <button id="sExtreme" type="button" title="a★ = 0,998, caméra rasante">Gargantua extrême</button>
+      <button id="sM87" type="button" title="Inclinaison 17°, jet relativiste">M87*</button>
+      <button id="sSgrA" type="button" title="Point chaud en orbite près de l'ISCO">Sgr A*</button>
+      <button id="sEinstein" type="button" title="Le centre galactique derrière le trou noir">Anneau d'Einstein</button>
     </div>
     <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−4.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-4"></div>
     <div class="row"><label for="oQuality">Qualité</label>
@@ -190,6 +256,10 @@
       <button id="oShot" type="button">Capture PNG (S)</button>
       <button id="oLink" type="button">Lien (L)</button>
     </div>
+    <div class="row actions">
+      <button id="oAudio" type="button" aria-pressed="false">Son (M)</button>
+      <button id="oProbe" type="button" aria-pressed="false">Sonde de rayon (X)</button>
+    </div>
     <div class="row"><button id="oShortcuts" type="button" aria-haspopup="dialog">Raccourcis (?)</button></div>
   </section>
   <details id="advanced">
@@ -205,6 +275,7 @@
     <div class="row" id="geoRow">
       <button id="oPlay" type="button">Lecture (P)</button>
       <button id="oCirc" type="button">Circulariser</button>
+      <button id="oPlunge" type="button" title="Chute libre depuis le repos à l'infini (E = 1)">Plonger (J)</button>
     </div>
     <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
     <h3>Physique</h3>
@@ -213,12 +284,28 @@
         <option value="schwarzschild">Schwarzschild</option>
         <option value="kerr">Kerr</option>
       </select></div>
-    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
+    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="-0.998" max="0.998" step="0.002" value="0.6"></div>
+    <p class="help" id="spinHelp" hidden>Spin négatif : le disque tourne contre le trou noir (ISCO jusqu’à 4,5 Rs).</p>
     <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
     <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
-    <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison côte à côte <small style="opacity:.8">(B)</small></label></div>
+    <div class="row"><label for="oCompareMode">Paire comparée</label>
+      <select id="oCompareMode">
+        <option value="metric">Schwarzschild | Kerr</option>
+        <option value="doppler">Sans | avec Doppler</option>
+        <option value="style">Cinéma | Physique</option>
+      </select></div>
+    <div class="row tgl"><label><input type="checkbox" id="oGuides">Repères <small style="opacity:.8">(horizon, ergosphère, orbites photoniques, ISCO)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oSkyShift">Décalage spectral du ciel <small style="opacity:.8">(g = 1/E)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oHotspot">Point chaud en orbite</label></div>
+    <div class="row"><label for="oView">Vue scientifique (V)</label>
+      <select id="oView">
+        <option value="image">Image</option>
+        <option value="g">Décalage g</option>
+        <option value="order">Ordre d'image n</option>
+      </select></div>
     <div class="row"><label for="oStyle">Style d'image</label>
       <select id="oStyle">
         <option value="cinema">Cinéma</option>
@@ -234,12 +321,15 @@
         <option value="2048">2048</option>
         <option value="4096">4096</option>
       </select></div>
-    <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oExpoAuto">Adaptation d’exposition <small style="opacity:.8">(mesurée sur le GPU)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oTaa">Reprojection temporelle en mouvement</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oSplit">Tracé Kerr en deux passes <small style="opacity:.8">(compute, expérimental)</small></label></div>
     <div class="row"><label for="oSky">Étoiles</label><input type="range" id="oSky" min="0.4" max="3.5" step="0.05" value="1.25"></div>
     <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
     <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
     <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oStarPoints">Étoiles ponctuelles (plus fin, plus coûteux)</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
@@ -269,16 +359,47 @@
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
     <dt><kbd>O</kbd> · <kbd>?</kbd></dt><dd>Options et raccourcis</dd>
     <dt><kbd>H</kbd></dt><dd>Statistiques de rendu</dd>
+    <dt><kbd>M</kbd> · <kbd>X</kbd></dt><dd>Son génératif, sonde de rayon (clic sur l'image)</dd>
+    <dt><kbd>V</kbd> · <kbd>J</kbd></dt><dd>Vue scientifique, plongée géodésique</dd>
+    <dt><kbd>E</kbd></dt><dd>Explications</dd>
+    <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Scènes : extrême, M87*, Sgr A*, anneau d'Einstein</dd>
   </dl>
 </dialog>
+<dialog id="explanations" aria-labelledby="explanationsTitle">
+  <header>
+    <h2 id="explanationsTitle">Comprendre Gargantua</h2>
+    <form method="dialog"><button type="submit" autofocus>Fermer</button></form>
+  </header>
+  <p>Ce que l’on verrait près d’un trou noir, calculé en direct : à chaque image, la carte graphique remonte le trajet de la lumière de chaque pixel jusqu’à sa source.</p>
+  <h3>Pourquoi le centre est-il noir ?</h3>
+  <p>Au-delà de l’horizon, même la lumière ne peut plus s’échapper. La zone sombre est l’ombre apparente du trou noir, agrandie par la déviation de la lumière ; elle est plus grande que l’horizon lui-même.</p>
+  <h3>Un seul disque, plusieurs images</h3>
+  <p>La gravité courbe la lumière du disque : la partie située derrière le trou noir semble passer au-dessus et au-dessous. Ce sont plusieurs images du même disque. La vue « Ordre d’image » les colore une à une.</p>
+  <h3>Pourquoi un côté brille-t-il davantage ?</h3>
+  <p>La matière qui vient vers vous paraît plus lumineuse et plus bleue, celle qui s’éloigne plus sombre et plus rouge : c’est l’effet Doppler relativiste. La gravité décale aussi les couleurs ; la vue « Décalage g » montre ce facteur pour chaque pixel.</p>
+  <h3>Et si le trou noir tourne ?</h3>
+  <p>Schwarzschild décrit un trou noir immobile, Kerr un trou noir en rotation qui entraîne l’espace-temps. Avec un spin négatif, le disque tourne à contre-sens et son bord intérieur recule. La comparaison côte à côte montre les deux.</p>
+  <h3>À vous d’explorer</h3>
+  <p>Glissez pour tourner, molette ou pincement pour zoomer. Les scènes (1 à 4) proposent des vues prêtes, la sonde de rayon (X) explique un pixel, la plongée (J) emmène la caméra jusqu’à l’horizon et le son (M) suit l’horloge de la caméra.</p>
+  <h3>Une visualisation, avec des simplifications</h3>
+  <p>Les trajets de la lumière suivent la relativité générale ; le disque, lui, reste un modèle simplifié. Le style Cinéma privilégie l’ambiance du film, le style Physique un spectre de corps noir. Ce n’est ni une photographie, ni une simulation astrophysique complète.</p>
+  <p class="help">Fond de Voie lactée : NASA/Goddard Space Flight Center Scientific Visualization Studio (Deep Star Maps 2020, SVS 4851). Gaia DR2 : ESA/Gaia/DPAC. Cette utilisation n’implique aucune approbation de la NASA.</p>
+</dialog>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
-<div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
+<div id="splitLab" aria-hidden="true"><span id="splitA">Schwarzschild</span><span id="splitB">Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
 <div id="ui"><span class="mouseHint">Glisser pour orbiter · Molette pour zoomer · ? pour les raccourcis</span><span class="touchHint">Glisser pour orbiter · Pincer pour zoomer</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <div id="performanceHud" role="region" aria-label="Statistiques de rendu" hidden></div>
+<section id="probe" role="region" aria-label="Sonde de rayon" hidden>
+  <header><span>Sonde de rayon</span><button id="probeClose" type="button">Fermer</button></header>
+  <pre id="probeText">Cliquer un point de l'image.</pre>
+  <canvas id="probePlot" width="600" height="300" aria-hidden="true"></canvas>
+</section>
+<div id="viewLegend" aria-live="polite" hidden></div>
 <script src="stars.js"></script>
+<script src="milkyway.js"></script>
 <script>
 /* Units: G=c=1, Rs=2M=1. Sch: adaptive u-φ Cash-Karp, RK4 retained as reference.
    Kerr: adaptive Kerr–Schild Cartesian Cash-Karp, spin +Y.
@@ -315,14 +436,21 @@ struct U {
   rot2_physy: vec4f,
   jitter_pad: vec4f,
   beta_pad: vec4f,
+  // flags.y is scene pixels per CSS pixel, positive for 2x2 bundles.
   flags: vec4f,
+  // x scientific view (0 image, 1 g map, 2 image order), y hot spot,
+  // z sky spectral shift, w effective exposure (view palettes only).
+  fx: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var skyTex: texture_2d<f32>;
+@group(0) @binding(1) var skyTex: texture_cube<f32>;
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+// The trace diagnostics use group 0 bindings 6 and 7 for their buffers.
+@group(0) @binding(8) var diffuseSky: texture_cube<f32>;
+@group(0) @binding(9) var<storage, read> starBins: array<vec4u>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -347,6 +475,21 @@ var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
+// Scientific views: g and image order of the first opaque disk hit.
+var<private> vmG: f32 = -1.0;
+var<private> vmOrder: f32 = -1.0;
+var<private> vmCross: f32 = 0.0;
+var<private> vmSky: bool = false;
+// Split Kerr tracing: pass 1 caps the attempts and defers unresolved rays.
+var<private> gStepCap: f32 = 1e9;
+var<private> gDeferred: bool = false;
+// Resolve image sky after the geodesics, when the whole fragment quad can
+// differentiate escaped directions. Diagnostics and sparse compute use the bake.
+override useStarPoints: bool = false;
+struct SkyRay { dirT: vec4f, closest: f32, energy: f32 }
+var<private> gPointSky: bool = false;
+var<private> gSky: SkyRay;
+var<private> gBundleSky: array<SkyRay, 4>;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -357,8 +500,49 @@ const SCH_MU = 4.0/27.0;
 const SQRT_2_3 = 0.816496580927726;
 const SQRT_1_3 = 0.5773502691896257;
 
+// Comparison (flags.x): 0 off, 1 Schwarzschild | Kerr, 2 Doppler off | on,
+// 3 Cinema | Physique. Each half of the frame is a complete panel.
+fn compareMode() -> f32 { return u.flags.x; }
+fn panelB() -> bool { return gUvX >= 0.5; }
 fn cinemaLook() -> f32 {
+  if (compareMode() > 2.5) { return select(1.0, 0.0, panelB()); }
   return u.flags.z;
+}
+fn panelDoppler(doppler: f32) -> f32 {
+  if (compareMode() > 1.5 && compareMode() < 2.5) { return select(0.0, 1.0, panelB()); }
+  return doppler;
+}
+// Panel-local screen coordinates: full projection per panel in comparisons.
+fn panelUv(uv0: vec2f, res: vec2f, jitter: vec2f) -> vec2f {
+  var x = uv0.x; var aspect = res.x/res.y; var jx = jitter.x;
+  if (compareMode() > 0.5) { x = fract(uv0.x*2.0); aspect *= 0.5; jx *= 2.0; }
+  var uv = (vec2f(x, 1.0-uv0.y)*2.0-1.0) + vec2f(jx, jitter.y);
+  uv.x *= aspect;
+  return uv;
+}
+fn hotSpotOn() -> bool { return (u32(u.fx.y + 0.5) & 1u) != 0u; }
+fn guidesOn() -> bool { return (u32(u.fx.y + 0.5) & 2u) != 0u; }
+// Reference rings drawn where a ray crosses the equatorial plane at a given
+// Boyer-Lindquist radius: they are lensed like the disk itself. Horizon (red),
+// ergosphere y=0 boundary r = 2M (violet, Kerr), circular photon orbits
+// (white), ISCO (gold). Order n >= 1 crossings are dimmer.
+var<private> gGuide: vec3f = vec3f(0.0);
+fn noteGuide(R: f32, p: vec3f, order: f32, T: f32) {
+  if (!guidesOn()) { return; }
+  let w = max(0.012, 1.4*coneWidth()*length(p - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0));
+  let kerr = kerrOn() > 0.5;
+  let astar = select(0.0, u.jitter_pad.w, kerr);
+  let dim = select(1.0, 0.45, order > 0.5) * max(T, 0.25);
+  var c = vec3f(0.0);
+  c = max(c, vec3f(1.0, 0.22, 0.18) * (1.0 - smoothstep(0.0, w, abs(R - rHorizon(astar)))));
+  if (kerr) { c = max(c, vec3f(0.70, 0.40, 1.0) * (1.0 - smoothstep(0.0, w, abs(R - 1.0)))); }
+  c = max(c, vec3f(0.9) * (1.0 - smoothstep(0.0, w, abs(R - rPhoton(astar)))));
+  if (kerr) { c = max(c, vec3f(0.55) * (1.0 - smoothstep(0.0, w, abs(R - rPhoton(-astar))))); }
+  c = max(c, vec3f(1.0, 0.78, 0.25) * (1.0 - smoothstep(0.0, w, abs(R - iscoR(astar)))));
+  gGuide = max(gGuide, c * dim);
+}
+fn guideLight() -> vec3f {
+  return gGuide * 0.7 / max(u.fx.w, 1e-4);
 }
 fn photonRingLight(strength: f32, T: f32) -> vec3f {
   // The painted ring sits at the end of the ray. Apply six times the
@@ -381,17 +565,14 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
+fn skyLimb(rMin: f32) -> f32 {
+  return select(1.0, 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)), cinemaLook() > 0.5);
+}
+// The sky is a cubemap sampled by direction: no polar pinch, no pole blur.
 fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
-  var lod = pole * 4.2;
-  if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
-  var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain * 1.0;
+  var lod = 0.0;
+  if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
+  return textureSampleLevel(skyTex, skySamp, dir, lod).rgb * skyLimb(rMin) * gain;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -410,13 +591,20 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let Kphi = 8.0 / (2.0*PI);
   let radial = log(max(r, 0.2)) * (10.0*Kphi);
   let cycle = fract(t/6.0);
+  // Trailing log-spiral lanes: azimuth shifts with log radius.
+  let spiral = 0.9*log(max(r, 0.2));
   var n = 0.0;
+  var w2 = 0.0;
   for (var k=0; k<2; k++) {
-    // A phase has zero weight when it wraps; the two triangular weights sum to 1.
+    // Two sheared layers half a cycle apart; sin^2 weights vanish when a layer
+    // wraps and sum to 1. The blend is renormalized by sqrt(sum w^2) below,
+    // so its contrast no longer dips every 3 s.
     let phase = fract(cycle + f32(k)*0.5);
-    let weight = 1.0 - abs(2.0*phase - 1.0);
+    let sw = sin(PI*phase);
+    let weight = sw*sw;
+    w2 += weight*weight;
     if (weight <= 0.0) { continue; }
-    var q = vec2f(radial, (phi - Omega*(phase*6.0))*Kphi);
+    var q = vec2f(radial, (phi + spiral - Omega*(phase*6.0))*Kphi);
     var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
     for (var i=0; i<6; i++) {
       if (f32(i) >= octaves) { break; }
@@ -440,7 +628,9 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
     }
     n += weight * lanes * (FILAMENT_MEAN + FILAMENT_CONTRAST*detail);
   }
-  return n;
+  // Variance-preserving blend of the deviations from the mean.
+  let mean = LANE_MEAN*FILAMENT_MEAN;
+  return max(mean + (n - mean)*inverseSqrt(max(w2, 0.5)), 0.0);
 }
 fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
@@ -448,25 +638,305 @@ fn bbColor(t: f32) -> vec3f {
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
 }
+// BEGIN PLANCK LUT (generated by tools/planck-lut.js)
+const PLANCK_N = 256;
+const PLANCK_LOG_MIN = -2.9957323;
+const PLANCK_LOG_SPAN = 5.7683210;
+const PLANCK_LUT = array<vec4f, 256>(
+  vec4f(-66.092600, 2.5891982, 0.64205704, 0.0000000),
+  vec4f(-64.679075, 2.7491848, 0.59422300, 0.0000000),
+  vec4f(-63.292781, 2.9071167, 0.54700325, 0.0000000),
+  vec4f(-61.933198, 3.0624294, 0.50056662, 0.0000000),
+  vec4f(-60.599817, 3.2145833, 0.45507442, 0.0000000),
+  vec4f(-59.292144, 3.3630677, 0.41067933, 0.0000000),
+  vec4f(-58.009696, 3.5074044, 0.36752434, 0.0000000),
+  vec4f(-56.752002, 3.6471503, 0.32574196, 0.0000000),
+  vec4f(-55.518600, 3.7818993, 0.28545356, 0.0000000),
+  vec4f(-54.309040, 3.9112842, 0.24676892, 0.0000000),
+  vec4f(-53.122880, 4.0349778, 0.20978590, 0.0000000),
+  vec4f(-51.959689, 4.1526930, 0.17459032, 0.0000000),
+  vec4f(-50.819042, 4.2641830, 0.14125591, 0.0000000),
+  vec4f(-49.700526, 4.3692414, 0.10984445, 0.0000000),
+  vec4f(-48.603731, 4.4677008, 0.080405947, 0.0000000),
+  vec4f(-47.528260, 4.5594321, 0.052978979, 0.0000000),
+  vec4f(-46.473719, 4.6443432, 0.027591076, 0.0000000),
+  vec4f(-45.439724, 4.7223774, 0.0042591889, 0.0000000),
+  vec4f(-44.425897, 4.7935114, 0.0000000, 0.0000000),
+  vec4f(-43.431867, 4.8577539, 0.0000000, 0.0000000),
+  vec4f(-42.457269, 4.9151432, 0.0000000, 0.0000000),
+  vec4f(-41.501745, 4.9657453, 0.0000000, 0.0000000),
+  vec4f(-40.564942, 5.0096515, 0.0000000, 0.0000000),
+  vec4f(-39.646516, 5.0469765, 0.0000000, 0.0000000),
+  vec4f(-38.746125, 5.0778561, 0.0000000, 0.0000000),
+  vec4f(-37.863436, 5.1024452, 0.0000000, 0.0000000),
+  vec4f(-36.998120, 5.1209153, 0.0000000, 0.0000000),
+  vec4f(-36.149856, 5.1334527, 0.0000000, 0.0000000),
+  vec4f(-35.318326, 5.1402567, 0.0000000, 0.0000000),
+  vec4f(-34.503218, 5.1415373, 0.0000000, 0.0000000),
+  vec4f(-33.704227, 5.1375134, 0.0000000, 0.0000000),
+  vec4f(-32.921052, 5.1284114, 0.0000000, 0.0000000),
+  vec4f(-32.153397, 5.1144631, 0.0000000, 0.0000000),
+  vec4f(-31.400972, 5.0959046, 0.0000000, 0.0000000),
+  vec4f(-30.663492, 5.0729746, 0.0000000, 0.0000000),
+  vec4f(-29.940676, 5.0459130, 0.0000000, 0.0000000),
+  vec4f(-29.232249, 5.0149598, 0.0000000, 0.0000000),
+  vec4f(-28.537941, 4.9803541, 0.0000000, 0.0000000),
+  vec4f(-27.857486, 4.9423327, 0.0000000, 0.0000000),
+  vec4f(-27.190623, 4.9011296, 0.0000000, 0.0000000),
+  vec4f(-26.537097, 4.8569747, 0.0000000, 0.0000000),
+  vec4f(-25.896655, 4.8100937, 0.0000000, 0.0000000),
+  vec4f(-25.269050, 4.7607067, 0.0000000, 0.0000000),
+  vec4f(-24.654040, 4.7090281, 0.0079271895, 0.0000000),
+  vec4f(-24.051386, 4.6552661, 0.023951054, 0.0000000),
+  vec4f(-23.460854, 4.5996221, 0.040530898, 0.0000000),
+  vec4f(-22.882215, 4.5422904, 0.057607880, 0.0000000),
+  vec4f(-22.315243, 4.4834581, 0.075125298, 0.0000000),
+  vec4f(-21.759716, 4.4233046, 0.093028651, 0.0000000),
+  vec4f(-21.215417, 4.3620018, 0.11126568, 0.0000000),
+  vec4f(-20.682133, 4.2997135, 0.12978641, 0.0000000),
+  vec4f(-20.159652, 4.2365961, 0.14854316, 0.0000000),
+  vec4f(-19.647771, 4.1727976, 0.16749053, 0.0000000),
+  vec4f(-19.146285, 4.1084587, 0.18658541, 0.0000000),
+  vec4f(-18.654997, 4.0437119, 0.20578699, 0.0000000),
+  vec4f(-18.173712, 3.9786823, 0.22505665, 0.0000000),
+  vec4f(-17.702238, 3.9134875, 0.24435800, 0.0000000),
+  vec4f(-17.240388, 3.8482377, 0.26365682, 0.0000000),
+  vec4f(-16.787976, 3.7830358, 0.28292096, 0.0000000),
+  vec4f(-16.344821, 3.7179778, 0.30212037, 0.0000000),
+  vec4f(-15.910745, 3.6531531, 0.32122694, 0.0000000),
+  vec4f(-15.485574, 3.5886443, 0.34021455, 0.0000000),
+  vec4f(-15.069135, 3.5245279, 0.35905889, 0.0000000),
+  vec4f(-14.661260, 3.4608743, 0.37773748, 0.0000000),
+  vec4f(-14.261783, 3.3977481, 0.39622956, 0.0000000),
+  vec4f(-13.870543, 3.3352084, 0.41451603, 0.0000000),
+  vec4f(-13.487378, 3.2733089, 0.43257935, 0.0000000),
+  vec4f(-13.112132, 3.2120985, 0.45040354, 0.0000000),
+  vec4f(-12.744650, 3.1516211, 0.46797404, 0.0000000),
+  vec4f(-12.384783, 3.0919162, 0.48527767, 0.0000000),
+  vec4f(-12.032380, 3.0330190, 0.50230257, 0.0000000),
+  vec4f(-11.687296, 2.9749608, 0.51903812, 0.0000000),
+  vec4f(-11.349388, 2.9177689, 0.53547488, 0.0000000),
+  vec4f(-11.018515, 2.8614672, 0.55160453, 0.0000000),
+  vec4f(-10.694538, 2.8060763, 0.56741981, 0.0000000),
+  vec4f(-10.377321, 2.7516135, 0.58291445, 0.0000000),
+  vec4f(-10.066732, 2.6980934, 0.59808313, 0.0000000),
+  vec4f(-9.7626393, 2.6455278, 0.61292142, 0.0000000),
+  vec4f(-9.4649142, 2.5939258, 0.62742570, 0.0000000),
+  vec4f(-9.1734304, 2.5432946, 0.64159317, 0.0066787356),
+  vec4f(-8.8880639, 2.4936388, 0.65542175, 0.015907967),
+  vec4f(-8.6086928, 2.4449612, 0.66891003, 0.025627578),
+  vec4f(-8.3351977, 2.3972628, 0.68205729, 0.035842192),
+  vec4f(-8.0674609, 2.3505427, 0.69486338, 0.046555441),
+  vec4f(-7.8053672, 2.3047988, 0.70732871, 0.057769947),
+  vec4f(-7.5488034, 2.2600272, 0.71945425, 0.069487316),
+  vec4f(-7.2976581, 2.2162230, 0.73124141, 0.081708132),
+  vec4f(-7.0518222, 2.1733799, 0.74269209, 0.094431956),
+  vec4f(-6.8111885, 2.1314906, 0.75380860, 0.10765733),
+  vec4f(-6.5756517, 2.0905470, 0.76459364, 0.12138178),
+  vec4f(-6.3451084, 2.0505400, 0.77505025, 0.13560183),
+  vec4f(-6.1194572, 2.0114596, 0.78518181, 0.15031303),
+  vec4f(-5.8985982, 1.9732953, 0.79499202, 0.16550995),
+  vec4f(-5.6824337, 1.9360360, 0.80448484, 0.18118621),
+  vec4f(-5.4708676, 1.8996700, 0.81366447, 0.19733452),
+  vec4f(-5.2638053, 1.8641851, 0.82253536, 0.21394668),
+  vec4f(-5.0611544, 1.8295687, 0.83110216, 0.23101363),
+  vec4f(-4.8628236, 1.7958080, 0.83936970, 0.24852546),
+  vec4f(-4.6687237, 1.7628898, 0.84734298, 0.26647148),
+  vec4f(-4.4787667, 1.7308005, 0.85502716, 0.28484020),
+  vec4f(-4.2928664, 1.6995267, 0.86242753, 0.30361941),
+  vec4f(-4.1109381, 1.6690545, 0.86954947, 0.32279620),
+  vec4f(-3.9328985, 1.6393700, 0.87639849, 0.34235697),
+  vec4f(-3.7586659, 1.6104592, 0.88298019, 0.36228754),
+  vec4f(-3.5881597, 1.5823082, 0.88930021, 0.38257309),
+  vec4f(-3.4213012, 1.5549028, 0.89536429, 0.40319829),
+  vec4f(-3.2580126, 1.5282291, 0.90117821, 0.42414728),
+  vec4f(-3.0982176, 1.5022730, 0.90674778, 0.44540373),
+  vec4f(-2.9418414, 1.4770204, 0.91207885, 0.46695087),
+  vec4f(-2.7888101, 1.4524576, 0.91717729, 0.48877156),
+  vec4f(-2.6390514, 1.4285706, 0.92204899, 0.51084827),
+  vec4f(-2.4924940, 1.4053457, 0.92669984, 0.53316319),
+  vec4f(-2.3490678, 1.3827691, 0.93113574, 0.55569823),
+  vec4f(-2.2087040, 1.3608274, 0.93536257, 0.57843506),
+  vec4f(-2.0713349, 1.3395070, 0.93938621, 0.60135515),
+  vec4f(-1.9368939, 1.3187945, 0.94321251, 0.62443983),
+  vec4f(-1.8053155, 1.2986768, 0.94684730, 0.64767033),
+  vec4f(-1.6765352, 1.2791407, 0.95029639, 0.67102780),
+  vec4f(-1.5504899, 1.2601733, 0.95356553, 0.69449336),
+  vec4f(-1.4271171, 1.2417616, 0.95666046, 0.71804815),
+  vec4f(-1.3063557, 1.2238930, 0.95958686, 0.74167336),
+  vec4f(-1.1881454, 1.2065548, 0.96235036, 0.76535028),
+  vec4f(-1.0724270, 1.1897346, 0.96495653, 0.78906034),
+  vec4f(-0.95914230, 1.1734201, 0.96741092, 0.81278515),
+  vec4f(-0.84823408, 1.1575990, 0.96971896, 0.83650654),
+  vec4f(-0.73964607, 1.1422594, 0.97188605, 0.86020658),
+  vec4f(-0.63332297, 1.1273892, 0.97391752, 0.88386767),
+  vec4f(-0.52921046, 1.1129768, 0.97581860, 0.90747251),
+  vec4f(-0.42725513, 1.0990105, 0.97759447, 0.93100419),
+  vec4f(-0.32740455, 1.0854788, 0.97925020, 0.95444621),
+  vec4f(-0.22960721, 1.0723704, 0.98079078, 0.97778250),
+  vec4f(-0.13381251, 1.0596740, 0.98222113, 1.0009975),
+  vec4f(-0.039970820, 1.0473787, 0.98354603, 1.0240760),
+  vec4f(0.051966614, 1.0354735, 0.98477020, 1.0470036),
+  vec4f(0.14204761, 1.0239478, 0.98589823, 1.0697662),
+  vec4f(0.23031909, 1.0127910, 0.98693463, 1.0923503),
+  vec4f(0.31682705, 1.0019926, 0.98788378, 1.1147432),
+  vec4f(0.40161661, 0.99154253, 0.98874996, 1.1369326),
+  vec4f(0.48473198, 0.98143061, 0.98953732, 1.1589070),
+  vec4f(0.56621648, 0.97164701, 0.99024990, 1.1806553),
+  vec4f(0.64611255, 0.96218201, 0.99089164, 1.2021673),
+  vec4f(0.72446174, 0.95302609, 0.99146634, 1.2234333),
+  vec4f(0.80130473, 0.94416991, 0.99197767, 1.2444444),
+  vec4f(0.87668134, 0.93560432, 0.99242920, 1.2651922),
+  vec4f(0.95063050, 0.92732036, 0.99282437, 1.2856692),
+  vec4f(1.0231903, 0.91930924, 0.99316649, 1.3058682),
+  vec4f(1.0943980, 0.91156239, 0.99345875, 1.3257830),
+  vec4f(1.1642900, 0.90407143, 0.99370422, 1.3454078),
+  vec4f(1.2329018, 0.89682815, 0.99390585, 1.3647376),
+  vec4f(1.3002682, 0.88982458, 0.99406646, 1.3837679),
+  vec4f(1.3664231, 0.88305292, 0.99418876, 1.4024949),
+  vec4f(1.4313996, 0.87650556, 0.99427533, 1.4209153),
+  vec4f(1.4952300, 0.87017511, 0.99432865, 1.4390265),
+  vec4f(1.5579458, 0.86405436, 0.99435108, 1.4568262),
+  vec4f(1.6195777, 0.85813631, 0.99434486, 1.4743128),
+  vec4f(1.6801558, 0.85241414, 0.99431212, 1.4914854),
+  vec4f(1.7397093, 0.84688124, 0.99425490, 1.5083432),
+  vec4f(1.7982665, 0.84153118, 0.99417513, 1.5248860),
+  vec4f(1.8558553, 0.83635771, 0.99407462, 1.5411143),
+  vec4f(1.9125026, 0.83135481, 0.99395511, 1.5570286),
+  vec4f(1.9682348, 0.82651659, 0.99381822, 1.5726301),
+  vec4f(2.0230774, 0.82183737, 0.99366551, 1.5879202),
+  vec4f(2.0770554, 0.81731166, 0.99349841, 1.6029008),
+  vec4f(2.1301931, 0.81293412, 0.99331831, 1.6175739),
+  vec4f(2.1825139, 0.80869961, 0.99312647, 1.6319421),
+  vec4f(2.2340410, 0.80460313, 0.99292413, 1.6460081),
+  vec4f(2.2847965, 0.80063987, 0.99271239, 1.6597747),
+  vec4f(2.3348022, 0.79680516, 0.99249234, 1.6732453),
+  vec4f(2.3840792, 0.79309451, 0.99226495, 1.6864232),
+  vec4f(2.4326480, 0.78950357, 0.99203116, 1.6993121),
+  vec4f(2.4805286, 0.78602815, 0.99179184, 1.7119157),
+  vec4f(2.5277402, 0.78266419, 0.99154778, 1.7242380),
+  vec4f(2.5743017, 0.77940779, 0.99129974, 1.7362831),
+  vec4f(2.6202314, 0.77625517, 0.99104841, 1.7480551),
+  vec4f(2.6655471, 0.77320270, 0.99079444, 1.7595584),
+  vec4f(2.7102660, 0.77024687, 0.99053843, 1.7707974),
+  vec4f(2.7544048, 0.76738431, 0.99028092, 1.7817765),
+  vec4f(2.7979798, 0.76461175, 0.99002244, 1.7925003),
+  vec4f(2.8410069, 0.76192605, 0.98976346, 1.8029734),
+  vec4f(2.8835012, 0.75932420, 0.98950439, 1.8132004),
+  vec4f(2.9254779, 0.75680326, 0.98924565, 1.8231859),
+  vec4f(2.9669512, 0.75436044, 0.98898759, 1.8329347),
+  vec4f(3.0079352, 0.75199304, 0.98873056, 1.8424513),
+  vec4f(3.0484436, 0.74969843, 0.98847484, 1.8517405),
+  vec4f(3.0884896, 0.74747412, 0.98822072, 1.8608068),
+  vec4f(3.1280859, 0.74531769, 0.98796844, 1.8696551),
+  vec4f(3.1672452, 0.74322681, 0.98771824, 1.8782898),
+  vec4f(3.2059794, 0.74119924, 0.98747032, 1.8867155),
+  vec4f(3.2443003, 0.73923283, 0.98722485, 1.8949368),
+  vec4f(3.2822193, 0.73732548, 0.98698201, 1.9029582),
+  vec4f(3.3197474, 0.73547521, 0.98674194, 1.9107841),
+  vec4f(3.3568954, 0.73368009, 0.98650476, 1.9184190),
+  vec4f(3.3936737, 0.73193825, 0.98627059, 1.9258671),
+  vec4f(3.4300925, 0.73024792, 0.98603953, 1.9331329),
+  vec4f(3.4661614, 0.72860737, 0.98581166, 1.9402204),
+  vec4f(3.5018901, 0.72701495, 0.98558705, 1.9471339),
+  vec4f(3.5372879, 0.72546906, 0.98536578, 1.9538775),
+  vec4f(3.5723636, 0.72396816, 0.98514787, 1.9604551),
+  vec4f(3.6071259, 0.72251077, 0.98493338, 1.9668708),
+  vec4f(3.6415835, 0.72109546, 0.98472235, 1.9731284),
+  vec4f(3.6757444, 0.71972087, 0.98451478, 1.9792318),
+  vec4f(3.7096167, 0.71838566, 0.98431070, 1.9851846),
+  vec4f(3.7432080, 0.71708856, 0.98411012, 1.9909906),
+  vec4f(3.7765260, 0.71582835, 0.98391304, 1.9966533),
+  vec4f(3.8095778, 0.71460383, 0.98371945, 2.0021763),
+  vec4f(3.8423707, 0.71341386, 0.98352935, 2.0075630),
+  vec4f(3.8749114, 0.71225735, 0.98334272, 2.0128168),
+  vec4f(3.9072066, 0.71113323, 0.98315956, 2.0179410),
+  vec4f(3.9392630, 0.71004048, 0.98297982, 2.0229388),
+  vec4f(3.9710866, 0.70897811, 0.98280350, 2.0278134),
+  vec4f(4.0026838, 0.70794517, 0.98263056, 2.0325678),
+  vec4f(4.0340604, 0.70694074, 0.98246097, 2.0372051),
+  vec4f(4.0652222, 0.70596394, 0.98229469, 2.0417282),
+  vec4f(4.0961748, 0.70501391, 0.98213170, 2.0461400),
+  vec4f(4.1269238, 0.70408983, 0.98197195, 2.0504432),
+  vec4f(4.1574743, 0.70319090, 0.98181540, 2.0546407),
+  vec4f(4.1878316, 0.70231635, 0.98166201, 2.0587350),
+  vec4f(4.2180006, 0.70146545, 0.98151174, 2.0627289),
+  vec4f(4.2479862, 0.70063747, 0.98136455, 2.0666248),
+  vec4f(4.2777932, 0.69983173, 0.98122038, 2.0704252),
+  vec4f(4.3074261, 0.69904755, 0.98107920, 2.0741325),
+  vec4f(4.3368894, 0.69828430, 0.98094096, 2.0777492),
+  vec4f(4.3661875, 0.69754135, 0.98080561, 2.0812774),
+  vec4f(4.3953245, 0.69681809, 0.98067310, 2.0847195),
+  vec4f(4.4243047, 0.69611396, 0.98054339, 2.0880776),
+  vec4f(4.4531319, 0.69542837, 0.98041643, 2.0913538),
+  vec4f(4.4818101, 0.69476080, 0.98029217, 2.0945502),
+  vec4f(4.5103431, 0.69411072, 0.98017056, 2.0976689),
+  vec4f(4.5387344, 0.69347761, 0.98005156, 2.1007117),
+  vec4f(4.5669878, 0.69286099, 0.97993512, 2.1036807),
+  vec4f(4.5951066, 0.69226039, 0.97982118, 2.1065777),
+  vec4f(4.6230943, 0.69167533, 0.97970971, 2.1094045),
+  vec4f(4.6509541, 0.69110539, 0.97960066, 2.1121628),
+  vec4f(4.6786892, 0.69055012, 0.97949397, 2.1148545),
+  vec4f(4.7063028, 0.69000911, 0.97938961, 2.1174812),
+  vec4f(4.7337979, 0.68948197, 0.97928753, 2.1200444),
+  vec4f(4.7611774, 0.68896829, 0.97918768, 2.1225459),
+  vec4f(4.7884443, 0.68846770, 0.97909002, 2.1249872),
+  vec4f(4.8156012, 0.68797984, 0.97899451, 2.1273698),
+  vec4f(4.8426509, 0.68750435, 0.97890110, 2.1296951),
+  vec4f(4.8695961, 0.68704088, 0.97880974, 2.1319646),
+  vec4f(4.8964394, 0.68658912, 0.97872040, 2.1341797),
+  vec4f(4.9231832, 0.68614872, 0.97863304, 2.1363418),
+  vec4f(4.9498300, 0.68571939, 0.97854761, 2.1384521),
+  vec4f(4.9763822, 0.68530082, 0.97846407, 2.1405120),
+  vec4f(5.0028421, 0.68489271, 0.97838239, 2.1425227),
+  vec4f(5.0292119, 0.68449478, 0.97830252, 2.1444855),
+  vec4f(5.0554939, 0.68410677, 0.97822443, 2.1464015),
+  vec4f(5.0816902, 0.68372839, 0.97814807, 2.1482719),
+  vec4f(5.1078028, 0.68335939, 0.97807342, 2.1500979),
+  vec4f(5.1338339, 0.68299952, 0.97800043, 2.1518804),
+  vec4f(5.1597853, 0.68264853, 0.97792907, 2.1536207),
+  vec4f(5.1856591, 0.68230619, 0.97785931, 2.1553198),
+  vec4f(5.2114570, 0.68197227, 0.97779110, 2.1569786),
+  vec4f(5.2371810, 0.68164655, 0.97772442, 2.1585981),
+  vec4f(5.2628327, 0.68132881, 0.97765923, 2.1601794)
+);
+// END PLANCK LUT
+// R2: linear sRGB of B_nu(nu, s*6500 K) for s = g*theta, Y(1) = 1. Below the
+// table the source is negligible (Wien); above it the in-band radiance grows
+// like T (Rayleigh-Jeans). g is applied only through s: no extra g^3 or g^4.
+fn planckRGB(s: f32) -> vec3f {
+  if (!(s > 0.05)) { return vec3f(0.0); }
+  let x = min(log(s) - PLANCK_LOG_MIN, PLANCK_LOG_SPAN) / PLANCK_LOG_SPAN * f32(PLANCK_N - 1);
+  let i = min(i32(floor(x)), PLANCK_N - 2);
+  let f = x - f32(i);
+  let a = PLANCK_LUT[i];
+  let b = PLANCK_LUT[i + 1];
+  var Y = exp(mix(a.x, b.x, f));
+  if (s > 16.0) { Y *= s / 16.0; }
+  return Y * mix(a.yzw, b.yzw, f);
+}
+const PLANCK_GAIN = 7.5;
+// Signed spin: a negative a* is a disk orbiting against the hole's rotation.
 fn iscoR(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   let as2 = astar*astar;
   let Z1 = 1.0 + pow(max(1.0-as2, 0.0), 1.0/3.0)
          * (pow(1.0+astar, 1.0/3.0) + pow(max(1.0-astar, 0.0), 1.0/3.0));
   let Z2 = sqrt(3.0*as2 + Z1*Z1);
-  let rM = 3.0 + Z2 - sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let root = sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let rM = select(3.0 + Z2 + root, 3.0 + Z2 - root, astar >= 0.0);
   return rM * 0.5;
 }
 fn rHorizon(astar0: f32) -> f32 {
-  let a = clamp(astar0, 0.0, 0.998)*0.5;
+  let a = clamp(astar0, -0.998, 0.998)*0.5;
   return 0.5 + sqrt(max(0.25 - a*a, 0.0));
 }
 fn rPhoton(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
-  if (u.flags.x > 0.5) { return select(0.0, 1.0, gUvX >= 0.5); }
+  if (compareMode() > 0.5 && compareMode() < 1.5) { return select(0.0, 1.0, panelB()); }
   return u.jitter_pad.z;
 }
 fn coneWidth() -> f32 {
@@ -484,24 +954,155 @@ fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   return clamp(foot, 0.0, 0.06);
 }
 fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   let pix = pixAng();
-  var lod = pole * 4.2;
-  lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
+  var lod = log2(max(foot / max(pix, 1e-6), 1.0));
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   lod = min(lod, 8.0);
-  var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
   let t = clamp(foot / 0.052, 0.0, 1.0);
   if (t > 0.08) {
-    let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
+    let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain;
+  return cat * skyLimb(rMin) * gain;
+}
+// A ray that escapes with conserved energy E reaches the camera with unit
+// local energy, so the sky is shifted by g = 1/E (gravitational blueshift,
+// aberration and headlight effect of a moving observer). Each texel is
+// treated as a 5800 K body: I_obs = B_nu(nu, g T) per channel at 610, 550
+// and 465 nm, normalized by B_nu(nu, T). Colour is approximate.
+fn skyShift(c: vec3f, E: f32) -> vec3f {
+  vmSky = true;
+  if (u.fx.z < 0.5) { return c; }
+  let g = clamp(1.0/max(E, 1e-3), 0.2, 5.0);
+  let x = vec3f(4.067, 4.511, 5.335);
+  return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
+}
+fn recordSky(dir: vec3f, rMin: f32, T: f32, E: f32, kerr: bool) -> vec3f {
+  if (useStarPoints && gPointSky) {
+    gSky = SkyRay(vec4f(dir, T), rMin, E);
+    return vec3f(0.0);
+  }
+  if (kerr) { return T * skyShift(backgroundFoot(dir, u.rot0_sky.w, rMin, skyFoot(dir, rMin)), E); }
+  return T * skyShift(background(dir, u.rot0_sky.w, rMin), E);
+}
+// Signed axes (s, t, denominator) in WebGPU cubemap layer order. Project the
+// derivatives onto the same face even when the neighbouring ray crosses it.
+fn skyFaceAxes(face: u32, d: vec3f) -> vec3f {
+  switch face {
+    case 0u: { return vec3f(-d.z, -d.y, d.x); }
+    case 1u: { return vec3f(d.z, -d.y, -d.x); }
+    case 2u: { return vec3f(d.x, d.z, d.y); }
+    case 3u: { return vec3f(d.x, -d.z, -d.y); }
+    case 4u: { return vec3f(d.x, -d.y, d.z); }
+    default: { return vec3f(-d.x, -d.y, -d.z); }
+  }
+}
+fn starPixelIntegral(offset: vec2f, sigma: f32) -> f32 {
+  let x = (offset.xxyy + vec4f(0.5, -0.5, 0.5, -0.5))/(1.41421356*sigma);
+  let t = 1.0/(1.0+0.3275911*abs(x));
+  let e = sign(x)*(1.0-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*exp(-x*x));
+  return max(0.0, 0.25*(e.x-e.y)*(e.z-e.w));
+}
+fn resolveStarSky(ray: SkyRay) -> vec3f {
+  let d = ray.dirT.xyz;
+  let dx = dpdxFine(d);
+  let dy = dpdyFine(d);
+  if (ray.dirT.w == 0.0) { return vec3f(0.0); }
+  let kerr = kerrOn() > 0.5 && u.rot1_physx.w > 0.5;
+  let foot = select(0.0, skyFoot(d, ray.closest), kerr);
+  let a = abs(d);
+  var face = select(5u, 4u, d.z > 0.0);
+  if (a.x >= a.y && a.x >= a.z) { face = select(1u, 0u, d.x > 0.0); }
+  else if (a.y >= a.z) { face = select(3u, 2u, d.y > 0.0); }
+  let p = skyFaceAxes(face, d);
+  let invW = 1.0/p.z;
+  let st = p.xy*invW;
+  let px = skyFaceAxes(face, dx);
+  let py = skyFaceAxes(face, dy);
+  let gx = (px.xy - st*px.z)*invW;
+  let gy = (py.xy - st*py.z)*invW;
+  let det = gx.x*gy.y - gx.y*gy.x;
+  let area = abs(det)*p.z*p.z*p.z;
+  let scale = max(abs(u.flags.y), 0.01);
+  let sigma = clamp(0.00044*inverseSqrt(max(area, 1e-12)), 0.65*scale, 1.10*scale);
+  let radius = 3.0*sigma + 0.5;
+  let spread = abs(gx) + abs(gy);
+  let reach = radius*max(spread.x, spread.y);
+  let angular = max(length(dx), length(dy));
+  // No reliable inverse at a trace discontinuity (shadow, opaque disk, or
+  // comparison divider). Keep the conservative lensing filter there.
+  let valid = angular < 0.25 && area > 1e-10;
+  let resolved = select(0.0, (1.0-smoothstep(0.013, 0.022, reach)) *
+    (1.0-smoothstep(0.006, 0.016, foot)), valid);
+  let major = select(0.0, max(length(gx), length(gy)), valid);
+  let ringLod = (1.0-smoothstep(1.502, 1.65, ray.closest))*1.55;
+  var sky = vec3f(0.0);
+  if (resolved < 1.0) {
+    let footprint = max(major * f32(textureDimensions(skyTex).x)*0.5, foot/max(pixAng(), 1e-6));
+    let lod = min(8.0, max(ringLod, log2(max(footprint, 1.0))));
+    sky = textureSampleLevel(skyTex, skySamp, d, lod).rgb;
+    let mist = smoothstep(0.08, 1.0, foot/0.052);
+    if (mist > 0.0) {
+      sky = mix(sky, textureSampleLevel(skyTex, skySamp, d, min(lod+2.4, 8.0)).rgb, mist);
+    }
+  }
+  if (resolved > 0.0) {
+    let lod = log2(max(1.0, major * f32(textureDimensions(diffuseSky).x)*0.5));
+    var points = vec3f(0.0);
+    let cell = vec2u(clamp((st+1.0)*64.0, vec2f(0.0), vec2f(127.0)));
+    let range = starBins[(face*128u+cell.y)*128u+cell.x].xy;
+    if (range.x < range.y) {
+      let invJ = mat2x2f(vec2f(gy.y,-gx.y), vec2f(-gy.x,gx.x))*(1.0/det);
+      for (var i = range.x; i < range.y; i++) {
+        let star = starBins[i];
+        let offset = invJ*(st-bitcast<vec2f>(star.xy));
+        if (max(abs(offset.x), abs(offset.y)) <= radius) {
+          let flux = vec3f(unpack2x16float(star.z), unpack2x16float(star.w).x);
+          points += flux*starPixelIntegral(offset, sigma);
+        }
+      }
+    }
+    // Radiance is flux per angular pixel. Bound the magnification close
+    // to critical curves, where the first-order footprint stops being exact.
+    let gain = 1e-6/max(area, 2.316e-7/(scale*scale));
+    let diffuse = textureSampleLevel(diffuseSky, skySamp, d, lod).rgb;
+    sky = mix(sky, diffuse + points*gain, resolved);
+  }
+  return ray.dirT.w * skyShift(sky * skyLimb(ray.closest) * u.rot0_sky.w, ray.energy);
+}
+// Record the first disk layer that is at least 5% opaque.
+fn vmNote(R: f32, E: f32, Lz: f32, w: f32) {
+  if (vmG < 0.0 && w > 0.05) {
+    vmG = diskG(R, E, Lz, 1.0);
+    vmOrder = vmCross;
+  }
+}
+fn gPalette(g: f32) -> vec3f {
+  let t = clamp(log2(max(g, 1e-3)), -1.0, 1.0);
+  let white = vec3f(0.95);
+  return select(mix(white, vec3f(0.18, 0.42, 1.0), t), mix(white, vec3f(1.0, 0.16, 0.04), -t), t < 0.0);
+}
+fn orderPalette(n: f32) -> vec3f {
+  if (n < 0.5) { return vec3f(1.0, 0.58, 0.16); }
+  if (n < 1.5) { return vec3f(0.16, 0.80, 1.0); }
+  return vec3f(1.0, 0.22, 0.92);
+}
+// False-colour views, shaded by the radiance they replace. Dividing by the
+// exposure keeps the palette readable after the final pass scales it back.
+fn scienceView(col: vec3f, E: f32) -> vec3f {
+  let mode = u.fx.x;
+  if (mode < 0.5) { return col; }
+  let expo = max(u.fx.w, 1e-4);
+  let L = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+  let shade = clamp(sqrt(L*expo*2.0), 0.18, 1.0);
+  var c = vec3f(0.0);
+  if (vmG >= 0.0) {
+    c = select(orderPalette(vmOrder), gPalette(vmG), mode < 1.5) * shade;
+  } else if (vmSky) {
+    c = select(vec3f(0.010, 0.012, 0.020), gPalette(clamp(1.0/max(E, 1e-3), 0.18, 2.15))*0.035, mode < 1.5);
+  }
+  return c / expo;
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -558,12 +1159,13 @@ fn diskG(R: f32, E: f32, Lz: f32, doppler: f32) -> f32 {
     let sqrtM = 0.70710678118;
     let Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
     var ut = inverseSqrt(max(1.0 - 1.5/R, 1e-4));
-    if (a > 1e-6) {
+    if (abs(a) > 1e-6) {
       let r32 = pow(max(R, 0.2), 1.5);
       ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
     }
     g = 1.0 / max(ut*(E - Omega*Lz), 1e-4);
-    g = clamp(g, 0.18, 2.15);
+    // Cinema keeps its legacy range; Physique evaluates the spectrum at g*theta.
+    g = select(clamp(g, 0.18, 2.15), clamp(g, 0.02, 50.0), cinemaLook() < 0.5);
   }
   return g;
 }
@@ -595,6 +1197,21 @@ fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
   if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
   return c;
 }
+// Optional hot spot (flare): a Gaussian blob of disk plasma carried along a
+// circular orbit just outside the ISCO. It shares the disk's g, so its
+// secondary images and beaming come from the same ray tracing. The orbit
+// is sped up five times for display; the coordinate time delay is ignored.
+fn hotSpot(pos: vec3f, R: f32, din: f32, time: f32, a: f32) -> f32 {
+  if (!hotSpotOn()) { return 0.0; }
+  let rs = din + 1.1;
+  let dr = R - rs;
+  if (abs(dr) > 1.2) { return 0.0; }
+  let Omega = 1.0 / (pow(rs, 1.5)/0.70710678118 + a);
+  var dphi = atan2(pos.z, pos.x) - 5.0*Omega*time;
+  dphi -= 2.0*PI*round(dphi/(2.0*PI));
+  let arc = dphi*rs;
+  return exp(-(dr*dr)/(2.0*0.22*0.22) - (arc*arc)/(2.0*0.55*0.55));
+}
 // Emission at a point for a cached Doppler/gravitational factor.
 fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let din = diskIn();
@@ -625,11 +1242,16 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     dens = env * n * (0.32 + 0.95*temp);
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
   } else {
-    let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
-    c = bbColor(clamp(tPhys, 0.0, 1.0));
-    beam = clamp(pow(g, 3.0), 0.0, 16.0);
+    // R2: theta = (F/F*)^(1/4), source B_nu(g * theta * 6500 K).
+    let theta = pow(max(F / NT_PEAK, 0.0), 0.25);
     dens = env * n;
-    emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
+    emis = PLANCK_GAIN * planckRGB(g * theta);
+  }
+  let hs = hotSpot(pos, R, din, time, a);
+  if (hs > 1e-3) {
+    if (cinemaLook() > 0.5) { emis += vec3f(0.92, 0.95, 1.0) * beam * hs * 110.0; }
+    else { emis += PLANCK_GAIN * planckRGB(1.6 * g * pow(max(F / NT_PEAK, 0.0), 0.25)) * hs * 3.0; }
+    dens += hs * 2.5;
   }
   return vec4f(emis, dens);
 }
@@ -711,20 +1333,23 @@ fn cinemaPath(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> f32 
 }
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
-  var s = -1.0;
+  var s: f32;
   var path = 0.030;
   if (thick < 1e-4) {
     // Count a shared endpoint on arrival only, never on departure.
     if (!((y0 > 0.0 && y1 <= 0.0) || (y0 < 0.0 && y1 >= 0.0))) { return vec4f(col, T); }
-    s = y0 / (y0-y1);
+    // The sign test proves the hit is on the segment. Clamp division
+    // roundoff at its endpoint, which can exceed 1.0 on Metal.
+    s = clamp(y0/(y0-y1), 0.0, 1.0);
   } else {
     let span = slabInterval(y0, y1, thick);
     if (span.y <= span.x) { return vec4f(col, T); }
     s = 0.5*(span.x+span.y);
-    if (y0 != y1 && y0*y1 <= 0.0) { s = y0/(y0-y1); }
+    // Roundoff at a shared plane endpoint can put the computed crossing
+    // outside the segment on Metal. Keep the sample in the clipped slab.
+    if (y0 != y1 && y0*y1 <= 0.0) { s = clamp(y0/(y0-y1), span.x, span.y); }
     path = length(b-a)*(span.y-span.x);
   }
-  if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
   var p = mix(a, b, s);
   p.y = 0.0;
   if (rcTrace) {
@@ -737,6 +1362,7 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
   tau *= path/0.030;
+  if (u.fx.x > 0.5) { vmNote(diskR(p), E, Lz, 1.0 - exp(-tau)); }
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
@@ -802,18 +1428,29 @@ fn kerrRK4(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32) -> KerrS {
   o.p = p + (h/6.0)*(d1.dp+2.0*d2.dp+2.0*d3.dp+d4.dp);
   return o;
 }
-struct KerrTrial { x: vec3f, p: vec3f, error: f32 }
+struct KerrTrial { x: vec3f, p: vec3f, error: f32, k7: KerrF }
+// Dormand-Prince 5(4). The last stage is the flow at the new state (FSAL):
+// an accepted step hands it to the next step as k1.
+fn kerrStage(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, dx: vec3f, dp: vec3f) -> KerrF {
+  return kerrFlow(x + h*dx, p + h*dp, pt, a);
+}
 fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTrial {
-  let k2=kerrFlow(x+h*0.2*k1.dx,p+h*0.2*k1.dp,pt,a);
-  let k3=kerrFlow(x+h*(3.0/40.0*k1.dx+9.0/40.0*k2.dx),p+h*(3.0/40.0*k1.dp+9.0/40.0*k2.dp),pt,a);
-  let k4=kerrFlow(x+h*(0.3*k1.dx-0.9*k2.dx+1.2*k3.dx),p+h*(0.3*k1.dp-0.9*k2.dp+1.2*k3.dp),pt,a);
-  let k5=kerrFlow(x+h*(-11.0/54.0*k1.dx+2.5*k2.dx-70.0/27.0*k3.dx+35.0/27.0*k4.dx),p+h*(-11.0/54.0*k1.dp+2.5*k2.dp-70.0/27.0*k3.dp+35.0/27.0*k4.dp),pt,a);
-  let k6=kerrFlow(x+h*(1631.0/55296.0*k1.dx+175.0/512.0*k2.dx+575.0/13824.0*k3.dx+44275.0/110592.0*k4.dx+253.0/4096.0*k5.dx),p+h*(1631.0/55296.0*k1.dp+175.0/512.0*k2.dp+575.0/13824.0*k3.dp+44275.0/110592.0*k4.dp+253.0/4096.0*k5.dp),pt,a);
-  let xn=x+h*(37.0/378.0*k1.dx+250.0/621.0*k3.dx+125.0/594.0*k4.dx+512.0/1771.0*k6.dx);
-  let pn=p+h*(37.0/378.0*k1.dp+250.0/621.0*k3.dp+125.0/594.0*k4.dp+512.0/1771.0*k6.dp);
-  let ex=h*((37.0/378.0-2825.0/27648.0)*k1.dx+(250.0/621.0-18575.0/48384.0)*k3.dx+(125.0/594.0-13525.0/55296.0)*k4.dx-277.0/14336.0*k5.dx+(512.0/1771.0-0.25)*k6.dx);
-  let ep=h*((37.0/378.0-2825.0/27648.0)*k1.dp+(250.0/621.0-18575.0/48384.0)*k3.dp+(125.0/594.0-13525.0/55296.0)*k4.dp-277.0/14336.0*k5.dp+(512.0/1771.0-0.25)*k6.dp);
-  return KerrTrial(xn,pn,max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0)));
+  let k2 = kerrStage(x,p,pt,a,h, 0.2*k1.dx, 0.2*k1.dp);
+  let k3 = kerrStage(x,p,pt,a,h, 3.0/40.0*k1.dx + 9.0/40.0*k2.dx, 3.0/40.0*k1.dp + 9.0/40.0*k2.dp);
+  let k4 = kerrStage(x,p,pt,a,h, 44.0/45.0*k1.dx - 56.0/15.0*k2.dx + 32.0/9.0*k3.dx,
+    44.0/45.0*k1.dp - 56.0/15.0*k2.dp + 32.0/9.0*k3.dp);
+  let k5 = kerrStage(x,p,pt,a,h,
+    19372.0/6561.0*k1.dx - 25360.0/2187.0*k2.dx + 64448.0/6561.0*k3.dx - 212.0/729.0*k4.dx,
+    19372.0/6561.0*k1.dp - 25360.0/2187.0*k2.dp + 64448.0/6561.0*k3.dp - 212.0/729.0*k4.dp);
+  let k6 = kerrStage(x,p,pt,a,h,
+    9017.0/3168.0*k1.dx - 355.0/33.0*k2.dx + 46732.0/5247.0*k3.dx + 49.0/176.0*k4.dx - 5103.0/18656.0*k5.dx,
+    9017.0/3168.0*k1.dp - 355.0/33.0*k2.dp + 46732.0/5247.0*k3.dp + 49.0/176.0*k4.dp - 5103.0/18656.0*k5.dp);
+  let xn = x + h*(35.0/384.0*k1.dx + 500.0/1113.0*k3.dx + 125.0/192.0*k4.dx - 2187.0/6784.0*k5.dx + 11.0/84.0*k6.dx);
+  let pn = p + h*(35.0/384.0*k1.dp + 500.0/1113.0*k3.dp + 125.0/192.0*k4.dp - 2187.0/6784.0*k5.dp + 11.0/84.0*k6.dp);
+  let k7 = kerrFlow(xn, pn, pt, a);
+  let ex = h*(71.0/57600.0*k1.dx - 71.0/16695.0*k3.dx + 71.0/1920.0*k4.dx - 17253.0/339200.0*k5.dx + 22.0/525.0*k6.dx - 1.0/40.0*k7.dx);
+  let ep = h*(71.0/57600.0*k1.dp - 71.0/16695.0*k3.dp + 71.0/1920.0*k4.dp - 17253.0/339200.0*k5.dp + 22.0/525.0*k6.dp - 1.0/40.0*k7.dp);
+  return KerrTrial(xn, pn, max(length(ex)/max(length(x),1.0), length(ep)/max(length(p),1.0)), k7);
 }
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
@@ -868,6 +1505,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   if (d.w < 0.0002) { return vec4f(col, T); }
   let path = cinemaPath(a, b, span, height, 2.0*thick);
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
+  if (u.fx.x > 0.5) { vmNote(diskR(hp), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
 }
 fn staticTetrad(p: vec3f) -> mat3x3f {
@@ -917,7 +1555,11 @@ fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
 }
 // Differentiate the implicit BL radius along the spatial ray velocity.
 fn kerrRadialRate(x: vec3f, dx: vec3f, a: f32) -> f32 {
-  let r = kerrBLR(x,a); let r2 = r*r;
+  return kerrRadialRateAt(x, dx, a, kerrBLR(x,a));
+}
+// Same rate for a caller that already holds r = kerrBLR(x, a).
+fn kerrRadialRateAt(x: vec3f, dx: vec3f, a: f32, r: f32) -> f32 {
+  let r2 = r*r;
   return (r2*dot(x,dx) + a*a*x.y*dx.y) / max(r*(2.0*r2-dot(x,x)+a*a),1e-12);
 }
 fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
@@ -935,12 +1577,33 @@ fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: 
   }
   return minR > 0.02;
 }
+// Cinema jets: a collimated spine along the spin axis with a spin-driven
+// helix and outgoing knots. The plasma moves at 0.85c away from the hole;
+// the beaming factor 1/(1 - beta mu) brightens and blues the approaching
+// jet and dims and reddens the counter-jet. Photons travel along -dx.
+fn jetLight(p: vec3f, dx: vec3f, time: f32, astar: f32) -> vec3f {
+  let rho = length(p.xz);
+  let y = abs(p.y);
+  let spine = exp(-rho*rho / max(0.05 + 0.014*y, 0.02));
+  let along = smoothstep(0.50, 1.9, y) * exp(-0.065*y);
+  let base = spine*along;
+  if (base < 1e-4) { return vec3f(0.0); }
+  let side = select(-1.0, 1.0, p.y >= 0.0);
+  let ang = atan2(p.z, p.x);
+  let spinRate = 0.4 + abs(astar);
+  let helix = 0.62 + 0.38*sin(2.0*ang - side*sign(astar + 1e-6)*1.7*y + 3.0*spinRate*time);
+  let knots = 0.70 + 0.30*sin(1.6*y - 2.4*time);
+  let mu = -side*dx.y/max(length(dx), 1e-6);
+  let boost = clamp(pow(1.0/(1.0 - 0.85*mu), 2.0), 0.05, 10.0);
+  let tint = mix(vec3f(0.62, 0.30, 0.78), vec3f(0.55, 0.80, 1.15), smoothstep(0.3, 2.0, boost));
+  return tint * base * helix * knots * boost * 2.4;
+}
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
   var captured = false;
-  let astar = clamp(u.jitter_pad.w, 0.0, 0.998);
+  let astar = clamp(u.jitter_pad.w, -0.998, 0.998);
   let a = astar * 0.5;
   let rp = rHorizon(astar);
   let rph = rPhoton(astar);
@@ -956,25 +1619,29 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   var nHit = 0;
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
-  let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
+  let stepLimit = min(stepBudget, gStepCap);
+  // Dormand-Prince is ~3x more accurate than the former Cash-Karp at equal
+  // tolerance; 2.5x keeps the former accuracy with fewer steps.
+  let tolerance = 2.5*0.0000002*pow(130.0/max(steps,48.0),2.0);
   var nextH = 0.25;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) { captured = true; }
+  // FSAL: the flow at x, refreshed by each accepted step, unchanged on rejection.
+  var first = kerrFlow(x, p, pt, a);
   for (var i = 0; i < 640; i++) {
     if (captured) { break; }
-    if (f32(i) >= stepBudget) { break; }
+    if (f32(i) >= stepLimit) { break; }
     attempts = f32(i+1);
     let r = kerrBLR(x, a);
     if (r < rp + 0.008) { captured = true; break; }
     rMin = min(rMin, r);
-    let first = kerrFlow(x,p,pt,a);
     let dxp = first.dx;
     if (r > 80.0 && dot(x,dxp) > 0.0) { escaped = true; break; }
     let speed = max(length(dxp), 0.15);
     var h = min(nextH,0.22*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
-    let dr = kerrRadialRate(x,dxp,a);
+    let dr = kerrRadialRateAt(x,dxp,a,r);
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     if (emission && x.y*dxp.y < 0.0) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
@@ -991,17 +1658,22 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
+      vmCross = f32(nHit);
       let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
       col = acc.xyz; Tr = acc.w;
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
-      let rho = length(st.x.xz);
-      let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
-      let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
-      col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+      col += Tr * jetLight(st.x, dxp, time, astar) * h;
     }
-    if (crossed) { nHit = nHit + 1; }
-    x = st.x; p = st.p;
+    if (crossed) {
+      if (guidesOn()) {
+        let sc = x.y/(x.y - st.x.y);
+        let pc = vec3f(mix(x.x, st.x.x, sc), 0.0, mix(x.z, st.x.z, sc));
+        noteGuide(kerrBLR(pc, a), pc, f32(nHit), Tr);
+      }
+      nHit = nHit + 1;
+    }
+    x = st.x; p = st.p; first = st.k7;
     if (Tr < 0.012) { break; }
   }
   // Finish the last accepted step even when the attempt budget just ran out.
@@ -1035,8 +1707,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   }
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
-    let foot = skyFoot(D, rMin);
-    col += Tr * backgroundFoot(D, u.rot0_sky.w, rMin, foot);
+    col += recordSky(D, rMin, Tr, E, true);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -1047,6 +1718,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   else if (captured) { status = 1.0; }
   else if (escaped) { status = 2.0; }
   else if (absorbed) { status = 3.0; }
+  if (status == 0.0 && stepLimit < stepBudget && attempts >= stepLimit) { gDeferred = true; }
   return TraceResult(col,x,p,vec4f(status,attempts,accepted,H));
 }
 fn orbitDeriv(s: vec2f) -> vec2f {
@@ -1168,6 +1840,7 @@ fn tableDiskColumn(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, 
   let d = diskAt(pHit, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   let tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0)) * (path/0.030);
+  if (u.fx.x > 0.5) { vmNote(diskR(pHit), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
 }
 fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
@@ -1235,9 +1908,11 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
         let side = sg * (ui0.x - uu);
         if (side > 1e-3 || (side > -1e-3 && alpha < delta)) {
           let r = 1.0 / max(ui0.x, 1e-8);
+          if (guidesOn()) { noteGuide(r, (er * cos(alpha + phi - phi0) + ep * sin(alpha + phi - phi0)) * r, 0.0, T); }
           if (r >= DISK_IN && r <= DISK_OUT) {
             let phiOut = alpha + phi - phi0;
             let wHit = sg * sqrt(max(0.0, e2 - ui0.x * ui0.x * (1.0 - ui0.x)));
+            vmCross = 0.0;
             let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui0.x, wHit));
             col = acc.xyz; T = acc.w;
           }
@@ -1248,9 +1923,11 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
       let ui1 = lookupInverseRadius(e2, phi1);
       if (e2 < SCH_MU && sg > 0.0 && phi1 < phiAhit) {
         let r = 1.0 / max(ui1.x, 1e-8);
+        if (guidesOn()) { noteGuide(r, (er * cos(alpha + phi - phi1) + ep * sin(alpha + phi - phi1)) * r, 1.0, T); }
         if (r >= DISK_IN && r <= DISK_OUT) {
           let phiOut = alpha + phi - phi1;
           let wHit = -sg * sqrt(max(0.0, e2 - ui1.x * ui1.x * (1.0 - ui1.x)));
+          vmCross = 1.0;
           let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui1.x, wHit));
           col = acc.xyz; T = acc.w;
         }
@@ -1279,7 +1956,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  if (T > 0.008) { col += recordSky(vel, rMin, T, E, false); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -1290,7 +1967,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    if (!inward) { color = recordSky(normalize(vel), length(pos), 1.0, E, false); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1304,7 +1981,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   var status=0.0; var attempts=0.0; var accepted=0.0;
   let budget=min(640.0,max(96.0,steps*2.0));
   let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
-  var col=vec3f(0.0); var point=pos;
+  var col=vec3f(0.0); var point=pos; var schCross=0.0;
   if (emission && cinemaLook() > 0.5) {
     let inclination = length(cross(er, ep).xz);
     if (inclination < 0.055) {
@@ -1336,8 +2013,16 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
+      vmCross=schCross;
       let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
       col=acc.xyz; Tr=acc.w;
+    }
+    if ((point.y>0.0 && nextPoint.y<=0.0) || (point.y<0.0 && nextPoint.y>=0.0)) {
+      if (guidesOn()) {
+        let pc=mix(point,nextPoint,point.y/(point.y-nextPoint.y));
+        noteGuide(length(pc.xz),pc,schCross,Tr);
+      }
+      schCross+=1.0;
     }
     point=nextPoint;
     if (Tr<0.012) { status=3.0; break; }
@@ -1353,7 +2038,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  if (status==2.0 && Tr>0.008) { col += recordSky(normalize(vel), rMin, Tr, E, false); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1368,6 +2053,16 @@ fn rcLayer(d: vec4f, kTau: f32, kEmit: f32, col: vec3f, T: f32) -> vec4f {
 // Sixteen uints: terminal radiance and ring, six positions in unorm16 pairs,
 // six (g, kTau) half pairs, and two packed triples of kEmit in hundredths.
 const RC_XZ = 19.0;
+// Metal can discard or misplace the built-in UNORM packs in a mixed cache
+// output. Form the same bit fields explicitly before writing the attachments.
+fn rcPackUnorm16(v: vec2f) -> u32 {
+  let bits = vec2u(floor(vec2f(0.5) + 65535.0 * clamp(v, vec2f(0.0), vec2f(1.0))));
+  return bits.x | (bits.y << 16u);
+}
+fn rcPackUnorm8(v: vec4f) -> u32 {
+  let bits = vec4u(floor(vec4f(0.5) + 255.0 * clamp(v, vec4f(0.0), vec4f(1.0))));
+  return bits.x | (bits.y << 8u) | (bits.z << 16u) | (bits.w << 24u);
+}
 fn rcWrite(col: vec3f) -> CacheOut {
   var layers: array<u32, 6>;
   var emitFront: vec4f;
@@ -1380,31 +2075,31 @@ fn rcWrite(col: vec3f) -> CacheOut {
   }
   return CacheOut(
     vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, rcRing)),
-      pack2x16unorm(rcPos[0].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[0].zw/RC_XZ + 0.5)),
-    vec4u(pack2x16unorm(rcPos[1].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[1].zw/RC_XZ + 0.5),
-      pack2x16unorm(rcPos[2].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[2].zw/RC_XZ + 0.5)),
+      rcPackUnorm16(rcPos[0].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[0].zw/RC_XZ + 0.5)),
+    vec4u(rcPackUnorm16(rcPos[1].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[1].zw/RC_XZ + 0.5),
+      rcPackUnorm16(rcPos[2].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[2].zw/RC_XZ + 0.5)),
     vec4u(layers[0], layers[1], layers[2], layers[3]),
-    vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
+    vec4u(layers[4], layers[5], rcPackUnorm8(emitFront/2.55), rcPackUnorm8(emitBack/2.55)));
 }
 
-@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
-  gUvX = inp.uv.x;
+// One primary ray (or a 2x2 bundle) for a pixel centre in [0,1]^2. In the
+// split Kerr path, alpha = -1 marks a ray left unresolved by gStepCap.
+fn shadeScene(pixelUv: vec2f) -> vec4f {
+  gUvX = pixelUv.x;
   let res = u.res_time_steps.xy;
   let time = u.res_time_steps.z;
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
-  let doppler = u.rot2_physy.w;
+  let doppler = panelDoppler(u.rot2_physy.w);
   let jitter = u.jitter_pad.xy;
   let beta = u.beta_pad.xyz;
   let jets = u.beta_pad.w;
 
   // Camera coordinates point upward, unlike top-left texture coordinates.
-  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
-  uv.x *= res.x/res.y;
+  var uv = panelUv(pixelUv, res, jitter);
 
   var pos = camPos;
   let nCam = normalize(vec3f(uv, -focal));
@@ -1421,14 +2116,15 @@ fn rcWrite(col: vec3f) -> CacheOut {
       let tHit = -pos.y / vel.y;
       if (tHit > 0.0) {
         let hit = pos + vel*tHit;
+        noteGuide(length(hit.xz), hit, 0.0, 1.0);
         let acc = hitPlane(col, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);
         col = acc.xyz; Tr = acc.w;
       }
     }
   } else if (kerrOn() > 0.5) {
     {
-      let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
+      let dither0 = fract(dot(pixelUv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+      if (u.flags.y > 0.0) {
         let px = 2.0 / max(res.y, 8.0);
         var acc = vec3f(0.0);
         for (var k = 0u; k < 4u; k++) {
@@ -1436,19 +2132,36 @@ fn rcWrite(col: vec3f) -> CacheOut {
           let oy = select(-0.25, 0.25, (k & 2u) != 0u);
           let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
           acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          if (useStarPoints && gPointSky) {
+            gBundleSky[k] = gSky;
+            gSky.dirT = vec4f(0.0);
+          }
         }
         col = acc * 0.25;
       } else {
         col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
+        if (gDeferred) { return vec4f(0.0, 0.0, 0.0, -1.0); }
       }
     }
-    return vec4f(col, 1.0);
+    return vec4f(scienceView(col, E) + guideLight(), 1.0);
   } else {
-    return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
+    return vec4f(scienceView(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color, E) + guideLight(),1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
-  return vec4f(col, 1.0);
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
+  return vec4f(scienceView(col, E) + guideLight(), 1.0);
+}
+
+@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
+  let points = useStarPoints && u.fx.x < 0.5 && arrayLength(&starBins) > 1u;
+  gPointSky = points;
+  let col = shadeScene(inp.uv);
+  if (!points) { return col; }
+  var sky = resolveStarSky(gSky);
+  if (u.flags.y > 0.0) {
+    for (var k = 0u; k < 4u; k++) { sky += 0.25*resolveStarSky(gBundleSky[k]); }
+  }
+  return vec4f(col.rgb + sky, col.a);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -1460,17 +2173,15 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
   let steps = u.res_time_steps.w;
   let camPos = u.camPos_focal.xyz;
   let focal = u.camPos_focal.w;
-  let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = u.rot1_physx.w;
-  let doppler = u.rot2_physy.w;
+  let doppler = panelDoppler(u.rot2_physy.w);
   let jitter = u.jitter_pad.xy;
   let beta = u.beta_pad.xyz;
   let jets = u.beta_pad.w;
 
   // Camera coordinates point upward, unlike top-left texture coordinates.
-  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
-  uv.x *= res.x/res.y;
+  var uv = panelUv(inp.uv, res, jitter);
 
   var pos = camPos;
   let nCam = normalize(vec3f(uv, -focal));
@@ -1502,13 +2213,19 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  if (Tr>0.008) { col += recordSky(normalize(vel), length(pos), Tr, E, false); }
   return col;
 }
 
-@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+fn rcTraceWithSky(inp: FSIn) -> CacheOut {
+  let points = useStarPoints && arrayLength(&starBins) > 1u;
+  gPointSky = points;
   let col = rcTraceRay(inp);
-  return rcWrite(col);
+  if (!points) { return rcWrite(col); }
+  return rcWrite(col + resolveStarSky(gSky));
+}
+@fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
+  return rcTraceWithSky(inp);
 }
 
 struct CompactCacheOut {
@@ -1517,8 +2234,7 @@ struct CompactCacheOut {
   @location(2) q2: vec4u,
 }
 @fragment fn fsCompactCacheTrace(inp: FSIn) -> CompactCacheOut {
-  let col = rcTraceRay(inp);
-  let q = rcWrite(col);
+  let q = rcTraceWithSky(inp);
   return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
 }
 
@@ -1558,6 +2274,37 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let q1 = textureLoad(rcTex1, px, 0);
   return rcShade(textureLoad(rcTex0, px, 0), vec4u(q1.xy, 0, 0),
     textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
+}
+
+// Split Kerr tracing. Pass 1 (fsSplit) uses a short attempt budget and
+// appends unresolved pixels to a work list; it also counts workgroups for an
+// indirect dispatch. Pass 2 (csSplit) retraces only those pixels with the
+// full budget, packed in dense workgroups, and stores them in the target.
+struct SplitWork { args: array<atomic<u32>, 3>, count: atomic<u32>, items: array<u32> }
+@group(2) @binding(0) var<storage, read_write> splitWork: SplitWork;
+@group(2) @binding(1) var splitOut: texture_storage_2d<rgba16float, write>;
+override splitCap: f32 = 120.0;
+@fragment fn fsSplit(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gStepCap = splitCap;
+  let c = shadeScene(inp.uv);
+  if (c.a < 0.0) {
+    let index = atomicAdd(&splitWork.count, 1u);
+    if (index < arrayLength(&splitWork.items)) {
+      if (index % 64u == 0u) { atomicAdd(&splitWork.args[0], 1u); }
+      let px = vec2u(fragPos.xy);
+      splitWork.items[index] = (px.y << 16u) | px.x;
+    }
+    return vec4f(0.0, 0.0, 0.0, 1.0);
+  }
+  return c;
+}
+@compute @workgroup_size(64) fn csSplit(@builtin(global_invocation_id) id: vec3u) {
+  let n = min(atomicLoad(&splitWork.count), arrayLength(&splitWork.items));
+  if (id.x >= n) { return; }
+  let packed = splitWork.items[id.x];
+  let px = vec2u(packed & 0xffffu, packed >> 16u);
+  let c = shadeScene((vec2f(px) + 0.5)/u.res_time_steps.xy);
+  textureStore(splitOut, vec2i(px), vec4f(c.rgb, 1.0));
 }
 `;
 
@@ -1621,12 +2368,16 @@ const WGSL_BRIGHT = `
   let l = textureSample(tex, samp, uv+t*vec2f( 0.0, 2.0)).rgb;
   let m = textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb;
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
+  // Keep the bloom finite in half floats: unbounded fireflies made the tone map
+  // NaN on Metal (Mac branch). 4096 stays far below the f16 limit (65504).
+  col = clamp(col, vec3f(0.0), vec3f(4096.0));
   let lum = max(col.r, max(col.g, col.b));
   let th = 6.8;
   let kn = 4.0;
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
+  col = clamp(col, vec3f(0.0), vec3f(4096.0));
   return vec4f(col, 1.0);
 }
 `;
@@ -1742,15 +2493,33 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = mix(color, vec3f(luma), t * 0.55);
   return color;
 }
+// Catmull-Rom in five bilinear taps (from the Mac branch, AG6): sharper than
+// bilinear when the scene is traced below display resolution. The negative
+// lobe is clipped at zero; at scale 1 it returns the texel.
+fn sceneBicubic(uv: vec2f) -> vec3f {
+  let size = vec2f(textureDimensions(sceneT, 0));
+  let p = uv*size; let t1 = floor(p - 0.5) + 0.5; let f = p - t1;
+  let w0 = f*(-0.5 + f*(1.0 - 0.5*f));
+  let w1 = 1.0 + f*f*(-2.5 + 1.5*f);
+  let w2 = f*(0.5 + f*(2.0 - 1.5*f));
+  let w3 = f*f*(-0.5 + 0.5*f);
+  let w12 = w1 + w2;
+  let t0 = (t1 - 1.0)/size; let t3 = (t1 + 2.0)/size; let t12 = (t1 + w2/w12)/size;
+  let c = textureSample(sceneT, samp, vec2f(t12.x, t0.y)).rgb*(w12.x*w0.y)
+        + textureSample(sceneT, samp, vec2f(t0.x, t12.y)).rgb*(w0.x*w12.y)
+        + textureSample(sceneT, samp, t12).rgb*(w12.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t3.x, t12.y)).rgb*(w3.x*w12.y)
+        + textureSample(sceneT, samp, vec2f(t12.x, t3.y)).rgb*(w12.x*w3.y);
+  let w = w12.x*w0.y + w0.x*w12.y + w12.x*w12.y + w3.x*w12.y + w12.x*w3.y;
+  return max(c/w, vec3f(0.0));
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
   let off = cc*r2*0.015*fx.z;
-  var col = vec3f(
-    textureSample(sceneT, samp, uv-off).r,
-    textureSample(sceneT, samp, uv).g,
-    textureSample(sceneT, samp, uv+off).b
-  );
+  // fx is uniform: both branches keep textureSample in uniform control flow.
+  var col = sceneBicubic(uv);
+  if (fx.z > 0.0) { col.r = sceneBicubic(uv-off).r; col.b = sceneBicubic(uv+off).b; }
   col += (textureSample(bloomT, samp, uv).rgb*0.38 + textureSample(wideT, samp, uv).rgb*0.16)*u.y;
   col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
   var ghosts = vec3f(0.0);
@@ -1801,6 +2570,74 @@ fn agx(colorIn: vec3f) -> vec3f {
     col += (hash12(uv*vec2f(1920.0,1080.0) + fract(u.z)*371.0)-0.5)*gAmp;
   }
   return vec4f(col, 1.0);
+}
+`;
+
+const WGSL_METER = `// Exposure meter: 32x18 cells of the accumulated (pre-exposure) image. Each
+// cell stores the mean log2 luminance of 4x4 taps and their peak.
+@group(0) @binding(0) var tex: texture_2d<f32>;
+@group(0) @binding(1) var samp: sampler;
+@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  let cell = vec2f(1.0/32.0, 1.0/18.0);
+  let origin = uv - 0.5*cell;
+  var sumLog = 0.0;
+  var peak = 0.0;
+  for (var j = 0; j < 4; j++) {
+    for (var i = 0; i < 4; i++) {
+      let c = textureSampleLevel(tex, samp, origin + (vec2f(f32(i), f32(j)) + 0.5)*cell*0.25, 0.0).rgb;
+      let L = dot(c, vec3f(0.2126, 0.7152, 0.0722));
+      sumLog += log2(max(L, 1e-4));
+      peak = max(peak, L);
+    }
+  }
+  return vec4f(sumLog/16.0, peak, 0.0, 1.0);
+}
+`;
+
+const WGSL_TAA = `// Motion reprojection: the previous output is warped through the camera
+// change, assuming each ray ends on the plane through the hole facing the
+// camera, then clamped to the current 3x3 neighbourhood (no ghosting where
+// lensing or the sky breaks that assumption).
+struct Taa {
+  curPos: vec4f,  // xyz, focal
+  cr0: vec4f,     // camera basis columns; cr0.w aspect, cr1.w history weight
+  cr1: vec4f,
+  cr2: vec4f,
+  prevPos: vec4f,
+  pr0: vec4f,
+  pr1: vec4f,
+  pr2: vec4f,
+}
+@group(0) @binding(0) var prevT: texture_2d<f32>;
+@group(0) @binding(1) var curT: texture_2d<f32>;
+@group(0) @binding(2) var samp: sampler;
+@group(0) @binding(3) var<uniform> t: Taa;
+@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
+  let dim = vec2i(textureDimensions(curT));
+  let px = clamp(vec2i(uv*vec2f(dim)), vec2i(0), dim - 1);
+  let cur = textureLoad(curT, px, 0).rgb;
+  var lo = cur; var hi = cur;
+  for (var j = -1; j <= 1; j++) {
+    for (var i = -1; i <= 1; i++) {
+      let c = textureLoad(curT, clamp(px + vec2i(i, j), vec2i(0), dim - 1), 0).rgb;
+      lo = min(lo, c); hi = max(hi, c);
+    }
+  }
+  let aspect = t.cr0.w; let focal = t.curPos.w;
+  var ndc = vec2f(uv.x, 1.0 - uv.y)*2.0 - 1.0;
+  ndc.x *= aspect;
+  let dir = normalize(mat3x3f(t.cr0.xyz, t.cr1.xyz, t.cr2.xyz)*normalize(vec3f(ndc, -focal)));
+  let toHole = -t.curPos.xyz;
+  let dist = max(length(toHole), 1e-3);
+  let depth = dist/max(dot(dir, toHole/dist), 0.25);
+  let q = transpose(mat3x3f(t.pr0.xyz, t.pr1.xyz, t.pr2.xyz))*(t.curPos.xyz + dir*depth - t.prevPos.xyz);
+  if (q.z > -1e-3) { return vec4f(cur, 1.0); }
+  var pn = q.xy/(-q.z)*focal;
+  pn.x /= aspect;
+  let puv = vec2f(pn.x*0.5 + 0.5, 0.5 - pn.y*0.5);
+  if (any(puv < vec2f(0.0)) || any(puv > vec2f(1.0))) { return vec4f(cur, 1.0); }
+  let h = clamp(textureSampleLevel(prevT, samp, puv, 0.0).rgb, lo, hi);
+  return vec4f(mix(cur, h, t.cr1.w), 1.0);
 }
 `;
 
@@ -1861,95 +2698,205 @@ function galLB(raDeg, decDeg){
   const sinb = Math.sin(d)*Math.sin(dN) + Math.cos(d)*Math.cos(dN)*Math.cos(a-aN);
   const b = Math.asin(Math.max(-1, Math.min(1, sinb)));
   const y = Math.cos(d)*Math.sin(a-aN);
-  const x = Math.cos(d)*Math.sin(dN)*Math.cos(a-aN) - Math.sin(d)*Math.cos(dN);
+  // Standard ICRS -> galactic form (fixed on the Mac branch): the Galactic
+  // Centre lands at l = 0, Deneb at l = 84.3 deg.
+  const x = Math.sin(d)*Math.cos(dN) - Math.cos(d)*Math.sin(dN)*Math.cos(a-aN);
   const l = lN - Math.atan2(y, x);
   return [l, b];
 }
 
-function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
-  const W = skyRes, H = skyRes>>1, CH = 3;
-  const buf = new Float32Array(W*H*CH);
-  const add = (xx, yy, wr, wg, wb) => {
-    if(yy < 0 || yy >= H) return;
-    let x = xx % W; if(x < 0) x += W;
-    const o = (yy*W+x)*CH;
+// Milky Way model from the Mac branch (AG2): star clouds, dust lanes and fine
+// filaments, reddened by the dust. Scaled in bakeSky to the former mean sky.
+function milkyWayRgb(l, b){
+  const c = Math.cos(l), s = Math.sin(l);
+  const clouds = fbm2(c*3.2 + 9.7, s*3.2 + b*9.0 + 3.1);
+  const dust = fbm2(c*11.0 + b*15.0 + clouds*1.8, s*11.0 + b*31.0 - 7.2);
+  // Thin filaments break the broad lanes, as in long-exposure photographs.
+  const fine = n2(c*41.0 + dust*3.0 + 1.3, s*41.0 + b*95.0 - 2.6)*0.6
+             + n2(c*83.0 - 5.1, s*83.0 + b*190.0 + 7.7)*0.4;
+  const knots = n2(c*37.0 + b*16.0 + 4.8, s*37.0 + b*44.0);
+  const warp = b + 0.018*Math.sin(2*l) + 0.024*(clouds-0.5);
+  const halo = Math.exp(-0.5*Math.pow(b/0.24, 2));
+  const band = Math.exp(-0.5*Math.pow(warp/0.105, 2));
+  const spine = Math.exp(-0.5*Math.pow(warp/0.038, 2));
+  const longitude = Math.atan2(s, c);
+  const bulge = Math.exp(-0.5*(Math.pow(longitude/0.48, 2) + Math.pow(b/0.16, 2)));
+  const lanes = Math.max(0, dust-0.27) + 0.22*Math.max(0, fine-0.55);
+  const extinction = Math.exp(-spine*(0.65 + 6.2*Math.pow(lanes, 1.2)));
+  const starClouds = Math.pow(clouds, 1.6);
+  // Less unresolved haze and more contrast between star clouds and dust: the
+  // old broad glow read as a beige smear once magnified by the lens.
+  const glow = (halo*0.010 + band*(0.034 + 0.26*starClouds) + spine*0.050*knots + bulge*0.17)*extinction*4.8;
+  const warm = Math.min(1, bulge*0.9 + starClouds*0.15);
+  // Partially obscured light is reddened by the same dust.
+  const redden = 1 - extinction;
+  return [
+    glow*(0.74 + warm*0.26) + halo*0.0012 + 0.0007,
+    glow*(0.80 + warm*0.04 - redden*0.10) + halo*0.0014 + 0.0009,
+    glow*(0.98 - warm*0.30 - redden*0.22) + halo*0.0022 + 0.0015
+  ];
+}
+
+// Common radiance scale for the fallback grid and the calibrated NASA map.
+const MW_SCALE = 0.128;
+function proceduralMilkyWay(w, h){
+  const data = new Float32Array(w*h*3);
+  for(let y=0;y<h;y++){
+    const lat = (0.5 - (y+0.5)/h)*180;
+    for(let x=0;x<w;x++){
+      const lon = ((x+0.5)/w)*360;
+      const [l, b] = galLB(lon, lat);
+      const c = milkyWayRgb(l, b), o = (y*w+x)*3;
+      data[o] = c[0]*MW_SCALE; data[o+1] = c[1]*MW_SCALE; data[o+2] = c[2]*MW_SCALE;
+    }
+  }
+  return {w, h, data};
+}
+// RA in degrees from 0 to 360, increasing rightward. Dec increases upward.
+// Convert encoded channels to linear light before interpolating.
+function sampleMilkyWay({w, h, data, lut}, lon, lat, out, o){
+  const fx = lon/360*w - 0.5, fy = (0.5 - lat/180)*h - 0.5;
+  const y0 = Math.max(0, Math.min(h-1, Math.floor(fy))), ty = Math.max(0, Math.min(1, fy-y0));
+  let x0 = Math.floor(fx); const tx = fx-x0;
+  if(x0 < 0) x0 += w;
+  const x1 = (x0+1)%w, y1 = Math.min(h-1, y0+1);
+  const stride = lut ? 4 : 3;
+  const ia = (y0*w+x0)*stride, ib = (y0*w+x1)*stride, id = (y1*w+x0)*stride, ie = (y1*w+x1)*stride;
+  for(let c=0;c<3;c++){
+    let a = data[ia+c], b = data[ib+c], d = data[id+c], e = data[ie+c];
+    if(lut){ a = lut[a]; b = lut[b]; d = lut[d]; e = lut[e]; }
+    out[o+c] = (a*(1-tx)+b*tx)*(1-ty) + (d*(1-tx)+e*tx)*ty;
+  }
+}
+
+// Cube face texel (s, t) in [-1, 1], t downward, in WebGPU layer order
+// +X, -X, +Y, -Y, +Z, -Z (same convention as the sampler).
+function cubeDir(face, s, t){
+  switch(face){
+    case 0: return [1, -t, -s];
+    case 1: return [-1, -t, s];
+    case 2: return [s, 1, t];
+    case 3: return [s, -1, -t];
+    case 4: return [s, -t, 1];
+    default: return [-s, -t, -1];
+  }
+}
+function cubeAxes(face, [x, y, z]){
+  switch(face){
+    case 0: return [-z, -y, x];
+    case 1: return [z, -y, -x];
+    case 2: return [x, z, y];
+    case 3: return [x, -z, -y];
+    case 4: return [x, -y, z];
+    default: return [-x, -y, -z];
+  }
+}
+function cubeFace(d){
+  const ax = Math.abs(d[0]), ay = Math.abs(d[1]), az = Math.abs(d[2]);
+  let face = d[2] > 0 ? 4 : 5;
+  if(ax >= ay && ax >= az) face = d[0] > 0 ? 0 : 1;
+  else if(ay >= az) face = d[1] > 0 ? 2 : 3;
+  const [s, t, w] = cubeAxes(face, d);
+  return [face, s/w, t/w];
+}
+// Must match the grid and maximum support in resolveStarSky (scene.wgsl).
+const STAR_GRID = 128, STAR_MARGIN = 0.022;
+function packStarBins(stars){
+  const cells = Array.from({length: 6*STAR_GRID**2}, () => []);
+  const cell = v => Math.max(0, Math.min(STAR_GRID-1, Math.floor((v+1)*STAR_GRID/2)));
+  for(const {dir, rgb} of stars){
+    const rg = toHalf(rgb[0]) | (toHalf(rgb[1]) << 16);
+    const b = toHalf(rgb[2]);
+    for(let face=0; face<6; face++){
+      // Project onto nearby faces too, so a point can span a seam or corner.
+      const [x, y, w] = cubeAxes(face, dir);
+      if(w <= 0) continue;
+      const s = x/w, t = y/w;
+      if(Math.max(Math.abs(s), Math.abs(t)) > 1+STAR_MARGIN) continue;
+      const item = [s, t, rg, b];
+      for(let y=cell(t-STAR_MARGIN); y<=cell(t+STAR_MARGIN); y++){
+        for(let x=cell(s-STAR_MARGIN); x<=cell(s+STAR_MARGIN); x++) cells[(face*STAR_GRID+y)*STAR_GRID+x].push(item);
+      }
+    }
+  }
+  const data = new Uint32Array(4*(cells.length + cells.reduce((n, items) => n+items.length, 0)));
+  const coords = new Float32Array(data.buffer);
+  let entry = cells.length;
+  for(let i=0; i<cells.length; i++){
+    data[4*i] = entry;
+    for(const [s, t, rg, b] of cells[i]){
+      const j = 4*entry++;
+      coords[j] = s; coords[j+1] = t; data[j+2] = rg; data[j+3] = b;
+    }
+    data[4*i+1] = entry;
+  }
+  return data;
+}
+// Sky cubemap: six N×N faces, N = 3/8 of the former equirectangular width, so
+// every texel is at most as wide as the former equatorial texel and the poles
+// are no longer pinched. Direction d has RA = atan2(d.z, d.x), Dec = asin(d.y).
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, milkyWay = null, starPoints = false){
+  const CH = 3, N = Math.max(4, Math.round(skyRes*3/8));
+  const buf = new Float32Array(6*N*N*CH);
+  const texelSolidAngle = (si, ti) => (4/(N*N))/Math.pow(1 + si*si + ti*ti, 1.5);
+  const add = (face, xx, yy, wr, wg, wb) => {
+    if(xx < 0 || yy < 0 || xx >= N || yy >= N) return;
+    const o = ((face*N + yy)*N + xx)*CH;
     buf[o] += wr; buf[o+1] += wg; buf[o+2] += wb;
   };
-  const stampStar = (x, y, flux, col) => {
+  // A star's flux, as in the former equatorial stamp, spread over 3x3 texels
+  // as radiance: flux / texel solid angle.
+  const stampStar = (face, x, y, flux, col) => {
     const cx = Math.round(x), cy = Math.round(y);
-    const y0 = Math.max(0, cy-1), y1 = Math.min(H-1, cy+1);
     const invSigma2 = 1/(2*0.36**2);
     const wx = [-1, 0, 1].map(dx => Math.exp(-invSigma2 * (cx+dx-x)**2));
-    const wy = [];
-    let sumY = 0;
-    for(let yy=y0; yy<=y1; yy++){
-      const w = Math.exp(-invSigma2 * (yy-y)**2);
-      wy.push(w);
-      sumY += w;
-    }
-    const norm = flux / ((wx[0] + wx[1] + wx[2])*sumY);
-    for(let yy=y0; yy<=y1; yy++){
-      for(let i=0; i<3; i++){
-        const w = wx[i]*wy[yy-y0]*norm;
-        add(cx+i-1, yy, col[0]*w, col[1]*w, col[2]*w);
-      }
+    const wy = [-1, 0, 1].map(dy => Math.exp(-invSigma2 * (cy+dy-y)**2));
+    const sum = (wx[0]+wx[1]+wx[2])*(wy[0]+wy[1]+wy[2]);
+    const si = (x+0.5)/N*2-1, ti = (y+0.5)/N*2-1;
+    const norm = flux/(sum*texelSolidAngle(si, ti));
+    for(let j=0; j<3; j++) for(let i=0; i<3; i++){
+      const w = wx[i]*wy[j]*norm;
+      add(face, cx+i-1, cy+j-1, col[0]*w, col[1]*w, col[2]*w);
     }
   };
 
-  const mwW = Math.min(W, 512), mwH = Math.min(H, 256);
-  const mw = new Float32Array(mwW*mwH*CH);
-  for(let y=0;y<mwH;y++){
-    const lat = (0.5 - (y+0.5)/mwH)*180;
-    for(let x=0;x<mwW;x++){
-      const lon = ((x+0.5)/mwW)*360;
-      const [l, b] = galLB(lon, lat);
-      const bDeg = b*180/Math.PI;
-      const band = Math.exp(-0.5*(bDeg*bDeg)/64.0);
-      const bulge = Math.exp(-0.5*(l*l + b*b)/(0.22*0.22));
-      const dust = fbm2(l*2.8 + 4.0, b*9.0);
-      const lanes = Math.max(0, 0.52 - dust);
-      const glow = band*(0.22 + 0.55*dust)*(1.0 - 0.72*lanes*lanes*band);
-      const t = 0.22 + 0.78*dust;
-      const g = (glow*0.42 + bulge*0.28)*0.28;
-      const o = (y*mwW+x)*CH;
-      mw[o]   = (1.00*t + 0.38*(1-t))*g + 0.001;
-      mw[o+1] = (0.74*t + 0.52*(1-t))*g + 0.0012;
-      mw[o+2] = (0.48*t + 0.95*(1-t))*g + 0.0022;
-    }
-  }
-  for(let y=0;y<H;y++){
-    const fy = (y+0.5)/H*mwH - 0.5;
-    const y0 = Math.max(0, Math.min(mwH-2, Math.floor(fy))), ty = fy-y0;
-    for(let x=0;x<W;x++){
-      const fx = (x+0.5)/W*mwW - 0.5;
-      let x0 = Math.floor(fx), tx = fx-x0;
-      if(x0 < 0){ x0 += mwW; }
-      const x1 = (x0+1)%mwW, y1 = y0+1;
-      const o = (y*W+x)*CH;
-      for(let c=0;c<3;c++){
-        const a = mw[(y0*mwW+x0)*CH+c], b = mw[(y0*mwW+x1)*CH+c];
-        const d = mw[(y1*mwW+x0)*CH+c], e = mw[(y1*mwW+x1)*CH+c];
-        buf[o+c] = (a*(1-tx)+b*tx)*(1-ty) + (d*(1-tx)+e*tx)*ty;
+  const mw = milkyWay ?? proceduralMilkyWay(Math.min(skyRes, 768), Math.min(skyRes>>1, 384));
+  for(let face=0; face<6; face++){
+    for(let y=0; y<N; y++){
+      for(let x=0; x<N; x++){
+        const d = cubeDir(face, (x+0.5)/N*2-1, (y+0.5)/N*2-1);
+        const len = Math.hypot(d[0], d[1], d[2]);
+        let lon = Math.atan2(d[2], d[0])*180/Math.PI; if(lon < 0) lon += 360;
+        const lat = Math.asin(d[1]/len)*180/Math.PI;
+        sampleMilkyWay(mw, lon, lat, buf, ((face*N + y)*N + x)*CH);
       }
     }
   }
 
-  const drawStarF = (lonDeg, latDeg, mag, bv) => {
-    if(mag > 6.2) return;
+  // The diffuse cube contains only the Milky Way. At the highest sky setting,
+  // start at mip 1: the NASA map has 2048×1024 source samples.
+  const diffuse = starPoints ? skyMipLevels(buf, N, 768) : null;
+  const stars = [];
+  const drawStar = (lonDeg, latDeg, mag, bv) => {
+    if(!starPoints && mag > 6.2) return;
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
-    const x = (lonDeg/360)*W - 0.5;
-    const y = (0.5 - latDeg/180)*H - 0.5;
-    const col = bvToRGB(bv);
-    // Keep the stamp compact in texels and scale radiance by inverse texel area.
-    stampStar(x, y, vis * 0.95 * (W/1024)**2, col);
+    const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
+    const dir = [Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)];
+    const [face, fs, ft] = cubeFace(dir);
+    // Same integrated flux as the former equatorial stamp (4π²/1024² per unit).
+    const energy = vis * 0.95 * 4*Math.PI*Math.PI/(1024*1024);
+    const rgb = bvToRGB(bv);
+    stampStar(face, (fs+1)/2*N - 0.5, (ft+1)/2*N - 0.5, energy, rgb);
+    // Store flux in micro-steradians so faint RGB channels retain half precision.
+    if(starPoints) stars.push({dir, rgb: rgb.map(c => c*energy*1e6)});
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
     const bin = atob(starsB64);
     for(let i=0;i<starCount;i++){
       const o = i*6;
-      drawStarF(
+      drawStar(
         (((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536)*360,
         ((((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)-0.5)*180,
         ((bin.charCodeAt(o+4))/255)*11 - 2,
@@ -1963,45 +2910,40 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
       const [l, b] = galLB(lon, lat);
       const band = Math.exp(-(b*180/Math.PI)*(b*180/Math.PI)/80);
       if(Math.random() > 0.12+0.88*band) continue;
-      drawStarF(lon, lat, 2.2 + 6.0*Math.pow(Math.random(),0.52), Math.random()*1.7-0.15);
+      drawStar(lon, lat, 2.2 + 6.0*Math.pow(Math.random(),0.52), Math.random()*1.7-0.15);
     }
   }
 
-  const levels = [];
-  let cur = buf, cw = W, chh = H;
+  return {full: skyMipLevels(buf, N, N), diffuse, points: starPoints ? packStarBins(stars) : null};
+}
+function skyMipLevels(buf, N, maxSize){
+  const CH = 3, levels = [];
+  let cur = buf, n = N;
   while(true){
-    const u16 = new Uint16Array(cw*chh*4);
-    for(let i=0, j=0; i<cw*chh; i++, j+=4){
-      u16[j]   = toHalf(cur[i*CH]);
-      u16[j+1] = toHalf(cur[i*CH+1]);
-      u16[j+2] = toHalf(cur[i*CH+2]);
-      u16[j+3] = toHalf(1.0);
+    if(n <= maxSize){
+      const count = 6*n*n, u16 = new Uint16Array(count*4);
+      for(let i=0, j=0; i<count; i++, j+=4){
+        u16[j]   = toHalf(cur[i*CH]);
+        u16[j+1] = toHalf(cur[i*CH+1]);
+        u16[j+2] = toHalf(cur[i*CH+2]);
+        u16[j+3] = toHalf(1.0);
+      }
+      levels.push({ data: u16, w: n, h: n, faces: 6 });
     }
-    levels.push({ data: u16, w: cw, h: chh });
-    if(cw === 1 && chh === 1) break;
-    const nw = Math.max(1, cw>>1), nh = Math.max(1, chh>>1);
-    const next = new Float32Array(nw*nh*CH);
-    for(let y=0;y<nh;y++){
-      const y0 = Math.min(chh-1, y*2), y1 = Math.min(chh-1, y*2+1);
-      // Equirectangular rows have different solid angles. Average radiance
-      // by area so the integral of a source survives down to the 1x1 mip.
-      const edge = Math.cos(y1*Math.PI/chh);
-      const area0 = Math.cos(y0*Math.PI/chh) - edge;
-      const area1 = edge - Math.cos((y1+1)*Math.PI/chh);
-      const w0 = 0.5 * area0/(area0+area1), w1 = 0.5 - w0;
-      for(let x=0;x<nw;x++){
-        const x0 = x*2, x1 = x0+1;
-        for(let c=0;c<CH;c++){
-          next[(y*nw+x)*CH+c] = (cur[(y0*cw+x0)*CH+c]+cur[(y0*cw+x1)*CH+c])*w0 +
-            (cur[(y1*cw+x0)*CH+c]+cur[(y1*cw+x1)*CH+c])*w1;
-        }
+    if(n === 1) break;
+    const m = Math.max(1, n>>1), next = new Float32Array(6*m*m*CH);
+    for(let f=0; f<6; f++) for(let y=0; y<m; y++) for(let x=0; x<m; x++){
+      const xs = [Math.min(n-1, 2*x), Math.min(n-1, 2*x+1)], ys = [Math.min(n-1, 2*y), Math.min(n-1, 2*y+1)];
+      for(let c=0; c<CH; c++){
+        let acc = 0;
+        for(const yy of ys) for(const xx of xs) acc += cur[((f*n + yy)*n + xx)*CH + c];
+        next[((f*m + y)*m + x)*CH + c] = acc/4;
       }
     }
-    cur = next; cw = nw; chh = nh;
+    cur = next; n = m;
   }
   return levels;
 }
-
 function padHalfRows(src, w, h){
   const stride = Math.max(256, Math.ceil(w*8/256)*256);
   const dst = new Uint16Array((stride/2)*h);
@@ -2186,15 +3128,17 @@ function buildSchwarzschildTables(){
 const GEO_M = 0.5;
 function geoKerrA(){ return (settings.metric === 'kerr' ? settings.spin : 0) * GEO_M; }
 function kerrHorizonRjs(astar){
-  const a = Math.max(0, Math.min(0.998, astar))*GEO_M;
+  const a = Math.max(-0.998, Math.min(0.998, astar))*GEO_M;
   return GEO_M + Math.sqrt(Math.max(0, GEO_M*GEO_M - a*a));
 }
 function kerrIscoRjs(astar){
-  astar = Math.max(0, Math.min(0.998, astar));
+  // Negative spin: retrograde disk, ISCO up to 9M = 4.5 Rs.
+  astar = Math.max(-0.998, Math.min(0.998, astar));
   const as2 = astar*astar;
   const Z1 = 1 + Math.pow(Math.max(1-as2, 0), 1/3)*(Math.pow(1+astar, 1/3)+Math.pow(Math.max(1-astar, 0), 1/3));
   const Z2 = Math.sqrt(3*as2 + Z1*Z1);
-  const rM = 3 + Z2 - Math.sqrt(Math.max((3-Z1)*(3+Z1+2*Z2), 0));
+  const root = Math.sqrt(Math.max((3-Z1)*(3+Z1+2*Z2), 0));
+  const rM = astar >= 0 ? 3 + Z2 - root : 3 + Z2 + root;
   return rM * GEO_M;
 }
 function kerrBLRjs(p, a){
@@ -2263,7 +3207,7 @@ function geoIsco(){
 const geo = {
   r: 13.5, ur: 0, phi: 0, en: 1, l: 0,
   e1: [1,0,0], e2: [0,0,1],
-  playing: false, tau: 0, captured: false
+  playing: false, tau: 0, t: 0, captured: false
 };
 
 function geoBasisFromPos(pos){
@@ -2293,7 +3237,7 @@ function geoWorldPos(state = geo, a = geoKerrA()){
 function geoInitFromPos(pos){
   const b = geoBasisFromPos(pos);
   geo.e1 = b.e1; geo.e2 = b.e2;
-  geo.phi = 0; geo.ur = 0; geo.tau = 0; geo.captured = false;
+  geo.phi = 0; geo.ur = 0; geo.tau = 0; geo.t = 0; geo.captured = false;
   if(settings.metric === 'kerr'){
     geo.r = kerrBLRjs(pos, geoKerrA());
     const el = kerrCircEL(geo.r);
@@ -2349,6 +3293,8 @@ function stepKerrOrbit(orbit, dtau, spin){
     orbit.r  += (h/6)*(ur + 2*ur2 + 2*ur3 + ur4v);
     orbit.ur += (h/6)*(a1 + 2*a2 + 2*a3 + a4);
     orbit.phi += (h/6)*(p1 + 2*p2 + 2*p3 + p4);
+    // Boyer-Lindquist coordinate time: it diverges at the horizon.
+    orbit.t = (orbit.t || 0) + h*kerrDtDtau(rm, E, L, a);
     orbit.r = Math.max(orbit.r, rh+0.012);
     if(orbit.r <= rh+0.02){ orbit.captured = true; orbit.ur = 0; break; }
     const u2e = kerrUr2(orbit.r, orbit.en, orbit.l, a);
@@ -2376,6 +3322,7 @@ function stepSchwarzschildOrbit(orbit, dtau){
     orbit.r  += (h/6)*(ur + 2*ur2 + 2*ur3 + ur4v);
     orbit.ur += (h/6)*(a1 + 2*a2 + 2*a3 + a4);
     orbit.phi += (h/6)*(p1 + 2*p2 + 2*p3 + p4);
+    orbit.t = (orbit.t || 0) + h*orbit.en/Math.max(1 - 1/Math.max(r, 1.02), 1e-4);
     orbit.r = Math.max(orbit.r, 1.015);
     if(orbit.r <= 1.02){ orbit.captured = true; orbit.ur = 0; break; }
     const V = veff(orbit.r, orbit.l);
@@ -2457,11 +3404,12 @@ function geoBetaAndUt(pos, state = geo, {metric, spin} = settings){
 
 /* ---------------- shared frame state ---------------- */
 const SETTINGS_KEY = 'gargantua_settings_v11';
+const COMPARE_MODES = ['metric', 'doppler', 'style'];
 const SETTINGS_LEGACY = 'gargantua_settings_v10';
 const INTERSTELLAR_SETTINGS = {
   metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
   ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
-  fov: 46, cam: 'orbit'
+  fov: 46, cam: 'orbit', skyShift: false, hotspot: false, view: 'image'
 };
 const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
 function readStoredSettings(){
@@ -2481,11 +3429,12 @@ const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
   expo: 0.0625, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
-  stars: true, ana: false, ghost: false, ca: false, vig: true,
+  stars: true, starPoints: false, ana: false, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
-  style: 'cinema', hdrMode: 0, rayCache: true
+  style: 'cinema', hdrMode: 0, rayCache: true,
+  skyShift: false, hotspot: false, view: 'image', compareMode: 'metric', guides: false, taa: true, split: false
 }, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -2503,15 +3452,18 @@ settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
 if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam = 'orbit';
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
-settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache'])
+settings.spin = clampNum(settings.spin, -0.998, 0.998, 0.6);
+if(!['image','g','order'].includes(settings.view)) settings.view = 'image';
+if(!COMPARE_MODES.includes(settings.compareMode)) settings.compareMode = 'metric';
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','skyShift','hotspot','guides','taa','split'])
   settings[k] = !!settings[k];
+settings.starPoints = settings.starPoints === true;
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
 delete settings.hdr;
 function hdrMode(){ return settings.hdrMode === 2 ? 2 : (settings.hdrMode === 1 ? 1 : 0); }
 function hdrOn(){ return hdrMode() > 0; }
-function kerrVisual(){ return settings.metric === 'kerr' || settings.compare; }
+function kerrVisual(){ return settings.metric === 'kerr' || (settings.compare && settings.compareMode === 'metric'); }
 function syncKerrRows(){
   const on = kerrVisual();
   $('spinRow').classList.toggle('open', on);
@@ -2520,6 +3472,10 @@ function syncKerrRows(){
 }
 function syncSplitUi(){
   const on = !!settings.compare;
+  const kerrName = 'Kerr a★ ' + settings.spin.toFixed(2), base = settings.metric === 'kerr' ? kerrName : 'Schwarzschild';
+  const labels = {metric: ['Schwarzschild', kerrName], doppler: [base + ' · sans Doppler', base + ' · Doppler + redshift'],
+    style: [base + ' · Cinéma', base + ' · Physique']}[settings.compareMode];
+  $('splitA').textContent = labels[0]; $('splitB').textContent = labels[1];
   $('splitLab').classList.toggle('on', on);
   $('splitLine').classList.toggle('on', on);
 }
@@ -2544,6 +3500,10 @@ let _dprCap = 1.25, _q = 0.7, _steps = 120.0, _motionScale = DEFAULT_MOTION_SCAL
 let qualityPilot = null;
 let isSoftwareGPU = false;
 let sampleCount = 1, wasMoving = false, expoAdapt = 0;
+// Latest GPU exposure reading (mean log2 luminance before exposure) and the
+// smoothed correction in EV it drives; METER_REF is the default view's mean.
+let meterReading = null, meterEV = 0, meterFrame = 0;
+const METER_REF = -6.1; // Interstellar pose, Kerr a★ 0.6, measured on a GTX 1070
 const HALTON = [[0.5,0.333],[0.25,0.667],[0.75,0.111],[0.125,0.444],[0.625,0.778],[0.375,0.222],[0.875,0.556],[0.0625,0.889]];
 function resetAccum(){ sampleCount = 1; }
 // Weight of the previous image, not the current sample. Animated emission gets
@@ -2625,7 +3585,15 @@ function applyUrlPhysics(){
   if(_qs.get('kerr') === '1' || _qs.get('metric') === 'kerr') settings.metric = 'kerr';
   else if(_qs.get('kerr') === '0' || _qs.get('metric') === 'schwarzschild')
     settings.metric = 'schwarzschild';
-  if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, 0, 0.998);
+  if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, -0.998, 0.998);
+  if(_qs.has('skyshift')) settings.skyShift = _qs.get('skyshift') === '1';
+  else if(viewLink) settings.skyShift = false;
+  if(_qs.has('stars')) settings.starPoints = _qs.get('stars') === 'points';
+  else if(viewLink) settings.starPoints = false;
+  if(_qs.has('hotspot')) settings.hotspot = _qs.get('hotspot') === '1';
+  else if(viewLink) settings.hotspot = false;
+  if(['image','g','order'].includes(_qs.get('view'))) settings.view = _qs.get('view');
+  else if(viewLink) settings.view = 'image';
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
   if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
   if(_qs.has('paused')) settings.paused = _qs.get('paused') === '1';
@@ -2637,8 +3605,14 @@ function applyUrlPhysics(){
   else if(viewLink) settings.jets = false;
   if(_qs.has('bundles')) settings.bundles = _qs.get('bundles') === '1';
   else if(viewLink) settings.bundles = false;
-  if(_qs.has('compare')) settings.compare = _qs.get('compare') === '1';
-  else if(viewLink) settings.compare = false;
+  // compare=1 (older links) is the metric pair; compare=doppler|style picks another pair.
+  if(_qs.has('compare')){
+    const c = _qs.get('compare');
+    settings.compare = c === '1' || COMPARE_MODES.includes(c);
+    settings.compareMode = COMPARE_MODES.includes(c) ? c : 'metric';
+  } else if(viewLink) settings.compare = false;
+  if(_qs.has('guides')) settings.guides = _qs.get('guides') === '1';
+  else if(viewLink) settings.guides = false;
   if(_qs.get('style') === 'physics' || _qs.get('look') === 'physics') settings.style = 'physics';
   else if(_qs.get('style') === 'cinema' || _qs.get('look') === 'cinema' || viewLink) settings.style = 'cinema';
   if(_qs.has('hdr')){
@@ -2687,8 +3661,10 @@ function applyGargantuaPreset(){
   $('oGhost').checked = false;
   $('oCA').checked = false;
   $('oVig').checked = true;
+  syncPhysicsControls();
   syncExposure();
   setCameraMode('orbit');
+  sceneTween = null;
   ({yaw, pitch, dist} = INTERSTELLAR_POSE);
   vyaw = vpitch = 0;
   intro = false;
@@ -2722,8 +3698,14 @@ function viewUrl(){
   u.searchParams.set('doppler', settings.doppler ? '1' : '0');
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
-  if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
+  if(settings.compare) u.searchParams.set('compare', settings.compareMode === 'metric' ? '1' : settings.compareMode);
+  else u.searchParams.delete('compare');
+  if(settings.guides) u.searchParams.set('guides', '1'); else u.searchParams.delete('guides');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
+  if(settings.starPoints) u.searchParams.set('stars', 'points'); else u.searchParams.delete('stars');
+  if(settings.skyShift) u.searchParams.set('skyshift', '1'); else u.searchParams.delete('skyshift');
+  if(settings.hotspot) u.searchParams.set('hotspot', '1'); else u.searchParams.delete('hotspot');
+  if(settings.view !== 'image') u.searchParams.set('view', settings.view); else u.searchParams.delete('view');
   if(settings.style === 'physics') u.searchParams.set('style', 'physics'); else u.searchParams.delete('style');
   u.searchParams.delete('look');
   u.searchParams.set('hdr', String(hdrMode()));
@@ -2916,12 +3898,12 @@ function createPipelineFactory(device){
     return device.createShaderModule({ code });
   }
   const vsMod = makeModule(WGSL_VS);
-  async function makePipe2(fsCode, format, label){
+  async function makePipe2(fsCode, format, label, constants){
     device.pushErrorScope('validation');
     const pipe = await device.createRenderPipelineAsync({
       layout: 'auto',
       vertex: { module: vsMod, entryPoint: 'vs' },
-      fragment: { module: makeModule(fsCode), entryPoint: 'fs', targets: [{ format }] },
+      fragment: { module: makeModule(fsCode), entryPoint: 'fs', constants, targets: [{ format }] },
       primitive: { topology: 'triangle-list' }
     });
     const err = await device.popErrorScope();
@@ -2948,7 +3930,8 @@ function createTargets(device, format){
   }
   function allocate(sw, sh){
     const names = ['scene','accumA','accumB'];
-    for(const n of names) targets[n] = makeTex(sw, sh, format);
+    // The scene target also receives the split Kerr compute pass (storage).
+    for(const n of names) targets[n] = makeTex(sw, sh, format, n === 'scene' ? GPUTextureUsage.STORAGE_BINDING : 0);
     for(const n of ['bloomA','bloomB']) targets[n] = makeTex(sw>>1, sh>>1, format);
     for(const n of ['downQ','wideB','anamA','anamB']) targets[n] = makeTex(sw>>2, sh>>2, format);
     for(const n of ['downE','upE']) targets[n] = makeTex(sw>>3, sh>>3, format);
@@ -2961,7 +3944,7 @@ function createTargets(device, format){
     if(w === scene.width && h === scene.height) return scene;
     if(!motion || motion.width !== w || motion.height !== h){
       motion?.destroy();
-      targets.motion = makeTex(w, h, format);
+      targets.motion = makeTex(w, h, format, GPUTextureUsage.STORAGE_BINDING);
     }
     return targets.motion;
   }
@@ -2998,25 +3981,52 @@ function createSceneAssets(device, hdr){
   });
   const black = new Uint16Array([0,0,0,toHalf(1)]);
   device.queue.writeTexture({ texture: blackTex }, black, { bytesPerRow: 256 }, { width:1, height:1 });
-  let skyTex = blackTex;
+  // Sky cubemap (6 layers, viewed as 'cube'); black until the bake arrives.
+  const blackCube = device.createTexture({
+    size: [1,1,6], format: hdr,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+  });
+  // WebGPU zero-initializes textures: the six faces start black.
+  const emptyPoints = device.createBuffer({size: 16, usage: GPUBufferUsage.STORAGE});
+  let skyTex = blackCube, diffuseTex = blackCube, starPoints = emptyPoints;
+  const cubeViews = new WeakMap();
+  function skyView(starsOn, diffuse=false){
+    const tex = starsOn ? (diffuse ? diffuseTex : skyTex) : blackCube;
+    let v = cubeViews.get(tex);
+    if(!v){ v = tex.createView({ dimension: 'cube' }); cubeViews.set(tex, v); }
+    return v;
+  }
 
-  function uploadSky(levels){
+  function makeSkyCube(levels){
     const tex = device.createTexture({
-      size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,
+      size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
     for(let i=0;i<levels.length;i++){
       const lv = levels[i];
-      const padded = padHalfRows(lv.data, lv.w, lv.h);
+      const padded = padHalfRows(lv.data, lv.w, lv.h*6);
       device.queue.writeTexture(
         { texture: tex, mipLevel: i },
         padded.data,
-        { bytesPerRow: padded.bytesPerRow },
-        { width: lv.w, height: lv.h }
+        { bytesPerRow: padded.bytesPerRow, rowsPerImage: lv.h },
+        { width: lv.w, height: lv.h, depthOrArrayLayers: 6 }
       );
     }
-    if(skyTex !== blackTex) skyTex.destroy();
-    skyTex = tex;
+    return tex;
+  }
+  function uploadSky({full, diffuse, points}){
+    const nextFull = makeSkyCube(full), nextDiffuse = diffuse ? makeSkyCube(diffuse) : blackCube;
+    let nextPoints = emptyPoints;
+    if(points){
+      nextPoints = device.createBuffer({size: points.byteLength, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST});
+      device.queue.writeBuffer(nextPoints, 0, points);
+    }
+    if(skyTex !== blackCube) skyTex.destroy();
+    if(diffuseTex !== blackCube) diffuseTex.destroy();
+    if(starPoints !== emptyPoints) starPoints.destroy();
+    skyTex = nextFull;
+    diffuseTex = nextDiffuse;
+    starPoints = nextPoints;
   }
 
   function setTables(tables){
@@ -3037,12 +4047,13 @@ function createSceneAssets(device, hdr){
     return true;
   }
   return {
-    get skyTex(){ return skyTex; }, blackTex,
+    blackTex, skyView,
+    starBuffer: pointsOn => pointsOn ? starPoints : emptyPoints,
     get deflTex(){ return deflTex; }, get apsisTex(){ return apsisTex; },
     get invTexGpu(){ return invTexGpu; }, get tableReady(){ return tableReady; },
     uploadSky, setTables,
     destroy(){
-      for(const tex of new Set([skyTex, blackTex, deflTex, apsisTex, invTexGpu])) tex?.destroy();
+      for(const resource of new Set([skyTex, diffuseTex, starPoints, emptyPoints, blackCube, blackTex, deflTex, apsisTex, invTexGpu])) resource.destroy();
     }
   };
 }
@@ -3060,22 +4071,26 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
   }
   const sceneGroups = new Map();
   function invalidateSkyBG(){ sceneGroups.clear(); }
-  function sceneBG(starsOn, layout=sceneLayout){
-    let pair = sceneGroups.get(layout);
-    if(!pair){ pair = [null, null]; sceneGroups.set(layout, pair); }
-    const k = starsOn ? 1 : 0;
-    if(!pair[k]) pair[k] = device.createBindGroup({
+  function sceneBG(starsOn, pointsOn=false, layout=sceneLayout, hasPointBindings=true){
+    let groups = sceneGroups.get(layout);
+    if(!groups){ groups = []; sceneGroups.set(layout, groups); }
+    const k = starsOn ? (pointsOn ? 2 : 1) : 0;
+    if(!groups[k]) groups[k] = device.createBindGroup({
       layout,
       entries: [
         { binding: 0, resource: { buffer: sceneUB } },
-        { binding: 1, resource: viewOf(starsOn ? assets.skyTex : assets.blackTex) },
+        { binding: 1, resource: assets.skyView(starsOn) },
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(assets.deflTex) },
         { binding: 4, resource: viewOf(assets.apsisTex) },
-        { binding: 5, resource: viewOf(assets.invTexGpu) }
+        { binding: 5, resource: viewOf(assets.invTexGpu) },
+        ...(hasPointBindings ? [
+          { binding: 8, resource: assets.skyView(pointsOn, true) },
+          { binding: 9, resource: { buffer: assets.starBuffer(pointsOn) } }
+        ] : [])
       ]
     });
-    return pair[k];
+    return groups[k];
   }
   const accBG = new WeakMap();
   function accumBG(prevTex){
@@ -3218,6 +4233,19 @@ async function createBloomChain(device, hdr, makePipe2){
   return attach;
 }
 
+async function createSplitPipelines(device, makeModule, vsMod, hdr){
+  if(!device.createComputePipelineAsync) return null;
+  device.pushErrorScope('validation');
+  const module = makeModule(WGSL_SCENE);
+  const [fragment, compute] = await Promise.all([
+    device.createRenderPipelineAsync({layout:'auto', vertex:{module:vsMod, entryPoint:'vs'},
+      fragment:{module, entryPoint:'fsSplit', targets:[{format:hdr}]}, primitive:{topology:'triangle-list'}}),
+    device.createComputePipelineAsync({layout:'auto', compute:{module, entryPoint:'csSplit'}})
+  ]);
+  const err = await device.popErrorScope();
+  if(err) throw new Error('split: ' + err.message);
+  return {fragment, compute};
+}
 function pass(encoder, pipeline, view, bind){
   const p = encoder.beginRenderPass({
     colorAttachments: [{
@@ -3240,24 +4268,28 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
   // attachments its entry point actually uses.
   async function init(){
     const module = makeModule(WGSL_SCENE);
-    const make = (entryPoint, formats, rcTraversals) => device.createRenderPipelineAsync({
+    const make = (entryPoint, formats, constants) => device.createRenderPipelineAsync({
       label: entryPoint, layout: 'auto',
       vertex: { module: vsMod, entryPoint: 'vs' },
-      fragment: { module, entryPoint, constants: {rcTraversals}, targets: formats.map(format => ({ format })) },
+      fragment: { module, entryPoint, constants, targets: formats.map(format => ({ format })) },
       primitive: { topology: 'triangle-list' }
     });
     async function variant(prefix, count){
-      const [trace, shade] = await Promise.all([
-        make(prefix + 'Trace', Array(count).fill('rgba32uint'), count - 1),
-        make(prefix + 'Shade', [hdr], count - 1)
+      const rcTraversals = count - 1;
+      const formats = Array(count).fill('rgba32uint');
+      const [trace, tracePoints, shade] = await Promise.all([
+        make(prefix + 'Trace', formats, {rcTraversals}),
+        make(prefix + 'Trace', formats, {rcTraversals, useStarPoints:1}),
+        make(prefix + 'Shade', [hdr], {rcTraversals})
       ]);
       if(unavailable()) return null;
       const traceLayout = trace.getBindGroupLayout(0);
+      const tracePointsLayout = tracePoints.getBindGroupLayout(0);
       const shadeUniforms = device.createBindGroup({
         layout: shade.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: { buffer: sceneUB } }]
       });
-      return {count, trace, shade, traceLayout, shadeUniforms};
+      return {count, trace, tracePoints, shade, traceLayout, tracePointsLayout, shadeUniforms};
     }
     const [fullResult, compactResult] = await Promise.allSettled([
       variant('fsCache', 4), variant('fsCompactCache', 3)
@@ -3297,13 +4329,14 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
       const small = state.quality === 'low' || sc.width*sc.height*64 > cacheBudget;
       // Kerr's longer disk chords need the third traversal to preserve fidelity.
       const variant = small && !state.kerr && !state.compare && compact ? compact : full;
-      const {trace, shade, traceLayout, shadeUniforms} = variant;
+      const {trace, tracePoints, shade, traceLayout, tracePointsLayout, shadeUniforms} = variant;
       ensureTarget(sc.width, sc.height, variant);
       // Geodesic invalidation key; disk time is excluded.
-      const k = [assets.tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
+      const k = [assets.tableReady, state.steps, state.focal, state.skyGain, sceneData[29], ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
         state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
-        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0];
+        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.starPoints?1:0,
+        state.skyShift?1:0, state.compareIndex||0];
       sceneData[20] = sceneData[21] = 0;
       device.queue.writeBuffer(sceneUB, 0, sceneData);
       if(!key || k.some((v, i) => v !== key[i])){
@@ -3311,7 +4344,10 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
           colorAttachments: texs.map(tex => ({ view: viewOf(tex), loadOp: 'clear', storeOp: 'store',
             clearValue: { r:0, g:0, b:0, a:0 } }))
         });
-        p.setPipeline(trace); p.setBindGroup(0, sceneBG(!!state.stars, traceLayout)); p.draw(3); p.end();
+        const pointsOn = !!(state.stars && state.starPoints);
+        p.setPipeline(pointsOn ? tracePoints : trace);
+        p.setBindGroup(0, sceneBG(!!state.stars, pointsOn, pointsOn ? tracePointsLayout : traceLayout));
+        p.draw(3); p.end();
         key = k; builds++;
       }
       const p = encoder.beginRenderPass({
@@ -3355,6 +4391,17 @@ function createGpuFrameTimer(device){
           querySet, beginningOfPassWriteIndex:start, endOfPassWriteIndex:start+1
         }});
       };
+      if(encoder.beginComputePass){
+        const beginC = encoder.beginComputePass.bind(encoder);
+        encoder.beginComputePass = (descriptor = {}) => {
+          if(used+2 > count) return beginC(descriptor);
+          const start = slot.first+used;
+          used += 2;
+          return beginC({...descriptor, timestampWrites:{
+            querySet, beginningOfPassWriteIndex:start, endOfPassWriteIndex:start+1
+          }});
+        };
+      }
       return {
         resolve(){
           encoder.resolveQuerySet(querySet, slot.first, used, resolve, 0);
@@ -3381,15 +4428,112 @@ function createGpuFrameTimer(device){
 }
 
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, pScene, pAccum, pUpscale, pFinal, motionTarget, sampClamp, timer, unavailable }){
+  sceneData, tmp4, uniforms, pScene, pScenePoints, pAccum, pUpscale, pFinal, pMeter, pTaa, split, motionTarget, sampClamp, timer, unavailable }){
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
+  // Exposure meter, created on first use: a 32x18 log-luminance grid of the
+  // accumulated image, read back asynchronously (one readback in flight).
+  let meter = null, meterBusy = false, meterQueued = false;
+  const meterGroups = new WeakMap();
+  function encodeMeter(enc, acc){
+    if(!pMeter || meterBusy || !enc.copyTextureToBuffer) return;
+    meter ??= {
+      tex: device.createTexture({size:[32, 18], format:'rgba32float',
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC}),
+      buf: device.createBuffer({size: 512*18, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ})
+    };
+    let bind = meterGroups.get(acc);
+    if(!bind){
+      bind = device.createBindGroup({layout: pMeter.getBindGroupLayout(0), entries: [
+        {binding:0, resource:viewOf(acc)}, {binding:1, resource:sampClamp}]});
+      meterGroups.set(acc, bind);
+    }
+    pass(enc, pMeter, meter.tex.createView(), bind);
+    enc.copyTextureToBuffer({texture: meter.tex}, {buffer: meter.buf, bytesPerRow: 512}, [32, 18]);
+    meterBusy = meterQueued = true;
+  }
+  function readMeter(){
+    if(!meterQueued) return;
+    meterQueued = false;
+    const m = meter;
+    m.buf.mapAsync(GPUMapMode.READ).then(() => {
+      const v = new Float32Array(m.buf.getMappedRange());
+      let sum = 0, peak = 0;
+      for(let y=0; y<18; y++) for(let x=0; x<32; x++){ const o = y*128 + x*4; sum += v[o]; peak = Math.max(peak, v[o+1]); }
+      m.buf.unmap();
+      meterReading = {log2Mean: sum/(32*18), peak, at: performance.now()};
+    }).catch(() => {}).finally(() => { meterBusy = false; });
+  }
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
-  let accumI = 0, pending = 0;
+  const scenePointsLayout = pScenePoints.getBindGroupLayout(0);
+  let accumI = 0, pending = 0, cssHeight = 1;
   let sceneHeld = false, heldBloom = false, heldAna = false;
   let motionPose = null, transitionMs = 0;
   const upscaleLayout = pUpscale.getBindGroupLayout(0);
   const upscaleGroups = new WeakMap();
   function accumOf(i){ return i ? targets.accumB : targets.accumA; }
+  // Split Kerr tracing (experimental): short-budget fragment pass, then an
+  // indirect compute pass over the deferred pixels only.
+  let splitWork = null, splitArgs = null, splitItems = 0, splitGroups = new WeakMap(), splitEmpty = null;
+  const splitReset = new Uint32Array([0, 1, 1, 0]);
+  function encodeSplit(enc, state, color){
+    const items = color.width*color.height;
+    if(!splitWork || splitItems < items){
+      splitWork?.destroy();
+      splitItems = items;
+      splitWork = device.createBuffer({size: 16 + 4*items,
+        usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST});
+      // Indirect arguments cannot share a pass with the writable work list.
+      splitArgs ??= device.createBuffer({size: 16, usage: GPUBufferUsage.INDIRECT | GPUBufferUsage.COPY_DST});
+      splitGroups = new WeakMap();
+    }
+    device.queue.writeBuffer(splitWork, 0, splitReset);
+    splitEmpty ??= [split.fragment, split.compute].map(pipe =>
+      device.createBindGroup({layout: pipe.getBindGroupLayout(1), entries: []}));
+    let g = splitGroups.get(color);
+    if(!g){
+      g = {
+        frag: device.createBindGroup({layout: split.fragment.getBindGroupLayout(2), entries: [
+          {binding:0, resource:{buffer: splitWork}}]}),
+        comp: device.createBindGroup({layout: split.compute.getBindGroupLayout(2), entries: [
+          {binding:0, resource:{buffer: splitWork}}, {binding:1, resource: color.createView()}]})
+      };
+      splitGroups.set(color, g);
+    }
+    const p = enc.beginRenderPass({colorAttachments: [{view: viewOf(color), loadOp: 'clear', storeOp: 'store',
+      clearValue: {r:0, g:0, b:0, a:1}}]});
+    p.setPipeline(split.fragment);
+    p.setBindGroup(0, sceneBG(!!state.stars, false, split.fragment.getBindGroupLayout(0), false));
+    p.setBindGroup(1, splitEmpty[0]);
+    p.setBindGroup(2, g.frag);
+    p.draw(3); p.end();
+    enc.copyBufferToBuffer(splitWork, 0, splitArgs, 0, 12);
+    const c = enc.beginComputePass();
+    c.setPipeline(split.compute);
+    c.setBindGroup(0, sceneBG(!!state.stars, false, split.compute.getBindGroupLayout(0), false));
+    c.setBindGroup(1, splitEmpty[1]);
+    c.setBindGroup(2, g.comp);
+    c.dispatchWorkgroupsIndirect(splitArgs, 0);
+    c.end();
+  }
+  // Motion reprojection state: pose of the image held in accumOf(accumI).
+  let heldPose = null, taaUB = null, taaGroups = new WeakMap();
+  const taaData = new Float32Array(32);
+  function encodeTaa(enc, state, prev, cur, dest){
+    taaUB ??= device.createBuffer({size: 128, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+    const r = state.camRot, p = heldPose;
+    taaData.set([...state.camPos, state.focal, r[0], r[1], r[2], canvas.width/Math.max(canvas.height, 1),
+      r[3], r[4], r[5], state.taaWeight, r[6], r[7], r[8], 0,
+      p[0], p[1], p[2], 0, p[3], p[4], p[5], 0, p[6], p[7], p[8], 0, p[9], p[10], p[11], 0]);
+    device.queue.writeBuffer(taaUB, 0, taaData);
+    let byCur = taaGroups.get(prev);
+    if(!byCur || byCur.cur !== cur){
+      byCur = {cur, bind: device.createBindGroup({layout: pTaa.getBindGroupLayout(0), entries: [
+        {binding:0, resource:viewOf(prev)}, {binding:1, resource:viewOf(cur)},
+        {binding:2, resource:sampClamp}, {binding:3, resource:{buffer: taaUB}}]})};
+      taaGroups.set(prev, byCur);
+    }
+    pass(enc, pTaa, viewOf(dest), byCur.bind);
+  }
 
   function upscale(enc, source, dest){
     let bind = upscaleGroups.get(source);
@@ -3448,11 +4592,16 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
-    ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
+    ub[28]=state.compare?(state.compareIndex||1):0; ub[29]=(state.bundles?1:-1)*color.height/cssHeight;
+    ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
+    ub[32]=Math.max(0, state.view|0); ub[33]=(state.hotspot?1:0)+(state.guides?2:0); ub[34]=state.skyShift?1:0; ub[35]=state.expo||1;
     const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
-      pass(enc, pScene, viewOf(color), sceneBG(!!state.stars));
+      if(state.split && split && state.kerr && state.lensing && !state.bundles && !state.compare) encodeSplit(enc, state, color);
+      else if(state.stars && state.starPoints && !state.view)
+        pass(enc, pScenePoints, viewOf(color), sceneBG(true, true, scenePointsLayout));
+      else pass(enc, pScene, viewOf(color), sceneBG(!!state.stars));
       if(color !== sc) upscale(enc, color, sc);
     }
 
@@ -3474,26 +4623,44 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       }
       if(transitionMs <= 0) motionPose = null;
     }
-    tmp4[0]=w; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
-    device.queue.writeBuffer(wUB, 0, tmp4);
-    const destI = useHistory ? 1 - accumI : 0;
-    const prevTex = useHistory ? accumOf(accumI) : sc;
-    pass(enc, pAccum, viewOf(accumOf(destI)), accumBG(prevTex));
-    accumI = destI;
+    const reproject = state.moving && state.taaWeight > 0 && pTaa && heldPose && !state.compare;
+    if(reproject){
+      const destI = 1 - accumI;
+      encodeTaa(enc, state, accumOf(accumI), sc, accumOf(destI));
+      accumI = destI;
+    } else {
+      tmp4[0]=w; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
+      device.queue.writeBuffer(wUB, 0, tmp4);
+      const destI = useHistory ? 1 - accumI : 0;
+      const prevTex = useHistory ? accumOf(accumI) : sc;
+      pass(enc, pAccum, viewOf(accumOf(destI)), accumBG(prevTex));
+      accumI = destI;
+    }
+    // Rotation columns are what taa.wgsl inverts (orthonormal basis).
+    heldPose = [...state.camRot, ...state.camPos];
     const acc = accumOf(accumI);
 
+    if(state.meter) encodeMeter(enc, acc);
     if(state.bloomOn) bloom.encode(enc, acc, sc, canvas.width / canvas.height, state.ana);
 
     sceneHeld = true; heldBloom = !!state.bloomOn; heldAna = !!state.ana;
     const cacheBuilt = usedCache && priorBuilds !== null && rayCache.info().builds !== priorBuilds;
     drawFinal(enc, state, acc, measurement, !cacheBuilt);
+    readMeter();
     return usedCache;
   }
   return {
     draw,
+    destroyMeter(){
+      meter?.tex.destroy(); meter?.buf.destroy(); meter = null; taaUB?.destroy(); taaUB = null;
+      splitWork?.destroy(); splitWork = null; splitArgs?.destroy(); splitArgs = null;
+    },
     readyForFrame: () => pending < 2,
-    reset(){ accumI = 0; sceneHeld = false; motionPose = null; transitionMs = 0; },
-    invalidate(){ sceneHeld = false; motionPose = null; transitionMs = 0; }
+    resize(height){
+      cssHeight = Math.max(1, height);
+      accumI = 0; sceneHeld = false; motionPose = null; transitionMs = 0; heldPose = null; taaGroups = new WeakMap();
+    },
+    invalidate(){ sceneHeld = false; motionPose = null; transitionMs = 0; heldPose = null; }
   };
 }
 
@@ -3522,10 +4689,15 @@ async function createGPURenderer(canvas){
     const hdr = 'rgba16float';
     const { makeModule, makePipe2, vsMod } = createPipelineFactory(device);
     const pScene = await makePipe2(WGSL_SCENE, hdr, 'scene');
+    const pScenePoints = await makePipe2(WGSL_SCENE, hdr, 'point stars', {useStarPoints:1});
     const pAccum = await makePipe2(WGSL_ACCUM, hdr, 'accum');
     const pUpscale = await makePipe2(WGSL_UPSCALE, hdr, 'upscale');
     const attachBloom = await createBloomChain(device, hdr, makePipe2);
     const pFinal = await makePipe2(WGSL_FINAL, swap.format, 'final');
+    // Optional: without the meter, adaptation keeps the geometric heuristic.
+    const pMeter = await makePipe2(WGSL_METER, 'rgba32float', 'meter').catch(() => null);
+    const pTaa = await makePipe2(WGSL_TAA, hdr, 'taa').catch(() => null);
+    const split = await createSplitPipelines(device, makeModule, vsMod, hdr).catch(() => null);
 
     const targetPool = createTargets(device, hdr);
     const {targets, makeTex} = targetPool;
@@ -3533,12 +4705,12 @@ async function createGPURenderer(canvas){
     const sampClamp = device.createSampler({ magFilter:'linear', minFilter:'linear', addressModeU:'clamp-to-edge', addressModeV:'clamp-to-edge' });
     const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
     const uniforms = {
-      sceneUB: device.createBuffer({ size: 128, usage }),
+      sceneUB: device.createBuffer({ size: 144, usage }),
       wUB: device.createBuffer({ size: 16, usage }),
       finalUB: device.createBuffer({ size: 16, usage }),
       fxUB: device.createBuffer({ size: 16, usage })
     };
-    const sceneData = new Float32Array(32);
+    const sceneData = new Float32Array(36);
     const tmp4 = new Float32Array(4);
     const bindings = createBindGroupCache(device, {pScene, pAccum, pFinal, sampClamp, ...uniforms, targets, assets});
     const {viewOf, sceneBG, invalidateSkyBG} = bindings;
@@ -3547,7 +4719,7 @@ async function createGPURenderer(canvas){
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, pScene, pAccum, pUpscale, pFinal,
+      sceneData, tmp4, uniforms, pScene, pScenePoints, pAccum, pUpscale, pFinal, pMeter, pTaa, split,
       motionTarget:targetPool.motionTarget, sampClamp, timer, unavailable});
 
     function invalidateAssets(){
@@ -3573,6 +4745,7 @@ async function createGPURenderer(canvas){
         assets.destroy();
         bloom.destroy();
         timer?.destroy();
+        passes.destroyMeter();
         for(const buffer of Object.values(uniforms)) buffer.destroy();
         swap.context.unconfigure();
         device.destroy();
@@ -3588,10 +4761,10 @@ async function createGPURenderer(canvas){
         const sw = Math.max(2, Math.round(canvas.width*_q));
         const sh = Math.max(2, Math.round(canvas.height*_q));
         targetPool.allocate(sw, sh);
-        passes.reset();
+        passes.resize(cssH);
         resetAccum();
       },
-      setSky(levels){ assets.uploadSky(levels); invalidateAssets(); },
+      setSky(sky){ assets.uploadSky(sky); invalidateAssets(); },
       defaultSkyRes: !isSoftwareGPU && device.limits.maxTextureDimension2D >= 4096 ? 2048 : 1024,
       setTables(tables){ if(assets.setTables(tables)) invalidateAssets(); },
       cacheInfo: rayCache.info,
@@ -3634,10 +4807,11 @@ function resetCamera(){
   resetAccum(); syncViewUrl();
 }
 function syncPause(){
-  for(const id of ['pause', 'oPause']){
-    $(id).textContent = settings.paused ? 'Reprendre' : 'Pause';
-    $(id).setAttribute('aria-pressed', String(settings.paused));
-  }
+  $('oPause').textContent = settings.paused ? 'Reprendre' : 'Pause';
+  const label = settings.paused ? 'Reprendre la lecture' : 'Mettre en pause';
+  for(const id of ['pause', 'oPause']) $(id).setAttribute('aria-pressed', String(settings.paused));
+  $('pause').setAttribute('aria-label', label);
+  $('pause').title = label;
 }
 function togglePause(){
   settings.paused = !settings.paused; vyaw = vpitch = 0;
@@ -3692,11 +4866,14 @@ function wireMenu(){
   $('oFov').value = settings.fov;
   syncExposure(); syncPause();
   $('oExpoAuto').checked = settings.expoAuto;
+  $('oTaa').checked = settings.taa;
+  $('oSplit').checked = settings.split;
   $('oSky').value = settings.sky;
   $('oSpeed').value = settings.speed;
   $('oBloom').value = settings.bloom;
   $('oBloomOn').checked = settings.bloomOn;
   $('oStars').checked = settings.stars;
+  $('oStarPoints').checked = settings.starPoints;
   $('oAna').checked = settings.ana;
   $('oGhost').checked = settings.ghost;
   $('oCA').checked = settings.ca;
@@ -3714,6 +4891,12 @@ function wireMenu(){
   $('oDoppler').checked = settings.doppler;
   $('oMetric').value = settings.metric;
   $('oSpin').value = settings.spin;
+  $('oSkyShift').checked = settings.skyShift;
+  $('oHotspot').checked = settings.hotspot;
+  $('oView').value = settings.view;
+  $('oCompareMode').value = settings.compareMode;
+  $('oGuides').checked = settings.guides;
+  syncViewLegend(); syncSpinHelp();
   syncKerrRows();
   syncSplitUi();
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
@@ -3744,14 +4927,30 @@ function wireMenu(){
   });
   $('oExpo').addEventListener('input', e => { settings.expo = Math.pow(2, +e.target.value); syncExposure(); saveSettings(); });
   $('oExpoAuto').addEventListener('change', e => { settings.expoAuto = e.target.checked; saveSettings(); syncViewUrl(); });
+  $('oTaa').addEventListener('change', e => { settings.taa = e.target.checked; saveSettings(); resetAccum(); });
+  $('oSplit').addEventListener('change', e => { settings.split = e.target.checked; saveSettings(); resetAccum(); });
   $('oSky').addEventListener('input', e => { settings.sky = +e.target.value; saveSettings(); resetAccum(); });
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
   $('oBloomOn').addEventListener('change', e => { settings.bloomOn = e.target.checked; saveSettings(); resetAccum(); });
+  $('oStarPoints').addEventListener('change', e => {
+    settings.starPoints = e.target.checked;
+    saveSettings(); resetAccum(); syncViewUrl();
+    if(renderState === 'ready') loadRendererAssets(renderer, settings.skyRes);
+  });
   for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oJets').addEventListener('change', e => { settings.jets = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oSkyShift').addEventListener('change', e => { settings.skyShift = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oHotspot').addEventListener('change', e => { settings.hotspot = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oView').addEventListener('change', e => setView(e.target.value));
+  $('oCompareMode').addEventListener('change', e => {
+    settings.compareMode = COMPARE_MODES.includes(e.target.value) ? e.target.value : 'metric';
+    syncKerrRows(); syncSplitUi(); clampOrbitDist();
+    saveSettings(); resetAccum(); syncViewUrl();
+  });
+  $('oGuides').addEventListener('change', e => { settings.guides = e.target.checked; syncViewLegend(); saveSettings(); resetAccum(); syncViewUrl(); });
   $('oBundles').addEventListener('change', e => { settings.bundles = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oCinema').addEventListener('change', e => {
     settings.cinema = e.target.checked;
@@ -3777,7 +4976,7 @@ function wireMenu(){
   $('oMetric').addEventListener('change', e => {
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
     settings.metric = e.target.value;
-    syncKerrRows();
+    syncKerrRows(); syncSpinHelp();
     clampOrbitDist();
     if(p) geoInitFromPos(p);
     saveSettings(); resetAccum();
@@ -3786,6 +4985,7 @@ function wireMenu(){
   $('oSpin').addEventListener('input', e => {
     settings.spin = +e.target.value;
     if(settings.cam === 'geodesic' && settings.metric === 'kerr' && !geo.playing) geoCircularize();
+    syncSpinHelp();
     saveSettings(); resetAccum();
   });
   $('oSpin').addEventListener('change', () => syncViewUrl());
@@ -3794,12 +4994,444 @@ function wireMenu(){
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
   });
   $('oCirc').addEventListener('click', () => { geoCircularize(); resetAccum(); });
+  $('oPlunge').addEventListener('click', () => geoPlunge());
+  $('sExtreme').addEventListener('click', () => applyScene('extreme'));
+  $('sM87').addEventListener('click', () => applyScene('m87'));
+  $('sSgrA').addEventListener('click', () => applyScene('sgra'));
+  $('sEinstein').addEventListener('click', () => applyScene('einstein'));
+  $('oAudio').addEventListener('click', () => toggleSound());
+  $('oProbe').addEventListener('click', () => setProbe(!probeOn));
+  $('probeClose').addEventListener('click', () => setProbe(false));
   $('oReset').addEventListener('click', resetCamera);
   $('oGargantua').addEventListener('click', () => applyGargantuaPreset());
   $('oPhysics').addEventListener('click', () => setImageStyle('physics'));
   $('oPerformance').addEventListener('click', () => setQuality('low'));
   $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
+}
+
+/* ---------------- scenes, scientific views, sound and ray probe ---------------- */
+const VIEW_MODES = ['image', 'g', 'order'];
+// Galactic centre (RA 266.405°, Dec −28.936°) lies along −pos for this pose.
+const SCENES = {
+  extreme: {label: 'Gargantua extrême · a★ = 0,998', pose: {yaw: 0.28, pitch: 0.035, dist: 7.2},
+    settings: {metric: 'kerr', spin: 0.998, style: 'cinema', doppler: false, jets: false, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 58, expo: 0.035}},
+  m87: {label: 'M87* · inclinaison 17°, jet relativiste', pose: {yaw: 0.4, pitch: 1.274, dist: 24},
+    settings: {metric: 'kerr', spin: 0.9, style: 'cinema', doppler: true, jets: true, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 40, expo: 0.0625}},
+  sgra: {label: 'Sgr A* · point chaud près de l’ISCO', pose: {yaw: 0.1, pitch: 0.70, dist: 15},
+    settings: {metric: 'kerr', spin: 0.9, style: 'cinema', doppler: true, jets: false, hotspot: true,
+      skyShift: false, view: 'image', compare: false, fov: 44, expo: 0.022}},
+  einstein: {label: 'Anneau d’Einstein · centre galactique aligné', pose: {yaw: 0.0628, pitch: 0.5054, dist: 30},
+    settings: {metric: 'schwarzschild', style: 'cinema', doppler: true, jets: false, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 36, expo: 0.0625}}
+};
+let sceneTween = null;
+function syncSpinHelp(){ $('spinHelp').hidden = !(kerrVisual() && settings.spin < 0); }
+function syncViewLegend(){
+  const el = $('viewLegend');
+  let html = '';
+  if(settings.view === 'g'){
+    html = 'Décalage g = ν<sub>obs</sub>/ν<sub>ém</sub> (première traversée du disque)' +
+      '<div class="bar" style="background:linear-gradient(90deg,#ff2a0a,#f2f2f2,#2e6bff)"></div>' +
+      '<div class="ticks"><span>0,5</span><span>1</span><span>2</span></div>';
+  } else if(settings.view === 'order'){
+    html = 'Ordre d’image : demi-tours avant le disque<br>' +
+      '<i style="background:#ff9429"></i>n = 0 <i style="background:#29ccff"></i>n = 1 <i style="background:#ff38eb"></i>n ≥ 2';
+  }
+  if(settings.guides){
+    html += (html ? '<br>' : '') + 'Cercles du plan équatorial vus à travers la lentille :<br>' +
+      '<i style="background:#ff3830"></i>horizon <i style="background:#b366ff"></i>ergosphère' +
+      '<br><i style="background:#e6e6e6"></i>orbite photonique <i style="background:#ffc740"></i>ISCO';
+  }
+  el.innerHTML = html;
+  el.hidden = !html;
+}
+function syncPhysicsControls(){
+  $('oMetric').value = settings.metric;
+  $('oSpin').value = settings.spin;
+  $('oStyle').value = settings.style;
+  $('oDoppler').checked = settings.doppler;
+  $('oJets').checked = settings.jets;
+  $('oCompare').checked = settings.compare;
+  $('oFov').value = settings.fov;
+  $('oSkyShift').checked = settings.skyShift;
+  $('oHotspot').checked = settings.hotspot;
+  $('oView').value = settings.view;
+  syncViewLegend(); syncSpinHelp();
+}
+function applyScene(name){
+  const scene = SCENES[name];
+  if(!scene) return;
+  Object.assign(settings, scene.settings);
+  if(settings.cam !== 'orbit') setCameraMode('orbit');
+  syncPhysicsControls(); syncExposure();
+  syncKerrRows(); syncSplitUi();
+  intro = false; vyaw = vpitch = 0;
+  // Turn the shortest way round, then ease pitch and log-distance together.
+  const to = {...scene.pose};
+  to.yaw = yaw + Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw));
+  sceneTween = {t0: performance.now(), ms: 3200, from: {yaw, pitch, dist}, to};
+  saveSettings(); resetAccum(); syncViewUrl();
+  toast(scene.label);
+}
+function stepSceneTween(now, minDist){
+  const k = Math.min(1, (now - sceneTween.t0)/sceneTween.ms);
+  const e = smootherstep(k), {from, to} = sceneTween;
+  const next = orbitPose({
+    yaw: from.yaw + (to.yaw - from.yaw)*e,
+    pitch: from.pitch + (to.pitch - from.pitch)*e,
+    dist: Math.exp(Math.log(from.dist) + (Math.log(to.dist) - Math.log(from.dist))*e),
+    camMoved: true
+  }, minDist);
+  if(k >= 1) sceneTween = null;
+  return next;
+}
+function setView(view){
+  settings.view = VIEW_MODES.includes(view) ? view : 'image';
+  $('oView').value = settings.view;
+  syncViewLegend(); saveSettings(); resetAccum(); syncViewUrl();
+}
+
+// Proper-time rate of the camera clock seen from infinity (dτ/dt).
+function cameraClockRate(camPos){
+  if(settings.cam === 'geodesic'){
+    const {ut} = geoBetaAndUt(camPos, geo, settings);
+    return 1/Math.max(ut, 1);
+  }
+  const r = Math.max(Math.hypot(camPos[0], camPos[1], camPos[2]), 1.0001);
+  return Math.sqrt(Math.max(1 - 1/r, 0));
+}
+
+/* Generative sound (Web Audio, no assets). A sub drone and an organ-like
+   chord sound the camera clock seen from infinity: they fall in pitch with
+   gravitational time dilation dτ/dt. Filtered noise is the disk plasma: it
+   swells near the disk plane and brightens with the camera speed β. */
+const soundscape = (() => {
+  let ctx = null, n = null, on = false;
+  function build(){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return false;
+    ctx = new AC();
+    const master = ctx.createGain(); master.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.ratio.value = 3; comp.release.value = 0.6;
+    master.connect(comp); comp.connect(ctx.destination);
+    const bus = ctx.createGain(); bus.connect(master);
+    // Feedback delay as a cheap cathedral tail.
+    const delay = ctx.createDelay(2.0); delay.delayTime.value = 0.47;
+    const fb = ctx.createGain(); fb.gain.value = 0.52;
+    const damp = ctx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 1400;
+    const wet = ctx.createGain(); wet.gain.value = 0.42;
+    bus.connect(delay); delay.connect(damp); damp.connect(fb); fb.connect(delay); damp.connect(wet); wet.connect(master);
+    const osc = (type, freq) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq; o.start(); return o; };
+    const sub = osc('sine', 36), sub2 = osc('triangle', 36.3);
+    const subGain = ctx.createGain(); subGain.gain.value = 0;
+    const subLP = ctx.createBiquadFilter(); subLP.type = 'lowpass'; subLP.frequency.value = 110;
+    sub.connect(subGain); sub2.connect(subLP); subLP.connect(subGain); subGain.connect(master);
+    const padLP = ctx.createBiquadFilter(); padLP.type = 'lowpass'; padLP.frequency.value = 500; padLP.Q.value = 0.8;
+    const padGain = ctx.createGain(); padGain.gain.value = 0;
+    padLP.connect(padGain); padGain.connect(bus);
+    const ratios = [1, 1.5, 2, 2.25, 3, 4];
+    const pad = ratios.map((ratio, i) => {
+      const o = osc(i % 2 ? 'sine' : 'sawtooth', 110*ratio);
+      o.detune.value = (i - 2.5)*3;
+      const g = ctx.createGain(); g.gain.value = 0.16/(1 + i*0.5);
+      const lfo = osc('sine', 0.031 + 0.017*i);
+      const depth = ctx.createGain(); depth.gain.value = g.gain.value*0.8;
+      lfo.connect(depth); depth.connect(g.gain);
+      o.connect(g); g.connect(padLP);
+      return {o, ratio};
+    });
+    const len = ctx.sampleRate*2, buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for(let i=0; i<len; i++){
+      const w = Math.random()*2 - 1;
+      b0 = 0.997*b0 + 0.029591*w; b1 = 0.985*b1 + 0.032534*w; b2 = 0.95*b2 + 0.048056*w;
+      data[i] = (b0 + b1 + b2 + 0.1848*w)*0.9;
+    }
+    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true; noise.start();
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 600; bp.Q.value = 0.9;
+    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    if(pan.pan){ const lfo = osc('sine', 0.09); const d = ctx.createGain(); d.gain.value = 0.6; lfo.connect(d); d.connect(pan.pan); }
+    noise.connect(bp); bp.connect(noiseGain); noiseGain.connect(pan); pan.connect(bus);
+    n = {master, sub, sub2, subGain, padLP, padGain, pad, bp, noiseGain};
+    return true;
+  }
+  function toggle(){
+    if(!ctx && !build()){ toast('Web Audio indisponible'); return false; }
+    on = !on;
+    const t = ctx.currentTime;
+    if(on){
+      ctx.resume();
+      n.master.gain.cancelScheduledValues(t);
+      n.master.gain.setTargetAtTime(0.55, t, 0.8);
+    } else {
+      n.master.gain.cancelScheduledValues(t);
+      n.master.gain.setTargetAtTime(0, t, 0.25);
+    }
+    return on;
+  }
+  function update(camPos, beta){
+    if(!on || !ctx) return;
+    const t = ctx.currentTime, tc = 0.35;
+    const r = Math.hypot(camPos[0], camPos[1], camPos[2]);
+    const near = Math.max(0, Math.min(1, (22 - r)/19));
+    const rate = cameraClockRate(camPos);
+    const speed = Math.min(0.99, Math.hypot(beta[0]||0, beta[1]||0, beta[2]||0));
+    const spin = settings.metric === 'kerr' ? settings.spin : 0;
+    const f0 = 30 + 16*rate;
+    n.sub.frequency.setTargetAtTime(f0, t, tc);
+    n.sub2.frequency.setTargetAtTime(f0*1.006, t, tc);
+    n.subGain.gain.setTargetAtTime(0.10 + 0.32*near, t, tc);
+    const base = 98*(0.55 + 0.45*rate)*(1 + 0.03*spin);
+    for(const p of n.pad) p.o.frequency.setTargetAtTime(base*p.ratio, t, tc*2);
+    n.padLP.frequency.setTargetAtTime(260 + 1500*near + 1800*speed, t, tc);
+    n.padGain.gain.setTargetAtTime(0.22 + 0.25*near, t, tc);
+    const rho = Math.hypot(camPos[0], camPos[2]);
+    const plane = Math.exp(-Math.abs(camPos[1])/1.4) * (rho < 11 ? 1 : Math.exp(-(rho-11)/4));
+    const flow = settings.paused ? 0 : Math.min(1, settings.speed);
+    n.noiseGain.gain.setTargetAtTime((0.04 + 0.5*plane)*(0.3 + 0.7*flow), t, tc);
+    n.bp.frequency.setTargetAtTime(380 + 900*near + 2600*speed + 700*plane, t, tc);
+  }
+  return {toggle, update, get on(){ return on; }};
+})();
+function toggleSound(){
+  const on = soundscape.toggle();
+  $('oAudio').setAttribute('aria-pressed', String(on));
+  $('oAudio').textContent = on ? 'Son activé (M)' : 'Son (M)';
+}
+
+/* Ray probe: retrace one pixel on the CPU with the shader's Kerr–Schild
+   equations (a = 0 for Schwarzschild) and a tighter Cash–Karp tolerance. */
+const PROBE_DISK_OUT = 9;
+const v3 = {
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]],
+  sc: (a, s) => [a[0]*s, a[1]*s, a[2]*s],
+  dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]),
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+};
+function probeNull(x, a){
+  const r = kerrBLRjs(x, a), r2 = r*r, ra = r2 + a*a;
+  return {r, k: [(r*x[0]-a*x[2])/ra, x[1]/Math.max(r, 1e-8), (r*x[2]+a*x[0])/ra],
+    f: r2*r/Math.max(r2*r2 + a*a*x[1]*x[1], 1e-12)};
+}
+function probeFlow(x, p, pt, a){
+  const a2 = a*a, R2 = v3.dot(x, x), D = R2 - a2;
+  const S = Math.sqrt(Math.max(D*D + 4*a2*x[1]*x[1], 1e-16));
+  const r2 = Math.max(0.5*(D + S), 1e-10), r = Math.sqrt(r2), ra = r2 + a2;
+  const k = [(r*x[0]-a*x[2])/ra, x[1]/Math.max(r, 1e-8), (r*x[2]+a*x[0])/ra];
+  const den = Math.max(r2*r2 + a2*x[1]*x[1], 1e-12), f = r2*r/den;
+  const Qv = -pt + v3.dot(k, p);
+  const dx = v3.add(p, v3.sc(k, -f*Qv));
+  const dD = v3.sc(x, 2);
+  const dS = v3.sc(v3.add(v3.sc(dD, D), [0, 4*a2*x[1], 0]), 1/Math.max(S, 1e-8));
+  const dr = v3.sc(v3.add(dD, dS), 0.25/Math.max(r, 1e-8));
+  const dden = v3.add(v3.sc(dr, 4*r2*r), [0, 2*a2*x[1], 0]);
+  const df = v3.sc(v3.add(v3.sc(dr, 3*r2*den), v3.sc(dden, -r2*r)), 1/(den*den));
+  const invra = 1/Math.max(ra, 1e-12), invra2 = invra*invra, invr2 = 1/Math.max(r2, 1e-12);
+  const nx = r*x[0] - a*x[2], nz = r*x[2] + a*x[0];
+  const dkx = v3.add(v3.sc(v3.add(v3.sc(dr, x[0]), [r, 0, -a]), invra), v3.sc(dr, -nx*2*r*invra2));
+  const dky = v3.sc(v3.add([0, r, 0], v3.sc(dr, -x[1])), invr2);
+  const dkz = v3.add(v3.sc(v3.add(v3.sc(dr, x[2]), [a, 0, r]), invra), v3.sc(dr, -nz*2*r*invra2));
+  const pdk = [0, 1, 2].map(i => dkx[i]*p[0] + dky[i]*p[1] + dkz[i]*p[2]);
+  return {dx, dp: v3.add(v3.sc(df, 0.5*Qv*Qv), v3.sc(pdk, f*Qv))};
+}
+function probeLaunch(world, pos, beta, a){
+  const {k, f} = probeNull(pos, a);
+  const md = (v, w) => v3.dot(v, w) - v[3]*w[3] + f*(v[3] + v3.dot(k, v))*(w[3] + v3.dot(k, w));
+  const psi = [pos[2], 0, -pos[0]], kp = v3.dot(k, psi);
+  const omega = -f*kp/Math.max(v3.dot(psi, psi) + f*kp*kp, 1e-12);
+  let obs = [omega*psi[0], 0, omega*psi[2], 1];
+  obs = obs.map(c => c/Math.sqrt(Math.max(-md(obs, obs), 1e-10)));
+  const er = v3.norm(pos);
+  const up = Math.abs(er[1]) > 0.995 ? [1, 0, 0] : [0, 1, 0];
+  const ep = v3.norm(v3.cross(up, er)), et = v3.cross(ep, er);
+  const basis = [];
+  for(const e of [er, et, ep]){
+    let b = [...e, 0];
+    const po = md(b, obs); b = b.map((c, i) => c + obs[i]*po);
+    for(const q of basis){ const pq = md(b, q); b = b.map((c, i) => c - q[i]*pq); }
+    const l = Math.sqrt(Math.max(md(b, b), 1e-10));
+    basis.push(b.map(c => c/l));
+  }
+  const n = [v3.dot(world, er), v3.dot(world, et), v3.dot(world, ep)];
+  const b2 = Math.min(v3.dot(beta, beta), 0.999), gamma = 1/Math.sqrt(1 - b2), bn = v3.dot(beta, n);
+  const bb = v3.add(n, v3.sc(beta, gamma*gamma/(gamma + 1)*bn - gamma));
+  const v = [0, 1, 2, 3].map(i => -gamma*(1 - bn)*obs[i] + bb[0]*basis[0][i] + bb[1]*basis[1][i] + bb[2]*basis[2][i]);
+  const kl = v[3] + v3.dot(k, v);
+  return {p: v3.add(v.slice(0, 3), v3.sc(k, f*kl)), pt: -v[3] + f*kl};
+}
+function probeTrial(x, p, pt, a, h, k1){
+  const st = (cs, ks) => {
+    let xs = x, ps = p;
+    cs.forEach((c, i) => { if(c){ xs = v3.add(xs, v3.sc(ks[i].dx, h*c)); ps = v3.add(ps, v3.sc(ks[i].dp, h*c)); } });
+    return probeFlow(xs, ps, pt, a);
+  };
+  const k2 = st([0.2], [k1]);
+  const k3 = st([3/40, 9/40], [k1, k2]);
+  const k4 = st([0.3, -0.9, 1.2], [k1, k2, k3]);
+  const k5 = st([-11/54, 2.5, -70/27, 35/27], [k1, k2, k3, k4]);
+  const k6 = st([1631/55296, 175/512, 575/13824, 44275/110592, 253/4096], [k1, k2, k3, k4, k5]);
+  const ks = [k1, k2, k3, k4, k5, k6];
+  const b5 = [37/378, 0, 250/621, 125/594, 0, 512/1771];
+  const b4 = [2825/27648, 0, 18575/48384, 13525/55296, 277/14336, 0.25];
+  let xn = x, pn = p, ex = [0, 0, 0], ep = [0, 0, 0];
+  ks.forEach((kk, i) => {
+    xn = v3.add(xn, v3.sc(kk.dx, h*b5[i])); pn = v3.add(pn, v3.sc(kk.dp, h*b5[i]));
+    ex = v3.add(ex, v3.sc(kk.dx, h*(b5[i]-b4[i]))); ep = v3.add(ep, v3.sc(kk.dp, h*(b5[i]-b4[i])));
+  });
+  return {x: xn, p: pn, error: Math.max(v3.len(ex)/Math.max(v3.len(x), 1), v3.len(ep)/Math.max(v3.len(p), 1))};
+}
+function probeDiskG(R, E, Lz, a){
+  const sqrtM = Math.SQRT1_2, r32 = Math.pow(R, 1.5);
+  const Omega = 1/(r32/sqrtM + a);
+  const ut = (r32 + a*sqrtM)/Math.sqrt(Math.max(R*R*R - 1.5*R*R + 2*a*sqrtM*r32, 1e-9));
+  return 1/Math.max(ut*(E - Omega*Lz), 1e-6);
+}
+function traceProbe(pos, world, beta, a){
+  const rp = kerrHorizonRjs(2*a), din = a === 0 ? 3 : kerrIscoRjs(2*a);
+  const {p: p0, pt} = probeLaunch(world, pos, beta, a);
+  const E = pt, Lz = -v3.cross(pos, p0)[1];
+  let x = pos, p = p0, h = 0.05, rMin = Infinity, crossings = 0, status = 'non résolu';
+  const path = [x], hits = [];
+  for(let i=0; i<6000; i++){
+    const r = kerrBLRjs(x, a);
+    rMin = Math.min(rMin, r);
+    if(r < rp + 0.004){ status = 'capturé'; break; }
+    const k1 = probeFlow(x, p, pt, a);
+    if(r > 120 && v3.dot(x, k1.dx) > 0){ status = 'échappé'; break; }
+    const speed = Math.max(v3.len(k1.dx), 0.15);
+    h = Math.min(h, 0.12*r/speed, 2);
+    if(x[1]*k1.dx[1] < 0) h = Math.min(h, Math.max(Math.abs(x[1])/Math.max(Math.abs(k1.dx[1]), 1e-6)*1.02, 1e-5));
+    const t = probeTrial(x, p, pt, a, h, k1);
+    const err = t.error/1e-9;
+    if(!Number.isFinite(err)){ status = 'invalide'; break; }
+    const next = h*Math.max(0.2, Math.min(2.5, 0.85*Math.pow(Math.max(err, 1e-6), -0.2)));
+    if(err > 1){ h = next; continue; }
+    if((x[1] > 0 && t.x[1] <= 0) || (x[1] < 0 && t.x[1] >= 0)){
+      const s = x[1]/(x[1] - t.x[1]);
+      const hit = v3.add(v3.sc(x, 1 - s), v3.sc(t.x, s));
+      const R = kerrBLRjs([hit[0], 0, hit[2]], a);
+      if(R >= din && R <= PROBE_DISK_OUT) hits.push({n: crossings, R, g: probeDiskG(R, E, Lz, a)});
+      crossings++;
+    }
+    x = t.x; p = t.p; h = next;
+    if(i % 2 === 0 || v3.len(x) < 6) path.push(x);
+  }
+  path.push(x);
+  const d = v3.norm(probeFlow(x, p, pt, a).dx);
+  const Q = (() => {
+    const r = kerrBLRjs(pos, a), rr = Math.sqrt(r*r + a*a), c = pos[1]/r;
+    const px = (rr*c)*p0[0] - (r/rr)*p0[1]*pos[0], pz = (rr*c)*p0[2] - (r/rr)*p0[1]*pos[2];
+    return px*px + pz*pz - a*a*E*E*c*c;
+  })();
+  return {status, rMin, crossings, hits, E, Lz, Q, path, dir: d, rp, din, a};
+}
+let probeOn = false, lastCamera = null, probeDown = null;
+function setProbe(on){
+  probeOn = on;
+  canvas.classList.toggle('probing', on);
+  $('oProbe').setAttribute('aria-pressed', String(on));
+  if(!on) $('probe').hidden = true;
+  else { $('probe').hidden = false; $('probeText').textContent = 'Cliquer un point de l’image.'; }
+}
+function runProbe(clientX, clientY){
+  if(!lastCamera) return;
+  const W = innerWidth, H = innerHeight;
+  let ux = clientX/W, aspect = W/H;
+  const uy = clientY/H, panelB = ux >= 0.5;
+  const kerr = settings.compare && settings.compareMode === 'metric' ? panelB : settings.metric === 'kerr';
+  if(settings.compare){ ux = (ux*2) % 1; aspect *= 0.5; }
+  const a = kerr ? settings.spin*GEO_M : 0;
+  const focal = Math.min(1, aspect)/Math.tan(settings.fov*Math.PI/360);
+  const uv = [(ux*2 - 1)*aspect, (1 - uy)*2 - 1];
+  const nc = v3.norm([uv[0], uv[1], -focal]), R = lastCamera.rot;
+  const world = v3.norm([0, 1, 2].map(i => R[i]*nc[0] + R[i+3]*nc[1] + R[i+6]*nc[2]));
+  const pos = Array.from(lastCamera.camPos), beta = Array.from(lastCamera.beta || [0, 0, 0]);
+  const res = traceProbe(pos, world, beta, a);
+  const fmt = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : '—';
+  const lines = [
+    (kerr ? 'Kerr a★ = ' + fmt(settings.spin) : 'Schwarzschild') + ' · ' + res.status,
+    'r_min ' + fmt(res.rMin) + ' Rs · horizon ' + fmt(res.rp) + ' · ISCO ' + fmt(res.din),
+    'E∞ ' + fmt(res.E, 4) + ' · b = Lz/E ' + fmt(res.Lz/res.E) + ' · Q/E² ' + fmt(res.Q/(res.E*res.E)),
+    'Traversées du plan équatorial : ' + res.crossings
+  ];
+  if(res.hits.length){
+    lines.push('Disque : ' + res.hits.slice(0, 3).map(h => 'n=' + h.n + ' r=' + fmt(h.R, 2) + ' g=' + fmt(h.g)).join(' · '));
+  } else lines.push('Disque : aucune traversée');
+  if(res.status === 'échappé'){
+    const lon = Math.atan2(res.dir[2], res.dir[0]), lat = Math.asin(Math.max(-1, Math.min(1, res.dir[1])));
+    const ra = ((lon*180/Math.PI) % 360 + 360) % 360;
+    lines.push('Ciel : α ' + fmt(ra/15, 2) + ' h · δ ' + fmt(lat*180/Math.PI, 1) + '° · g = 1/E ' + fmt(1/res.E));
+  }
+  $('probeText').textContent = lines.join('\n');
+  drawProbePlot(res, pos);
+}
+function drawProbePlot(res, pos){
+  const cv = $('probePlot'), g = cv.getContext('2d');
+  const w = cv.width, h = cv.height, half = w/2;
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const span = Math.min(20, Math.max(5, v3.len(pos)*0.7));
+  const sc = (h*0.46)/span;
+  const panels = [
+    {cx: half*0.5, label: 'vue de dessus (x, z)', P: q => [q[0], q[2]]},
+    {cx: half*1.5, label: 'profil (ρ signé, y)', P: q => [Math.sign(v3.dot([q[0], 0, q[2]], [pos[0], 0, pos[2]]) || 1)*Math.hypot(q[0], q[2]), -q[1]]}
+  ];
+  const ks = r => Math.sqrt(r*r + res.a*res.a);
+  for(const [i, pn] of panels.entries()){
+    g.save();
+    g.beginPath(); g.rect(i*half, 0, half, h); g.clip();
+    const cy = h/2;
+    const circle = (r, color, dash) => {
+      g.strokeStyle = color; g.setLineDash(dash || []); g.beginPath();
+      g.arc(pn.cx, cy, r*sc, 0, 2*Math.PI); g.stroke(); g.setLineDash([]);
+    };
+    if(i === 0){
+      g.fillStyle = 'rgba(255,150,60,.16)';
+      g.beginPath(); g.arc(pn.cx, cy, ks(PROBE_DISK_OUT)*sc, 0, 2*Math.PI); g.arc(pn.cx, cy, ks(res.din)*sc, 0, 2*Math.PI, true); g.fill();
+    } else {
+      g.strokeStyle = 'rgba(255,150,60,.7)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(pn.cx - ks(PROBE_DISK_OUT)*sc, cy); g.lineTo(pn.cx - ks(res.din)*sc, cy);
+      g.moveTo(pn.cx + ks(res.din)*sc, cy); g.lineTo(pn.cx + ks(PROBE_DISK_OUT)*sc, cy); g.stroke(); g.lineWidth = 1;
+    }
+    circle(ks(1), 'rgba(140,160,255,.5)', [3, 3]);
+    circle(ks(1.5), 'rgba(255,255,255,.25)', [1, 3]);
+    g.fillStyle = '#000'; g.strokeStyle = 'rgba(207,200,184,.8)';
+    g.beginPath(); g.arc(pn.cx, cy, ks(res.rp)*sc, 0, 2*Math.PI); g.fill(); g.stroke();
+    g.strokeStyle = res.status === 'capturé' ? '#ff6a4a' : '#7fd4ff'; g.lineWidth = 1.4;
+    g.beginPath();
+    res.path.forEach((q, j) => { const [u, v] = pn.P(q); const X = pn.cx + u*sc, Y = cy + v*sc; if(j) g.lineTo(X, Y); else g.moveTo(X, Y); });
+    g.stroke(); g.lineWidth = 1;
+    const [cu, cvv] = pn.P(pos);
+    g.fillStyle = '#ffe38a'; g.beginPath(); g.arc(pn.cx + cu*sc, cy + cvv*sc, 3, 0, 2*Math.PI); g.fill();
+    g.fillStyle = 'rgba(207,200,184,.75)'; g.font = '18px Georgia, serif';
+    g.fillText(pn.label, i*half + 10, 22);
+    g.restore();
+  }
+  g.strokeStyle = 'rgba(207,200,184,.2)'; g.beginPath(); g.moveTo(half, 0); g.lineTo(half, h); g.stroke();
+}
+
+// Free fall from rest at infinity (E = 1, L = 0) in the current plane.
+function geoPlunge(){
+  if(settings.cam !== 'geodesic') setCameraMode('geodesic');
+  const a = geoKerrA();
+  geo.en = 1; geo.l = 0; geo.tau = 0; geo.t = 0; geo.captured = false;
+  if(settings.metric === 'kerr'){
+    const u2 = kerrUr2(geo.r, 1, 0, a);
+    geo.ur = -Math.sqrt(Math.max(u2, 1e-6));
+  } else {
+    geo.ur = -Math.sqrt(Math.max(1 - veff(geo.r, 0), 1e-6));
+  }
+  lookYaw = 0; lookPitch = 0;
+  geo.playing = true;
+  $('oPlay').textContent = 'Pause (P)';
+  resetAccum();
+  toast('Plongée : chute libre depuis le repos à l’infini');
 }
 
 const gearBtn = $('gear');
@@ -3824,11 +5456,21 @@ function showShortcuts(){
   shortcuts.showModal();
 }
 $('oShortcuts').addEventListener('click', showShortcuts);
+const explanations = $('explanations');
+function showExplanations(){
+  if(renderState === 'failed') return;
+  setMenuOpen(false);
+  if(shortcuts.open) shortcuts.close();
+  explanations.showModal();
+}
+$('explainBtn').addEventListener('click', showExplanations);
 for(const event of ['pointerdown', 'wheel', 'keydown']){
   addEventListener(event, () => $('ui').classList.add('dismissed'), {once:true, passive:true});
 }
 
 canvas.addEventListener('pointerdown', e => {
+  sceneTween = null;
+  probeDown = probeOn ? [e.clientX, e.clientY] : null;
   if(settings.cam === 'cinematic') setCameraMode('orbit');
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -3888,12 +5530,18 @@ function endPointer(e, cancelled=false){
   if(cancelled) vyaw = vpitch = 0;
   else syncViewUrl();
 }
-window.addEventListener('pointerup', e => endPointer(e));
+window.addEventListener('pointerup', e => {
+  if(probeDown && e.target === canvas && Math.hypot(e.clientX-probeDown[0], e.clientY-probeDown[1]) < 5)
+    runProbe(e.clientX, e.clientY);
+  probeDown = null;
+  endPointer(e);
+});
 window.addEventListener('pointercancel', e => endPointer(e, true));
 canvas.addEventListener('lostpointercapture', e => endPointer(e, true));
 addEventListener('blur', () => { pts.clear(); dragging = false; vyaw = vpitch = pinchD = 0; for(const k in keys) keys[k] = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  sceneTween = null;
   if(settings.cam === 'cinematic') setCameraMode('orbit');
   if(settings.cam === 'free'){
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -3917,7 +5565,7 @@ canvas.addEventListener('dblclick', () => {
 });
 
 addEventListener('keydown', e => {
-  if(shortcuts.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(shortcuts.open || explanations.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if(e.key === '?'){
     if(!e.repeat) showShortcuts();
     return;
@@ -3950,7 +5598,7 @@ addEventListener('keydown', e => {
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
     settings.metric = settings.metric === 'kerr' ? 'schwarzschild' : 'kerr';
     $('oMetric').value = settings.metric;
-    syncKerrRows();
+    syncKerrRows(); syncSpinHelp();
     clampOrbitDist();
     if(p) geoInitFromPos(p);
     saveSettings(); resetAccum();
@@ -3963,7 +5611,7 @@ addEventListener('keydown', e => {
     clampOrbitDist();
     saveSettings(); resetAccum();
     syncViewUrl();
-    toast(settings.compare ? 'Côte à côte S | K' : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
+    toast(settings.compare ? 'Côte à côte : ' + $('oCompareMode').selectedOptions[0].textContent : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
   }
   if(e.code === 'KeyR' && !e.repeat) resetCamera();
   if(e.code === 'KeyI' && !e.repeat) applyGargantuaPreset();
@@ -3975,6 +5623,16 @@ addEventListener('keydown', e => {
     }
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
+  if(e.code === 'KeyM' && !e.repeat) toggleSound();
+  if(e.code === 'KeyE' && !e.repeat) showExplanations();
+  if(e.code === 'KeyX' && !e.repeat) setProbe(!probeOn);
+  if(e.code === 'KeyV' && !e.repeat){
+    setView(VIEW_MODES[(VIEW_MODES.indexOf(settings.view) + 1) % VIEW_MODES.length]);
+    toast($('oView').selectedOptions[0].textContent);
+  }
+  if(e.code === 'KeyJ' && !e.repeat) geoPlunge();
+  const sceneKeys = {Digit1: 'extreme', Digit2: 'm87', Digit3: 'sgra', Digit4: 'einstein'};
+  if(sceneKeys[e.code] && !e.repeat) applyScene(sceneKeys[e.code]);
   if(e.key === 'Escape') setMenuOpen(false);
   if(!e.repeat && (e.key === 'o' || e.key === 'O')) setMenuOpen(!menuEl.classList.contains('open'));
 });
@@ -4097,7 +5755,9 @@ function geodesicHud(){
     'r    ' + geo.r.toFixed(3) + ' Rs   τ ' + geo.tau.toFixed(2) + '   ISCO ' + isco.toFixed(2) + '\n' +
     'E    ' + geo.en.toFixed(4) + '    L ' + geo.l.toFixed(4) + '\n' +
     'ur   ' + geo.ur.toFixed(4) + '    ' + st + '\n' +
-    (geo.playing ? 'P pause' : 'P lecture') + '  C circulariser  G quitter';
+    't    ' + (geo.t || 0).toFixed(1) + '   dτ/dt ' + cameraClockRate(geoWorldPos()).toFixed(4) +
+    (geo.captured ? '   horizon : τ fini, t → ∞' : '') + '\n' +
+    (geo.playing ? 'P pause' : 'P lecture') + '  C circulariser  J plonger  G quitter';
 }
 
 function freeCameraHud(){
@@ -4124,6 +5784,12 @@ function advanceCamera(now, dt){
     return next;
   }
   const minDist = orbitDistanceMin();
+  if(sceneTween && cam === 'orbit'){
+    const next = stepSceneTween(now, minDist);
+    ({yaw, pitch, dist} = next);
+    vyaw = vpitch = 0;
+    return next;
+  }
   if(cam === 'cinematic'){
     const start = {yaw:cinematicYaw0, pitch:cinematicPitch0, dist:cinematicDist0};
     const next = stepCinematicCamera(start, now-cinematicT0, {paused, minDist});
@@ -4136,6 +5802,13 @@ function advanceCamera(now, dt){
 }
 
 function updateExposure(camPos, dt){
+  // Measured adaptation: partial (70%) correction of the scene's geometric-mean
+  // luminance towards the reference, limited to +2/-2.5 EV, faster to darken.
+  if(settings.expoAuto && !settings.compare && meterReading && performance.now() - meterReading.at < 1500){
+    const target = Math.max(-2.5, Math.min(2, 0.7*(METER_REF - meterReading.log2Mean)));
+    meterEV += (target - meterEV) * (1 - Math.exp(-(target < meterEV ? 6 : 2) * dt));
+    return settings.expo * Math.pow(2, meterEV);
+  }
   const camR = Math.hypot(camPos[0], camPos[1], camPos[2]) || dist;
   const edge = 1 - Math.min(1, Math.abs(pitch) / 1.3);
   const close = Math.max(0, Math.min(1, (11 - camR) / 8));
@@ -4152,15 +5825,21 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
   const effSteps = kerrVisual()
     ? Math.min(300, _steps + kerrExtra)
     : Math.min(220, _steps + extra);
-  const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  // The field of view spans the shorter side of the panel (Mac branch, AG9):
+  // in portrait it would otherwise crop the disk to about half its width.
+  const aspect = canvas.width/Math.max(canvas.height, 1)*(settings.compare ? 0.5 : 1);
+  const focal = Math.min(1, aspect)/Math.tan(settings.fov*Math.PI/360);
   return {
     diskTime, steps: effSteps, focal, skyGain: settings.sky,
     camPos, camRot: rot, jx, jy,
     lensing: settings.lensing, doppler: settings.doppler,
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
+    compareIndex: COMPARE_MODES.indexOf(settings.compareMode) + 1, guides: settings.guides,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
-    beta, stars: settings.stars, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
+    taaWeight: settings.taa ? 0.75 : 0, split: settings.split,
+    view: VIEW_MODES.indexOf(settings.view), hotspot: settings.hotspot, skyShift: settings.skyShift,
+    beta, stars: settings.stars, starPoints: settings.starPoints, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
@@ -4291,6 +5970,14 @@ function updatePerformanceHud(now, drawn, usedCache){
   hudFrames = 0;
 }
 
+let bootReadyT = 0, bootFrames = 0;
+function revealScene(){
+  if(!bootReadyT) return;
+  bootReadyT = 0;
+  const boot = $('boot');
+  boot.classList.add('revealed');
+  setTimeout(() => { boot.style.display = 'none'; }, 1300);
+}
 function frame(now){
   requestAnimationFrame(frame);
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
@@ -4304,6 +5991,8 @@ function frame(now){
   diskTime += dtF*settings.speed;
 
   const camera = advanceCamera(now, dtF);
+  lastCamera = camera;
+  soundscape.update(camera.camPos, camera.beta || [0, 0, 0]);
   const moving = dragging || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camera.camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
   const [sw, sh] = renderer.sceneSize;
   let jx = 0, jy = 0;
@@ -4322,7 +6011,7 @@ function frame(now){
   const expo = updateExposure(camera.camPos, dtF);
   // A resting camera with an animated disk re-shades cached rays; tracing then
   // happens once, so it uses the converged step budget at once.
-  const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache;
+  const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache && settings.view === 'image' && !settings.guides;
   // A still, converged image only needs the final pass (grain), or nothing.
   const reuseScene = !moving && sampleCount > 257 && (settings.paused || settings.speed === 0);
   const postKey = [expo, t, settings.bloom, settings.bloomOn, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
@@ -4333,6 +6022,7 @@ function frame(now){
   }
   lastPostKey = reuseScene ? postKey : '';
   const state = buildRenderState(camera, {dt:dtF, expo, t, jx, jy, cacheMode, reuseScene});
+  state.meter = settings.expoAuto && !settings.compare && (meterFrame++ % 4 === 0);
   if(renderer.assetsReady && qualityPilot && (autoQuality || !performanceHud.hidden)){
     state.timing = qualityPilot.track({moving, intro, now, timestamps:renderer.timestamps});
   }
@@ -4340,6 +6030,7 @@ function frame(now){
   let usedCache;
   try { usedCache = renderer.draw(state); } catch(e){ failRendering(e.message); return; }
   updatePerformanceHud(now, true, usedCache);
+  if(bootReadyT && renderer.assetsReady && ++bootFrames >= 6 && now - bootReadyT > 300) revealScene();
   if(shotArmed){
     shotArmed = false;
     try {
@@ -4358,11 +6049,67 @@ function frame(now){
 }
 
 /* ---------------- asynchronous startup assets (also embedded in the Blob Worker) ---------------- */
+const MILKY_WAY_TIMEOUT_MS = 4000;
+// The source gain matches the procedural band within 10° of the galactic
+// plane. Match the full-sphere mean here, in addition to the shared scale.
+const NASA_MW_MEAN_SCALE = 0.74;
+let milkyWayLoad;
+function milkyWayLut(gamma, max){
+  return Float32Array.from({length: 256}, (_, i) => Math.pow(i/255, gamma)*max*MW_SCALE*NASA_MW_MEAN_SCALE);
+}
+// Decode once per page, before looking up or baking the corresponding sky.
+async function loadMilkyWay(){
+  const t0 = performance.now();
+  const p = window.MILKY_WAY_PARAMS, b64 = window.MILKY_WAY_B64;
+  const done = (source, reason) => {
+    window.milkyWayStatus = {source, reason, decodeMs: performance.now() - t0};
+    if(source !== 'nasa') console.warn('Voie lactée : bande procédurale de repli (' + reason + ')');
+  };
+  let timer, expired = false;
+  try {
+    if(!p || typeof b64 !== 'string' || !b64) throw new Error('milkyway.js absent ou vide');
+    if(!Number.isInteger(p.width) || p.width < 1 || !Number.isInteger(p.height) || p.height < 1 ||
+       !Number.isFinite(p.gamma) || p.gamma <= 0 || !Number.isFinite(p.max) || p.max <= 0 ||
+       !/^[a-f0-9]{64}$/.test(p.sha256)) throw new Error('paramètres invalides');
+    const decode = (async () => {
+      const bin = atob(b64), bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      const bitmap = await createImageBitmap(new Blob([bytes], {type: p.format}),
+        {colorSpaceConversion: 'none', premultiplyAlpha: 'none'});
+      try {
+        if(expired) return null;
+        if(bitmap.width !== p.width || bitmap.height !== p.height) throw new Error('taille ' + bitmap.width + 'x' + bitmap.height);
+        const c = document.createElement('canvas');
+        c.width = p.width; c.height = p.height;
+        const ctx = c.getContext('2d', {willReadFrequently: true});
+        ctx.drawImage(bitmap, 0, 0);
+        return ctx.getImageData(0, 0, p.width, p.height).data;
+      } finally { bitmap.close(); }
+    })();
+    const data = await Promise.race([decode, new Promise((_, reject) => {
+      timer = setTimeout(() => {
+        expired = true;
+        reject(new Error('décodage plus long que ' + MILKY_WAY_TIMEOUT_MS + ' ms'));
+      }, MILKY_WAY_TIMEOUT_MS);
+    })]);
+    const lut = milkyWayLut(p.gamma, p.max);
+    const key = ['nasa', p.sha256.slice(0, 16), p.width, p.height, p.gamma, p.max, NASA_MW_MEAN_SCALE].join(':');
+    done('nasa', null);
+    return {w: p.width, h: p.height, data, lut, key};
+  } catch(e){
+    done('procedural', e && e.message || String(e));
+    return null;
+  } finally { clearTimeout(timer); }
+}
+
 function assetWorkerMain(){
   self.onmessage = ({data}) => {
     if(data.sky){
-      const value = bakeSky(data.skyRes, data.starsB64, data.starCount);
-      self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
+      const value = bakeSky(data.skyRes, data.starsB64, data.starCount, data.milkyWay, data.starPoints);
+      const {full, diffuse, points} = value;
+      const buffers = [...full, ...(diffuse || [])].map(level => level.data.buffer);
+      if(points) buffers.push(points.buffer);
+      self.postMessage({kind: 'sky', value}, buffers);
     }
     if(data.tables){
       const value = buildSchwarzschildTables();
@@ -4372,7 +6119,10 @@ function assetWorkerMain(){
 }
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
-    [toHalf, bvToRGB, n2, fbm2, galLB, bakeSky, buildSchwarzschildTables, assetWorkerMain]
+    'const MW_SCALE = ' + MW_SCALE + ';\n' +
+    'const STAR_GRID = ' + STAR_GRID + ', STAR_MARGIN = ' + STAR_MARGIN + ';\n' +
+    [toHalf, bvToRGB, n2, fbm2, galLB, milkyWayRgb, proceduralMilkyWay, sampleMilkyWay,
+      cubeDir, cubeAxes, cubeFace, packStarBins, bakeSky, skyMipLevels, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
 // Cache failures (including blocked upgrades/private browsing) never delay generation indefinitely.
@@ -4425,6 +6175,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     };
   }
   if(state.disposed) return;
+  const starPoints = settings.starPoints === true;
   const previous = state.current;
   const load = {stopWorker: null};
   state.current = load;
@@ -4432,11 +6183,13 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   const active = () => !state.disposed && state.current === load && usable();
   target.assetsReady = false;
   delete target.assetsError;
+  const milkyWay = await (milkyWayLoad ??= loadMilkyWay());
+  if(!active()) return;
+  const skyBackground = milkyWay?.key ?? 'procedural';
   const source = assetWorkerSource();
   let key = null;
   try {
-    // Include the catalog too: a stars.js update must invalidate baked skies.
-    const bytes = new TextEncoder().encode(source + '\n' + skyRes + '\n' + window.STAR_COUNT + '\n' + window.STARS_B64);
+    const bytes = new TextEncoder().encode([source, skyRes, skyBackground, starPoints, window.STAR_COUNT, window.STARS_B64].join('\n'));
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } catch(e){}
@@ -4448,8 +6201,10 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   if(needTables && state.tables) assets.tables = state.tables;
   const accept = ({kind, value}) => {
     if(!active()) return;
-    if(kind === 'sky') target.setSky(value);
-    else if(kind === 'tables' && needTables){
+    if(kind === 'sky'){
+      target.setSky(value);
+      assets.skyBackground = skyBackground;
+    } else if(kind === 'tables' && needTables){
       target.setTables(value);
       state.tables = value;
     } else return;
@@ -4458,10 +6213,18 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     target.assetsReady = !!assets.sky && (!needTables || !!assets.tables);
   };
   try {
-    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.log2(skyRes) + 1 &&
-      cached.sky.every((level, i) => level.w === Math.max(1, skyRes >> i) &&
-        level.h === Math.max(1, skyRes >> (i + 1)) && level.data instanceof Uint16Array &&
-        level.data.length === level.w * level.h * 4);
+    const face = Math.max(4, Math.round(skyRes*3/8));
+    const validCube = (levels, size) =>
+      Array.isArray(levels) && levels.length === Math.floor(Math.log2(size)) + 1 &&
+      levels.every((level, i) => level.w === Math.max(1, size >> i) && level.h === level.w &&
+        level.faces === 6 && level.data instanceof Uint16Array &&
+        level.data.length === level.w * level.h * 4 * 6);
+    const {full, diffuse, points} = cached?.sky ?? {};
+    const headerWords = 4*6*STAR_GRID**2;
+    const validPoints = starPoints ? validCube(diffuse, face > 768 ? face >> 1 : face) &&
+      points instanceof Uint32Array && points.length >= headerWords && points.length%4 === 0 &&
+      points[headerWords-3] === points.length/4 : diffuse === null && points === null;
+    const validSky = cached?.skyBackground === skyBackground && validCube(full, face) && validPoints;
     const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
       const table = cached?.tables?.[name];
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
@@ -4470,7 +6233,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     if(needTables && !assets.tables && validTables)
       accept({kind: 'tables', value: cached.tables});
     if(target.assetsReady) return;
-    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes,
+    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes, starPoints,
       starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
     const worked = await new Promise((resolve, reject) => {
       let worker, url, finished = false;
@@ -4495,7 +6258,11 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
             if(target.assetsReady) finish(true);
           } catch(e){ finish(false, e); }
         };
-        worker.postMessage(request);
+        if(request.sky && milkyWay){
+          // Keep the original for future resolutions and a Worker failure after transfer.
+          request.milkyWay = {w: milkyWay.w, h: milkyWay.h, data: milkyWay.data.slice(), lut: milkyWay.lut};
+          worker.postMessage(request, [request.milkyWay.data.buffer]);
+        } else worker.postMessage(request);
       } catch(e){ finish(false); }
     });
     if(!worked){
@@ -4504,7 +6271,8 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
         if(assets[kind] || (kind === 'tables' && !needTables)) continue;
         await new Promise(resolve => setTimeout(resolve, 0));
         if(!active()) return;
-        accept({kind, value: kind === 'sky' ? bakeSky(skyRes) : buildSchwarzschildTables()});
+        accept({kind, value: kind === 'sky' ?
+          bakeSky(skyRes, request.starsB64, request.starCount, milkyWay, starPoints) : buildSchwarzschildTables()});
       }
     }
     if(active() && key) await cachedAssets(key, assets);
@@ -4557,11 +6325,11 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   // Calling frame directly also keeps manually stepped test harnesses deterministic.
   frame(lastFrameT);
   if(renderState === 'failed') return;
-  const boot = $('boot');
-  if(boot){
-    boot.classList.add('hide');
-    setTimeout(() => { boot.style.display = 'none'; }, 500);
-  }
+  // Keep a black veil over the first, still converging frames (Mac branch,
+  // AG7): it fades once the sky is in and a few frames have drawn, or at 2.5 s.
+  $('boot').classList.add('hide');
+  bootReadyT = performance.now();
+  setTimeout(revealScene, 2500);
   setTimeout(() => loadRendererAssets(renderer, settings.skyRes), 0);
   } catch(e){ failRendering(e.message); }
 })();

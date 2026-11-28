@@ -10,15 +10,20 @@ function revision(o){
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
 function source(o,file){
-  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','milkyway.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
   const {chromium}=require('playwright');
   const rev=revision(o);
   const hash=text=>createHash('sha256').update(text).digest('hex');
-  rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
+  const app=source(o,'index.html'), skyFiles=['stars.js'];
+  if(app.includes('src="milkyway.js"')) skyFiles.push('milkyway.js');
+  const sky=Object.fromEntries(skyFiles.map(f=>[f,source(o,f)]));
+  const sources={'index.html':app,...sky,'shaders/wgsl/scene.wgsl':source(o,'shaders/wgsl/scene.wgsl')};
+  rev.applicationHashes=Object.fromEntries(Object.entries(sources).map(([f,data])=>[f,hash(data)]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
-  const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':app,'/index.html':app};
+  for(const [f,data] of Object.entries(sky)) files['/'+f]=data;
   if(!o.baseline || o.legacyRequired){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
@@ -27,7 +32,7 @@ async function start(o){
     res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':'text/html');res.end(files[p]);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)];
+  const args=['--no-sandbox','--enable-unsafe-webgpu','--class=gargantua-gpu-test',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)];
   let browser;
   try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args});}
   catch(e){await new Promise(r=>server.close(r));throw e;}
@@ -112,6 +117,12 @@ async function render(page,count,capture=false,timing=false){
           const n=t.count;t.count+=2;
           return begin({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
         };
+        // Compute passes (split Kerr tracing) are timed like render passes.
+        if(encoder.beginComputePass){const beginC=encoder.beginComputePass.bind(encoder);encoder.beginComputePass=(desc={})=>{const t=window.gpuTimer;
+          if(t.count+2>32)throw new Error('GPU timer pass capacity');
+          const n=t.count;t.count+=2;
+          return beginC({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
+        };}
         encoder.finish=(...args)=>{const t=window.gpuTimer;
           encoder.resolveQuerySet(t.q,0,t.count,t.resolve,0);encoder.copyBufferToBuffer(t.resolve,0,t.read,0,t.count*8);return finish(...args);};
         return encoder;

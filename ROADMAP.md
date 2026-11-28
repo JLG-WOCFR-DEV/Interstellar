@@ -13,6 +13,12 @@ la nouvelle interface et le cache compact Schwarzschild.
 ## Reprise en une minute
 
 - **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
+- **M4 — disque et cache géodésique corrigés sur Apple Metal** ([preuve](docs/validation/M4.md)).
+- **E5 — étoiles du catalogue en points en Cinéma et en Physique** ([preuve](docs/validation/E5.md)).
+- **E4 — fond de Voie lactée NASA, bande de repli et cache distinct** ([preuve](docs/validation/E4.md)).
+- **E1 : scènes, son, vues g/n, sonde de rayon, spin rétrograde** ([preuve](docs/validation/E1.md)).
+- **E3 : reprise de la branche Mac (Voie lactée et galLB, Catmull-Rom, explications)** ([preuve](docs/validation/E3.md)).
+- **E2 : R2 Planck, ciel cubemap, Dormand–Prince, comparaison complète et repères, exposition mesurée, reprojection** ([preuve](docs/validation/E2.md)).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - Le développement nécessaire à la V1 est terminé. La suite scientifique commence
@@ -77,16 +83,16 @@ une référence ciblée peut précéder leur fermeture. K2 se ferme par une déc
 | [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
 | [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
 | [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
-| [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | À faire |
+| [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | Livré E2, table 0,34 % ([preuve](docs/validation/E2.md)) |
 | [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | À faire |
 | [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | Validé SDR / V1 |
 | [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | À faire |
 | [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | À faire |
-| [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | À faire |
+| [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | Livré E2 : deux panneaux complets, 3 paires ([preuve](docs/validation/E2.md)) |
 | [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | À faire |
-| [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | À faire |
+| [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | Livré E2 : cercles équatoriaux lentillés ([preuve](docs/validation/E2.md)) |
 | [C4](docs/roadmap/COMPARAISON.md#c4) | Région photonique et explications | M | 5–9k | C3, R5 | Élevé | À faire |
-| [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | À faire |
+| [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | Partiel E1/E2 : 4 scènes, liens étendus |
 | [S0](docs/roadmap/LIVRAISON.md#s0) | Pannes et ressources GPU | M | 6–10k | M1 | Élevé | Validé V1 |
 | [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé mode simple |
 | [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
@@ -157,8 +163,8 @@ Leur budget concerne l’essai décrit, pas une intégration complète en produc
 | ID | Étude | Effort | Tokens estimés | Déclencheur/dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- | --- |
 | [X0](docs/roadmap/VGPU.md#x0) | Prototype de tests vgpu/Node | M | 4–8k | M1, M2 | À mesurer | Essai à faire |
-| [X1](docs/roadmap/EXPERIENCES.md#x1) | Autre chemin de calcul Kerr | XL | 25–45k | K5 ; limite démontrée | Incertain | Différé |
-| [X2](docs/roadmap/EXPERIENCES.md#x2) | Échantillonnage/reprojection temporelle | XL | 20–35k | K4, M2 | Incertain | Différé |
+| [X1](docs/roadmap/EXPERIENCES.md#x1) | Autre chemin de calcul Kerr | XL | 25–45k | K5 ; limite démontrée | Incertain | Essai E2 : compute 2 passes sans gain sur Pascal, option expérimentale |
+| [X2](docs/roadmap/EXPERIENCES.md#x2) | Échantillonnage/reprojection temporelle | XL | 20–35k | K4, M2 | Incertain | Prototype E2 : reprojection en mouvement bornée par voisinage |
 | [X3](docs/roadmap/EXPERIENCES.md#x3) | Validation HDR/PQ | M | 6–12k | R4 ; écran adapté | Conditionnel | Différé |
 | [X4](docs/roadmap/EXPERIENCES.md#x4) | CI minimale | M | 4–7k | M1, M2 | Selon fréquence | Abandonné : pas de CI hébergée (payante) ; vérification locale N3 |
 
