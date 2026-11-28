@@ -74,7 +74,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   let browser;
   try {
     browser = await chromium.launch({ headless: process.env.HEADFUL !== '1', executablePath: process.env.CHROMIUM_PATH || '/usr/bin/chromium',
-      args: ['--no-sandbox', '--enable-unsafe-webgpu', ...(process.env.GPU_ARGS || '--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)] });
+      args: ['--no-sandbox', '--enable-unsafe-webgpu', '--class=gargantua-gpu-test', ...(process.env.GPU_ARGS || '--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)] });
     const page = await browser.newPage();
     await page.goto('http://127.0.0.1:' + server.address().port);
     for(const api of F.selectedAPIs()){
