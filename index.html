@@ -1333,20 +1333,23 @@ fn cinemaPath(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> f32 
 }
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
-  var s = -1.0;
+  var s: f32;
   var path = 0.030;
   if (thick < 1e-4) {
     // Count a shared endpoint on arrival only, never on departure.
     if (!((y0 > 0.0 && y1 <= 0.0) || (y0 < 0.0 && y1 >= 0.0))) { return vec4f(col, T); }
-    s = y0 / (y0-y1);
+    // The sign test proves the hit is on the segment. Clamp division
+    // roundoff at its endpoint, which can exceed 1.0 on Metal.
+    s = clamp(y0/(y0-y1), 0.0, 1.0);
   } else {
     let span = slabInterval(y0, y1, thick);
     if (span.y <= span.x) { return vec4f(col, T); }
     s = 0.5*(span.x+span.y);
-    if (y0 != y1 && y0*y1 <= 0.0) { s = y0/(y0-y1); }
+    // Roundoff at a shared plane endpoint can put the computed crossing
+    // outside the segment on Metal. Keep the sample in the clipped slab.
+    if (y0 != y1 && y0*y1 <= 0.0) { s = clamp(y0/(y0-y1), span.x, span.y); }
     path = length(b-a)*(span.y-span.x);
   }
-  if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
   var p = mix(a, b, s);
   p.y = 0.0;
   if (rcTrace) {
@@ -2050,6 +2053,16 @@ fn rcLayer(d: vec4f, kTau: f32, kEmit: f32, col: vec3f, T: f32) -> vec4f {
 // Sixteen uints: terminal radiance and ring, six positions in unorm16 pairs,
 // six (g, kTau) half pairs, and two packed triples of kEmit in hundredths.
 const RC_XZ = 19.0;
+// Metal can discard or misplace the built-in UNORM packs in a mixed cache
+// output. Form the same bit fields explicitly before writing the attachments.
+fn rcPackUnorm16(v: vec2f) -> u32 {
+  let bits = vec2u(floor(vec2f(0.5) + 65535.0 * clamp(v, vec2f(0.0), vec2f(1.0))));
+  return bits.x | (bits.y << 16u);
+}
+fn rcPackUnorm8(v: vec4f) -> u32 {
+  let bits = vec4u(floor(vec4f(0.5) + 255.0 * clamp(v, vec4f(0.0), vec4f(1.0))));
+  return bits.x | (bits.y << 8u) | (bits.z << 16u) | (bits.w << 24u);
+}
 fn rcWrite(col: vec3f) -> CacheOut {
   var layers: array<u32, 6>;
   var emitFront: vec4f;
@@ -2062,11 +2075,11 @@ fn rcWrite(col: vec3f) -> CacheOut {
   }
   return CacheOut(
     vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, rcRing)),
-      pack2x16unorm(rcPos[0].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[0].zw/RC_XZ + 0.5)),
-    vec4u(pack2x16unorm(rcPos[1].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[1].zw/RC_XZ + 0.5),
-      pack2x16unorm(rcPos[2].xy/RC_XZ + 0.5), pack2x16unorm(rcPos[2].zw/RC_XZ + 0.5)),
+      rcPackUnorm16(rcPos[0].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[0].zw/RC_XZ + 0.5)),
+    vec4u(rcPackUnorm16(rcPos[1].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[1].zw/RC_XZ + 0.5),
+      rcPackUnorm16(rcPos[2].xy/RC_XZ + 0.5), rcPackUnorm16(rcPos[2].zw/RC_XZ + 0.5)),
     vec4u(layers[0], layers[1], layers[2], layers[3]),
-    vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
+    vec4u(layers[4], layers[5], rcPackUnorm8(emitFront/2.55), rcPackUnorm8(emitBack/2.55)));
 }
 
 // One primary ray (or a 2x2 bundle) for a pixel centre in [0,1]^2. In the
