@@ -83,4 +83,11 @@ for(const [name,s] of Object.entries(SCENES)){
   const cam=[Math.cos(pitch)*Math.sin(yaw),Math.sin(pitch),Math.cos(pitch)*Math.cos(yaw)];
   close(P.dot(gc,cam),-1,1e-4,'galactic centre alignment');
 }
-console.log('ok    retrograde ISCO, ray probe vs reference launch/flow, shadow edge, frame dragging, disk order, scenes');
+// Galactic coordinates (Milky Way placement): Galactic Centre and Deneb.
+{
+  const G=vm.runInNewContext(slice('function galLB(','function milkyWayRgb(')+'; galLB');
+  const deg=v=>((v*180/Math.PI)%360+360)%360;
+  const [l0,b0]=G(266.405,-28.936);close(Math.min(deg(l0),360-deg(l0)),0,0.05,'GC l');close(b0*180/Math.PI,0,0.05,'GC b');
+  const [l1,b1]=G(310.358,45.280);close(deg(l1),84.28,0.05,'Deneb l');close(b1*180/Math.PI,1.99,0.05,'Deneb b');
+}
+console.log('ok    galactic coordinates, retrograde ISCO, ray probe vs reference launch/flow, shadow edge, frame dragging, disk order, scenes');

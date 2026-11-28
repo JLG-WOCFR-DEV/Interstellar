@@ -1,8 +1,9 @@
 {
   "name": "gargantua",
   "private": true,
-  "description": "Gargantua \u2014 Interstellar visualizer (drop-in index.html, no bundler)",
+  "description": "Gargantua — Interstellar visualizer (drop-in index.html, no bundler)",
   "scripts": {
+    "build": "node tools/build-site.js",
     "check": "node tools/check.js",
     "lint": "node tools/lint-js.js",
     "verify": "npm test && npm run check && npm run lint",

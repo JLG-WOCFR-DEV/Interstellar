@@ -34,7 +34,9 @@ function referencePost(){
   for(const marker of ['const blackCube', 'depthOrArrayLayers: 6', "dimension: 'cube'", 'lv.h*6'])
     assert(legacyRenderer.includes(marker), 'reference renderer cube patch: '+marker);
   html = html.replace(rendererSource(html, start, end), () => legacyRenderer);
-  for(const name of ['BRIGHT','BLUR','FINAL']){
+  // The final pass gained a Catmull-Rom upscale (E3, from the Mac branch):
+  // both sides use the current one so the comparison still isolates bloom.
+  for(const name of ['BRIGHT','BLUR']){
     const re = new RegExp('const WGSL_'+name+' = `[\\s\\S]*?`;');
     const shader = before.match(re);
     assert(shader, 'reference post shader '+name);

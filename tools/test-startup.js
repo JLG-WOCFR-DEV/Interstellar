@@ -103,7 +103,7 @@ function equalData(a, b){
     $: id => id === 'boot' ? boot : {style: {}},
     createGPURenderer: async () => ({resize(){}, setTables(){}, assetsReady: undefined}),
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, applyUrlCamera(){}, syncKerrRows(){}, syncSplitUi(){},
-    hdrMode: () => 0, applySettings(){}, setMenuOpen(){},
+    hdrMode: () => 0, applySettings(){}, setMenuOpen(){}, revealScene(){}, bootReadyT: 0,
     createQualityPilot: () => ({}),
     frame(){ order.push('draw'); assert.equal(init.renderer.assetsReady, false); },
     loadRendererAssets(){ order.push('assets'); },
