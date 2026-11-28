@@ -23,7 +23,16 @@ function referencePost(){
   // zeroed extra fields keep the new scene features off on both sides.
   const legacyRenderer = rendererSource(before, start, end)
     .replace('const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });', 'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });')
-    .replace('const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);');
+    .replace('const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);')
+    // The current scene shader samples a sky cubemap (E2): upload and bind the
+    // baked cube faces in the reference renderer too.
+    .replace('    skyTex = blackTex;\n  }', '    skyTex = blackTex;\n  }\n  const blackCube = device.createTexture({ size: [1,1,6], format: hdr, usage: GPUTextureUsage.TEXTURE_BINDING });')
+    .replace('size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,', 'size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,')
+    .replace('const padded = padHalfRows(lv.data, lv.w, lv.h);', 'const padded = padHalfRows(lv.data, lv.w, lv.h*6);')
+    .replace('{ bytesPerRow: padded.bytesPerRow },\n        { width: lv.w, height: lv.h }', '{ bytesPerRow: padded.bytesPerRow, rowsPerImage: lv.h },\n        { width: lv.w, height: lv.h, depthOrArrayLayers: 6 }')
+    .replace('{ binding: 1, resource: viewOf(starsOn ? skyTex : blackTex) },', "{ binding: 1, resource: (starsOn && skyTex !== blackTex ? skyTex : blackCube).createView({ dimension: 'cube' }) },");
+  for(const marker of ['const blackCube', 'depthOrArrayLayers: 6', "dimension: 'cube'", 'lv.h*6'])
+    assert(legacyRenderer.includes(marker), 'reference renderer cube patch: '+marker);
   html = html.replace(rendererSource(html, start, end), () => legacyRenderer);
   for(const name of ['BRIGHT','BLUR','FINAL']){
     const re = new RegExp('const WGSL_'+name+' = `[\\s\\S]*?`;');

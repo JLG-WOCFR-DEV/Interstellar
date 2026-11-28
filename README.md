@@ -119,7 +119,14 @@ affichées sont exprimées en rayons de Schwarzschild plutôt qu'en kilomètres.
 - **Décalage du ciel** (g = 1/E), **point chaud**, **spin rétrograde**
   (a★ négatif) et **plongée** géodésique (J) dans Options.
 
-Détails et limites : [E1](docs/validation/E1.md).
+- **Comparaison côte à côte** (B) : deux images complètes, Schwarzschild | Kerr,
+  sans | avec Doppler, ou Cinéma | Physique ; **repères** lentillés (horizon,
+  ergosphère, orbites photoniques, ISCO).
+- Le style **Physique** utilise un vrai spectre de corps noir (R2) ; le ciel
+  est une cubemap ; l’adaptation d’exposition est mesurée sur le GPU ; une
+  reprojection temporelle adoucit le mouvement.
+
+Détails et limites : [E1](docs/validation/E1.md), [E2](docs/validation/E2.md).
 
 ## Modes de caméra
 

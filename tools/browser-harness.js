@@ -112,6 +112,12 @@ async function render(page,count,capture=false,timing=false){
           const n=t.count;t.count+=2;
           return begin({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
         };
+        // Compute passes (split Kerr tracing) are timed like render passes.
+        if(encoder.beginComputePass){const beginC=encoder.beginComputePass.bind(encoder);encoder.beginComputePass=(desc={})=>{const t=window.gpuTimer;
+          if(t.count+2>32)throw new Error('GPU timer pass capacity');
+          const n=t.count;t.count+=2;
+          return beginC({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
+        };}
         encoder.finish=(...args)=>{const t=window.gpuTimer;
           encoder.resolveQuerySet(t.q,0,t.count,t.resolve,0);encoder.copyBufferToBuffer(t.resolve,0,t.read,0,t.count*8);return finish(...args);};
         return encoder;

@@ -10,7 +10,7 @@ function distribution(xs){const a=[...xs].sort((a,b)=>a-b);return {medianMs:a[Ma
     for(const api of o.apis){const page=await H.openApp(run,o,api);
       for(const view of o.views){
         await H.prepare(page,o,{...view,animated:moving,speed:0,rayCache:false});
-        await page.evaluate(()=>{settings.rayCache=false;});
+        await page.evaluate(split=>{settings.rayCache=false;settings.split=split;},process.env.SPLIT==='1');
         const draw=async()=>{
           await page.evaluate(moving=>{
             const f=window.fixture;

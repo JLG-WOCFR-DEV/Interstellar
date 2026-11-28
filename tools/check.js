@@ -99,7 +99,7 @@ function grabConst(name){
 
 const shaderList = require('./shaders.json');
 {
-  const entryPoints = new Set(['vertex', 'fragment']);
+  const entryPoints = new Set(['vertex', 'fragment', 'compute']);
   const diagnosticFunctions = new Map([
     ['shaders/wgsl/scene.wgsl', new Set(['kerrRK4', 'orbitRK4'])]
   ]);

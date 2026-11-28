@@ -7,5 +7,7 @@
   {"name": "WGSL_BLUR", "file": "shaders/wgsl/blur.wgsl", "stage": null},
   {"name": "WGSL_BLOOM_DOWN", "file": "shaders/wgsl/bloom-down.wgsl", "stage": null},
   {"name": "WGSL_BLOOM_UP", "file": "shaders/wgsl/bloom-up.wgsl", "stage": null},
-  {"name": "WGSL_FINAL", "file": "shaders/wgsl/final.wgsl", "stage": null}
+  {"name": "WGSL_FINAL", "file": "shaders/wgsl/final.wgsl", "stage": null},
+  {"name": "WGSL_METER", "file": "shaders/wgsl/meter.wgsl", "stage": null},
+  {"name": "WGSL_TAA", "file": "shaders/wgsl/taa.wgsl", "stage": null}
 ]
