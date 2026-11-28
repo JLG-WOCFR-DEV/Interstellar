@@ -177,10 +177,11 @@ de référence enregistrée n'a échoué.
 - L'applicabilité d'une licence non commerciale des données Gaia (CC BY-NC 3.0
   IGO citée par l'archive ESA) à cette image dérivée publiée par la NASA n'est
   pas établie ; à vérifier avant tout usage commercial.
-- L'application n'a pas d'endroit qui décrit ses sources : les crédits sont
-  dans le README et dans l'en-tête de `milkyway.js`. Endroit proposé, non
-  réalisé : une ligne dans le panneau « Aide » des options (`#advHelp`).
-- Critère 7 en échec ; la cause avancée ci-dessus est une déduction.
+- Crédits : dans le README, dans l'en-tête de `milkyway.js` et, depuis le
+  14 novembre, dans le panneau « Aide » des options (`#advHelp`), à la demande
+  de l'utilisateur.
+- Critère 7 en échec tel qu'écrit ; la cause, d'abord déduite, est vérifiée
+  par le contrôle complémentaire plus bas.
 - Non mesurés : coût exact sous 5 %, comportement en `skyRes` 4096 (carte
   agrandie de 2048), délai de repli réel sur une machine lente.
 

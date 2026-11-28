@@ -215,7 +215,8 @@ Crédits demandés par les sources :
 « NASA/Goddard Space Flight Center Scientific Visualization Studio » ;
 « Gaia DR2: ESA/Gaia/DPAC ». Le contenu de la NASA n'est en général pas soumis
 au droit d'auteur aux États-Unis ; son usage ne vaut pas approbation par la
-NASA.
+NASA. Ces crédits figurent aussi dans l'application, panneau « Aide » des
+options, et dans l'en-tête de `milkyway.js`.
 
 Deux réserves :
 

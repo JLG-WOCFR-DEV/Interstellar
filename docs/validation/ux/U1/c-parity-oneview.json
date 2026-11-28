@@ -1,0 +1,132 @@
+{
+  "schema": 2,
+  "revision": {
+    "application": "127f60d4c4c0d06321230b43688ad8e62d6a33b6",
+    "dirty": true,
+    "harness": "127f60d4c4c0d06321230b43688ad8e62d6a33b6",
+    "source": "working-tree",
+    "applicationHashes": {
+      "index.html": "6af004d782eefb473f8524c052b0ffcf91fc57763a2efc7e8b4adff3449eb055",
+      "stars.js": "34eb80595102cd3b8d13fec5b4d1e4f8c623f5134a675384c351fe971472320a",
+      "shaders/glsl/scene.glsl": "af9ac74b1a990d72bfe3e40783ca7acac79b5b4d3d548ff07ca34366dadb374f",
+      "shaders/wgsl/scene.wgsl": "5eee0a0a43a4e93888485a5f6ed79856cec9709a3acd32d184a3878ecdc2631e"
+    },
+    "harnessHash": "a5bafb2a049e25f2d14fc0a33301f23d6b0de246b6dd18614ebfb54d5ccb9d3c"
+  },
+  "measuredAt": "2026-09-13T10:42:59.524Z",
+  "os": "Darwin 25.6.0 arm64",
+  "browser": "153.0.8010.12",
+  "args": [
+    "--no-sandbox",
+    "--enable-unsafe-webgpu",
+    "--use-angle=metal"
+  ],
+  "viewport": [
+    640,
+    360
+  ],
+  "dpr": 1,
+  "quality": "medium",
+  "effectiveSteps": 130,
+  "samples": 24,
+  "table": true,
+  "fixtures": [
+    {
+      "name": "schwarzschild-far",
+      "metric": "schwarzschild",
+      "dist": 17.5,
+      "pitch": 0.068,
+      "spin": 0,
+      "style": "cinema",
+      "yaw": 0.28,
+      "fov": 46,
+      "beta": [
+        0,
+        0,
+        0
+      ],
+      "animated": false,
+      "time": 2,
+      "dt": 0.016666666666666666,
+      "speed": 0,
+      "expo": 0.0625,
+      "skyGain": 1.25,
+      "bloomOn": true,
+      "bloom": 0.28,
+      "ana": true,
+      "ghost": true,
+      "ca": true,
+      "vig": true,
+      "stars": true,
+      "jets": false,
+      "hdr": 0,
+      "compare": false,
+      "bundles": false,
+      "lensing": true,
+      "doppler": true
+    }
+  ],
+  "protocol": "320x180 and 640x360; seven fixed views unless VIEW=; all photographic effects; exact repetition; displayed 8-bit RGB",
+  "status": "passed",
+  "current": "webgpu schwarzschild-far 360x640",
+  "results": [
+    {
+      "api": "webgl2",
+      "name": "schwarzschild-far",
+      "resolution": {
+        "rmse": 2.3831269335646983,
+        "max": 114,
+        "hotFrac": 0.0030729166666666665,
+        "mean": 10.421834490740741
+      },
+      "repeat": {
+        "rmse": 0,
+        "max": 0,
+        "hotFrac": 0,
+        "mean": 10.463816550925927
+      }
+    },
+    {
+      "api": "webgpu",
+      "name": "schwarzschild-far",
+      "resolution": {
+        "rmse": 2.37864608042599,
+        "max": 113,
+        "hotFrac": 0.0030208333333333333,
+        "mean": 10.425225694444444
+      },
+      "repeat": {
+        "rmse": 0,
+        "max": 0,
+        "hotFrac": 0,
+        "mean": 10.466286168981481
+      }
+    },
+    {
+      "name": "schwarzschild-far",
+      "crossAPI": {
+        "rmse": 0.6839428176227731,
+        "max": 2,
+        "hotFrac": 0,
+        "mean": 10.421834490740741
+      }
+    }
+  ],
+  "portrait": [
+    {
+      "api": "webgl2",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 21.325465856481483
+    },
+    {
+      "api": "webgpu",
+      "rmse": 0,
+      "max": 0,
+      "hotFrac": 0,
+      "mean": 21.32799045138889
+    }
+  ],
+  "finishedAt": "2026-09-13T10:43:03.640Z"
+}

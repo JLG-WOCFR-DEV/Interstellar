@@ -1,0 +1,20 @@
+npm notice run test:v1-render
+npm notice run node tools/test-v1-render.js
+AssertionError [ERR_ASSERTION]: unknown API: webgl2,webgpu
+    at [90m/Volumes/Dev/Code/Interstellar/[39mtools/fixtures.js:38:68
+    at Array.forEach (<anonymous>)
+    at Object.options [90m(/Volumes/Dev/Code/Interstellar/[39mtools/fixtures.js:38:57[90m)[39m
+    at [90m/Volumes/Dev/Code/Interstellar/[39mtools/test-v1-render.js:8:12
+    at Object.<anonymous> [90m(/Volumes/Dev/Code/Interstellar/[39mtools/test-v1-render.js:42:3[90m)[39m
+[90m    at Module._compile (node:internal/modules/cjs/loader:1934:14)[39m
+[90m    at Object..js (node:internal/modules/cjs/loader:2074:10)[39m
+[90m    at Module.load (node:internal/modules/cjs/loader:1656:32)[39m
+[90m    at Module._load (node:internal/modules/cjs/loader:1448:12)[39m
+[90m    at wrapModuleLoad (node:internal/modules/cjs/loader:261:19)[39m {
+  generatedMessage: [33mfalse[39m,
+  code: [32m'ERR_ASSERTION'[39m,
+  actual: [33mfalse[39m,
+  expected: [33mtrue[39m,
+  operator: [32m'=='[39m,
+  diff: [32m'simple'[39m
+}
