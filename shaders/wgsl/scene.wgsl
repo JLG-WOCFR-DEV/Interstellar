@@ -8,6 +8,9 @@ struct U {
   jitter_pad: vec4f,
   beta_pad: vec4f,
   flags: vec4f,
+  // x scientific view (0 image, 1 g map, 2 image order), y hot spot,
+  // z sky spectral shift, w effective exposure (view palettes only).
+  fx: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_2d<f32>;
@@ -39,6 +42,11 @@ var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
+// Scientific views: g and image order of the first opaque disk hit.
+var<private> vmG: f32 = -1.0;
+var<private> vmOrder: f32 = -1.0;
+var<private> vmCross: f32 = 0.0;
+var<private> vmSky: bool = false;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -140,21 +148,23 @@ fn bbColor(t: f32) -> vec3f {
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
 }
+// Signed spin: a negative a* is a disk orbiting against the hole's rotation.
 fn iscoR(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   let as2 = astar*astar;
   let Z1 = 1.0 + pow(max(1.0-as2, 0.0), 1.0/3.0)
          * (pow(1.0+astar, 1.0/3.0) + pow(max(1.0-astar, 0.0), 1.0/3.0));
   let Z2 = sqrt(3.0*as2 + Z1*Z1);
-  let rM = 3.0 + Z2 - sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let root = sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let rM = select(3.0 + Z2 + root, 3.0 + Z2 - root, astar >= 0.0);
   return rM * 0.5;
 }
 fn rHorizon(astar0: f32) -> f32 {
-  let a = clamp(astar0, 0.0, 0.998)*0.5;
+  let a = clamp(astar0, -0.998, 0.998)*0.5;
   return 0.5 + sqrt(max(0.25 - a*a, 0.0));
 }
 fn rPhoton(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
@@ -194,6 +204,51 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
   }
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain;
+}
+// A ray that escapes with conserved energy E reaches the camera with unit
+// local energy, so the sky is shifted by g = 1/E (gravitational blueshift,
+// aberration and headlight effect of a moving observer). Each texel is
+// treated as a 5800 K body: I_obs = B_nu(nu, g T) per channel at 610, 550
+// and 465 nm, normalized by B_nu(nu, T). Colour is approximate.
+fn skyShift(c: vec3f, E: f32) -> vec3f {
+  vmSky = true;
+  if (u.fx.z < 0.5) { return c; }
+  let g = clamp(1.0/max(E, 1e-3), 0.2, 5.0);
+  let x = vec3f(4.067, 4.511, 5.335);
+  return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
+}
+// Record the first disk layer that is at least 5% opaque.
+fn vmNote(R: f32, E: f32, Lz: f32, w: f32) {
+  if (vmG < 0.0 && w > 0.05) {
+    vmG = diskG(R, E, Lz, 1.0);
+    vmOrder = vmCross;
+  }
+}
+fn gPalette(g: f32) -> vec3f {
+  let t = clamp(log2(max(g, 1e-3)), -1.0, 1.0);
+  let white = vec3f(0.95);
+  return select(mix(white, vec3f(0.18, 0.42, 1.0), t), mix(white, vec3f(1.0, 0.16, 0.04), -t), t < 0.0);
+}
+fn orderPalette(n: f32) -> vec3f {
+  if (n < 0.5) { return vec3f(1.0, 0.58, 0.16); }
+  if (n < 1.5) { return vec3f(0.16, 0.80, 1.0); }
+  return vec3f(1.0, 0.22, 0.92);
+}
+// False-colour views, shaded by the radiance they replace. Dividing by the
+// exposure keeps the palette readable after the final pass scales it back.
+fn scienceView(col: vec3f, E: f32) -> vec3f {
+  let mode = u.fx.x;
+  if (mode < 0.5) { return col; }
+  let expo = max(u.fx.w, 1e-4);
+  let L = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+  let shade = clamp(sqrt(L*expo*2.0), 0.18, 1.0);
+  var c = vec3f(0.0);
+  if (vmG >= 0.0) {
+    c = select(orderPalette(vmOrder), gPalette(vmG), mode < 1.5) * shade;
+  } else if (vmSky) {
+    c = select(vec3f(0.010, 0.012, 0.020), gPalette(clamp(1.0/max(E, 1e-3), 0.18, 2.15))*0.035, mode < 1.5);
+  }
+  return c / expo;
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -250,7 +305,7 @@ fn diskG(R: f32, E: f32, Lz: f32, doppler: f32) -> f32 {
     let sqrtM = 0.70710678118;
     let Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
     var ut = inverseSqrt(max(1.0 - 1.5/R, 1e-4));
-    if (a > 1e-6) {
+    if (abs(a) > 1e-6) {
       let r32 = pow(max(R, 0.2), 1.5);
       ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
     }
@@ -287,6 +342,21 @@ fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
   if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
   return c;
 }
+// Optional hot spot (flare): a Gaussian blob of disk plasma carried along a
+// circular orbit just outside the ISCO. It shares the disk's g, so its
+// secondary images and beaming come from the same ray tracing. The orbit
+// is sped up five times for display; the coordinate time delay is ignored.
+fn hotSpot(pos: vec3f, R: f32, din: f32, time: f32, a: f32) -> f32 {
+  if (u.fx.y < 0.5) { return 0.0; }
+  let rs = din + 1.1;
+  let dr = R - rs;
+  if (abs(dr) > 1.2) { return 0.0; }
+  let Omega = 1.0 / (pow(rs, 1.5)/0.70710678118 + a);
+  var dphi = atan2(pos.z, pos.x) - 5.0*Omega*time;
+  dphi -= 2.0*PI*round(dphi/(2.0*PI));
+  let arc = dphi*rs;
+  return exp(-(dr*dr)/(2.0*0.22*0.22) - (arc*arc)/(2.0*0.55*0.55));
+}
 // Emission at a point for a cached Doppler/gravitational factor.
 fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let din = diskIn();
@@ -322,6 +392,11 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
     dens = env * n;
     emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
+  }
+  let hs = hotSpot(pos, R, din, time, a);
+  if (hs > 1e-3) {
+    emis += vec3f(0.92, 0.95, 1.0) * beam * hs * select(80.0, 110.0, cinemaLook() > 0.5);
+    dens += hs * 2.5;
   }
   return vec4f(emis, dens);
 }
@@ -429,6 +504,7 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
   tau *= path/0.030;
+  if (u.fx.x > 0.5) { vmNote(diskR(p), E, Lz, 1.0 - exp(-tau)); }
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
@@ -560,6 +636,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   if (d.w < 0.0002) { return vec4f(col, T); }
   let path = cinemaPath(a, b, span, height, 2.0*thick);
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
+  if (u.fx.x > 0.5) { vmNote(diskR(hp), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
 }
 fn staticTetrad(p: vec3f) -> mat3x3f {
@@ -609,7 +686,11 @@ fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
 }
 // Differentiate the implicit BL radius along the spatial ray velocity.
 fn kerrRadialRate(x: vec3f, dx: vec3f, a: f32) -> f32 {
-  let r = kerrBLR(x,a); let r2 = r*r;
+  return kerrRadialRateAt(x, dx, a, kerrBLR(x,a));
+}
+// Same rate for a caller that already holds r = kerrBLR(x, a).
+fn kerrRadialRateAt(x: vec3f, dx: vec3f, a: f32, r: f32) -> f32 {
+  let r2 = r*r;
   return (r2*dot(x,dx) + a*a*x.y*dx.y) / max(r*(2.0*r2-dot(x,x)+a*a),1e-12);
 }
 fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
@@ -627,12 +708,33 @@ fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: 
   }
   return minR > 0.02;
 }
+// Cinema jets: a collimated spine along the spin axis with a spin-driven
+// helix and outgoing knots. The plasma moves at 0.85c away from the hole;
+// the beaming factor 1/(1 - beta mu) brightens and blues the approaching
+// jet and dims and reddens the counter-jet. Photons travel along -dx.
+fn jetLight(p: vec3f, dx: vec3f, time: f32, astar: f32) -> vec3f {
+  let rho = length(p.xz);
+  let y = abs(p.y);
+  let spine = exp(-rho*rho / max(0.05 + 0.014*y, 0.02));
+  let along = smoothstep(0.50, 1.9, y) * exp(-0.065*y);
+  let base = spine*along;
+  if (base < 1e-4) { return vec3f(0.0); }
+  let side = select(-1.0, 1.0, p.y >= 0.0);
+  let ang = atan2(p.z, p.x);
+  let spinRate = 0.4 + abs(astar);
+  let helix = 0.62 + 0.38*sin(2.0*ang - side*sign(astar + 1e-6)*1.7*y + 3.0*spinRate*time);
+  let knots = 0.70 + 0.30*sin(1.6*y - 2.4*time);
+  let mu = -side*dx.y/max(length(dx), 1e-6);
+  let boost = clamp(pow(1.0/(1.0 - 0.85*mu), 2.0), 0.05, 10.0);
+  let tint = mix(vec3f(0.62, 0.30, 0.78), vec3f(0.55, 0.80, 1.15), smoothstep(0.3, 2.0, boost));
+  return tint * base * helix * knots * boost * 2.4;
+}
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
   var captured = false;
-  let astar = clamp(u.jitter_pad.w, 0.0, 0.998);
+  let astar = clamp(u.jitter_pad.w, -0.998, 0.998);
   let a = astar * 0.5;
   let rp = rHorizon(astar);
   let rph = rPhoton(astar);
@@ -666,7 +768,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var h = min(nextH,0.22*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
-    let dr = kerrRadialRate(x,dxp,a);
+    let dr = kerrRadialRateAt(x,dxp,a,r);
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     if (emission && x.y*dxp.y < 0.0) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
@@ -683,14 +785,12 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
+      vmCross = f32(nHit);
       let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
       col = acc.xyz; Tr = acc.w;
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
-      let rho = length(st.x.xz);
-      let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
-      let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
-      col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+      col += Tr * jetLight(st.x, dxp, time, astar) * h;
     }
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
@@ -728,7 +828,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
     let foot = skyFoot(D, rMin);
-    col += Tr * backgroundFoot(D, u.rot0_sky.w, rMin, foot);
+    col += Tr * skyShift(backgroundFoot(D, u.rot0_sky.w, rMin, foot), E);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -860,6 +960,7 @@ fn tableDiskColumn(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, 
   let d = diskAt(pHit, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   let tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0)) * (path/0.030);
+  if (u.fx.x > 0.5) { vmNote(diskR(pHit), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
 }
 fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
@@ -930,6 +1031,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
           if (r >= DISK_IN && r <= DISK_OUT) {
             let phiOut = alpha + phi - phi0;
             let wHit = sg * sqrt(max(0.0, e2 - ui0.x * ui0.x * (1.0 - ui0.x)));
+            vmCross = 0.0;
             let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui0.x, wHit));
             col = acc.xyz; T = acc.w;
           }
@@ -943,6 +1045,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
         if (r >= DISK_IN && r <= DISK_OUT) {
           let phiOut = alpha + phi - phi1;
           let wHit = -sg * sqrt(max(0.0, e2 - ui1.x * ui1.x * (1.0 - ui1.x)));
+          vmCross = 1.0;
           let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui1.x, wHit));
           col = acc.xyz; T = acc.w;
         }
@@ -971,7 +1074,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  if (T > 0.008) { col += T * skyShift(background(vel, u.rot0_sky.w, rMin), E); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -982,7 +1085,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    if (!inward) { color=skyShift(background(normalize(vel),u.rot0_sky.w,length(pos)),E); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -996,7 +1099,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   var status=0.0; var attempts=0.0; var accepted=0.0;
   let budget=min(640.0,max(96.0,steps*2.0));
   let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
-  var col=vec3f(0.0); var point=pos;
+  var col=vec3f(0.0); var point=pos; var schCross=0.0;
   if (emission && cinemaLook() > 0.5) {
     let inclination = length(cross(er, ep).xz);
     if (inclination < 0.055) {
@@ -1028,9 +1131,11 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
+      vmCross=schCross;
       let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
       col=acc.xyz; Tr=acc.w;
     }
+    if ((point.y>0.0 && nextPoint.y<=0.0) || (point.y<0.0 && nextPoint.y>=0.0)) { schCross+=1.0; }
     point=nextPoint;
     if (Tr<0.012) { status=3.0; break; }
     if (status==2.0) { break; }
@@ -1045,7 +1150,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  if (status==2.0 && Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),u.rot0_sky.w,rMin),E); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1134,13 +1239,13 @@ fn rcWrite(col: vec3f) -> CacheOut {
         col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
       }
     }
-    return vec4f(col, 1.0);
+    return vec4f(scienceView(col, E), 1.0);
   } else {
-    return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
+    return vec4f(scienceView(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color, E),1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
-  return vec4f(col, 1.0);
+  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  return vec4f(scienceView(col, E), 1.0);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -1194,7 +1299,7 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
   return col;
 }
 

@@ -19,7 +19,12 @@ function rendererSource(html, start, end){
 function referencePost(){
   let html = current;
   const start = '/* ---------------- WebGPU renderer', end = '/* ---------------- UI + main';
-  html = html.replace(rendererSource(html, start, end), () => rendererSource(before, start, end));
+  // The reference renderer predates the 144-byte scene uniform (fx block);
+  // zeroed extra fields keep the new scene features off on both sides.
+  const legacyRenderer = rendererSource(before, start, end)
+    .replace('const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });', 'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });')
+    .replace('const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);');
+  html = html.replace(rendererSource(html, start, end), () => legacyRenderer);
   for(const name of ['BRIGHT','BLUR','FINAL']){
     const re = new RegExp('const WGSL_'+name+' = `[\\s\\S]*?`;');
     const shader = before.match(re);

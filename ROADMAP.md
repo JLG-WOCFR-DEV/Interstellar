@@ -13,6 +13,7 @@ la nouvelle interface et le cache compact Schwarzschild.
 ## Reprise en une minute
 
 - **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
+- **E1 : scènes, son, vues g/n, sonde de rayon, spin rétrograde** ([preuve](docs/validation/E1.md)).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - Le développement nécessaire à la V1 est terminé. La suite scientifique commence

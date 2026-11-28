@@ -105,6 +105,22 @@ Le calcul utilise les unités géométriques `G = c = 1`. Le rayon de Schwarzsch
 vaut `Rs = 1`, ce qui donne une masse géométrique `M = 0,5`. Les distances
 affichées sont exprimées en rayons de Schwarzschild plutôt qu'en kilomètres.
 
+## Scènes, son et outils scientifiques
+
+- **Scènes** (menu Essentiel ou touches 1–4) : Gargantua extrême (a★ = 0,998),
+  M87\* (vue à 17° avec jet), Sgr A\* (point chaud en orbite), anneau
+  d’Einstein (centre galactique derrière le trou noir).
+- **Son** (M) : nappe générative dont la hauteur suit l’horloge de la caméra
+  vue de l’infini (dτ/dt) ; le souffle du plasma grandit près du disque.
+- **Vue scientifique** (V) : carte du décalage g ou ordre d’image n (0 direct,
+  1 secondaire, 2+ sous-anneaux photoniques).
+- **Sonde de rayon** (X puis clic) : retrace le rayon d’un pixel et affiche
+  r_min, E, b, Carter Q, les traversées du disque avec leur g et un tracé 2D.
+- **Décalage du ciel** (g = 1/E), **point chaud**, **spin rétrograde**
+  (a★ négatif) et **plongée** géodésique (J) dans Options.
+
+Détails et limites : [E1](docs/validation/E1.md).
+
 ## Modes de caméra
 
 - **Orbitale** : rotation manuelle autour du trou noir.

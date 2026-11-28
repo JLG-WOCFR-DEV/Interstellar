@@ -155,6 +155,30 @@
     #essential .row { margin: 5px 0; }
     #oExpoValue { display: block; }
   }
+  #probe {
+    position: fixed; left: 14px; bottom: 14px; z-index: 10; width: min(330px, calc(100vw - 28px));
+    box-sizing: border-box; background: rgba(6,6,9,.88); color: #d8d2c4;
+    border: 1px solid rgba(207,200,184,.28); border-radius: 6px; padding: 10px 12px;
+    font: 11px/1.45 'Courier New', monospace; backdrop-filter: blur(6px);
+  }
+  #probe[hidden] { display: none; }
+  #probe header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;
+    font-family: Georgia, serif; letter-spacing: 2px; text-transform: uppercase; font-size: 10px; }
+  #probe header button { background: none; color: inherit; border: 1px solid rgba(207,200,184,.3);
+    border-radius: 3px; cursor: pointer; font: inherit; padding: 2px 6px; }
+  #probe canvas { display: block; width: 100%; height: 150px; cursor: default; touch-action: auto;
+    background: #000; border: 1px solid rgba(207,200,184,.15); border-radius: 3px; margin-top: 6px; }
+  #probe pre { margin: 0; white-space: pre-wrap; }
+  #viewLegend {
+    position: fixed; right: 14px; bottom: 14px; z-index: 9; pointer-events: none;
+    background: rgba(6,6,9,.72); color: #d8d2c4; border: 1px solid rgba(207,200,184,.22);
+    border-radius: 4px; padding: 7px 10px; font: 11px/1.5 Georgia, serif;
+  }
+  #viewLegend[hidden] { display: none; }
+  #viewLegend .bar { height: 8px; width: 180px; border-radius: 2px; margin: 4px 0 2px; }
+  #viewLegend .ticks { display: flex; justify-content: space-between; font-size: 10px; opacity: .8; }
+  #viewLegend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin: 0 4px 0 8px; vertical-align: -1px; }
+  canvas.probing { cursor: crosshair; }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 </style>
 </head>
@@ -174,6 +198,12 @@
       <button id="oPhysics" type="button">Physique</button>
       <button id="oPerformance" type="button">Performance</button>
     </div>
+    <div class="row presets" role="group" aria-label="Scènes">
+      <button id="sExtreme" type="button" title="a★ = 0,998, caméra rasante">Gargantua extrême</button>
+      <button id="sM87" type="button" title="Inclinaison 17°, jet relativiste">M87*</button>
+      <button id="sSgrA" type="button" title="Point chaud en orbite près de l'ISCO">Sgr A*</button>
+      <button id="sEinstein" type="button" title="Le centre galactique derrière le trou noir">Anneau d'Einstein</button>
+    </div>
     <div class="row"><label for="oExpo">Exposition <output id="oExpoValue" for="oExpo">−4.0 EV</output></label><input type="range" id="oExpo" min="-8" max="1" step="0.1" value="-4"></div>
     <div class="row"><label for="oQuality">Qualité</label>
       <select id="oQuality">
@@ -190,6 +220,10 @@
       <button id="oShot" type="button">Capture PNG (S)</button>
       <button id="oLink" type="button">Lien (L)</button>
     </div>
+    <div class="row actions">
+      <button id="oAudio" type="button" aria-pressed="false">Son (M)</button>
+      <button id="oProbe" type="button" aria-pressed="false">Sonde de rayon (X)</button>
+    </div>
     <div class="row"><button id="oShortcuts" type="button" aria-haspopup="dialog">Raccourcis (?)</button></div>
   </section>
   <details id="advanced">
@@ -205,6 +239,7 @@
     <div class="row" id="geoRow">
       <button id="oPlay" type="button">Lecture (P)</button>
       <button id="oCirc" type="button">Circulariser</button>
+      <button id="oPlunge" type="button" title="Chute libre depuis le repos à l'infini (E = 1)">Plonger (J)</button>
     </div>
     <div class="row"><button id="oReset" type="button">Recentrer la caméra (R)</button></div>
     <h3>Physique</h3>
@@ -213,12 +248,21 @@
         <option value="schwarzschild">Schwarzschild</option>
         <option value="kerr">Kerr</option>
       </select></div>
-    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
+    <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="-0.998" max="0.998" step="0.002" value="0.6"></div>
+    <p class="help" id="spinHelp" hidden>Spin négatif : le disque tourne contre le trou noir (ISCO jusqu’à 4,5 Rs).</p>
     <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
     <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oSkyShift">Décalage spectral du ciel <small style="opacity:.8">(g = 1/E)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oHotspot">Point chaud en orbite</label></div>
+    <div class="row"><label for="oView">Vue scientifique (V)</label>
+      <select id="oView">
+        <option value="image">Image</option>
+        <option value="g">Décalage g</option>
+        <option value="order">Ordre d'image n</option>
+      </select></div>
     <div class="row"><label for="oStyle">Style d'image</label>
       <select id="oStyle">
         <option value="cinema">Cinéma</option>
@@ -269,6 +313,9 @@
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
     <dt><kbd>O</kbd> · <kbd>?</kbd></dt><dd>Options et raccourcis</dd>
     <dt><kbd>H</kbd></dt><dd>Statistiques de rendu</dd>
+    <dt><kbd>M</kbd> · <kbd>X</kbd></dt><dd>Son génératif, sonde de rayon (clic sur l'image)</dd>
+    <dt><kbd>V</kbd> · <kbd>J</kbd></dt><dd>Vue scientifique, plongée géodésique</dd>
+    <dt><kbd>1</kbd>–<kbd>4</kbd></dt><dd>Scènes : extrême, M87*, Sgr A*, anneau d'Einstein</dd>
   </dl>
 </dialog>
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
@@ -278,6 +325,12 @@
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
 <div id="performanceHud" role="region" aria-label="Statistiques de rendu" hidden></div>
+<section id="probe" role="region" aria-label="Sonde de rayon" hidden>
+  <header><span>Sonde de rayon</span><button id="probeClose" type="button">Fermer</button></header>
+  <pre id="probeText">Cliquer un point de l'image.</pre>
+  <canvas id="probePlot" width="600" height="300" aria-hidden="true"></canvas>
+</section>
+<div id="viewLegend" aria-live="polite" hidden></div>
 <script src="stars.js"></script>
 <script>
 /* Units: G=c=1, Rs=2M=1. Sch: adaptive u-φ Cash-Karp, RK4 retained as reference.
@@ -316,6 +369,9 @@ struct U {
   jitter_pad: vec4f,
   beta_pad: vec4f,
   flags: vec4f,
+  // x scientific view (0 image, 1 g map, 2 image order), y hot spot,
+  // z sky spectral shift, w effective exposure (view palettes only).
+  fx: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_2d<f32>;
@@ -347,6 +403,11 @@ var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
+// Scientific views: g and image order of the first opaque disk hit.
+var<private> vmG: f32 = -1.0;
+var<private> vmOrder: f32 = -1.0;
+var<private> vmCross: f32 = 0.0;
+var<private> vmSky: bool = false;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -448,21 +509,23 @@ fn bbColor(t: f32) -> vec3f {
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
 }
+// Signed spin: a negative a* is a disk orbiting against the hole's rotation.
 fn iscoR(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   let as2 = astar*astar;
   let Z1 = 1.0 + pow(max(1.0-as2, 0.0), 1.0/3.0)
          * (pow(1.0+astar, 1.0/3.0) + pow(max(1.0-astar, 0.0), 1.0/3.0));
   let Z2 = sqrt(3.0*as2 + Z1*Z1);
-  let rM = 3.0 + Z2 - sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let root = sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
+  let rM = select(3.0 + Z2 + root, 3.0 + Z2 - root, astar >= 0.0);
   return rM * 0.5;
 }
 fn rHorizon(astar0: f32) -> f32 {
-  let a = clamp(astar0, 0.0, 0.998)*0.5;
+  let a = clamp(astar0, -0.998, 0.998)*0.5;
   return 0.5 + sqrt(max(0.25 - a*a, 0.0));
 }
 fn rPhoton(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
+  let astar = clamp(astar0, -0.998, 0.998);
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
@@ -502,6 +565,51 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
   }
   if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   return cat * gain;
+}
+// A ray that escapes with conserved energy E reaches the camera with unit
+// local energy, so the sky is shifted by g = 1/E (gravitational blueshift,
+// aberration and headlight effect of a moving observer). Each texel is
+// treated as a 5800 K body: I_obs = B_nu(nu, g T) per channel at 610, 550
+// and 465 nm, normalized by B_nu(nu, T). Colour is approximate.
+fn skyShift(c: vec3f, E: f32) -> vec3f {
+  vmSky = true;
+  if (u.fx.z < 0.5) { return c; }
+  let g = clamp(1.0/max(E, 1e-3), 0.2, 5.0);
+  let x = vec3f(4.067, 4.511, 5.335);
+  return c * (exp(x) - 1.0) / (exp(x/g) - 1.0);
+}
+// Record the first disk layer that is at least 5% opaque.
+fn vmNote(R: f32, E: f32, Lz: f32, w: f32) {
+  if (vmG < 0.0 && w > 0.05) {
+    vmG = diskG(R, E, Lz, 1.0);
+    vmOrder = vmCross;
+  }
+}
+fn gPalette(g: f32) -> vec3f {
+  let t = clamp(log2(max(g, 1e-3)), -1.0, 1.0);
+  let white = vec3f(0.95);
+  return select(mix(white, vec3f(0.18, 0.42, 1.0), t), mix(white, vec3f(1.0, 0.16, 0.04), -t), t < 0.0);
+}
+fn orderPalette(n: f32) -> vec3f {
+  if (n < 0.5) { return vec3f(1.0, 0.58, 0.16); }
+  if (n < 1.5) { return vec3f(0.16, 0.80, 1.0); }
+  return vec3f(1.0, 0.22, 0.92);
+}
+// False-colour views, shaded by the radiance they replace. Dividing by the
+// exposure keeps the palette readable after the final pass scales it back.
+fn scienceView(col: vec3f, E: f32) -> vec3f {
+  let mode = u.fx.x;
+  if (mode < 0.5) { return col; }
+  let expo = max(u.fx.w, 1e-4);
+  let L = dot(col, vec3f(0.2126, 0.7152, 0.0722));
+  let shade = clamp(sqrt(L*expo*2.0), 0.18, 1.0);
+  var c = vec3f(0.0);
+  if (vmG >= 0.0) {
+    c = select(orderPalette(vmOrder), gPalette(vmG), mode < 1.5) * shade;
+  } else if (vmSky) {
+    c = select(vec3f(0.010, 0.012, 0.020), gPalette(clamp(1.0/max(E, 1e-3), 0.18, 2.15))*0.035, mode < 1.5);
+  }
+  return c / expo;
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -558,7 +666,7 @@ fn diskG(R: f32, E: f32, Lz: f32, doppler: f32) -> f32 {
     let sqrtM = 0.70710678118;
     let Omega = 1.0 / (pow(max(R, 0.2), 1.5)/sqrtM + a);
     var ut = inverseSqrt(max(1.0 - 1.5/R, 1e-4));
-    if (a > 1e-6) {
+    if (abs(a) > 1e-6) {
       let r32 = pow(max(R, 0.2), 1.5);
       ut = (r32 + a*sqrtM) / sqrt(max(R*R*R - 1.5*R*R + 2.0*a*sqrtM*r32, 1e-6));
     }
@@ -595,6 +703,21 @@ fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
   if (g < 0.90) { c = mix(c, vec3f(0.32, 0.04, 0.008), (1.0-smoothstep(0.24, 0.90, g))*0.90); }
   return c;
 }
+// Optional hot spot (flare): a Gaussian blob of disk plasma carried along a
+// circular orbit just outside the ISCO. It shares the disk's g, so its
+// secondary images and beaming come from the same ray tracing. The orbit
+// is sped up five times for display; the coordinate time delay is ignored.
+fn hotSpot(pos: vec3f, R: f32, din: f32, time: f32, a: f32) -> f32 {
+  if (u.fx.y < 0.5) { return 0.0; }
+  let rs = din + 1.1;
+  let dr = R - rs;
+  if (abs(dr) > 1.2) { return 0.0; }
+  let Omega = 1.0 / (pow(rs, 1.5)/0.70710678118 + a);
+  var dphi = atan2(pos.z, pos.x) - 5.0*Omega*time;
+  dphi -= 2.0*PI*round(dphi/(2.0*PI));
+  let arc = dphi*rs;
+  return exp(-(dr*dr)/(2.0*0.22*0.22) - (arc*arc)/(2.0*0.55*0.55));
+}
 // Emission at a point for a cached Doppler/gravitational factor.
 fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let din = diskIn();
@@ -630,6 +753,11 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     beam = clamp(pow(g, 3.0), 0.0, 16.0);
     dens = env * n;
     emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
+  }
+  let hs = hotSpot(pos, R, din, time, a);
+  if (hs > 1e-3) {
+    emis += vec3f(0.92, 0.95, 1.0) * beam * hs * select(80.0, 110.0, cinemaLook() > 0.5);
+    dens += hs * 2.5;
   }
   return vec4f(emis, dens);
 }
@@ -737,6 +865,7 @@ fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, 
   if (d.w < 0.0002) { return vec4f(col, T); }
   var tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0));
   tau *= path/0.030;
+  if (u.fx.x > 0.5) { vmNote(diskR(p), E, Lz, 1.0 - exp(-tau)); }
   var wrap = 1.0;
   if (cinemaLook() > 0.5) { wrap = 1.0 + 0.18*smoothstep(2.6, 4.0, phi) + 0.40*smoothstep(5.4, 6.6, phi); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
@@ -868,6 +997,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   if (d.w < 0.0002) { return vec4f(col, T); }
   let path = cinemaPath(a, b, span, height, 2.0*thick);
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
+  if (u.fx.x > 0.5) { vmNote(diskR(hp), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
 }
 fn staticTetrad(p: vec3f) -> mat3x3f {
@@ -917,7 +1047,11 @@ fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
 }
 // Differentiate the implicit BL radius along the spatial ray velocity.
 fn kerrRadialRate(x: vec3f, dx: vec3f, a: f32) -> f32 {
-  let r = kerrBLR(x,a); let r2 = r*r;
+  return kerrRadialRateAt(x, dx, a, kerrBLR(x,a));
+}
+// Same rate for a caller that already holds r = kerrBLR(x, a).
+fn kerrRadialRateAt(x: vec3f, dx: vec3f, a: f32, r: f32) -> f32 {
+  let r2 = r*r;
   return (r2*dot(x,dx) + a*a*x.y*dx.y) / max(r*(2.0*r2-dot(x,x)+a*a),1e-12);
 }
 fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
@@ -935,12 +1069,33 @@ fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: 
   }
   return minR > 0.02;
 }
+// Cinema jets: a collimated spine along the spin axis with a spin-driven
+// helix and outgoing knots. The plasma moves at 0.85c away from the hole;
+// the beaming factor 1/(1 - beta mu) brightens and blues the approaching
+// jet and dims and reddens the counter-jet. Photons travel along -dx.
+fn jetLight(p: vec3f, dx: vec3f, time: f32, astar: f32) -> vec3f {
+  let rho = length(p.xz);
+  let y = abs(p.y);
+  let spine = exp(-rho*rho / max(0.05 + 0.014*y, 0.02));
+  let along = smoothstep(0.50, 1.9, y) * exp(-0.065*y);
+  let base = spine*along;
+  if (base < 1e-4) { return vec3f(0.0); }
+  let side = select(-1.0, 1.0, p.y >= 0.0);
+  let ang = atan2(p.z, p.x);
+  let spinRate = 0.4 + abs(astar);
+  let helix = 0.62 + 0.38*sin(2.0*ang - side*sign(astar + 1e-6)*1.7*y + 3.0*spinRate*time);
+  let knots = 0.70 + 0.30*sin(1.6*y - 2.4*time);
+  let mu = -side*dx.y/max(length(dx), 1e-6);
+  let boost = clamp(pow(1.0/(1.0 - 0.85*mu), 2.0), 0.05, 10.0);
+  let tint = mix(vec3f(0.62, 0.30, 0.78), vec3f(0.55, 0.80, 1.15), smoothstep(0.3, 2.0, boost));
+  return tint * base * helix * knots * boost * 2.4;
+}
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
   var captured = false;
-  let astar = clamp(u.jitter_pad.w, 0.0, 0.998);
+  let astar = clamp(u.jitter_pad.w, -0.998, 0.998);
   let a = astar * 0.5;
   let rp = rHorizon(astar);
   let rph = rPhoton(astar);
@@ -974,7 +1129,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var h = min(nextH,0.22*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
-    let dr = kerrRadialRate(x,dxp,a);
+    let dr = kerrRadialRateAt(x,dxp,a,r);
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     if (emission && x.y*dxp.y < 0.0) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
@@ -991,14 +1146,12 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
+      vmCross = f32(nHit);
       let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
       col = acc.xyz; Tr = acc.w;
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
-      let rho = length(st.x.xz);
-      let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
-      let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
-      col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+      col += Tr * jetLight(st.x, dxp, time, astar) * h;
     }
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
@@ -1036,7 +1189,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
     let foot = skyFoot(D, rMin);
-    col += Tr * backgroundFoot(D, u.rot0_sky.w, rMin, foot);
+    col += Tr * skyShift(backgroundFoot(D, u.rot0_sky.w, rMin, foot), E);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -1168,6 +1321,7 @@ fn tableDiskColumn(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, 
   let d = diskAt(pHit, E, Lz, time, doppler);
   if (d.w < 0.0002) { return vec4f(col, T); }
   let tau = d.w * mix(0.55, 1.15, clamp(d.w, 0.0, 1.0)) * (path/0.030);
+  if (u.fx.x > 0.5) { vmNote(diskR(pHit), E, Lz, 1.0 - exp(-tau)); }
   return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * wrap, T * exp(-tau));
 }
 fn tableApplyHit(col: vec3f, T: f32, pHit: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, dir: vec3f) -> vec4f {
@@ -1238,6 +1392,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
           if (r >= DISK_IN && r <= DISK_OUT) {
             let phiOut = alpha + phi - phi0;
             let wHit = sg * sqrt(max(0.0, e2 - ui0.x * ui0.x * (1.0 - ui0.x)));
+            vmCross = 0.0;
             let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui0.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui0.x, wHit));
             col = acc.xyz; T = acc.w;
           }
@@ -1251,6 +1406,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
         if (r >= DISK_IN && r <= DISK_OUT) {
           let phiOut = alpha + phi - phi1;
           let wHit = -sg * sqrt(max(0.0, e2 - ui1.x * ui1.x * (1.0 - ui1.x)));
+          vmCross = 1.0;
           let acc = tableApplyHit(col, T, (er * cos(phiOut) + ep * sin(phiOut)) / max(ui1.x, 1e-8), E, Lz, time, doppler, phiOut, tableHitDir(er, ep, phiOut, ui1.x, wHit));
           col = acc.xyz; T = acc.w;
         }
@@ -1279,7 +1435,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  if (T > 0.008) { col += T * skyShift(background(vel, u.rot0_sky.w, rMin), E); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -1290,7 +1446,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    if (!inward) { color=skyShift(background(normalize(vel),u.rot0_sky.w,length(pos)),E); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1304,7 +1460,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   var status=0.0; var attempts=0.0; var accepted=0.0;
   let budget=min(640.0,max(96.0,steps*2.0));
   let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
-  var col=vec3f(0.0); var point=pos;
+  var col=vec3f(0.0); var point=pos; var schCross=0.0;
   if (emission && cinemaLook() > 0.5) {
     let inclination = length(cross(er, ep).xz);
     if (inclination < 0.055) {
@@ -1336,9 +1492,11 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
+      vmCross=schCross;
       let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
       col=acc.xyz; Tr=acc.w;
     }
+    if ((point.y>0.0 && nextPoint.y<=0.0) || (point.y<0.0 && nextPoint.y>=0.0)) { schCross+=1.0; }
     point=nextPoint;
     if (Tr<0.012) { status=3.0; break; }
     if (status==2.0) { break; }
@@ -1353,7 +1511,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  if (status==2.0 && Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),u.rot0_sky.w,rMin),E); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1442,13 +1600,13 @@ fn rcWrite(col: vec3f) -> CacheOut {
         col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
       }
     }
-    return vec4f(col, 1.0);
+    return vec4f(scienceView(col, E), 1.0);
   } else {
-    return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
+    return vec4f(scienceView(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color, E),1.0);
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
-  return vec4f(col, 1.0);
+  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
+  return vec4f(scienceView(col, E), 1.0);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -1502,7 +1660,7 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  if (Tr>0.008) { col+=Tr*skyShift(background(normalize(vel),skyGain,length(pos)),E); }
   return col;
 }
 
@@ -2186,15 +2344,17 @@ function buildSchwarzschildTables(){
 const GEO_M = 0.5;
 function geoKerrA(){ return (settings.metric === 'kerr' ? settings.spin : 0) * GEO_M; }
 function kerrHorizonRjs(astar){
-  const a = Math.max(0, Math.min(0.998, astar))*GEO_M;
+  const a = Math.max(-0.998, Math.min(0.998, astar))*GEO_M;
   return GEO_M + Math.sqrt(Math.max(0, GEO_M*GEO_M - a*a));
 }
 function kerrIscoRjs(astar){
-  astar = Math.max(0, Math.min(0.998, astar));
+  // Negative spin: retrograde disk, ISCO up to 9M = 4.5 Rs.
+  astar = Math.max(-0.998, Math.min(0.998, astar));
   const as2 = astar*astar;
   const Z1 = 1 + Math.pow(Math.max(1-as2, 0), 1/3)*(Math.pow(1+astar, 1/3)+Math.pow(Math.max(1-astar, 0), 1/3));
   const Z2 = Math.sqrt(3*as2 + Z1*Z1);
-  const rM = 3 + Z2 - Math.sqrt(Math.max((3-Z1)*(3+Z1+2*Z2), 0));
+  const root = Math.sqrt(Math.max((3-Z1)*(3+Z1+2*Z2), 0));
+  const rM = astar >= 0 ? 3 + Z2 - root : 3 + Z2 + root;
   return rM * GEO_M;
 }
 function kerrBLRjs(p, a){
@@ -2263,7 +2423,7 @@ function geoIsco(){
 const geo = {
   r: 13.5, ur: 0, phi: 0, en: 1, l: 0,
   e1: [1,0,0], e2: [0,0,1],
-  playing: false, tau: 0, captured: false
+  playing: false, tau: 0, t: 0, captured: false
 };
 
 function geoBasisFromPos(pos){
@@ -2293,7 +2453,7 @@ function geoWorldPos(state = geo, a = geoKerrA()){
 function geoInitFromPos(pos){
   const b = geoBasisFromPos(pos);
   geo.e1 = b.e1; geo.e2 = b.e2;
-  geo.phi = 0; geo.ur = 0; geo.tau = 0; geo.captured = false;
+  geo.phi = 0; geo.ur = 0; geo.tau = 0; geo.t = 0; geo.captured = false;
   if(settings.metric === 'kerr'){
     geo.r = kerrBLRjs(pos, geoKerrA());
     const el = kerrCircEL(geo.r);
@@ -2349,6 +2509,8 @@ function stepKerrOrbit(orbit, dtau, spin){
     orbit.r  += (h/6)*(ur + 2*ur2 + 2*ur3 + ur4v);
     orbit.ur += (h/6)*(a1 + 2*a2 + 2*a3 + a4);
     orbit.phi += (h/6)*(p1 + 2*p2 + 2*p3 + p4);
+    // Boyer-Lindquist coordinate time: it diverges at the horizon.
+    orbit.t = (orbit.t || 0) + h*kerrDtDtau(rm, E, L, a);
     orbit.r = Math.max(orbit.r, rh+0.012);
     if(orbit.r <= rh+0.02){ orbit.captured = true; orbit.ur = 0; break; }
     const u2e = kerrUr2(orbit.r, orbit.en, orbit.l, a);
@@ -2376,6 +2538,7 @@ function stepSchwarzschildOrbit(orbit, dtau){
     orbit.r  += (h/6)*(ur + 2*ur2 + 2*ur3 + ur4v);
     orbit.ur += (h/6)*(a1 + 2*a2 + 2*a3 + a4);
     orbit.phi += (h/6)*(p1 + 2*p2 + 2*p3 + p4);
+    orbit.t = (orbit.t || 0) + h*orbit.en/Math.max(1 - 1/Math.max(r, 1.02), 1e-4);
     orbit.r = Math.max(orbit.r, 1.015);
     if(orbit.r <= 1.02){ orbit.captured = true; orbit.ur = 0; break; }
     const V = veff(orbit.r, orbit.l);
@@ -2461,7 +2624,7 @@ const SETTINGS_LEGACY = 'gargantua_settings_v10';
 const INTERSTELLAR_SETTINGS = {
   metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
   ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
-  fov: 46, cam: 'orbit'
+  fov: 46, cam: 'orbit', skyShift: false, hotspot: false, view: 'image'
 };
 const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
 function readStoredSettings(){
@@ -2485,7 +2648,8 @@ const settings = Object.assign({
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
-  style: 'cinema', hdrMode: 0, rayCache: true
+  style: 'cinema', hdrMode: 0, rayCache: true,
+  skyShift: false, hotspot: false, view: 'image'
 }, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -2503,8 +2667,9 @@ settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
 if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam = 'orbit';
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
-settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache'])
+settings.spin = clampNum(settings.spin, -0.998, 0.998, 0.6);
+if(!['image','g','order'].includes(settings.view)) settings.view = 'image';
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','skyShift','hotspot'])
   settings[k] = !!settings[k];
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
@@ -2625,7 +2790,13 @@ function applyUrlPhysics(){
   if(_qs.get('kerr') === '1' || _qs.get('metric') === 'kerr') settings.metric = 'kerr';
   else if(_qs.get('kerr') === '0' || _qs.get('metric') === 'schwarzschild')
     settings.metric = 'schwarzschild';
-  if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, 0, 0.998);
+  if(_qs.has('spin')) settings.spin = qNum('spin', settings.spin, -0.998, 0.998);
+  if(_qs.has('skyshift')) settings.skyShift = _qs.get('skyshift') === '1';
+  else if(viewLink) settings.skyShift = false;
+  if(_qs.has('hotspot')) settings.hotspot = _qs.get('hotspot') === '1';
+  else if(viewLink) settings.hotspot = false;
+  if(['image','g','order'].includes(_qs.get('view'))) settings.view = _qs.get('view');
+  else if(viewLink) settings.view = 'image';
   if(_qs.has('fov')) settings.fov = qNum('fov', settings.fov, 35, 80);
   if(_qs.has('adapt')) settings.expoAuto = _qs.get('adapt') === '1';
   if(_qs.has('paused')) settings.paused = _qs.get('paused') === '1';
@@ -2687,8 +2858,10 @@ function applyGargantuaPreset(){
   $('oGhost').checked = false;
   $('oCA').checked = false;
   $('oVig').checked = true;
+  syncPhysicsControls();
   syncExposure();
   setCameraMode('orbit');
+  sceneTween = null;
   ({yaw, pitch, dist} = INTERSTELLAR_POSE);
   vyaw = vpitch = 0;
   intro = false;
@@ -2724,6 +2897,9 @@ function viewUrl(){
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
+  if(settings.skyShift) u.searchParams.set('skyshift', '1'); else u.searchParams.delete('skyshift');
+  if(settings.hotspot) u.searchParams.set('hotspot', '1'); else u.searchParams.delete('hotspot');
+  if(settings.view !== 'image') u.searchParams.set('view', settings.view); else u.searchParams.delete('view');
   if(settings.style === 'physics') u.searchParams.set('style', 'physics'); else u.searchParams.delete('style');
   u.searchParams.delete('look');
   u.searchParams.set('hdr', String(hdrMode()));
@@ -3303,7 +3479,7 @@ function createRayCache(device, {cacheSupported, makeModule, vsMod, hdr, sceneUB
       const k = [assets.tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
         state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
-        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0];
+        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.skyShift?1:0];
       sceneData[20] = sceneData[21] = 0;
       device.queue.writeBuffer(sceneUB, 0, sceneData);
       if(!key || k.some((v, i) => v !== key[i])){
@@ -3449,6 +3625,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
+    ub[32]=Math.max(0, state.view|0); ub[33]=state.hotspot?1:0; ub[34]=state.skyShift?1:0; ub[35]=state.expo||1;
     const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
@@ -3533,12 +3710,12 @@ async function createGPURenderer(canvas){
     const sampClamp = device.createSampler({ magFilter:'linear', minFilter:'linear', addressModeU:'clamp-to-edge', addressModeV:'clamp-to-edge' });
     const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
     const uniforms = {
-      sceneUB: device.createBuffer({ size: 128, usage }),
+      sceneUB: device.createBuffer({ size: 144, usage }),
       wUB: device.createBuffer({ size: 16, usage }),
       finalUB: device.createBuffer({ size: 16, usage }),
       fxUB: device.createBuffer({ size: 16, usage })
     };
-    const sceneData = new Float32Array(32);
+    const sceneData = new Float32Array(36);
     const tmp4 = new Float32Array(4);
     const bindings = createBindGroupCache(device, {pScene, pAccum, pFinal, sampClamp, ...uniforms, targets, assets});
     const {viewOf, sceneBG, invalidateSkyBG} = bindings;
@@ -3714,6 +3891,10 @@ function wireMenu(){
   $('oDoppler').checked = settings.doppler;
   $('oMetric').value = settings.metric;
   $('oSpin').value = settings.spin;
+  $('oSkyShift').checked = settings.skyShift;
+  $('oHotspot').checked = settings.hotspot;
+  $('oView').value = settings.view;
+  syncViewLegend(); syncSpinHelp();
   syncKerrRows();
   syncSplitUi();
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
@@ -3752,6 +3933,9 @@ function wireMenu(){
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oJets').addEventListener('change', e => { settings.jets = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oSkyShift').addEventListener('change', e => { settings.skyShift = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oHotspot').addEventListener('change', e => { settings.hotspot = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oView').addEventListener('change', e => setView(e.target.value));
   $('oBundles').addEventListener('change', e => { settings.bundles = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oCinema').addEventListener('change', e => {
     settings.cinema = e.target.checked;
@@ -3777,7 +3961,7 @@ function wireMenu(){
   $('oMetric').addEventListener('change', e => {
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
     settings.metric = e.target.value;
-    syncKerrRows();
+    syncKerrRows(); syncSpinHelp();
     clampOrbitDist();
     if(p) geoInitFromPos(p);
     saveSettings(); resetAccum();
@@ -3786,6 +3970,7 @@ function wireMenu(){
   $('oSpin').addEventListener('input', e => {
     settings.spin = +e.target.value;
     if(settings.cam === 'geodesic' && settings.metric === 'kerr' && !geo.playing) geoCircularize();
+    syncSpinHelp();
     saveSettings(); resetAccum();
   });
   $('oSpin').addEventListener('change', () => syncViewUrl());
@@ -3794,12 +3979,435 @@ function wireMenu(){
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
   });
   $('oCirc').addEventListener('click', () => { geoCircularize(); resetAccum(); });
+  $('oPlunge').addEventListener('click', () => geoPlunge());
+  $('sExtreme').addEventListener('click', () => applyScene('extreme'));
+  $('sM87').addEventListener('click', () => applyScene('m87'));
+  $('sSgrA').addEventListener('click', () => applyScene('sgra'));
+  $('sEinstein').addEventListener('click', () => applyScene('einstein'));
+  $('oAudio').addEventListener('click', () => toggleSound());
+  $('oProbe').addEventListener('click', () => setProbe(!probeOn));
+  $('probeClose').addEventListener('click', () => setProbe(false));
   $('oReset').addEventListener('click', resetCamera);
   $('oGargantua').addEventListener('click', () => applyGargantuaPreset());
   $('oPhysics').addEventListener('click', () => setImageStyle('physics'));
   $('oPerformance').addEventListener('click', () => setQuality('low'));
   $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
+}
+
+/* ---------------- scenes, scientific views, sound and ray probe ---------------- */
+const VIEW_MODES = ['image', 'g', 'order'];
+// Galactic centre (RA 266.405°, Dec −28.936°) lies along −pos for this pose.
+const SCENES = {
+  extreme: {label: 'Gargantua extrême · a★ = 0,998', pose: {yaw: 0.28, pitch: 0.035, dist: 7.2},
+    settings: {metric: 'kerr', spin: 0.998, style: 'cinema', doppler: false, jets: false, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 58, expo: 0.035}},
+  m87: {label: 'M87* · inclinaison 17°, jet relativiste', pose: {yaw: 0.4, pitch: 1.274, dist: 24},
+    settings: {metric: 'kerr', spin: 0.9, style: 'cinema', doppler: true, jets: true, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 40, expo: 0.0625}},
+  sgra: {label: 'Sgr A* · point chaud près de l’ISCO', pose: {yaw: 0.1, pitch: 0.70, dist: 15},
+    settings: {metric: 'kerr', spin: 0.9, style: 'cinema', doppler: true, jets: false, hotspot: true,
+      skyShift: false, view: 'image', compare: false, fov: 44, expo: 0.022}},
+  einstein: {label: 'Anneau d’Einstein · centre galactique aligné', pose: {yaw: 0.0628, pitch: 0.5054, dist: 30},
+    settings: {metric: 'schwarzschild', style: 'cinema', doppler: true, jets: false, hotspot: false,
+      skyShift: false, view: 'image', compare: false, fov: 36, expo: 0.0625}}
+};
+let sceneTween = null;
+function syncSpinHelp(){ $('spinHelp').hidden = !(kerrVisual() && settings.spin < 0); }
+function syncViewLegend(){
+  const el = $('viewLegend');
+  if(settings.view === 'g'){
+    el.innerHTML = 'Décalage g = ν<sub>obs</sub>/ν<sub>ém</sub> (première traversée du disque)' +
+      '<div class="bar" style="background:linear-gradient(90deg,#ff2a0a,#f2f2f2,#2e6bff)"></div>' +
+      '<div class="ticks"><span>0,5</span><span>1</span><span>2</span></div>';
+  } else if(settings.view === 'order'){
+    el.innerHTML = 'Ordre d’image : demi-tours avant le disque<br>' +
+      '<i style="background:#ff9429"></i>n = 0 <i style="background:#29ccff"></i>n = 1 <i style="background:#ff38eb"></i>n ≥ 2';
+  }
+  el.hidden = settings.view === 'image';
+}
+function syncPhysicsControls(){
+  $('oMetric').value = settings.metric;
+  $('oSpin').value = settings.spin;
+  $('oStyle').value = settings.style;
+  $('oDoppler').checked = settings.doppler;
+  $('oJets').checked = settings.jets;
+  $('oCompare').checked = settings.compare;
+  $('oFov').value = settings.fov;
+  $('oSkyShift').checked = settings.skyShift;
+  $('oHotspot').checked = settings.hotspot;
+  $('oView').value = settings.view;
+  syncViewLegend(); syncSpinHelp();
+}
+function applyScene(name){
+  const scene = SCENES[name];
+  if(!scene) return;
+  Object.assign(settings, scene.settings);
+  if(settings.cam !== 'orbit') setCameraMode('orbit');
+  syncPhysicsControls(); syncExposure();
+  syncKerrRows(); syncSplitUi();
+  intro = false; vyaw = vpitch = 0;
+  // Turn the shortest way round, then ease pitch and log-distance together.
+  const to = {...scene.pose};
+  to.yaw = yaw + Math.atan2(Math.sin(to.yaw - yaw), Math.cos(to.yaw - yaw));
+  sceneTween = {t0: performance.now(), ms: 3200, from: {yaw, pitch, dist}, to};
+  saveSettings(); resetAccum(); syncViewUrl();
+  toast(scene.label);
+}
+function stepSceneTween(now, minDist){
+  const k = Math.min(1, (now - sceneTween.t0)/sceneTween.ms);
+  const e = smootherstep(k), {from, to} = sceneTween;
+  const next = orbitPose({
+    yaw: from.yaw + (to.yaw - from.yaw)*e,
+    pitch: from.pitch + (to.pitch - from.pitch)*e,
+    dist: Math.exp(Math.log(from.dist) + (Math.log(to.dist) - Math.log(from.dist))*e),
+    camMoved: true
+  }, minDist);
+  if(k >= 1) sceneTween = null;
+  return next;
+}
+function setView(view){
+  settings.view = VIEW_MODES.includes(view) ? view : 'image';
+  $('oView').value = settings.view;
+  syncViewLegend(); saveSettings(); resetAccum(); syncViewUrl();
+}
+
+// Proper-time rate of the camera clock seen from infinity (dτ/dt).
+function cameraClockRate(camPos){
+  if(settings.cam === 'geodesic'){
+    const {ut} = geoBetaAndUt(camPos, geo, settings);
+    return 1/Math.max(ut, 1);
+  }
+  const r = Math.max(Math.hypot(camPos[0], camPos[1], camPos[2]), 1.0001);
+  return Math.sqrt(Math.max(1 - 1/r, 0));
+}
+
+/* Generative sound (Web Audio, no assets). A sub drone and an organ-like
+   chord sound the camera clock seen from infinity: they fall in pitch with
+   gravitational time dilation dτ/dt. Filtered noise is the disk plasma: it
+   swells near the disk plane and brightens with the camera speed β. */
+const soundscape = (() => {
+  let ctx = null, n = null, on = false;
+  function build(){
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if(!AC) return false;
+    ctx = new AC();
+    const master = ctx.createGain(); master.gain.value = 0;
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.value = -20; comp.ratio.value = 3; comp.release.value = 0.6;
+    master.connect(comp); comp.connect(ctx.destination);
+    const bus = ctx.createGain(); bus.connect(master);
+    // Feedback delay as a cheap cathedral tail.
+    const delay = ctx.createDelay(2.0); delay.delayTime.value = 0.47;
+    const fb = ctx.createGain(); fb.gain.value = 0.52;
+    const damp = ctx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 1400;
+    const wet = ctx.createGain(); wet.gain.value = 0.42;
+    bus.connect(delay); delay.connect(damp); damp.connect(fb); fb.connect(delay); damp.connect(wet); wet.connect(master);
+    const osc = (type, freq) => { const o = ctx.createOscillator(); o.type = type; o.frequency.value = freq; o.start(); return o; };
+    const sub = osc('sine', 36), sub2 = osc('triangle', 36.3);
+    const subGain = ctx.createGain(); subGain.gain.value = 0;
+    const subLP = ctx.createBiquadFilter(); subLP.type = 'lowpass'; subLP.frequency.value = 110;
+    sub.connect(subGain); sub2.connect(subLP); subLP.connect(subGain); subGain.connect(master);
+    const padLP = ctx.createBiquadFilter(); padLP.type = 'lowpass'; padLP.frequency.value = 500; padLP.Q.value = 0.8;
+    const padGain = ctx.createGain(); padGain.gain.value = 0;
+    padLP.connect(padGain); padGain.connect(bus);
+    const ratios = [1, 1.5, 2, 2.25, 3, 4];
+    const pad = ratios.map((ratio, i) => {
+      const o = osc(i % 2 ? 'sine' : 'sawtooth', 110*ratio);
+      o.detune.value = (i - 2.5)*3;
+      const g = ctx.createGain(); g.gain.value = 0.16/(1 + i*0.5);
+      const lfo = osc('sine', 0.031 + 0.017*i);
+      const depth = ctx.createGain(); depth.gain.value = g.gain.value*0.8;
+      lfo.connect(depth); depth.connect(g.gain);
+      o.connect(g); g.connect(padLP);
+      return {o, ratio};
+    });
+    const len = ctx.sampleRate*2, buf = ctx.createBuffer(1, len, ctx.sampleRate), data = buf.getChannelData(0);
+    let b0 = 0, b1 = 0, b2 = 0;
+    for(let i=0; i<len; i++){
+      const w = Math.random()*2 - 1;
+      b0 = 0.997*b0 + 0.029591*w; b1 = 0.985*b1 + 0.032534*w; b2 = 0.95*b2 + 0.048056*w;
+      data[i] = (b0 + b1 + b2 + 0.1848*w)*0.9;
+    }
+    const noise = ctx.createBufferSource(); noise.buffer = buf; noise.loop = true; noise.start();
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 600; bp.Q.value = 0.9;
+    const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
+    if(pan.pan){ const lfo = osc('sine', 0.09); const d = ctx.createGain(); d.gain.value = 0.6; lfo.connect(d); d.connect(pan.pan); }
+    noise.connect(bp); bp.connect(noiseGain); noiseGain.connect(pan); pan.connect(bus);
+    n = {master, sub, sub2, subGain, padLP, padGain, pad, bp, noiseGain};
+    return true;
+  }
+  function toggle(){
+    if(!ctx && !build()){ toast('Web Audio indisponible'); return false; }
+    on = !on;
+    const t = ctx.currentTime;
+    if(on){
+      ctx.resume();
+      n.master.gain.cancelScheduledValues(t);
+      n.master.gain.setTargetAtTime(0.55, t, 0.8);
+    } else {
+      n.master.gain.cancelScheduledValues(t);
+      n.master.gain.setTargetAtTime(0, t, 0.25);
+    }
+    return on;
+  }
+  function update(camPos, beta){
+    if(!on || !ctx) return;
+    const t = ctx.currentTime, tc = 0.35;
+    const r = Math.hypot(camPos[0], camPos[1], camPos[2]);
+    const near = Math.max(0, Math.min(1, (22 - r)/19));
+    const rate = cameraClockRate(camPos);
+    const speed = Math.min(0.99, Math.hypot(beta[0]||0, beta[1]||0, beta[2]||0));
+    const spin = settings.metric === 'kerr' ? settings.spin : 0;
+    const f0 = 30 + 16*rate;
+    n.sub.frequency.setTargetAtTime(f0, t, tc);
+    n.sub2.frequency.setTargetAtTime(f0*1.006, t, tc);
+    n.subGain.gain.setTargetAtTime(0.10 + 0.32*near, t, tc);
+    const base = 98*(0.55 + 0.45*rate)*(1 + 0.03*spin);
+    for(const p of n.pad) p.o.frequency.setTargetAtTime(base*p.ratio, t, tc*2);
+    n.padLP.frequency.setTargetAtTime(260 + 1500*near + 1800*speed, t, tc);
+    n.padGain.gain.setTargetAtTime(0.22 + 0.25*near, t, tc);
+    const rho = Math.hypot(camPos[0], camPos[2]);
+    const plane = Math.exp(-Math.abs(camPos[1])/1.4) * (rho < 11 ? 1 : Math.exp(-(rho-11)/4));
+    const flow = settings.paused ? 0 : Math.min(1, settings.speed);
+    n.noiseGain.gain.setTargetAtTime((0.04 + 0.5*plane)*(0.3 + 0.7*flow), t, tc);
+    n.bp.frequency.setTargetAtTime(380 + 900*near + 2600*speed + 700*plane, t, tc);
+  }
+  return {toggle, update, get on(){ return on; }};
+})();
+function toggleSound(){
+  const on = soundscape.toggle();
+  $('oAudio').setAttribute('aria-pressed', String(on));
+  $('oAudio').textContent = on ? 'Son activé (M)' : 'Son (M)';
+}
+
+/* Ray probe: retrace one pixel on the CPU with the shader's Kerr–Schild
+   equations (a = 0 for Schwarzschild) and a tighter Cash–Karp tolerance. */
+const PROBE_DISK_OUT = 9;
+const v3 = {
+  add: (a, b) => [a[0]+b[0], a[1]+b[1], a[2]+b[2]],
+  sc: (a, s) => [a[0]*s, a[1]*s, a[2]*s],
+  dot: (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2],
+  cross: (a, b) => [a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]],
+  len: a => Math.hypot(a[0], a[1], a[2]),
+  norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0]/l, a[1]/l, a[2]/l]; }
+};
+function probeNull(x, a){
+  const r = kerrBLRjs(x, a), r2 = r*r, ra = r2 + a*a;
+  return {r, k: [(r*x[0]-a*x[2])/ra, x[1]/Math.max(r, 1e-8), (r*x[2]+a*x[0])/ra],
+    f: r2*r/Math.max(r2*r2 + a*a*x[1]*x[1], 1e-12)};
+}
+function probeFlow(x, p, pt, a){
+  const a2 = a*a, R2 = v3.dot(x, x), D = R2 - a2;
+  const S = Math.sqrt(Math.max(D*D + 4*a2*x[1]*x[1], 1e-16));
+  const r2 = Math.max(0.5*(D + S), 1e-10), r = Math.sqrt(r2), ra = r2 + a2;
+  const k = [(r*x[0]-a*x[2])/ra, x[1]/Math.max(r, 1e-8), (r*x[2]+a*x[0])/ra];
+  const den = Math.max(r2*r2 + a2*x[1]*x[1], 1e-12), f = r2*r/den;
+  const Qv = -pt + v3.dot(k, p);
+  const dx = v3.add(p, v3.sc(k, -f*Qv));
+  const dD = v3.sc(x, 2);
+  const dS = v3.sc(v3.add(v3.sc(dD, D), [0, 4*a2*x[1], 0]), 1/Math.max(S, 1e-8));
+  const dr = v3.sc(v3.add(dD, dS), 0.25/Math.max(r, 1e-8));
+  const dden = v3.add(v3.sc(dr, 4*r2*r), [0, 2*a2*x[1], 0]);
+  const df = v3.sc(v3.add(v3.sc(dr, 3*r2*den), v3.sc(dden, -r2*r)), 1/(den*den));
+  const invra = 1/Math.max(ra, 1e-12), invra2 = invra*invra, invr2 = 1/Math.max(r2, 1e-12);
+  const nx = r*x[0] - a*x[2], nz = r*x[2] + a*x[0];
+  const dkx = v3.add(v3.sc(v3.add(v3.sc(dr, x[0]), [r, 0, -a]), invra), v3.sc(dr, -nx*2*r*invra2));
+  const dky = v3.sc(v3.add([0, r, 0], v3.sc(dr, -x[1])), invr2);
+  const dkz = v3.add(v3.sc(v3.add(v3.sc(dr, x[2]), [a, 0, r]), invra), v3.sc(dr, -nz*2*r*invra2));
+  const pdk = [0, 1, 2].map(i => dkx[i]*p[0] + dky[i]*p[1] + dkz[i]*p[2]);
+  return {dx, dp: v3.add(v3.sc(df, 0.5*Qv*Qv), v3.sc(pdk, f*Qv))};
+}
+function probeLaunch(world, pos, beta, a){
+  const {k, f} = probeNull(pos, a);
+  const md = (v, w) => v3.dot(v, w) - v[3]*w[3] + f*(v[3] + v3.dot(k, v))*(w[3] + v3.dot(k, w));
+  const psi = [pos[2], 0, -pos[0]], kp = v3.dot(k, psi);
+  const omega = -f*kp/Math.max(v3.dot(psi, psi) + f*kp*kp, 1e-12);
+  let obs = [omega*psi[0], 0, omega*psi[2], 1];
+  obs = obs.map(c => c/Math.sqrt(Math.max(-md(obs, obs), 1e-10)));
+  const er = v3.norm(pos);
+  const up = Math.abs(er[1]) > 0.995 ? [1, 0, 0] : [0, 1, 0];
+  const ep = v3.norm(v3.cross(up, er)), et = v3.cross(ep, er);
+  const basis = [];
+  for(const e of [er, et, ep]){
+    let b = [...e, 0];
+    const po = md(b, obs); b = b.map((c, i) => c + obs[i]*po);
+    for(const q of basis){ const pq = md(b, q); b = b.map((c, i) => c - q[i]*pq); }
+    const l = Math.sqrt(Math.max(md(b, b), 1e-10));
+    basis.push(b.map(c => c/l));
+  }
+  const n = [v3.dot(world, er), v3.dot(world, et), v3.dot(world, ep)];
+  const b2 = Math.min(v3.dot(beta, beta), 0.999), gamma = 1/Math.sqrt(1 - b2), bn = v3.dot(beta, n);
+  const bb = v3.add(n, v3.sc(beta, gamma*gamma/(gamma + 1)*bn - gamma));
+  const v = [0, 1, 2, 3].map(i => -gamma*(1 - bn)*obs[i] + bb[0]*basis[0][i] + bb[1]*basis[1][i] + bb[2]*basis[2][i]);
+  const kl = v[3] + v3.dot(k, v);
+  return {p: v3.add(v.slice(0, 3), v3.sc(k, f*kl)), pt: -v[3] + f*kl};
+}
+function probeTrial(x, p, pt, a, h, k1){
+  const st = (cs, ks) => {
+    let xs = x, ps = p;
+    cs.forEach((c, i) => { if(c){ xs = v3.add(xs, v3.sc(ks[i].dx, h*c)); ps = v3.add(ps, v3.sc(ks[i].dp, h*c)); } });
+    return probeFlow(xs, ps, pt, a);
+  };
+  const k2 = st([0.2], [k1]);
+  const k3 = st([3/40, 9/40], [k1, k2]);
+  const k4 = st([0.3, -0.9, 1.2], [k1, k2, k3]);
+  const k5 = st([-11/54, 2.5, -70/27, 35/27], [k1, k2, k3, k4]);
+  const k6 = st([1631/55296, 175/512, 575/13824, 44275/110592, 253/4096], [k1, k2, k3, k4, k5]);
+  const ks = [k1, k2, k3, k4, k5, k6];
+  const b5 = [37/378, 0, 250/621, 125/594, 0, 512/1771];
+  const b4 = [2825/27648, 0, 18575/48384, 13525/55296, 277/14336, 0.25];
+  let xn = x, pn = p, ex = [0, 0, 0], ep = [0, 0, 0];
+  ks.forEach((kk, i) => {
+    xn = v3.add(xn, v3.sc(kk.dx, h*b5[i])); pn = v3.add(pn, v3.sc(kk.dp, h*b5[i]));
+    ex = v3.add(ex, v3.sc(kk.dx, h*(b5[i]-b4[i]))); ep = v3.add(ep, v3.sc(kk.dp, h*(b5[i]-b4[i])));
+  });
+  return {x: xn, p: pn, error: Math.max(v3.len(ex)/Math.max(v3.len(x), 1), v3.len(ep)/Math.max(v3.len(p), 1))};
+}
+function probeDiskG(R, E, Lz, a){
+  const sqrtM = Math.SQRT1_2, r32 = Math.pow(R, 1.5);
+  const Omega = 1/(r32/sqrtM + a);
+  const ut = (r32 + a*sqrtM)/Math.sqrt(Math.max(R*R*R - 1.5*R*R + 2*a*sqrtM*r32, 1e-9));
+  return 1/Math.max(ut*(E - Omega*Lz), 1e-6);
+}
+function traceProbe(pos, world, beta, a){
+  const rp = kerrHorizonRjs(2*a), din = a === 0 ? 3 : kerrIscoRjs(2*a);
+  const {p: p0, pt} = probeLaunch(world, pos, beta, a);
+  const E = pt, Lz = -v3.cross(pos, p0)[1];
+  let x = pos, p = p0, h = 0.05, rMin = Infinity, crossings = 0, status = 'non résolu';
+  const path = [x], hits = [];
+  for(let i=0; i<6000; i++){
+    const r = kerrBLRjs(x, a);
+    rMin = Math.min(rMin, r);
+    if(r < rp + 0.004){ status = 'capturé'; break; }
+    const k1 = probeFlow(x, p, pt, a);
+    if(r > 120 && v3.dot(x, k1.dx) > 0){ status = 'échappé'; break; }
+    const speed = Math.max(v3.len(k1.dx), 0.15);
+    h = Math.min(h, 0.12*r/speed, 2);
+    if(x[1]*k1.dx[1] < 0) h = Math.min(h, Math.max(Math.abs(x[1])/Math.max(Math.abs(k1.dx[1]), 1e-6)*1.02, 1e-5));
+    const t = probeTrial(x, p, pt, a, h, k1);
+    const err = t.error/1e-9;
+    if(!Number.isFinite(err)){ status = 'invalide'; break; }
+    const next = h*Math.max(0.2, Math.min(2.5, 0.85*Math.pow(Math.max(err, 1e-6), -0.2)));
+    if(err > 1){ h = next; continue; }
+    if((x[1] > 0 && t.x[1] <= 0) || (x[1] < 0 && t.x[1] >= 0)){
+      const s = x[1]/(x[1] - t.x[1]);
+      const hit = v3.add(v3.sc(x, 1 - s), v3.sc(t.x, s));
+      const R = kerrBLRjs([hit[0], 0, hit[2]], a);
+      if(R >= din && R <= PROBE_DISK_OUT) hits.push({n: crossings, R, g: probeDiskG(R, E, Lz, a)});
+      crossings++;
+    }
+    x = t.x; p = t.p; h = next;
+    if(i % 2 === 0 || v3.len(x) < 6) path.push(x);
+  }
+  path.push(x);
+  const d = v3.norm(probeFlow(x, p, pt, a).dx);
+  const Q = (() => {
+    const r = kerrBLRjs(pos, a), rr = Math.sqrt(r*r + a*a), c = pos[1]/r;
+    const px = (rr*c)*p0[0] - (r/rr)*p0[1]*pos[0], pz = (rr*c)*p0[2] - (r/rr)*p0[1]*pos[2];
+    return px*px + pz*pz - a*a*E*E*c*c;
+  })();
+  return {status, rMin, crossings, hits, E, Lz, Q, path, dir: d, rp, din, a};
+}
+let probeOn = false, lastCamera = null, probeDown = null;
+function setProbe(on){
+  probeOn = on;
+  canvas.classList.toggle('probing', on);
+  $('oProbe').setAttribute('aria-pressed', String(on));
+  if(!on) $('probe').hidden = true;
+  else { $('probe').hidden = false; $('probeText').textContent = 'Cliquer un point de l’image.'; }
+}
+function runProbe(clientX, clientY){
+  if(!lastCamera) return;
+  const W = innerWidth, H = innerHeight;
+  const ux = clientX/W, uy = clientY/H;
+  const kerr = settings.compare ? ux >= 0.5 : settings.metric === 'kerr';
+  const a = kerr ? settings.spin*GEO_M : 0;
+  const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  const uv = [(ux*2 - 1)*W/H, (1 - uy)*2 - 1];
+  const nc = v3.norm([uv[0], uv[1], -focal]), R = lastCamera.rot;
+  const world = v3.norm([0, 1, 2].map(i => R[i]*nc[0] + R[i+3]*nc[1] + R[i+6]*nc[2]));
+  const pos = Array.from(lastCamera.camPos), beta = Array.from(lastCamera.beta || [0, 0, 0]);
+  const res = traceProbe(pos, world, beta, a);
+  const fmt = (v, d = 3) => Number.isFinite(v) ? v.toFixed(d) : '—';
+  const lines = [
+    (kerr ? 'Kerr a★ = ' + fmt(settings.spin) : 'Schwarzschild') + ' · ' + res.status,
+    'r_min ' + fmt(res.rMin) + ' Rs · horizon ' + fmt(res.rp) + ' · ISCO ' + fmt(res.din),
+    'E∞ ' + fmt(res.E, 4) + ' · b = Lz/E ' + fmt(res.Lz/res.E) + ' · Q/E² ' + fmt(res.Q/(res.E*res.E)),
+    'Traversées du plan équatorial : ' + res.crossings
+  ];
+  if(res.hits.length){
+    lines.push('Disque : ' + res.hits.slice(0, 3).map(h => 'n=' + h.n + ' r=' + fmt(h.R, 2) + ' g=' + fmt(h.g)).join(' · '));
+  } else lines.push('Disque : aucune traversée');
+  if(res.status === 'échappé'){
+    const lon = Math.atan2(res.dir[2], res.dir[0]), lat = Math.asin(Math.max(-1, Math.min(1, res.dir[1])));
+    const ra = ((lon*180/Math.PI) % 360 + 360) % 360;
+    lines.push('Ciel : α ' + fmt(ra/15, 2) + ' h · δ ' + fmt(lat*180/Math.PI, 1) + '° · g = 1/E ' + fmt(1/res.E));
+  }
+  $('probeText').textContent = lines.join('\n');
+  drawProbePlot(res, pos);
+}
+function drawProbePlot(res, pos){
+  const cv = $('probePlot'), g = cv.getContext('2d');
+  const w = cv.width, h = cv.height, half = w/2;
+  g.fillStyle = '#000'; g.fillRect(0, 0, w, h);
+  const span = Math.min(20, Math.max(5, v3.len(pos)*0.7));
+  const sc = (h*0.46)/span;
+  const panels = [
+    {cx: half*0.5, label: 'vue de dessus (x, z)', P: q => [q[0], q[2]]},
+    {cx: half*1.5, label: 'profil (ρ signé, y)', P: q => [Math.sign(v3.dot([q[0], 0, q[2]], [pos[0], 0, pos[2]]) || 1)*Math.hypot(q[0], q[2]), -q[1]]}
+  ];
+  const ks = r => Math.sqrt(r*r + res.a*res.a);
+  for(const [i, pn] of panels.entries()){
+    g.save();
+    g.beginPath(); g.rect(i*half, 0, half, h); g.clip();
+    const cy = h/2;
+    const circle = (r, color, dash) => {
+      g.strokeStyle = color; g.setLineDash(dash || []); g.beginPath();
+      g.arc(pn.cx, cy, r*sc, 0, 2*Math.PI); g.stroke(); g.setLineDash([]);
+    };
+    if(i === 0){
+      g.fillStyle = 'rgba(255,150,60,.16)';
+      g.beginPath(); g.arc(pn.cx, cy, ks(PROBE_DISK_OUT)*sc, 0, 2*Math.PI); g.arc(pn.cx, cy, ks(res.din)*sc, 0, 2*Math.PI, true); g.fill();
+    } else {
+      g.strokeStyle = 'rgba(255,150,60,.7)'; g.lineWidth = 2;
+      g.beginPath(); g.moveTo(pn.cx - ks(PROBE_DISK_OUT)*sc, cy); g.lineTo(pn.cx - ks(res.din)*sc, cy);
+      g.moveTo(pn.cx + ks(res.din)*sc, cy); g.lineTo(pn.cx + ks(PROBE_DISK_OUT)*sc, cy); g.stroke(); g.lineWidth = 1;
+    }
+    circle(ks(1), 'rgba(140,160,255,.5)', [3, 3]);
+    circle(ks(1.5), 'rgba(255,255,255,.25)', [1, 3]);
+    g.fillStyle = '#000'; g.strokeStyle = 'rgba(207,200,184,.8)';
+    g.beginPath(); g.arc(pn.cx, cy, ks(res.rp)*sc, 0, 2*Math.PI); g.fill(); g.stroke();
+    g.strokeStyle = res.status === 'capturé' ? '#ff6a4a' : '#7fd4ff'; g.lineWidth = 1.4;
+    g.beginPath();
+    res.path.forEach((q, j) => { const [u, v] = pn.P(q); const X = pn.cx + u*sc, Y = cy + v*sc; if(j) g.lineTo(X, Y); else g.moveTo(X, Y); });
+    g.stroke(); g.lineWidth = 1;
+    const [cu, cvv] = pn.P(pos);
+    g.fillStyle = '#ffe38a'; g.beginPath(); g.arc(pn.cx + cu*sc, cy + cvv*sc, 3, 0, 2*Math.PI); g.fill();
+    g.fillStyle = 'rgba(207,200,184,.75)'; g.font = '18px Georgia, serif';
+    g.fillText(pn.label, i*half + 10, 22);
+    g.restore();
+  }
+  g.strokeStyle = 'rgba(207,200,184,.2)'; g.beginPath(); g.moveTo(half, 0); g.lineTo(half, h); g.stroke();
+}
+
+// Free fall from rest at infinity (E = 1, L = 0) in the current plane.
+function geoPlunge(){
+  if(settings.cam !== 'geodesic') setCameraMode('geodesic');
+  const a = geoKerrA();
+  geo.en = 1; geo.l = 0; geo.tau = 0; geo.t = 0; geo.captured = false;
+  if(settings.metric === 'kerr'){
+    const u2 = kerrUr2(geo.r, 1, 0, a);
+    geo.ur = -Math.sqrt(Math.max(u2, 1e-6));
+  } else {
+    geo.ur = -Math.sqrt(Math.max(1 - veff(geo.r, 0), 1e-6));
+  }
+  lookYaw = 0; lookPitch = 0;
+  geo.playing = true;
+  $('oPlay').textContent = 'Pause (P)';
+  resetAccum();
+  toast('Plongée : chute libre depuis le repos à l’infini');
 }
 
 const gearBtn = $('gear');
@@ -3829,6 +4437,8 @@ for(const event of ['pointerdown', 'wheel', 'keydown']){
 }
 
 canvas.addEventListener('pointerdown', e => {
+  sceneTween = null;
+  probeDown = probeOn ? [e.clientX, e.clientY] : null;
   if(settings.cam === 'cinematic') setCameraMode('orbit');
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, [e.clientX, e.clientY]);
@@ -3888,12 +4498,18 @@ function endPointer(e, cancelled=false){
   if(cancelled) vyaw = vpitch = 0;
   else syncViewUrl();
 }
-window.addEventListener('pointerup', e => endPointer(e));
+window.addEventListener('pointerup', e => {
+  if(probeDown && e.target === canvas && Math.hypot(e.clientX-probeDown[0], e.clientY-probeDown[1]) < 5)
+    runProbe(e.clientX, e.clientY);
+  probeDown = null;
+  endPointer(e);
+});
 window.addEventListener('pointercancel', e => endPointer(e, true));
 canvas.addEventListener('lostpointercapture', e => endPointer(e, true));
 addEventListener('blur', () => { pts.clear(); dragging = false; vyaw = vpitch = pinchD = 0; for(const k in keys) keys[k] = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
+  sceneTween = null;
   if(settings.cam === 'cinematic') setCameraMode('orbit');
   if(settings.cam === 'free'){
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
@@ -3950,7 +4566,7 @@ addEventListener('keydown', e => {
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
     settings.metric = settings.metric === 'kerr' ? 'schwarzschild' : 'kerr';
     $('oMetric').value = settings.metric;
-    syncKerrRows();
+    syncKerrRows(); syncSpinHelp();
     clampOrbitDist();
     if(p) geoInitFromPos(p);
     saveSettings(); resetAccum();
@@ -3975,6 +4591,15 @@ addEventListener('keydown', e => {
     }
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
+  if(e.code === 'KeyM' && !e.repeat) toggleSound();
+  if(e.code === 'KeyX' && !e.repeat) setProbe(!probeOn);
+  if(e.code === 'KeyV' && !e.repeat){
+    setView(VIEW_MODES[(VIEW_MODES.indexOf(settings.view) + 1) % VIEW_MODES.length]);
+    toast($('oView').selectedOptions[0].textContent);
+  }
+  if(e.code === 'KeyJ' && !e.repeat) geoPlunge();
+  const sceneKeys = {Digit1: 'extreme', Digit2: 'm87', Digit3: 'sgra', Digit4: 'einstein'};
+  if(sceneKeys[e.code] && !e.repeat) applyScene(sceneKeys[e.code]);
   if(e.key === 'Escape') setMenuOpen(false);
   if(!e.repeat && (e.key === 'o' || e.key === 'O')) setMenuOpen(!menuEl.classList.contains('open'));
 });
@@ -4097,7 +4722,9 @@ function geodesicHud(){
     'r    ' + geo.r.toFixed(3) + ' Rs   τ ' + geo.tau.toFixed(2) + '   ISCO ' + isco.toFixed(2) + '\n' +
     'E    ' + geo.en.toFixed(4) + '    L ' + geo.l.toFixed(4) + '\n' +
     'ur   ' + geo.ur.toFixed(4) + '    ' + st + '\n' +
-    (geo.playing ? 'P pause' : 'P lecture') + '  C circulariser  G quitter';
+    't    ' + (geo.t || 0).toFixed(1) + '   dτ/dt ' + cameraClockRate(geoWorldPos()).toFixed(4) +
+    (geo.captured ? '   horizon : τ fini, t → ∞' : '') + '\n' +
+    (geo.playing ? 'P pause' : 'P lecture') + '  C circulariser  J plonger  G quitter';
 }
 
 function freeCameraHud(){
@@ -4124,6 +4751,12 @@ function advanceCamera(now, dt){
     return next;
   }
   const minDist = orbitDistanceMin();
+  if(sceneTween && cam === 'orbit'){
+    const next = stepSceneTween(now, minDist);
+    ({yaw, pitch, dist} = next);
+    vyaw = vpitch = 0;
+    return next;
+  }
   if(cam === 'cinematic'){
     const start = {yaw:cinematicYaw0, pitch:cinematicPitch0, dist:cinematicDist0};
     const next = stepCinematicCamera(start, now-cinematicT0, {paused, minDist});
@@ -4160,6 +4793,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
+    view: VIEW_MODES.indexOf(settings.view), hotspot: settings.hotspot, skyShift: settings.skyShift,
     beta, stars: settings.stars, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
@@ -4304,6 +4938,8 @@ function frame(now){
   diskTime += dtF*settings.speed;
 
   const camera = advanceCamera(now, dtF);
+  lastCamera = camera;
+  soundscape.update(camera.camPos, camera.beta || [0, 0, 0]);
   const moving = dragging || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camera.camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
   const [sw, sh] = renderer.sceneSize;
   let jx = 0, jy = 0;
@@ -4322,7 +4958,7 @@ function frame(now){
   const expo = updateExposure(camera.camPos, dtF);
   // A resting camera with an animated disk re-shades cached rays; tracing then
   // happens once, so it uses the converged step budget at once.
-  const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache;
+  const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache && settings.view === 'image';
   // A still, converged image only needs the final pass (grain), or nothing.
   const reuseScene = !moving && sampleCount > 257 && (settings.paused || settings.speed === 0);
   const postKey = [expo, t, settings.bloom, settings.bloomOn, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
