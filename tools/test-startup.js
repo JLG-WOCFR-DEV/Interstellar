@@ -146,7 +146,7 @@ function equalData(a, b){
   assert(repaired.assetsReady);
   assert.equal(f.requests.at(-1).sky, true); assert.equal(f.requests.at(-1).tables, false, 'malformed cached sky is regenerated without rebuilding valid tables');
   const oldKey = f.db.writes.at(-1);
-  vm.runInContext('bakeSky = (' + c.bakeSky.toString().replace('const W =', '/* generation revision */ const W =') + ');', c);
+  vm.runInContext('bakeSky = (' + c.bakeSky.toString().replace('const N =', '/* generation revision */ const N =') + ');', c);
   const revised = f.target(); await c.loadRendererAssets(revised, 64, false);
   assert(revised.assetsReady); assert.notEqual(f.db.writes.at(-1), oldKey, 'generator code invalidates cache');
   const codeKey = f.db.writes.at(-1);

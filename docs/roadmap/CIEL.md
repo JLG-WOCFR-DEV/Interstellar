@@ -7,7 +7,7 @@ chemin WebGL2**, ni maintenu ni réintroduit pour ce chantier.
 
 ## État de départ
 
-- `bakeSky` (`index.html`) estampille 41 411 étoiles (mag ≤ 6,2) dans une
+- (Avant E2.) `bakeSky` (`index.html`) estampille 41 411 étoiles (mag ≤ 6,2) dans une
   texture équirectangulaire RGBA16F de 2048 × 1024, avec mips pondérés par
   l'aire des lignes. Une étoile occupe environ 3 × 3 texels, soit à peu près
   0,5° à 2048.
@@ -71,6 +71,8 @@ de repli sur une grande partie du champ.
 
 Acceptation : capture d'un pôle céleste sans croix ni flou forcé ; flux par
 bande de latitude constant à 1 % sur une fixture à magnitude uniforme.
+Fait par une cubemap ([preuve](../validation/E2.md)) ; le point 3 est reporté et
+`skyFoot` est conservé.
 
 ## E3
 

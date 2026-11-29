@@ -159,7 +159,7 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
 | [E1](docs/roadmap/CIEL.md#e1) | Étoiles ponctuelles amplifiées par la lentille | M–L | — | Très élevé | Prototype validé, désactivé par défaut (`?pstars=1`, [preuve](docs/validation/E1.md)) |
-| [E2](docs/roadmap/CIEL.md#e2) | Fond diffus sans artefact polaire, flux corrigé | M | E1 | Élevé | À faire |
+| [E2](docs/roadmap/CIEL.md#e2) | Fond diffus sans artefact polaire, flux corrigé | M | E1 | Élevé | Fait : ciel en cubemap, flux constant à 0,02 % ([preuve](docs/validation/E2.md)) |
 | [E3](docs/roadmap/CIEL.md#e3) | Doppler et intensité du ciel pour l'observateur | S–M | E1 | Élevé | À faire |
 | [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | À faire |
 | [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | À faire |

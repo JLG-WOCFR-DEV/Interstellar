@@ -319,13 +319,13 @@ struct U {
   stars: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var skyTex: texture_2d<f32>;
+@group(0) @binding(1) var skyTex: texture_cube<f32>;
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
 // Point stars (E1): diffuse sky without stars and a cube grid of stars.
-@group(0) @binding(6) var skyDiff: texture_2d<f32>;
+@group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
@@ -355,7 +355,7 @@ var<private> gUvX: f32 = 0.0;
 // equirect uv/lod and the radiance already added from the baked texture.
 var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> gSkyW: f32 = 0.0;
-var<private> gSkyUv: vec3f = vec3f(0.0);
+var<private> gSkyLod: f32 = 0.0;
 var<private> gSkyFull: vec3f = vec3f(0.0);
 
 const PI = 3.14159265358979;
@@ -391,22 +391,18 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn noteSky(dir: vec3f, w: f32, uv: vec2f, lod: f32, rad: vec3f) {
-  gSkyDir = dir; gSkyW = w; gSkyUv = vec3f(uv, lod); gSkyFull = rad;
+fn noteSky(dir: vec3f, w: f32, lod: f32, rad: vec3f) {
+  gSkyDir = dir; gSkyW = w; gSkyLod = lod; gSkyFull = rad;
 }
+// The sky is a cubemap: no pole fold or forced polar mip (E2).
 fn background(dir: vec3f, gain: f32, rMin: f32, T: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
-  var lod = pole * 4.2;
-  if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
-  let cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var lod = 0.0;
+  if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
+  let cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, uv, lod, cat * w);
+  noteSky(dir, w, lod, cat * w);
   return cat * w;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
@@ -500,26 +496,20 @@ fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   return clamp(foot, 0.0, 0.06);
 }
 fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   let pix = pixAng();
-  var lod = pole * 4.2;
-  lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
+  var lod = log2(max(foot / max(pix, 1e-6), 1.0));
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   lod = min(lod, 8.0);
-  var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
   let t = clamp(foot / 0.052, 0.0, 1.0);
   if (t > 0.08) {
-    let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
+    let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, uv, lod, cat * w);
+  noteSky(dir, w, lod, cat * w);
   return cat * w;
 }
 fn diskIn() -> f32 {
@@ -1477,7 +1467,7 @@ fn skyQuadStars() -> vec3f {
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
   // Baked stars already counted in this sample: keep the diffuse sky only.
-  let diff = textureSampleLevel(skyDiff, skySamp, gSkyUv.xy, max(gSkyUv.z - u.stars.y, 0.0)).rgb;
+  let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0)).rgb;
   let baked = max(gSkyFull - diff*gSkyW, vec3f(0.0));
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
@@ -1997,64 +1987,150 @@ function galLB(raDeg, decDeg){
   return [l, b];
 }
 
-function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
-  const W = skyRes, H = skyRes>>1, CH = 3;
-  const buf = new Float32Array(W*H*CH);
-  const add = (xx, yy, wr, wg, wb) => {
-    if(yy < 0 || yy >= H) return;
-    let x = xx % W; if(x < 0) x += W;
-    const o = (yy*W+x)*CH;
-    buf[o] += wr; buf[o+1] += wg; buf[o+2] += wb;
-  };
-  const stampStar = (x, y, flux, col) => {
-    const cx = Math.round(x), cy = Math.round(y);
-    const y0 = Math.max(0, cy-1), y1 = Math.min(H-1, cy+1);
-    const invSigma2 = 1/(2*0.36**2);
-    const wx = [-1, 0, 1].map(dx => Math.exp(-invSigma2 * (cx+dx-x)**2));
-    const wy = [];
-    let sumY = 0;
-    for(let yy=y0; yy<=y1; yy++){
-      const w = Math.exp(-invSigma2 * (yy-y)**2);
-      wy.push(w);
-      sumY += w;
-    }
-    const norm = flux / ((wx[0] + wx[1] + wx[2])*sumY);
-    for(let yy=y0; yy<=y1; yy++){
-      for(let i=0; i<3; i++){
-        const w = wx[i]*wy[yy-y0]*norm;
-        add(cx+i-1, yy, col[0]*w, col[1]*w, col[2]*w);
-      }
-    }
-  };
-
-  const mwW = Math.min(W, 512), mwH = Math.min(H, 256);
-  const mw = skyMilkyWay(mwW, mwH);
-  for(let y=0;y<H;y++){
-    const fy = (y+0.5)/H*mwH - 0.5;
-    const y0 = Math.max(0, Math.min(mwH-2, Math.floor(fy))), ty = fy-y0;
-    for(let x=0;x<W;x++){
-      const fx = (x+0.5)/W*mwW - 0.5;
-      let x0 = Math.floor(fx), tx = fx-x0;
-      if(x0 < 0){ x0 += mwW; }
-      const x1 = (x0+1)%mwW, y1 = y0+1;
-      const o = (y*W+x)*CH;
-      for(let c=0;c<3;c++){
-        const a = mw[(y0*mwW+x0)*CH+c], b = mw[(y0*mwW+x1)*CH+c];
-        const d = mw[(y1*mwW+x0)*CH+c], e = mw[(y1*mwW+x1)*CH+c];
-        buf[o+c] = (a*(1-tx)+b*tx)*(1-ty) + (d*(1-tx)+e*tx)*ty;
-      }
+/* E2: the sky is a cubemap (WebGPU face order +X,-X,+Y,-Y,+Z,-Z; texel (s,t)
+   follows the WGSL face-selection table), so no pole is singular. Stars are
+   stamped with a flux normalized by the solid angle of the texels they cover:
+   every star carries the same integrated flux at any latitude. */
+function skyCubeSize(skyRes){
+  // Face-centre texels match the old equirectangular equator (2/N vs 2*pi/W).
+  return Math.max(4, Math.round(skyRes*5/64)*4);
+}
+function skyCubeLocate(x, y, z){
+  const ax = Math.abs(x), ay = Math.abs(y), az = Math.abs(z);
+  let f, ma, sc, tc;
+  if(ax >= ay && ax >= az){ ma = ax; if(x > 0){ f = 0; sc = -z; } else { f = 1; sc = z; } tc = -y; }
+  else if(ay >= az){ ma = ay; sc = x; if(y > 0){ f = 2; tc = z; } else { f = 3; tc = -z; } }
+  else { ma = az; if(z > 0){ f = 4; sc = x; } else { f = 5; sc = -x; } tc = -y; }
+  return [f, (sc/ma + 1)*0.5, (tc/ma + 1)*0.5];
+}
+function skyCubeDir(f, sc, tc){
+  switch(f){
+    case 0: return [1, -tc, -sc];
+    case 1: return [-1, -tc, sc];
+    case 2: return [sc, 1, tc];
+    case 3: return [sc, -1, -tc];
+    case 4: return [sc, -tc, 1];
+    default: return [-sc, -tc, -1];
+  }
+}
+function skyCubeAreas(n){
+  // Exact solid angle of each face texel (identical on the six faces).
+  const A = (x, y) => Math.atan2(x*y, Math.sqrt(x*x + y*y + 1));
+  const out = new Float64Array(n*n);
+  for(let j=0;j<n;j++){
+    const y0 = 2*j/n - 1, y1 = 2*(j+1)/n - 1;
+    for(let i=0;i<n;i++){
+      const x0 = 2*i/n - 1, x1 = 2*(i+1)/n - 1;
+      out[j*n+i] = A(x0, y0) - A(x0, y1) - A(x1, y0) + A(x1, y1);
     }
   }
-
+  return out;
+}
+function skyMilkyWayCube(n, mwW){
+  const mwH = mwW >> 1, CH = 3, TAU = 2*Math.PI;
+  const mw = skyMilkyWay(mwW, mwH);
+  const out = new Float32Array(6*n*n*CH);
+  for(let f=0;f<6;f++) for(let j=0;j<n;j++){
+    const tc = 2*(j+0.5)/n - 1;
+    for(let i=0;i<n;i++){
+      const sc = 2*(i+0.5)/n - 1;
+      let x, y, z;
+      switch(f){
+        case 0: x = 1; y = -tc; z = -sc; break;
+        case 1: x = -1; y = -tc; z = sc; break;
+        case 2: x = sc; y = 1; z = tc; break;
+        case 3: x = sc; y = -1; z = -tc; break;
+        case 4: x = sc; y = -tc; z = 1; break;
+        default: x = -sc; y = -tc; z = -1;
+      }
+      let lon = Math.atan2(z, x); if(lon < 0) lon += TAU;
+      const lat = Math.atan2(y, Math.sqrt(x*x + z*z));
+      const fy = (0.5 - lat/Math.PI)*mwH - 0.5;
+      let y0 = Math.floor(fy); y0 = y0 < 0 ? 0 : y0 > mwH-2 ? mwH-2 : y0;
+      let ty = fy - y0; ty = ty < 0 ? 0 : ty > 1 ? 1 : ty;
+      const fx = lon/TAU*mwW - 0.5;
+      let x0 = Math.floor(fx); const tx = fx - x0;
+      x0 = ((x0 % mwW) + mwW) % mwW;
+      const x1 = x0+1 === mwW ? 0 : x0+1;
+      const r0 = y0*mwW, r1 = r0 + mwW, o = ((f*n + j)*n + i)*CH;
+      const wa = (1-tx)*(1-ty), wb = tx*(1-ty), wd = (1-tx)*ty, we = tx*ty;
+      const ia = (r0+x0)*CH, ib = (r0+x1)*CH, id = (r1+x0)*CH, ie = (r1+x1)*CH;
+      out[o]   = mw[ia]*wa + mw[ib]*wb + mw[id]*wd + mw[ie]*we;
+      out[o+1] = mw[ia+1]*wa + mw[ib+1]*wb + mw[id+1]*wd + mw[ie+1]*we;
+      out[o+2] = mw[ia+2]*wa + mw[ib+2]*wb + mw[id+2]*wd + mw[ie+2]*we;
+    }
+  }
+  return out;
+}
+function skyCubeMips(faces, n){
+  const CH = 3, levels = [];
+  let cur = faces, cn = n, area = skyCubeAreas(n);
+  while(true){
+    const u16 = new Uint16Array(6*cn*cn*4), one = toHalf(1.0);
+    for(let i=0, j=0, k=0; i<6*cn*cn; i++, j+=4, k+=CH){
+      u16[j] = toHalf(cur[k]); u16[j+1] = toHalf(cur[k+1]); u16[j+2] = toHalf(cur[k+2]); u16[j+3] = one;
+    }
+    levels.push({ data: u16, w: cn, h: cn, layers: 6 });
+    if(cn === 1) break;
+    const nn = Math.max(1, cn >> 1), next = new Float32Array(6*nn*nn*CH);
+    // Average radiance by texel solid angle so a source's flux survives to 1x1.
+    for(let f=0;f<6;f++) for(let y=0;y<nn;y++){
+      const ya = y*2, yb = Math.min(cn-1, ya+1);
+      for(let x=0;x<nn;x++){
+        const xa = x*2, xb = Math.min(cn-1, xa+1);
+        const t00 = ya*cn+xa, t01 = ya*cn+xb, t10 = yb*cn+xa, t11 = yb*cn+xb;
+        const w00 = area[t00], w01 = area[t01], w10 = area[t10], w11 = area[t11];
+        const inv = 1/(w00 + w01 + w10 + w11), b = f*cn*cn;
+        const o00 = (b+t00)*CH, o01 = (b+t01)*CH, o10 = (b+t10)*CH, o11 = (b+t11)*CH;
+        const o = ((f*nn + y)*nn + x)*CH;
+        for(let ch=0; ch<CH; ch++)
+          next[o+ch] = (cur[o00+ch]*w00 + cur[o01+ch]*w01 + cur[o10+ch]*w10 + cur[o11+ch]*w11)*inv;
+      }
+    }
+    cur = next; cn = nn; area = skyCubeAreas(cn);
+  }
+  return levels;
+}
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
+  const N = skyCubeSize(skyRes), CH = 3;
+  const buf = skyMilkyWayCube(N, Math.min(skyRes, 512));
+  const area = skyCubeAreas(N);
+  // Integrated flux of a vis = 1 star, as the equirectangular bake had at the equator.
+  const STAR_FLUX = (2*Math.PI/1024)**2;
+  const invSigma2 = 1/(2*0.36**2);
+  const taps = [];
+  const stampStar = (d, flux, col) => {
+    const [f, u, v] = skyCubeLocate(d[0], d[1], d[2]);
+    const fu = u*N - 0.5, fv = v*N - 0.5, cx = Math.round(fu), cy = Math.round(fv);
+    taps.length = 0;
+    let norm = 0;
+    for(let dy=-1; dy<=1; dy++) for(let dx=-1; dx<=1; dx++){
+      const i = cx+dx, j = cy+dy;
+      const w = Math.exp(-invSigma2*((i-fu)**2 + (j-fv)**2));
+      let tf = f, ti = i, tj = j;
+      if(i < 0 || j < 0 || i >= N || j >= N){
+        // Past a face edge: follow the extended face plane onto the real face.
+        const e = skyCubeDir(f, 2*(i+0.5)/N - 1, 2*(j+0.5)/N - 1);
+        const [g, gu, gv] = skyCubeLocate(e[0], e[1], e[2]);
+        tf = g; ti = Math.min(N-1, Math.floor(gu*N)); tj = Math.min(N-1, Math.floor(gv*N));
+      }
+      const t = tj*N + ti;
+      taps.push(tf*N*N + t, w);
+      norm += w*area[t];
+    }
+    const k = flux/norm;
+    for(let q=0; q<taps.length; q+=2){
+      const o = taps[q]*CH, w = taps[q+1]*k;
+      buf[o] += col[0]*w; buf[o+1] += col[1]*w; buf[o+2] += col[2]*w;
+    }
+  };
   const drawStarF = (lonDeg, latDeg, mag, bv) => {
     if(mag > 6.2) return;
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
-    const x = (lonDeg/360)*W - 0.5;
-    const y = (0.5 - latDeg/180)*H - 0.5;
-    const col = bvToRGB(bv);
-    // Keep the stamp compact in texels and scale radiance by inverse texel area.
-    stampStar(x, y, vis * 0.95 * (W/1024)**2, col);
+    const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
+    const d = [Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)];
+    stampStar(d, vis*0.95*STAR_FLUX, bvToRGB(bv));
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
@@ -2079,7 +2155,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   }
 
-  return skyMips(buf, W, H);
+  return skyCubeMips(buf, N);
 }
 
 function skyMilkyWay(mwW, mwH){
@@ -2106,43 +2182,6 @@ function skyMilkyWay(mwW, mwH){
   }
   return mw;
 }
-function skyMips(buf, W, H){
-  const CH = 3;
-  const levels = [];
-  let cur = buf, cw = W, chh = H;
-  while(true){
-    const u16 = new Uint16Array(cw*chh*4);
-    for(let i=0, j=0; i<cw*chh; i++, j+=4){
-      u16[j]   = toHalf(cur[i*CH]);
-      u16[j+1] = toHalf(cur[i*CH+1]);
-      u16[j+2] = toHalf(cur[i*CH+2]);
-      u16[j+3] = toHalf(1.0);
-    }
-    levels.push({ data: u16, w: cw, h: chh });
-    if(cw === 1 && chh === 1) break;
-    const nw = Math.max(1, cw>>1), nh = Math.max(1, chh>>1);
-    const next = new Float32Array(nw*nh*CH);
-    for(let y=0;y<nh;y++){
-      const y0 = Math.min(chh-1, y*2), y1 = Math.min(chh-1, y*2+1);
-      // Equirectangular rows have different solid angles. Average radiance
-      // by area so the integral of a source survives down to the 1x1 mip.
-      const edge = Math.cos(y1*Math.PI/chh);
-      const area0 = Math.cos(y0*Math.PI/chh) - edge;
-      const area1 = edge - Math.cos((y1+1)*Math.PI/chh);
-      const w0 = 0.5 * area0/(area0+area1), w1 = 0.5 - w0;
-      for(let x=0;x<nw;x++){
-        const x0 = x*2, x1 = x0+1;
-        for(let c=0;c<CH;c++){
-          next[(y*nw+x)*CH+c] = (cur[(y0*cw+x0)*CH+c]+cur[(y0*cw+x1)*CH+c])*w0 +
-            (cur[(y1*cw+x0)*CH+c]+cur[(y1*cw+x1)*CH+c])*w1;
-        }
-      }
-    }
-    cur = next; cw = nw; chh = nh;
-  }
-  return levels;
-}
-
 /* E1 prototype: one star per cube cell, packed for a rgba32uint array texture.
    Faces and axes match faceN/faceU/faceV in scene.wgsl. */
 const STAR_FACES = [
@@ -2202,9 +2241,11 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
   }
   return {n, data, stats};
 }
-function bakePointSky(){
-  const mwW = 512, mwH = 256;
-  return { diffuse: skyMips(skyMilkyWay(mwW, mwH), mwW, mwH), grid: bakeStarGrid(256) };
+function bakePointSky(skyRes){
+  // Diffuse (Milky Way only) cube at a quarter of the sky size: its level 0
+  // stands for the sky's level 2, so the shader subtracts it at lod - 2.
+  const n = skyCubeSize(skyRes) >> 2;
+  return { diffuse: skyCubeMips(skyMilkyWayCube(n, Math.min(skyRes, 512)), n), grid: bakeStarGrid(256) };
 }
 
 function padHalfRows(src, w, h){
@@ -3206,7 +3247,18 @@ function createSceneAssets(device, hdr){
   });
   const black = new Uint16Array([0,0,0,toHalf(1)]);
   device.queue.writeTexture({ texture: blackTex }, black, { bytesPerRow: 256 }, { width:1, height:1 });
-  let skyTex = blackTex;
+  // Sky inputs are cubemaps (6 layers, viewed as 'cube').
+  const makeCubeTex = (n, mips = 1) => device.createTexture({
+    size: [n, n, 6], format: hdr, mipLevelCount: mips,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+  });
+  const writeCube = (tex, levels) => levels.forEach((lv, i) => {
+    const padded = padHalfRows(lv.data, lv.w, lv.h*6);
+    device.queue.writeTexture({ texture: tex, mipLevel: i }, padded.data,
+      { bytesPerRow: padded.bytesPerRow, rowsPerImage: lv.h }, { width: lv.w, height: lv.h, depthOrArrayLayers: 6 });
+  });
+  const blackCube = makeCubeTex(1); // WebGPU zero-initializes; only .rgb is read.
+  let skyTex = blackCube;
   const makeGridTex = n => device.createTexture({
     size: [n, n, 6], format: 'rgba32uint', dimension: '2d',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
@@ -3214,42 +3266,23 @@ function createSceneAssets(device, hdr){
   const emptyGrid = makeGridTex(1);
   device.queue.writeTexture({ texture: emptyGrid }, new Uint32Array(6*4),
     { bytesPerRow: 16, rowsPerImage: 1 }, { width: 1, height: 1, depthOrArrayLayers: 6 });
-  let diffTex = blackTex, gridTex = emptyGrid;
+  let diffTex = blackCube, gridTex = emptyGrid;
 
   function uploadPointSky({diffuse, grid}){
-    const tex = device.createTexture({
-      size: [diffuse[0].w, diffuse[0].h], format: hdr, mipLevelCount: diffuse.length,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-    });
-    diffuse.forEach((lv, i) => {
-      const padded = padHalfRows(lv.data, lv.w, lv.h);
-      device.queue.writeTexture({ texture: tex, mipLevel: i }, padded.data,
-        { bytesPerRow: padded.bytesPerRow }, { width: lv.w, height: lv.h });
-    });
+    const tex = makeCubeTex(diffuse[0].w, diffuse.length);
+    writeCube(tex, diffuse);
     const g = makeGridTex(grid.n);
     device.queue.writeTexture({ texture: g }, grid.data,
       { bytesPerRow: grid.n*16, rowsPerImage: grid.n }, { width: grid.n, height: grid.n, depthOrArrayLayers: 6 });
-    if(diffTex !== blackTex) diffTex.destroy();
+    if(diffTex !== blackCube) diffTex.destroy();
     if(gridTex !== emptyGrid) gridTex.destroy();
     diffTex = tex; gridTex = g;
   }
 
   function uploadSky(levels){
-    const tex = device.createTexture({
-      size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,
-      usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
-    });
-    for(let i=0;i<levels.length;i++){
-      const lv = levels[i];
-      const padded = padHalfRows(lv.data, lv.w, lv.h);
-      device.queue.writeTexture(
-        { texture: tex, mipLevel: i },
-        padded.data,
-        { bytesPerRow: padded.bytesPerRow },
-        { width: lv.w, height: lv.h }
-      );
-    }
-    if(skyTex !== blackTex) skyTex.destroy();
+    const tex = makeCubeTex(levels[0].w, levels.length);
+    writeCube(tex, levels);
+    if(skyTex !== blackCube) skyTex.destroy();
     skyTex = tex;
   }
 
@@ -3271,14 +3304,14 @@ function createSceneAssets(device, hdr){
     return true;
   }
   return {
-    get skyTex(){ return skyTex; }, blackTex,
+    get skyTex(){ return skyTex; }, blackTex, blackCube,
     get diffTex(){ return diffTex; }, get gridTex(){ return gridTex; }, emptyGrid,
     get pointSky(){ return gridTex !== emptyGrid; }, uploadPointSky,
     get deflTex(){ return deflTex; }, get apsisTex(){ return apsisTex; },
     get invTexGpu(){ return invTexGpu; }, get tableReady(){ return tableReady; },
     uploadSky, setTables,
     destroy(){
-      for(const tex of new Set([skyTex, blackTex, diffTex, gridTex, emptyGrid, deflTex, apsisTex, invTexGpu])) tex?.destroy();
+      for(const tex of new Set([skyTex, blackTex, blackCube, diffTex, gridTex, emptyGrid, deflTex, apsisTex, invTexGpu])) tex?.destroy();
     }
   };
 }
@@ -3289,9 +3322,10 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
   const finalLayout = pFinal.getBindGroupLayout(0);
   const sampSky = device.createSampler({ magFilter:'linear', minFilter:'linear', mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'clamp-to-edge' });
   const views = new WeakMap();
-  function viewOf(tex){
+  // Each texture is bound with a single view dimension; sky inputs are cubes.
+  function viewOf(tex, dimension){
     let v = views.get(tex);
-    if(!v){ v = tex.createView(); views.set(tex, v); }
+    if(!v){ v = tex.createView(dimension ? { dimension } : undefined); views.set(tex, v); }
     return v;
   }
   const sceneGroups = new Map();
@@ -3304,12 +3338,12 @@ function createBindGroupCache(device, { pScene, pAccum, pFinal, sampClamp, scene
       layout,
       entries: [
         { binding: 0, resource: { buffer: sceneUB } },
-        { binding: 1, resource: viewOf(starsOn ? assets.skyTex : assets.blackTex) },
+        { binding: 1, resource: viewOf(starsOn ? assets.skyTex : assets.blackCube, 'cube') },
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(assets.deflTex) },
         { binding: 4, resource: viewOf(assets.apsisTex) },
         { binding: 5, resource: viewOf(assets.invTexGpu) },
-        { binding: 6, resource: viewOf(starsOn ? assets.diffTex : assets.blackTex) },
+        { binding: 6, resource: viewOf(starsOn ? assets.diffTex : assets.blackCube, 'cube') },
         { binding: 7, resource: viewOf(starsOn ? assets.gridTex : assets.emptyGrid) }
       ]
     });
@@ -3688,7 +3722,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
     ub[32]=state.pointStars && assets.pointSky ? 1 : 0;
-    ub[33]=Math.log2(Math.max(assets.skyTex.width, 512)/512); ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
+    ub[33]=assets.pointSky ? Math.log2(assets.skyTex.width/assets.diffTex.width) : 0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
     const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
@@ -4613,7 +4647,8 @@ function assetWorkerMain(){
 }
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
-    [toHalf, bvToRGB, n2, fbm2, galLB, skyMilkyWay, skyMips, bakeSky, buildSchwarzschildTables, assetWorkerMain]
+    [toHalf, bvToRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
+      skyMilkyWayCube, skyCubeMips, bakeSky, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
 // Cache failures (including blocked upgrades/private browsing) never delay generation indefinitely.
@@ -4692,7 +4727,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     if(kind === 'sky'){
       target.setSky(value);
       if(target.wantsPointSky){
-        const t0 = performance.now(), point = bakePointSky();
+        const t0 = performance.now(), point = bakePointSky(skyRes);
         target.setPointSky(point);
         console.info('pstars: grille', point.grid.n, '·', point.grid.stats.stars, 'étoiles,',
           point.grid.stats.merged, 'fusionnées ·', Math.round(performance.now()-t0), 'ms');
@@ -4707,10 +4742,11 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     target.assetsReady = !!assets.sky && (!needTables || !!assets.tables);
   };
   try {
-    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.log2(skyRes) + 1 &&
-      cached.sky.every((level, i) => level.w === Math.max(1, skyRes >> i) &&
-        level.h === Math.max(1, skyRes >> (i + 1)) && level.data instanceof Uint16Array &&
-        level.data.length === level.w * level.h * 4);
+    const skyN = skyCubeSize(skyRes);
+    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.floor(Math.log2(skyN)) + 1 &&
+      cached.sky.every((level, i) => level.w === Math.max(1, skyN >> i) &&
+        level.h === level.w && level.layers === 6 && level.data instanceof Uint16Array &&
+        level.data.length === level.w * level.h * 4 * 6);
     const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
       const table = cached?.tables?.[name];
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;

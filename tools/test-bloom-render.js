@@ -28,16 +28,24 @@ function referencePost(){
   }
   return adaptSceneContract(html);
 }
-// The reference renderer predates the E1 scene contract: a 144-byte uniform
-// and bindings 6/7 (diffuse sky, star grid). Feed it empty point-star inputs.
+// The reference renderer predates the E1/E2 scene contract: a 144-byte
+// uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid). Upload the
+// current cube levels and feed it empty point-star inputs.
 function adaptSceneContract(html){
+  const blackCube = '(device.__blackCube ||= device.createTexture({size:[1,1,6], format:hdr, usage:GPUTextureUsage.TEXTURE_BINDING}))';
   const patches = [
     ['const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });',
      'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });'],
     ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);'],
+    ['      size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,',
+     '      size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,'],
+    ['      const padded = padHalfRows(lv.data, lv.w, lv.h);\n      device.queue.writeTexture(\n        { texture: tex, mipLevel: i },\n        padded.data,\n        { bytesPerRow: padded.bytesPerRow },\n        { width: lv.w, height: lv.h }',
+     '      const padded = padHalfRows(lv.data, lv.w, lv.h*6);\n      device.queue.writeTexture(\n        { texture: tex, mipLevel: i },\n        padded.data,\n        { bytesPerRow: padded.bytesPerRow, rowsPerImage: lv.h },\n        { width: lv.w, height: lv.h, depthOrArrayLayers: 6 }'],
+    ['        { binding: 1, resource: viewOf(starsOn ? skyTex : blackTex) },',
+     '        { binding: 1, resource: (starsOn && skyTex !== blackTex ? skyTex : ' + blackCube + ').createView({dimension:\'cube\'}) },'],
     ['        { binding: 5, resource: viewOf(invTexGpu) }\n      ]',
      '        { binding: 5, resource: viewOf(invTexGpu) },\n' +
-     '        { binding: 6, resource: viewOf(blackTex) },\n' +
+     '        { binding: 6, resource: ' + blackCube + '.createView({dimension:\'cube\'}) },\n' +
      '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) }\n      ]']
   ];
   for(const [from, to] of patches){

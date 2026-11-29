@@ -11,13 +11,13 @@ struct U {
   stars: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
-@group(0) @binding(1) var skyTex: texture_2d<f32>;
+@group(0) @binding(1) var skyTex: texture_cube<f32>;
 @group(0) @binding(2) var skySamp: sampler;
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
 // Point stars (E1): diffuse sky without stars and a cube grid of stars.
-@group(0) @binding(6) var skyDiff: texture_2d<f32>;
+@group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
@@ -47,7 +47,7 @@ var<private> gUvX: f32 = 0.0;
 // equirect uv/lod and the radiance already added from the baked texture.
 var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> gSkyW: f32 = 0.0;
-var<private> gSkyUv: vec3f = vec3f(0.0);
+var<private> gSkyLod: f32 = 0.0;
 var<private> gSkyFull: vec3f = vec3f(0.0);
 
 const PI = 3.14159265358979;
@@ -83,22 +83,18 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn noteSky(dir: vec3f, w: f32, uv: vec2f, lod: f32, rad: vec3f) {
-  gSkyDir = dir; gSkyW = w; gSkyUv = vec3f(uv, lod); gSkyFull = rad;
+fn noteSky(dir: vec3f, w: f32, lod: f32, rad: vec3f) {
+  gSkyDir = dir; gSkyW = w; gSkyLod = lod; gSkyFull = rad;
 }
+// The sky is a cubemap: no pole fold or forced polar mip (E2).
 fn background(dir: vec3f, gain: f32, rMin: f32, T: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
-  var lod = pole * 4.2;
-  if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
-  let cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var lod = 0.0;
+  if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
+  let cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, uv, lod, cat * w);
+  noteSky(dir, w, lod, cat * w);
   return cat * w;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
@@ -192,26 +188,20 @@ fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   return clamp(foot, 0.0, 0.06);
 }
 fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32) -> vec3f {
-  let pole = smoothstep(0.82, 0.995, abs(dir.y));
-  var lon = atan2(dir.z, dir.x);
-  lon = mix(lon, 0.0, pole);
-  let lat = asin(clamp(dir.y, -1.0, 1.0));
-  let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   let pix = pixAng();
-  var lod = pole * 4.2;
-  lod = max(lod, log2(max(foot / max(pix, 1e-6), 1.0)));
+  var lod = log2(max(foot / max(pix, 1e-6), 1.0));
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   lod = min(lod, 8.0);
-  var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
   let t = clamp(foot / 0.052, 0.0, 1.0);
   if (t > 0.08) {
-    let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
+    let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, uv, lod, cat * w);
+  noteSky(dir, w, lod, cat * w);
   return cat * w;
 }
 fn diskIn() -> f32 {
@@ -1169,7 +1159,7 @@ fn skyQuadStars() -> vec3f {
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
   // Baked stars already counted in this sample: keep the diffuse sky only.
-  let diff = textureSampleLevel(skyDiff, skySamp, gSkyUv.xy, max(gSkyUv.z - u.stars.y, 0.0)).rgb;
+  let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0)).rgb;
   let baked = max(gSkyFull - diff*gSkyW, vec3f(0.0));
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
