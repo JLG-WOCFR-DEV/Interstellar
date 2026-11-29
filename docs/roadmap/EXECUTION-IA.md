@@ -108,26 +108,32 @@ Un contrôle « skip » faute d'outil doit rester marqué comme tel.
 
 WebGPU est la seule API maintenue et la valeur par défaut des harnais.
 `API=webgl2` est refusé ; `BASELINE` exécute aussi les anciens commits en WebGPU.
-Les tests matériels exigent un affichage (`HEADFUL=1`). Configuration :
+Les tests s’exécutent sans fenêtre (headless). Le GPU réel (WebGL ANGLE/Vulkan
+et WebGPU `nvidia / pascal`, `isFallbackAdapter: false`) passe par le
+`chromium-headless-shell` de Playwright, binaire par défaut quand
+`CHROMIUM_PATH` n’est pas défini (`npx playwright install chromium-headless-shell`
+pour la version de Playwright du projet). Ne pas pointer `CHROMIUM_PATH` vers
+`/usr/bin/chromium` : Chromium 158 sans fenêtre fait planter son processus GPU
+avec Vulkan ; les harnais passent alors à `--use-angle=gl-egl` (WebGL matériel,
+WebGPU sur SwiftShader). `HEADFUL=1` uniquement si l’utilisateur demande
+explicitement à voir la fenêtre. Configuration :
 
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
-export CHROMIUM_PATH=/usr/bin/chromium
-export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
-export HEADFUL=1 API=webgpu
+unset CHROMIUM_PATH GPU_ARGS HEADFUL   # chromium-headless-shell + ANGLE/Vulkan par défaut
+export API=webgpu
 ```
 
-Les harnais utilisent Vulkan par défaut. Si ce chemin échoue dans Chromium,
-le protocole matériel validé dans [W0](../validation/W0.md) reste
-`HEADFUL=1 GPU_ARGS='--ignore-gpu-blocklist --use-gl=angle --use-angle=gl'`.
+Les harnais utilisent ANGLE/Vulkan par défaut avec le headless shell. Vérifier
+l’adaptateur dans le rapport (`nvidia / pascal`, pas SwiftShader).
 Lancer un seul test GPU à la fois. `npm run verify` exécute `npm test`,
 `npm run check` et `npm run lint`. `npm run verify:gpu` exécute
 séquentiellement `test:gpu`, `test:cache`, `test:render`, `test:v1-render`,
 `test:repeat`, `test:bloom`, `test:browser` et `test:table`.
 Le hook local est facultatif. `npm run hooks` configure `core.hooksPath`
 sur `tools/hooks` pour exécuter `verify` avant un push.
-Sans affichage ou si le bac à sable empêche Chromium/GPU de démarrer, noter
-la limite et laisser le relecteur exécuter les tests matériels.
+Si le bac à sable empêche Chromium/GPU de démarrer, noter la limite et laisser
+le relecteur exécuter les tests matériels.
 
 Alternative au `NODE_PATH` propre à cette machine : installer les dépendances
 de développement locales avec `npm ci` lorsqu'un `package-lock.json` est

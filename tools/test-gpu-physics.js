@@ -39,8 +39,8 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
   let browser;
   try{
-    browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',
-      args:['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)]});
+    browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||undefined,
+      args:['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||(!process.env.CHROMIUM_PATH||/headless[_-]shell/.test(process.env.CHROMIUM_PATH)?'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan':'--ignore-gpu-blocklist --use-angle=gl-egl')).split(' ').filter(Boolean)]});
     const page=await browser.newPage();
     await page.goto('http://127.0.0.1:'+server.address().port);
     for(const api of F.selectedAPIs()){

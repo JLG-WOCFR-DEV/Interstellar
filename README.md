@@ -232,8 +232,10 @@ six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, l
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
 `npm test`. L'installation locale et les limites connues sont documentées
 dans [EXECUTION-IA.md](docs/roadmap/EXECUTION-IA.md).
-Les essais matériels exigent `HEADFUL=1` (affichage disponible), voir
-[W0](docs/validation/W0.md). `API=webgl2` est refusé par les outils.
+Les essais matériels tournent sans fenêtre : le GPU réel passe par le
+`chromium-headless-shell` de Playwright (binaire par défaut). `HEADFUL=1`
+seulement si l’on demande explicitement à voir la fenêtre, voir
+[EXECUTION-IA](docs/roadmap/EXECUTION-IA.md#6-commandes-disponibles). `API=webgl2` est refusé par les outils.
 Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
 
 Pour distribuer la page et son secours : `npm run package` génère
