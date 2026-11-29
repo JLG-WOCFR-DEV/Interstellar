@@ -9,7 +9,7 @@ const html = fs.readFileSync(path.join(__dirname, '../index.html'), 'utf8');
 const generators = html.slice(html.indexOf('const _f32 ='), html.indexOf('/* ---------------- geodesic camera'));
 // A function scope, not node:vm: vm global lookups make the bake ~20x slower.
 const S = new Function('atob', generators +
-  '\nreturn {toHalf, bvToRGB, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas, skyMilkyWayCube, bakeSky};')(
+  '\nreturn {toHalf, bvTemperature, kelvinRGB, bakeStarGrid, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas, skyMilkyWayCube, skyCubeMips, bakeSky};')(
   s => Buffer.from(s, 'base64').toString('latin1'));
 
 const half = h => {
@@ -52,14 +52,14 @@ const flux = levels => levels.map(lv => {
   for(let f = 0; f < 6; f++) for(let t = 0; t < lv.w*lv.w; t++){
     const i = f*lv.w*lv.w + t;
     let rad = 0;
-    for(let ch = 0; ch < CH; ch++) rad += half(lv.data[i*4 + ch]) - (lv === levels[0] ? base[i*CH + ch] : 0);
+    for(let ch = 0; ch < CH; ch++) rad += half(lv.data[i*4 + ch]) - (lv === levels[0] ? base[i*4 + ch] : 0);
     sum += rad*area[t];
   }
   return sum;
 });
 const mag = 3, bv = 0.6, [magD, bvD] = decoded(mag, bv);
 const F = Math.pow(10, -0.4*(Math.max(magD, -1.4) - 4.6));
-const col = S.bvToRGB(bvD);
+const col = S.kelvinRGB(S.bvTemperature(bvD));
 const expected = Math.min(6.2, F/(1 + 0.62*F))*0.95*(2*Math.PI/1024)**2*(col[0] + col[1] + col[2]);
 const bands = [-89.99, -75, -60, -35.26, -20, 0, 10, 35.26, 45, 70, 85, 89.99];
 const rows = [];
@@ -87,3 +87,27 @@ const mipRows = all.map(lv => +(total(lv)/t0).toFixed(5));
 // Odd sizes drop their last row and column (5 -> 2); stop before that.
 all.forEach((lv, i) => { if(lv.w >= 10) assert(Math.abs(total(lv)/t0 - 1) < 0.01, `mip ${i} (${lv.w}) keeps flux`); });
 console.log('ok    E2 sky cubemap: per-star flux by latitude', JSON.stringify(rows), 'mips', JSON.stringify(mipRows));
+
+// E3 alpha carries a luminance-weighted temperature through interpolation and
+// mips. An isolated stellar population mixes only with the 5000 K background.
+const thermal = S.bakeSky(skyRes, catalog([[0, 0, mag, bv]]), 1);
+const diffuse = S.skyCubeMips(base, N);
+const luma = rgb => .2126*rgb[0] + .7152*rgb[1] + .0722*rgb[2];
+const temp = S.bvTemperature(bvD);
+thermal.forEach((lv, i) => {
+  // The synthetic star is at the centre of +X (including its coarsest mip).
+  const offset = (Math.floor(lv.w/2)*lv.w + Math.floor(lv.w/2))*4;
+  const rgb = a => Array.from(a.subarray(offset, offset+3), half);
+  const y = luma(rgb(lv.data)), bg = luma(rgb(diffuse[i].data));
+  const expected = (bg*5000 + (y-bg)*temp)/y;
+  assert(Math.abs(10000*half(lv.data[offset+3])/y - expected) < 12, 'thermal sky mip '+i);
+});
+// Two stars at the same position retain their joint temperature in the grid.
+const indices = [-0.25, 1.6], grid = S.bakeStarGrid(8, catalog(indices.map(b => [0, 0, mag, b])), 2);
+assert.equal(grid.stats.merged, 1);
+const offset = grid.data.findIndex((v,i) => i%4 === 0 && v !== 0);
+const y = luma([half(grid.data[offset]&65535), half(grid.data[offset]>>>16), half(grid.data[offset+1])]);
+const temps = indices.map(b => S.bvTemperature(decoded(mag,b)[1]));
+const weights = temps.map(t => luma(S.kelvinRGB(t)));
+const mergedTemperature = (temps[0]*weights[0]+temps[1]*weights[1])/(weights[0]+weights[1]);
+assert(Math.abs(new Float32Array(grid.data.buffer)[offset+3]*10000/y - mergedTemperature) < 12, 'merged stellar temperature');

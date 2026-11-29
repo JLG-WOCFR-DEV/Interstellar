@@ -218,7 +218,7 @@
     <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
-    <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift</label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oDoppler" checked>Doppler + redshift <small style="opacity:.8">(disque et ciel)</small></label></div>
     <div class="row"><label for="oStyle">Style d'image</label>
       <select id="oStyle">
         <option value="cinema">Cinéma</option>
@@ -352,9 +352,10 @@ var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 // Escaping sky sample of this pixel: direction, weight (T·gain·look),
-// equirect uv/lod and the radiance already added from the baked texture.
+// frequency shift, cube LOD and radiance already added from the baked texture.
 var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> gSkyW: f32 = 0.0;
+var<private> gSkyShift: f32 = 1.0;
 var<private> gSkyLod: f32 = 0.0;
 var<private> gSkyFull: vec3f = vec3f(0.0);
 
@@ -391,19 +392,42 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn noteSky(dir: vec3f, w: f32, lod: f32, rad: vec3f) {
-  gSkyDir = dir; gSkyW = w; gSkyLod = lod; gSkyFull = rad;
+const SKY_LUMA = vec3f(0.2126, 0.7152, 0.0722);
+
+// Preserve the rest palette. Shift a thermal spectrum in three representative
+// bands (610, 550, 460 nm), then normalize chromaticity before applying g^4.
+fn skyChroma(sample: vec4f, g: f32) -> vec3f {
+  if (g == 1.0) { return sample.rgb; }
+  let Y = dot(sample.rgb, SKY_LUMA);
+  if (Y <= 0.0 || g <= 0.0) { return vec3f(0.0); }
+  let T = clamp(10000.0*sample.a/Y, 1000.0, 40000.0);
+  let x = vec3f(23586.5, 26159.6, 31277.8)/T; // hc/(lambda k_B T)
+  // Cancel the common exponential before normalization to avoid overflow on
+  // the Wien tail. x.r is the smallest exponent of the three bands.
+  let shifted = sample.rgb*(exp(x)-1.0)*exp((x.r-x)/g)/(1.0-exp(-x/g));
+  return shifted * (Y/max(dot(shifted, SKY_LUMA), 1e-30));
+}
+
+fn observedBackground(dir: vec3f, w: f32, lod: f32, sample: vec4f, E: f32) -> vec3f {
+  // launchPhoton normalizes p.u_obs to 1. Its past-directed p_t is the
+  // energy seen by a static emitter at infinity. E <= 0 cannot reach it.
+  var g = 1.0;
+  if (u.rot2_physy.w > 0.5) { g = select(0.0, 1.0/max(E, 1e-5), E > 0.0); }
+  let g2 = g*g;
+  gSkyShift = g;
+  gSkyDir = dir; gSkyW = w*(g2*g2); gSkyLod = lod;
+  gSkyFull = skyChroma(sample, g)*gSkyW;
+  return gSkyFull;
 }
 // The sky is a cubemap: no pole fold or forced polar mip (E2).
-fn background(dir: vec3f, gain: f32, rMin: f32, T: f32) -> vec3f {
+fn background(dir: vec3f, gain: f32, rMin: f32, T: f32, E: f32) -> vec3f {
   var lod = 0.0;
   if (rMin < 1.65) { lod = (1.0-smoothstep(1.502, 1.65, rMin))*1.55; }
-  let cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
+  let cat = textureSampleLevel(skyTex, skySamp, dir, lod);
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, lod, cat * w);
-  return cat * w;
+  return observedBackground(dir, w, lod, cat, E);
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -495,22 +519,21 @@ fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   foot = max(foot, mix(0.048, pix, q*q));
   return clamp(foot, 0.0, 0.06);
 }
-fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32) -> vec3f {
+fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -> vec3f {
   let pix = pixAng();
   var lod = log2(max(foot / max(pix, 1e-6), 1.0));
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
   lod = min(lod, 8.0);
-  var cat = textureSampleLevel(skyTex, skySamp, dir, lod).rgb;
+  var cat = textureSampleLevel(skyTex, skySamp, dir, lod);
   let t = clamp(foot / 0.052, 0.0, 1.0);
   if (t > 0.08) {
-    let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0)).rgb;
+    let meanC = textureSampleLevel(skyTex, skySamp, dir, min(lod + 2.4, 8.0));
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  noteSky(dir, w, lod, cat * w);
-  return cat * w;
+  return observedBackground(dir, w, lod, cat, E);
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -1045,7 +1068,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
     let foot = skyFoot(D, rMin);
-    col += backgroundFoot(D, u.rot0_sky.w, rMin, foot, Tr);
+    col += backgroundFoot(D, u.rot0_sky.w, rMin, foot, Tr, E);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -1288,7 +1311,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += background(vel, u.rot0_sky.w, rMin, T); }
+  if (T > 0.008) { col += background(vel, u.rot0_sky.w, rMin, T, E); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -1299,7 +1322,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos),1.0); }
+    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos),1.0,E); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1362,7 +1385,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=background(normalize(vel),u.rot0_sky.w,rMin,Tr); }
+  if (status==2.0 && Tr>0.008) { col+=background(normalize(vel),u.rot0_sky.w,rMin,Tr,E); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1467,8 +1490,8 @@ fn skyQuadStars() -> vec3f {
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
   // Baked stars already counted in this sample: keep the diffuse sky only.
-  let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0)).rgb;
-  let baked = max(gSkyFull - diff*gSkyW, vec3f(0.0));
+  let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0));
+  let baked = max(gSkyFull - skyChroma(diff, gSkyShift)*gSkyW, vec3f(0.0));
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
@@ -1495,7 +1518,8 @@ fn skyQuadStars() -> vec3f {
       let dp = inv * (faceUv(f, S) - uvD);
       let r2 = dot(dp, dp);
       if (r2 > STAR_REACH*STAR_REACH) { continue; }
-      sum += vec3f(unpack2x16float(q.x), unpack2x16float(q.y).x) * exp(-k2*r2);
+      let star = vec4f(unpack2x16float(q.x), unpack2x16float(q.y).x, bitcast<f32>(q.w));
+      sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
   }
   // u.stars.z = 1 (diagnostic ?pstars=2): remove baked stars, add no points.
@@ -1565,9 +1589,9 @@ fn skyQuadStars() -> vec3f {
     traced = true;
   }
 
-  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr); }
+  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
   col += skyQuadStars();
-  return vec4f(col, 1.0);
+  return vec4f(min(col, vec3f(65504.0)), 1.0);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
@@ -1623,8 +1647,8 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
     traced = true;
   }
 
-  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr); }
-  return col + skyQuadStars();
+  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
+  return min(col + skyQuadStars(), vec3f(65504.0));
 }
 
 @fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
@@ -1940,9 +1964,11 @@ function toHalf(v){
   bits |= ((e - 112) << 10) | (m >> 1);
   return bits + (m & 1);
 }
-function bvToRGB(bv){
-  let t = 4600*(1/(0.92*bv+1.7) + 1/(0.92*bv+0.62));
-  t = Math.min(40000, Math.max(1000, t))/100;
+function bvTemperature(bv){
+  return Math.min(40000, Math.max(1000, 4600*(1/(0.92*bv+1.7) + 1/(0.92*bv+0.62))));
+}
+function kelvinRGB(kelvin){
+  const t = kelvin/100;
   let r, g, b;
   if(t <= 66){ r = 255; g = 99.47*Math.log(t)-161.12; }
   else { r = 329.7*Math.pow(t-60,-0.1332); g = 288.12*Math.pow(t-60,-0.0755); }
@@ -2027,7 +2053,7 @@ function skyCubeAreas(n){
   return out;
 }
 function skyMilkyWayCube(n, mwW){
-  const mwH = mwW >> 1, CH = 3, TAU = 2*Math.PI;
+  const mwH = mwW >> 1, CH = 4, TAU = 2*Math.PI;
   const mw = skyMilkyWay(mwW, mwH);
   const out = new Float32Array(6*n*n*CH);
   for(let f=0;f<6;f++) for(let j=0;j<n;j++){
@@ -2054,22 +2080,22 @@ function skyMilkyWayCube(n, mwW){
       const x1 = x0+1 === mwW ? 0 : x0+1;
       const r0 = y0*mwW, r1 = r0 + mwW, o = ((f*n + j)*n + i)*CH;
       const wa = (1-tx)*(1-ty), wb = tx*(1-ty), wd = (1-tx)*ty, we = tx*ty;
-      const ia = (r0+x0)*CH, ib = (r0+x1)*CH, id = (r1+x0)*CH, ie = (r1+x1)*CH;
+      const ia = (r0+x0)*3, ib = (r0+x1)*3, id = (r1+x0)*3, ie = (r1+x1)*3;
       out[o]   = mw[ia]*wa + mw[ib]*wb + mw[id]*wd + mw[ie]*we;
       out[o+1] = mw[ia+1]*wa + mw[ib+1]*wb + mw[id+1]*wd + mw[ie+1]*we;
       out[o+2] = mw[ia+2]*wa + mw[ib+2]*wb + mw[id+2]*wd + mw[ie+2]*we;
+      // Alpha is luminance times temperature in units of 10,000 K.
+      out[o+3] = 0.5*(0.2126*out[o] + 0.7152*out[o+1] + 0.0722*out[o+2]); // diffuse sky at 5000 K
     }
   }
   return out;
 }
 function skyCubeMips(faces, n){
-  const CH = 3, levels = [];
+  const CH = 4, levels = [];
   let cur = faces, cn = n, area = skyCubeAreas(n);
   while(true){
-    const u16 = new Uint16Array(6*cn*cn*4), one = toHalf(1.0);
-    for(let i=0, j=0, k=0; i<6*cn*cn; i++, j+=4, k+=CH){
-      u16[j] = toHalf(cur[k]); u16[j+1] = toHalf(cur[k+1]); u16[j+2] = toHalf(cur[k+2]); u16[j+3] = one;
-    }
+    const u16 = new Uint16Array(cur.length);
+    for(let i=0;i<cur.length;i++) u16[i] = toHalf(cur[i]);
     levels.push({ data: u16, w: cn, h: cn, layers: 6 });
     if(cn === 1) break;
     const nn = Math.max(1, cn >> 1), next = new Float32Array(6*nn*nn*CH);
@@ -2092,14 +2118,15 @@ function skyCubeMips(faces, n){
   return levels;
 }
 function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
-  const N = skyCubeSize(skyRes), CH = 3;
+  const N = skyCubeSize(skyRes), CH = 4;
   const buf = skyMilkyWayCube(N, Math.min(skyRes, 512));
   const area = skyCubeAreas(N);
   // Integrated flux of a vis = 1 star, as the equirectangular bake had at the equator.
   const STAR_FLUX = (2*Math.PI/1024)**2;
   const invSigma2 = 1/(2*0.36**2);
   const taps = [];
-  const stampStar = (d, flux, col) => {
+  const stampStar = (d, flux, col, temperature) => {
+    const moment = (0.2126*col[0] + 0.7152*col[1] + 0.0722*col[2])*temperature/10000;
     const [f, u, v] = skyCubeLocate(d[0], d[1], d[2]);
     const fu = u*N - 0.5, fv = v*N - 0.5, cx = Math.round(fu), cy = Math.round(fv);
     taps.length = 0;
@@ -2121,7 +2148,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const k = flux/norm;
     for(let q=0; q<taps.length; q+=2){
       const o = taps[q]*CH, w = taps[q+1]*k;
-      buf[o] += col[0]*w; buf[o+1] += col[1]*w; buf[o+2] += col[2]*w;
+      buf[o] += col[0]*w; buf[o+1] += col[1]*w; buf[o+2] += col[2]*w; buf[o+3] += moment*w;
     }
   };
   const drawStarF = (lonDeg, latDeg, mag, bv) => {
@@ -2130,7 +2157,8 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
     const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
     const d = [Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)];
-    stampStar(d, vis*0.95*STAR_FLUX, bvToRGB(bv));
+    const temperature = bvTemperature(bv);
+    stampStar(d, vis*0.95*STAR_FLUX, kelvinRGB(temperature), temperature);
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
@@ -2197,6 +2225,7 @@ function starCubeFace(d){
 }
 function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
   const data = new Uint32Array(n*n*6*4);
+  const moments = new Float32Array(data.buffer); // fourth word, read as f32 in WGSL
   const flux = new Float32Array(n*n*6*4);
   const stats = {stars: 0, merged: 0};
   if(typeof starsB64 !== 'string' || !(starCount > 0)) return {n, data, stats};
@@ -2212,7 +2241,7 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
     // Same flux compression as bakeSky, so both modes carry the same energy.
     const f = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, f / (1.0 + 0.62*f)) * 0.95;
-    const col = bvToRGB(bv);
+    const temperature = bvTemperature(bv), col = kelvinRGB(temperature);
     const d = [Math.cos(lat)*Math.cos(lon), Math.sin(lat), Math.cos(lat)*Math.sin(lon)];
     const face = starCubeFace(d), [N, U, V] = STAR_FACES[face];
     const w = dot(d, N);
@@ -2220,6 +2249,7 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const cu = Math.min(n-1, Math.max(0, Math.floor(fu))), cv = Math.min(n-1, Math.max(0, Math.floor(fv)));
     const c = ((face*n + cv)*n + cu)*4;
     const lum = vis*(col[0]+col[1]+col[2]);
+    moments[c+3] += vis*(0.2126*col[0] + 0.7152*col[1] + 0.0722*col[2])*temperature/10000;
     stats.stars++;
     if(flux[c+3] > 0){
       // Collision: merge the flux into the cell, keep the brighter position.
@@ -4654,7 +4684,7 @@ function assetWorkerMain(){
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
     'const STAR_FACES = ' + JSON.stringify(STAR_FACES) + ';\n' +
-    [starCubeFace, bakeStarGrid, bakePointSky, toHalf, bvToRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
+    [starCubeFace, bakeStarGrid, bakePointSky, toHalf, bvTemperature, kelvinRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
       skyMilkyWayCube, skyCubeMips, bakeSky, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }

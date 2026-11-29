@@ -87,9 +87,10 @@ Fait par une cubemap ([preuve](../validation/E2.md)) ; le point 3 est reporté e
 3. Garder le réglage Doppler existant comme interrupteur commun disque et ciel.
 
 Acceptation : à `g = 1`, image inchangée. Observateur statique à r = 5 Rs :
-radiance du ciel × 1,25⁴ ≈ 1,56 (`g = 1/√(1 − 1/r)`). En caméra géodésique, le
+radiance du ciel × 1,25² = 1,5625 (`g = 1/√(1 − 1/r)`). En caméra géodésique, le
 ciel avant est plus bleu et plus brillant, et l'arrière plus rouge et plus
 sombre, avec des valeurs vérifiées par une fixture CPU.
+Implémenté et mesuré sur le GPU ([validation E3](../validation/E3.md)).
 
 ## E4
 

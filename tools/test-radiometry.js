@@ -88,6 +88,17 @@ test('R0-09 grey transfer, partition and independent opacity',()=>{
   assert.throws(()=>R.observedSpectrum(1,1,0));assert.throws(()=>R.temperature(-1));
   assert.throws(()=>R.circularEmitter(1,0));assert.throws(()=>R.circularShift(0,0,{ut:1,omega:0}));
 });
+test('E3 sky at infinity, static and circular Schwarzschild observer at 5 Rs',()=>{
+  const r=5, x=[0,0,r], frame=P.frame(x,0), lapse=Math.sqrt(1-1/r);
+  const speed=1/Math.sqrt(2*(r-1)); // circular geodesic relative to the static tetrad
+  for(const v of [0,speed]) for(const direction of [-1,1]){
+    const beta=[0,0,v], photon=P.launch(x,[direction,0,0],0,beta);
+    const g=R.frequencyShift(photon,moving(frame,beta),photon,stationary);
+    close(g,1/photon.pt);
+    close(g,Math.sqrt(1-v*v)/(lapse*(1-direction*v)));
+    if(v===0) close(g**4,1.5625);
+  }
+});
 const report={contract:'R0',scope:'Scalar CPU contract; production palette unchanged; not a GPU thermal validation.',results};
 if(process.env.REPORT)fs.writeFileSync(process.env.REPORT,JSON.stringify(report,null,2)+'\n');
-console.log('ok    R0: '+results.length+' scalar cases, '+results.reduce((n,r)=>n+r.checks.length,0)+' checks (spectral/bolometric, observers, gas, grey transfer)');
+console.log('ok    R0/E3: '+results.length+' scalar cases, '+results.reduce((n,r)=>n+r.checks.length,0)+' checks (spectral/bolometric, observers, gas, grey transfer)');
