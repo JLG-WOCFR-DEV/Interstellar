@@ -119,6 +119,7 @@ Implémenté dans le tracé direct et les deux formats de cache ([validation E4]
 
 Acceptation : densité visible accrue sans hausse du coût GPU au-delà de la
 cible d'E1 ; démarrage à froid mesuré (Worker et IndexedDB, F2).
+Implémenté avec le catalogue HYG v4.0 et deux niveaux de détail ([validation E5](../validation/E5.md)).
 
 ## E6 (optionnel)
 

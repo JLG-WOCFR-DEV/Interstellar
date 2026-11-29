@@ -16,7 +16,7 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
-// Point stars (E1): diffuse sky without stars and a cube grid of stars.
+// Point stars (E1): diffuse sky with faint stars and a cube grid of bright stars.
 @group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
@@ -1243,9 +1243,9 @@ fn skyQuadStars() -> vec3f {
   let keep = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y));
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
-  // Baked stars already counted in this sample: keep the diffuse sky only.
+  // Replace the full sky with its faint-star level plus resolved bright points.
   let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0));
-  let baked = max(gSkyFull - skyChroma(diff, gSkyShift)*gSkyW, vec3f(0.0));
+  let baked = gSkyFull - skyChroma(diff, gSkyShift)*gSkyW;
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
@@ -1276,7 +1276,7 @@ fn skyQuadStars() -> vec3f {
       sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
   }
-  // u.stars.z = 1 (diagnostic ?pstars=2): remove baked stars, add no points.
+  // u.stars.z = 1 (diagnostic ?pstars=2): retain the faint background, add no bright points.
   let point = sum * (k2/PI) * (STAR_FLUX/omega) * gSkyW * (1.0 - u.stars.z);
   return keep * (point - baked);
 }

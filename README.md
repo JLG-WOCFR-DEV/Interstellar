@@ -186,8 +186,10 @@ IndexedDB.
 
 ### Ciel étoilé
 
-Le catalogue `stars.js` fournit la position, la magnitude et la couleur des
-étoiles. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
+Le catalogue embarqué HYG v4.0 de David Nash (AstroNexus) fournit
+83 479 étoiles jusqu’à la magnitude apparente V = 9. L’extrait quantifié
+est distribué sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Les étoiles plus faibles que la magnitude 6,2 sont intégrées à la texture du ciel. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
 varie avec l’amplification de la lentille. Le moteur utilise la texture du
 ciel là où un pixel couvre trop d’étoiles, aux transitions entre ciel et
 matière opaque et en mode Kerr 2 × 2. Pour utiliser cette texture partout,
@@ -197,13 +199,14 @@ ajouter `?pstars=0` à l’URL.
 
 ```text
 index.html             application autonome et shaders embarqués
-stars.js               catalogue stellaire compressé
+stars-hyg.js           catalogue HYG de la V2
+stars.js               catalogue historique de la V1
 legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
 tools/check.js         contrôles statiques et identité WGSL source/embarqué
 tools/lint-js.js       règles JavaScript du projet
-tools/build-stars.js   génération du catalogue stellaire
+tools/build-hyg.py     génération du catalogue HYG (npm run stars)
 ```
 
 Après une modification dans `shaders/`, il faut réintégrer les sources dans la
@@ -239,7 +242,7 @@ seulement si l’on demande explicitement à voir la fenêtre, voir
 Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
 
 Pour distribuer la page et son secours : `npm run package` génère
-`artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
+`artifacts/gargantua/` avec `index.html`, `stars-hyg.js`, `stars.js`, `legacy/index.html`,
 les instructions de lancement et un manifeste SHA-256. Le dossier fonctionne
 hors ligne quand il est servi sur localhost.
 Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).

@@ -65,12 +65,13 @@ while((m = btnRe.exec(html))){
 ok('button type attributes');
 
 {
-  if(!fs.existsSync(path.join(root, 'stars.js'))) fail('stars.js missing');
-  else {
-    const stars = fs.readFileSync(path.join(root, 'stars.js'), 'utf8');
-    if(!/window\.STAR_COUNT=\d+/.test(stars) || !/window\.STARS_B64="/.test(stars))
-      fail('stars.js missing STAR_COUNT / STARS_B64');
-    else ok('stars.js catalog');
+  for(const name of ['stars-hyg.js', 'stars.js']){
+    const stars = fs.readFileSync(path.join(root, name), 'utf8');
+    const count = Number(stars.match(/window\.STAR_COUNT=(\d+)/)?.[1]);
+    const payload = stars.match(/window\.STARS_B64="([A-Za-z0-9+/=]+)"/)?.[1];
+    if(!count || !payload || Buffer.from(payload, 'base64').length !== 6*count)
+      fail(name+' inconsistent catalogue length');
+    else ok(name+' catalog');
   }
 }
 {

@@ -111,3 +111,18 @@ const temps = indices.map(b => S.bvTemperature(decoded(mag,b)[1]));
 const weights = temps.map(t => luma(S.kelvinRGB(t)));
 const mergedTemperature = (temps[0]*weights[0]+temps[1]*weights[1])/(weights[0]+weights[1]);
 assert(Math.abs(new Float32Array(grid.data.buffer)[offset+3]*10000/y - mergedTemperature) < 12, 'merged stellar temperature');
+
+// The faint level contains a 9th-magnitude star in both render modes, while
+// the resolved bright source appears only in the full cube and the grid.
+const pair = [[0, 0, 3, .6], [180, 0, 9, .6]], pairCatalog = catalog(pair);
+for(const faintOnly of [false,true]){
+  const levels = S.bakeSky(1024, pairCatalog, 2, faintOnly);
+  const n = levels[0].w, sky = levels[0].data, background = S.skyMilkyWayCube(n, 512);
+  for(const [face,mag] of [[0,3],[1,9]]){
+    const pixel = (face*n + (n>>1))*n + (n>>1);
+    const red = half(sky[pixel*4]), rest = half(S.toHalf(background[pixel*4]));
+    if(faintOnly && mag===3) assert.equal(red,rest);
+    else assert(red > rest, 'catalogue star visible in cube at V='+mag);
+  }
+}
+assert.equal(S.bakeStarGrid(8,pairCatalog,2).stats.stars,1,'only bright sources enter the per-pixel search');

@@ -18,7 +18,7 @@
     "benchmark": "node tools/benchmark.js",
     "embed": "node tools/embed-shaders.js",
     "extract": "node tools/embed-shaders.js --extract",
-    "stars": "node tools/build-stars.js",
+    "stars": "python3 tools/build-hyg.py",
     "test:radiometry": "node tools/test-radiometry.js",
     "test:render": "node tools/test-render-contract.js",
     "test:v1": "node tools/test-v1.js",

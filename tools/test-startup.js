@@ -12,7 +12,7 @@ const generators = html.slice(html.indexOf('const _f32 ='), html.indexOf('/* ---
 const helpers = html.slice(html.indexOf('/* ---------------- asynchronous startup assets'), html.lastIndexOf('(async () => {'));
 const bootstrap = html.slice(html.lastIndexOf('(async () => {'), html.lastIndexOf('</script>'));
 const skyControl = html.slice(html.indexOf("  $('oSkyRes').addEventListener"), html.indexOf("  $('oExpo').addEventListener"));
-const stars = fs.readFileSync(path.join(__dirname, '../stars.js'), 'utf8');
+const stars = fs.readFileSync(path.join(__dirname, '../stars-hyg.js'), 'utf8');
 
 function memoryDB(){
   const entries = new Map(), reads = [], writes = [];
