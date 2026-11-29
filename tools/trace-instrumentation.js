@@ -58,6 +58,15 @@ function instrument(source,api,variant={}){
   sch=once(sch,bgSch,'  dArt=col-dDisk;\n'+bgSch);
   const finalSch=`return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));`;
   sch=once(sch,finalSch,'dSky=col-dDisk-dArt; '+finalSch);
-  return s.slice(0,tableStart)+table+sch;
+  s=s.slice(0,tableStart)+table+sch;
+  if(variant.delays){
+    s='var<private> layerTimes: vec3f;\n'+s;
+    const record='if(layerTimes.z<2.0){layerTimes[u32(layerTimes.z)]=hitDelay; layerTimes.z+=1.0;}';
+    const tableHit='  let d = diskAt(pHit, E, Lz, time-hitDelay, doppler);';
+    const kerrHit='  let d = diskAt(hp, E, Lz, time-hitDelay, doppler);';
+    s=once(s,tableHit,'  '+record+'\n'+tableHit);
+    s=once(s,kerrHit,'  if(y0*y1<0.0 && diskR(hp)>=diskIn() && diskR(hp)<=DISK_OUT){'+record+'}\n'+kerrHit);
+  }
+  return s;
 }
 module.exports={instrument};

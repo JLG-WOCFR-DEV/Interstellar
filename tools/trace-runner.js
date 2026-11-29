@@ -15,7 +15,7 @@ async function trace(page,o,api,view,inputs,variant={}){
   if(api !== 'webgpu') throw new Error('Only WebGPU traces are supported');
   const src=I.instrument(H.source(o,'shaders/wgsl/scene.wgsl'),api,variant);
   const cam=F.camera(view),W=Math.min(64,inputs.length),height=Math.ceil(inputs.length/W);
-  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height})=>{
+  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height,delayProbe})=>{
     const N=W*height,dirs=new Float32Array(N*4);
     inputs.forEach((r,i)=>dirs.set(r.direction,i*4));
     const focal=1/Math.tan(view.fov*Math.PI/360),errors=[];
@@ -38,7 +38,7 @@ async function trace(page,o,api,view,inputs,variant={}){
  let Q=kerrCarterQ(ray.x,ray.p,photon.w,a,photon.w,-cross(u.camPos_focal.xyz,photon.xyz).y);
  if(dTransfer.x<0.0){dSky=ray.color;}
  output[i*9]=ray.stats;output[i*9+1]=vec4f(ray.x,photon.w);output[i*9+2]=vec4f(ray.p,Q);output[i*9+3]=dTransfer;
- output[i*9+4]=vec4f(dDisk,ray.color.r);output[i*9+5]=vec4f(dArt,ray.color.g);output[i*9+6]=vec4f(dSky,ray.color.b);output[i*9+7]=dSteps;output[i*9+8]=dCost;
+ output[i*9+4]=vec4f(dDisk,ray.color.r);output[i*9+5]=vec4f(dArt,ray.color.g);output[i*9+6]=vec4f(dSky,ray.color.b);output[i*9+7]=dSteps;output[i*9+8]=${delayProbe?'vec4f(layerTimes.xy,0,layerTimes.z)':'dCost'};
 }`;
       const module=device.createShaderModule({code:src+main}),info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw new Error(info.messages.map(m=>m.message).join('\n'));
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'test'}});
@@ -55,13 +55,13 @@ async function trace(page,o,api,view,inputs,variant={}){
       await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
     }finally{device.destroy();}
     return {hardware,software:adapter.info?.isFallbackAdapter ?? null,values:Array.from(values).slice(0,inputs.length*36)};
-  },{src,o,view,cam,inputs,tables:tables(),W,height});
+  },{src,o,view,cam,inputs,tables:tables(),W,height,delayProbe:!!variant.delays});
   const records=inputs.map((input,i)=>{
     const v=data.values.slice(i*36,(i+1)*36),x=v.slice(4,7),p=v.slice(8,11),pt=v[7],spin=view.metric==='kerr'?view.spin/2:0;
     const n=P.norm(input.direction),world=[0,1,2].map(k=>cam.rot[k]*n[0]+cam.rot[k+3]*n[1]+cam.rot[k+6]*n[2]);
     const seed=P.launch(cam.pos,world,spin,view.beta);
     const known=v[12]>=0,geometryKnown=!(view.metric==='schwarzschild'&&v[1]===0&&v[0]!==2);
-    return {pixel:input.pixel,direction:input.direction,terminationCause:v[0]===3&&known&&v[12]>=.012?'artistic-attenuation-after-budget': ['budget','captured','escaped','absorption','invalid'][v[0]],status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
+    return {...(variant.delays ? {delays:v.slice(32,32+v[35])} : {}),pixel:input.pixel,direction:input.direction,terminationCause:v[0]===3&&known&&v[12]>=.012?'artistic-attenuation-after-budget': ['budget','captured','escaped','absorption','invalid'][v[0]],status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
       reconstructedInvariants:view.metric==='kerr'?invariants.diagnostics({x,p,pt},seed,spin):null,terminalGeometryAvailable:geometryKnown,radius:geometryKnown?P.geometry(x,spin).r:null,carterQ:geometryKnown?v[11]:null,initialQ:P.carterQ(seed,spin),transmission:known?v[12]:null,minRadius:known?v[13]:null,
       planeCrossings:v[14]>=0?v[14]:null,nextStep:known?v[15]:null,disk:v.slice(16,19),art:v.slice(20,23),sky:v.slice(24,27),linear:[v[19],v[23],v[27]],
       stepRange:view.metric==='kerr'&&v[1]>0&&!variant.invalid?{min:v[28],max:v[29],lastError:v[30],last:v[31]}:null};

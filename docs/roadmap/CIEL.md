@@ -104,6 +104,7 @@ Implémenté et mesuré sur le GPU ([validation E3](../validation/E3.md)).
 Acceptation : l'image secondaire est décalée d'un délai égal à la référence
 CPU, à 1 % près, sur une fixture Schwarzschild. Aucune couture visible entre
 images d'ordres différents ; coût mesuré.
+Implémenté dans le tracé direct et les deux formats de cache ([validation E4](../validation/E4.md)).
 
 ## E5
 
