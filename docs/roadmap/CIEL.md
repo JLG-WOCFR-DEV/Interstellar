@@ -53,7 +53,7 @@ texture, à 2 % près, et les étoiles restent des points à toute distance. Pr�
 l'anneau d'Einstein, le flux suit l'amplification attendue pour une lentille
 de Schwarzschild (fixture CPU). Image identique quand le mode est coupé. Le
 coût GPU sur la GTX 1070 est mesuré, avec 15 % proposés comme cible.
-Prototype derrière `?pstars=1` avant tout passage par défaut ([preuve](../validation/E1.md)).
+Le mode ponctuel est actif par défaut. `?pstars=0` rétablit la texture sur tout le champ ([mesures](../validation/E1.md)).
 Grille de 6 × 256² cellules : à 512, l'empreinte de recherche dépassait le seuil
 de repli sur une grande partie du champ.
 

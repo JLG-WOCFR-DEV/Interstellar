@@ -186,10 +186,12 @@ IndexedDB.
 
 ### Ciel étoilé
 
-Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
-position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-transforme ces données en texture céleste et y ajoute un fond procédural pour la
-Voie lactée.
+Le catalogue `stars.js` fournit la position, la magnitude et la couleur des
+étoiles. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
+varie avec l’amplification de la lentille. Le moteur utilise la texture du
+ciel là où un pixel couvre trop d’étoiles, aux transitions entre ciel et
+matière opaque et en mode Kerr 2 × 2. Pour utiliser cette texture partout,
+ajouter `?pstars=0` à l’URL.
 
 ## Organisation du projet
 

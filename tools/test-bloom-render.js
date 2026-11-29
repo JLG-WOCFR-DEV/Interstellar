@@ -66,6 +66,7 @@ function adaptSceneContract(html){
       for(const [width,height] of [[320,180],[640,360]]){
         const options = F.options('browser', {...process.env, BASELINE:undefined, SAMPLES:String(o.samples),
           WIDTH:String(width), HEIGHT:String(height)});
+        options.pointStars = 0; // The reference renderer only draws the baked sky.
         // A fixed viewport keeps canvas presentation separate from the comparison.
         const context = await run.browser.newContext({viewport:{width,height},deviceScaleFactor:o.dpr});
         if(phase === 'before'){

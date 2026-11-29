@@ -12,8 +12,9 @@ const gpu = html.slice(html.indexOf('/* ---------------- WebGPU renderer'), html
 const recovery = html.slice(html.indexOf('function failRendering('), html.indexOf('function resizeRenderer('));
 const boot = html.slice(html.lastIndexOf('(async () => {'), html.lastIndexOf('</script>'));
 
-function fixture(selector = ''){
+function fixture(selector = '', pstars){
   const initial = new URL('https://example.org/gargantua/index.html?yaw=0.57&expo=0.0625&tag=a&tag=b#view');
+  if(pstars !== undefined) initial.searchParams.set('pstars', pstars);
   if(selector) initial.searchParams.set('api', selector);
   const location = {href: initial.href, search: initial.search, replace(url){ redirects.push(url); }};
   const redirects = [], elements = new Map();
@@ -34,6 +35,10 @@ function fixture(selector = ''){
   assert.deepEqual(F.selectedAPIs({}), ['webgpu']);
   assert.deepEqual(F.selectedAPIs({API: 'webgpu'}), ['webgpu']);
   assert.throws(() => F.selectedAPIs({API: 'webgl2'}), /only WebGPU.*legacy/);
+
+  for(const [param, mode] of [[undefined, 1], ['0', 0], ['1', 1], ['2', 2]]){
+    assert.equal(vm.runInContext('POINT_STARS', fixture('', param).context), mode);
+  }
 
   for(const selector of ['', 'webgpu', 'webgl2']){
     const {context: c, redirects} = fixture(selector);

@@ -2182,7 +2182,7 @@ function skyMilkyWay(mwW, mwH){
   }
   return mw;
 }
-/* E1 prototype: one star per cube cell, packed for a rgba32uint array texture.
+/* One star per cube cell, packed for a rgba32uint array texture.
    Faces and axes match faceN/faceU/faceV in scene.wgsl. */
 const STAR_FACES = [
   [[1,0,0],[0,0,-1],[0,1,0]], [[-1,0,0],[0,0,1],[0,1,0]],
@@ -2241,11 +2241,11 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
   }
   return {n, data, stats};
 }
-function bakePointSky(skyRes){
+function bakePointSky(skyRes, starsB64, starCount){
   // Diffuse (Milky Way only) cube at a quarter of the sky size: its level 0
   // stands for the sky's level 2, so the shader subtracts it at lod - 2.
   const n = skyCubeSize(skyRes) >> 2;
-  return { diffuse: skyCubeMips(skyMilkyWayCube(n, Math.min(skyRes, 512)), n), grid: bakeStarGrid(256) };
+  return { diffuse: skyCubeMips(skyMilkyWayCube(n, Math.min(skyRes, 512)), n), grid: bakeStarGrid(256, starsB64, starCount) };
 }
 
 function padHalfRows(src, w, h){
@@ -2802,9 +2802,8 @@ function historyWeight(count, dt, speed){
 
 // Obsolete API selectors never choose a renderer; keep shared links canonical.
 const _qs = new URLSearchParams(location.search);
-// E1 prototype: point stars lensed through the screen Jacobian (?pstars=1;
-// 2 = diagnostic, baked stars removed and no point stars).
-const POINT_STARS = ['1', '2'].includes(_qs.get('pstars')) ? +_qs.get('pstars') : 0;
+// 0 uses the baked sky, 2 removes baked stars without drawing their points.
+const POINT_STARS = _qs.get('pstars') === '0' ? 0 : _qs.get('pstars') === '2' ? 2 : 1;
 if(_qs.has('api')){
   _qs.delete('api');
   const u = new URL(location.href);
@@ -3721,7 +3720,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
-    ub[32]=state.pointStars && assets.pointSky ? 1 : 0;
+    ub[32]=state.stars && state.pointStars && assets.pointSky ? 1 : 0;
     ub[33]=assets.pointSky ? Math.log2(assets.skyTex.width/assets.diffTex.width) : 0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
     const usedCache = state.useCache && !state.jets && !state.bundles && rayCache.draw(state, sc, enc);
     if(!usedCache){
@@ -3865,8 +3864,11 @@ async function createGPURenderer(canvas){
         passes.reset();
         resetAccum();
       },
-      setSky(levels){ assets.uploadSky(levels); invalidateAssets(); },
-      setPointSky(point){ assets.uploadPointSky(point); invalidateAssets(); },
+      setSky(levels, point){
+        assets.uploadSky(levels);
+        if(point) assets.uploadPointSky(point);
+        invalidateAssets();
+      },
       defaultSkyRes: !isSoftwareGPU && device.limits.maxTextureDimension2D >= 4096 ? 2048 : 1024,
       setTables(tables){ if(assets.setTables(tables)) invalidateAssets(); },
       cacheInfo: rayCache.info,
@@ -4639,6 +4641,10 @@ function assetWorkerMain(){
       const value = bakeSky(data.skyRes, data.starsB64, data.starCount);
       self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
     }
+    if(data.point){
+      const value = bakePointSky(data.skyRes, data.starsB64, data.starCount);
+      self.postMessage({kind: 'point', value}, [value.grid.data.buffer, ...value.diffuse.map(level => level.data.buffer)]);
+    }
     if(data.tables){
       const value = buildSchwarzschildTables();
       self.postMessage({kind: 'tables', value}, Object.values(value).map(table => table.data.buffer));
@@ -4647,7 +4653,8 @@ function assetWorkerMain(){
 }
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
-    [toHalf, bvToRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
+    'const STAR_FACES = ' + JSON.stringify(STAR_FACES) + ';\n' +
+    [starCubeFace, bakeStarGrid, bakePointSky, toHalf, bvToRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
       skyMilkyWayCube, skyCubeMips, bakeSky, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
@@ -4708,11 +4715,12 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   const active = () => !state.disposed && state.current === load && usable();
   target.assetsReady = false;
   delete target.assetsError;
+  const needPoint = !!target.wantsPointSky;
   const source = assetWorkerSource();
   let key = null;
   try {
     // Include the catalog too: a stars.js update must invalidate baked skies.
-    const bytes = new TextEncoder().encode(source + '\n' + skyRes + '\n' + window.STAR_COUNT + '\n' + window.STARS_B64);
+    const bytes = new TextEncoder().encode(source + '\n' + needPoint + '\n' + skyRes + '\n' + window.STAR_COUNT + '\n' + window.STARS_B64);
     const hash = await crypto.subtle.digest('SHA-256', bytes);
     key = Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, '0')).join('');
   } catch(e){}
@@ -4724,38 +4732,37 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   if(needTables && state.tables) assets.tables = state.tables;
   const accept = ({kind, value}) => {
     if(!active()) return;
-    if(kind === 'sky'){
-      target.setSky(value);
-      if(target.wantsPointSky){
-        const t0 = performance.now(), point = bakePointSky(skyRes);
-        target.setPointSky(point);
-        console.info('pstars: grille', point.grid.n, '·', point.grid.stats.stars, 'étoiles,',
-          point.grid.stats.merged, 'fusionnées ·', Math.round(performance.now()-t0), 'ms');
+    if(kind === 'sky' || (kind === 'point' && needPoint)){
+      assets[kind] = value;
+      if(assets.sky && (!needPoint || assets.point)){
+        target.setSky(assets.sky, assets.point);
       }
-    }
-    else if(kind === 'tables' && needTables){
+    } else if(kind === 'tables' && needTables){
       target.setTables(value);
-      state.tables = value;
+      assets.tables = state.tables = value;
     } else return;
-    assets[kind] = value;
     // With ?table=0, only the sky is required; tables must stay disabled even on a cache hit.
-    target.assetsReady = !!assets.sky && (!needTables || !!assets.tables);
+    target.assetsReady = !!assets.sky && (!needPoint || !!assets.point) && (!needTables || !!assets.tables);
   };
   try {
     const skyN = skyCubeSize(skyRes);
-    const validSky = Array.isArray(cached?.sky) && cached.sky.length === Math.floor(Math.log2(skyN)) + 1 &&
-      cached.sky.every((level, i) => level.w === Math.max(1, skyN >> i) &&
+    const validCube = (levels, n) => Array.isArray(levels) && levels.length === Math.floor(Math.log2(n)) + 1 &&
+      levels.every((level, i) => level?.w === Math.max(1, n >> i) &&
         level.h === level.w && level.layers === 6 && level.data instanceof Uint16Array &&
         level.data.length === level.w * level.h * 4 * 6);
     const validTables = [['defl', 128, 128], ['apsis', 1024, 1], ['inv', 128, 64]].every(([name, w, h]) => {
       const table = cached?.tables?.[name];
       return table?.width === w && table.height === h && table.data instanceof Float32Array && table.data.length === w * h * 4;
     });
-    if(validSky) accept({kind: 'sky', value: cached.sky});
+    const grid = cached?.point?.grid;
+    if(needPoint && grid?.n === 256 && grid.data instanceof Uint32Array &&
+       grid.data.length === 6*256*256*4 && validCube(cached.point.diffuse, skyN >> 2))
+      accept({kind: 'point', value: cached.point});
+    if(validCube(cached?.sky, skyN)) accept({kind: 'sky', value: cached.sky});
     if(needTables && !assets.tables && validTables)
       accept({kind: 'tables', value: cached.tables});
     if(target.assetsReady) return;
-    const request = {sky: !assets.sky, tables: needTables && !assets.tables, skyRes,
+    const request = {sky: !assets.sky, point: needPoint && !assets.point, tables: needTables && !assets.tables, skyRes,
       starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
     const worked = await new Promise((resolve, reject) => {
       let worker, url, finished = false;
@@ -4785,11 +4792,11 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     });
     if(!worked){
       // Unavailable/blocked/crashed Workers keep the original numerical path, after the first image.
-      for(const kind of ['sky', 'tables']){
-        if(assets[kind] || (kind === 'tables' && !needTables)) continue;
+      for(const kind of ['sky', 'point', 'tables']){
+        if(assets[kind] || !request[kind]) continue;
         await new Promise(resolve => setTimeout(resolve, 0));
         if(!active()) return;
-        accept({kind, value: kind === 'sky' ? bakeSky(skyRes) : buildSchwarzschildTables()});
+        accept({kind, value: kind === 'sky' ? bakeSky(skyRes) : kind === 'point' ? bakePointSky(skyRes) : buildSchwarzschildTables()});
       }
     }
     if(active() && key) await cachedAssets(key, assets);
@@ -4805,7 +4812,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   wireMenu();
   try {
     renderer = await createGPURenderer(canvas);
-    renderer.wantsPointSky = ['1', '2'].includes(_qs.get('pstars'));
+    renderer.wantsPointSky = POINT_STARS !== 0;
   } catch(e){
     failRendering(e.message);
     return;

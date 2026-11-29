@@ -50,7 +50,7 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
       GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
         const d=await request.apply(this,args);window.testGPU=d;return d;};}
   },{manual,timestamps:!!o.timestamps});
-  await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
+  await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0')+(o.pointStars===0?'&pstars=0':''));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
   await waitForAssets(page);
   const hardware=await page.evaluate(()=>{

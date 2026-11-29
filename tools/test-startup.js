@@ -69,7 +69,7 @@ function fixture(){
     terminate(){ threads.delete(this.thread); this.thread.terminate(); }
   }
   const context = vm.createContext({
-    Float32Array, Int32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
+    Float32Array, Int32Array, Uint32Array, Uint16Array, Uint8Array, TextEncoder, Math, atob,
     setTimeout, clearTimeout, crypto: webcrypto, indexedDB: db, Worker: BrowserWorker,
     Blob: class { constructor(parts){ this.source = parts.join(''); } },
     URL: {createObjectURL(blob){ const url = 'blob:' + serial++; urls.set(url, blob.source); return url; },
@@ -98,7 +98,7 @@ function equalData(a, b){
   // First image and boot dismissal precede even the attempt to read IndexedDB.
   const order = [], timers = [];
   const boot = {classList: {add(value){ assert.equal(value, 'hide'); order.push('hide'); }}, style: {}};
-  const init = vm.createContext({renderer: null, canvas: {}, renderState: 'loading', settings: {}, _qs: new URLSearchParams(), navigator: {gpu: {}},
+  const init = vm.createContext({renderer: null, canvas: {}, renderState: 'loading', POINT_STARS: 1, settings: {}, _qs: new URLSearchParams(), navigator: {gpu: {}},
     innerWidth: 640, innerHeight: 360, isSoftwareGPU: false, PRESETS: {}, performance,
     $: id => id === 'boot' ? boot : {style: {}},
     createGPURenderer: async () => ({resize(){}, setTables(){}, assetsReady: undefined}),
@@ -153,6 +153,41 @@ function equalData(a, b){
   c.STARS_B64 = c.STARS_B64.slice(0, -4) + 'AAAA';
   const catalog = f.target(); await c.loadRendererAssets(catalog, 64, false);
   assert(catalog.assetsReady); assert.notEqual(f.db.writes.at(-1), codeKey, 'star catalog invalidates cache');
+
+  const points = fixture();
+  const pointTarget = () => Object.assign(points.target(), {
+    wantsPointSky: true, setSky(levels, point){ this.calls.push(['sky', levels, point]); }
+  });
+  const coldPoints = pointTarget();
+  await points.context.loadRendererAssets(coldPoints, 64, false);
+  assert(coldPoints.assetsReady);
+  assert.deepEqual(points.messages, ['sky', 'point']);
+  const expectedPoint = points.context.bakePointSky(64);
+  function checkPoint(renderer){
+    assert.equal(renderer.calls.length, 1, 'sky and point grid installed together');
+    const point = renderer.calls[0][2];
+    assert(point.grid.stats.stars > 6000);
+    equalData(point.grid.data, expectedPoint.grid.data);
+    point.diffuse.forEach((level, i) => equalData(level.data, expectedPoint.diffuse[i].data));
+  }
+  checkPoint(coldPoints);
+  const warmPoints = pointTarget();
+  await points.context.loadRendererAssets(warmPoints, 64, false);
+  assert.equal(points.requests.length, 1, 'cached point sky skips the Worker');
+  checkPoint(warmPoints);
+  points.db.entries.get(points.db.writes[0]).point.grid.data = new Uint32Array(4);
+  const fixedPoints = pointTarget();
+  await points.context.loadRendererAssets(fixedPoints, 64, false);
+  assert.equal(points.requests.at(-1).sky, false);
+  assert.equal(points.requests.at(-1).point, true);
+  checkPoint(fixedPoints);
+  points.context.Worker = undefined;
+  points.context.crypto = undefined;
+  const fallbackPoints = pointTarget();
+  await points.context.loadRendererAssets(fallbackPoints, 64, false);
+  checkPoint(fallbackPoints);
+  assert.deepEqual(points.workerErrors, []);
+  assert.deepEqual(points.warnings, []);
 
   // No Worker and denied cache/hash APIs: fallback is deferred and still produces both assets.
   c.Worker = undefined; c.crypto = undefined;
