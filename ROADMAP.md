@@ -163,7 +163,7 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
 | [E3](docs/roadmap/CIEL.md#e3) | Doppler et intensité du ciel pour l'observateur | S–M | E1 | Élevé | Validé ([mesures](docs/validation/E3.md)) |
 | [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | Validé ([mesures](docs/validation/E4.md)) |
 | [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | HYG à V ≤ 9, embarqué ([mesures](docs/validation/E5.md)) |
-| [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Optionnel |
+| [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
 
 ## Expériences optionnelles
 

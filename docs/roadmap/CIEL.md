@@ -124,4 +124,16 @@ Implémenté avec le catalogue HYG v4.0 et deux niveaux de détail ([validation 
 ## E6 (optionnel)
 
 **Sonde en orbite lentillée.** Un petit objet sur une géodésique de genre
-temps, dont les images multiples sont visibles. Pédagogique, différé.
+temps, dont les images multiples sont visibles. Pédagogique.
+
+1. Sphère opaque et lumineuse (rayon 0,3 Rs) sur une orbite circulaire de
+   rayon `probeR` (12 Rs par défaut). Inclinaison `probeInc` en
+   Schwarzschild ; plan équatorial en Kerr, où l'orbite circulaire est exacte.
+2. Position au temps retardé, avec le temps de propagation d'E4 ; décalage
+   `g` de l'émetteur en orbite (`diskG`), radiance en `g⁴` et couleur décalée.
+3. Le mode remplace les tables de Schwarzschild par l'intégration et coupe
+   le cache de rayons, qui ne connaît pas la sonde.
+
+Acceptation : mode coupé identique ; sur GPU, rayons touchés identiques à un
+oracle CPU indépendant, deux images au moins derrière le trou noir, luminance à
+3 % ; coût mesuré. Fait ([preuve](../validation/E6.md)).

@@ -195,6 +195,18 @@ ciel là où un pixel couvre trop d’étoiles, aux transitions entre ciel et
 matière opaque et en mode Kerr 2 × 2. Pour utiliser cette texture partout,
 ajouter `?pstars=0` à l’URL.
 
+### Sonde en orbite
+
+L’option « Sonde en orbite » (ou `?probe=1`) ajoute une petite sphère
+lumineuse sur une orbite circulaire de genre temps, à 12 Rs par défaut
+(`probeR`, de 4 à 30). En Schwarzschild, `probeInc` incline l’orbite (en
+degrés) ; en Kerr, elle reste dans le plan équatorial, seul plan où une orbite
+circulaire est exacte. La sonde est dessinée à l’instant où sa lumière est
+partie. Quand elle passe derrière le trou noir, on voit ses deux images, de
+part et d’autre de l’ombre. Le décalage Doppler et gravitationnel (g⁴) suit
+le réglage Doppler. Ce mode coupe les tables de Schwarzschild et le cache de
+rayons : l’image coûte plus cher tant qu’il est actif.
+
 ## Organisation du projet
 
 ```text

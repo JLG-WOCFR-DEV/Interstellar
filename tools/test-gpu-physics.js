@@ -64,7 +64,7 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
         const compilation=await shader.getCompilationInfo();
         if(compilation.messages.some(m=>m.type==='error'))throw new Error(compilation.messages.map(m=>m.message).join('\n'));
         const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module:shader,entryPoint:'test'}});
-        const ub=device.createBuffer({size:144,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+        const ub=device.createBuffer({size:160,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
         const out=device.createBuffer({size:192,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
         const read=device.createBuffer({size:192,usage:GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST});
         const sky=device.createTexture({size:[1,1,6],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
@@ -83,7 +83,7 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
         const samp=device.createSampler();
         const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:'cube'})},{binding:2,resource:samp},{binding:3,resource:dummy.createView()},{binding:4,resource:dummy.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}}]});
         const run=async(c,tableOn,group)=>{
-          const data=new Float32Array(36);data[0]=640;data[1]=360;data[3]=c.steps||130;data.set(c.x,4);data[7]=2.35;data.set(c.n,8);data[11]=1;data[22]=1;data[23]=c.spin;data.set(c.beta,24);data[31]=tableOn;
+          const data=new Float32Array(40);data[0]=640;data[1]=360;data[3]=c.steps||130;data.set(c.x,4);data[7]=2.35;data.set(c.n,8);data[11]=1;data[22]=1;data[23]=c.spin;data.set(c.beta,24);data[31]=tableOn;
           device.queue.writeBuffer(ub,0,data);
           const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,group);pass.dispatchWorkgroups(1);pass.end();enc.copyBufferToBuffer(out,0,read,0,192);device.queue.submit([enc.finish()]);
           await read.mapAsync(GPUMapMode.READ);const v=Array.from(new Float32Array(read.getMappedRange()));read.unmap();return v;

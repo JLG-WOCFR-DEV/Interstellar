@@ -9,6 +9,7 @@ struct U {
   beta_pad: vec4f,
   flags: vec4f,
   stars: vec4f,
+  probe: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_cube<f32>;
@@ -232,6 +233,68 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
   return observedBackground(dir, w, lod, cat, E);
+}
+// E6: a small self-luminous probe on a circular timelike geodesic.
+// u.probe: x on, y orbit radius (Boyer-Lindquist), z inclination, w body radius.
+// Kerr keeps it equatorial: only there does a circular orbit stay a circle.
+const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
+const PROBE_GAIN = 9.0;
+fn probeOn() -> bool {
+  return u.probe.x > 0.5;
+}
+fn probeInclination() -> f32 {
+  return select(u.probe.z, 0.0, kerrOn() > 0.5);
+}
+fn probeNormal() -> vec3f {
+  // Angular velocity direction; -y at zero inclination, like the disk.
+  let i = probeInclination();
+  return vec3f(0.0, -cos(i), sin(i));
+}
+fn probeCenter(t: f32) -> vec3f {
+  let r = u.probe.y;
+  let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  // Same prograde frequency as the disk (diskG): Omega = sqrt(M)/(r^1.5 + a sqrt(M)).
+  let Omega = 1.0 / (pow(r, 1.5)/0.70710678118 + a);
+  let ph = Omega*t;
+  let i = probeInclination();
+  // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
+  return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
+}
+// Opaque emissive sphere crossed by the segment a -> b, whose light-travel
+// delays span segmentStart .. segmentStart+segmentDuration (E4). The probe is
+// placed at its retarded time; Ln is the photon angular momentum along the
+// orbit normal (Lz when equatorial), so diskG gives the emitter redshift.
+fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
+  if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+  let R = u.probe.w;
+  let d = b - a;
+  let len2 = max(dot(d, d), 1e-12);
+  var c = probeCenter(time - (segmentStart + 0.5*segmentDuration));
+  let s0 = clamp(dot(c - a, d)/len2, 0.0, 1.0);
+  // The orbital speed stays below c: reject segments farther than R + c*duration.
+  if (length(a + s0*d - c) > R + abs(segmentDuration) + 1e-3) { return vec4f(col, T); }
+  var s = s0;
+  for (var k = 0; k < 3; k++) {
+    c = probeCenter(time - (segmentStart + s*segmentDuration));
+    s = clamp(dot(c - a, d)/len2, 0.0, 1.0);
+  }
+  // Intersect, then move the sphere to the retarded time of the entry point.
+  var sHit = -1.0;
+  for (var k = 0; k < 3; k++) {
+    let oc = a - c;
+    let B = dot(oc, d);
+    let disc = B*B - len2*(dot(oc, oc) - R*R);
+    if (disc < 0.0) { return vec4f(col, T); }
+    sHit = (-B - sqrt(disc))/len2;
+    if (k < 2) { c = probeCenter(time - (segmentStart + clamp(sHit, 0.0, 1.0)*segmentDuration)); }
+  }
+  if (sHit < 0.0 || sHit > 1.0) { return vec4f(col, T); }
+  let n = (a + sHit*d - c)/R;
+  let mu = clamp(-dot(n, d)*inverseSqrt(len2), 0.0, 1.0);
+  let g = diskG(u.probe.y, E, Ln, doppler);
+  let g2 = g*g;
+  let I = skyChroma(PROBE_REST, g) * (g2*g2) * PROBE_GAIN * (0.35 + 0.65*mu);
+  return vec4f(col + T*I, 0.0);
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -685,6 +748,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let pt = photon.w;
   let E = pt;
   let Lz = -cross(pos,p).y;
+  let Ln = dot(cross(pos,p), probeNormal());
   let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
   var elapsed = 0.0;
@@ -737,6 +801,10 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       let spine = exp(-rho*rho / max(0.05 + 0.014*abs(st.x.y), 0.02));
       let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
       col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
+    }
+    if (emission && probeOn()) {
+      let pr = probeHit(col, Tr, x, st.x, E, Ln, time, doppler);
+      col = pr.xyz; Tr = pr.w;
     }
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
@@ -1056,6 +1124,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   var vel=kerrVel(pos,photon.xyz,photon.w,0.0);
   let er=normalize(pos); let angular=cross(pos,vel);
   let L=length(angular); let E=photon.w; let Lz=-cross(pos,photon.xyz).y;
+  let Ln=dot(cross(pos,photon.xyz),probeNormal());
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
@@ -1065,7 +1134,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let ep=normalize(cross(angular,pos));
   var s=vec2f(1.0/length(pos),-dot(vel,er)/L);
   let e2Table=s.y*s.y+s.x*s.x*(1.0-s.x);
-  if (tableOn() > 0.5 && (!emission || cinemaLook() > 0.5 || !schEquatorial(er, ep))) {
+  // The probe needs the ray at every point: integrate instead of the tables.
+  if (tableOn() > 0.5 && !(emission && probeOn()) && (!emission || cinemaLook() > 0.5 || !schEquatorial(er, ep))) {
     return tableSchwarzschildSky(pos, photon, er, ep, s, L, time, doppler, emission);
   }
   let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
@@ -1117,6 +1187,8 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     if (emission) {
       let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
       col=acc.xyz; Tr=acc.w;
+      let pr=probeHit(col,Tr,point,nextPoint,E,Ln,time,doppler);
+      col=pr.xyz; Tr=pr.w;
     }
     point=nextPoint;
     if (Tr<0.012) { status=3.0; break; }
@@ -1321,6 +1393,10 @@ fn skyQuadStars() -> vec3f {
         col = acc.xyz; Tr = acc.w;
       }
     }
+    // Straight rays: coordinate delay is the distance travelled.
+    segmentStart = 0.0; segmentDuration = 120.0;
+    let pr = probeHit(col, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
+    col = pr.xyz; Tr = pr.w;
   } else if (kerrOn() > 0.5) {
     {
       let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
