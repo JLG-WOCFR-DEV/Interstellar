@@ -26,6 +26,24 @@ function referencePost(){
     assert(shader, 'reference post shader '+name);
     html = html.replace(re, () => shader[0]);
   }
+  return adaptSceneContract(html);
+}
+// The reference renderer predates the E1 scene contract: a 144-byte uniform
+// and bindings 6/7 (diffuse sky, star grid). Feed it empty point-star inputs.
+function adaptSceneContract(html){
+  const patches = [
+    ['const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });',
+     'const sceneUB = device.createBuffer({ size: 144, usage: ubUsage });'],
+    ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(36);'],
+    ['        { binding: 5, resource: viewOf(invTexGpu) }\n      ]',
+     '        { binding: 5, resource: viewOf(invTexGpu) },\n' +
+     '        { binding: 6, resource: viewOf(blackTex) },\n' +
+     '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) }\n      ]']
+  ];
+  for(const [from, to] of patches){
+    assert.equal(html.split(from).length, 2, 'reference scene contract patch: ' + from.slice(0, 50));
+    html = html.replace(from, () => to);
+  }
   return html;
 }
 (async()=>{

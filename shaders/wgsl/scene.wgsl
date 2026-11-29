@@ -8,6 +8,7 @@ struct U {
   jitter_pad: vec4f,
   beta_pad: vec4f,
   flags: vec4f,
+  stars: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_2d<f32>;
@@ -15,6 +16,9 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
+// Point stars (E1): diffuse sky without stars and a cube grid of stars.
+@group(0) @binding(6) var skyDiff: texture_2d<f32>;
+@group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -39,6 +43,12 @@ var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
+// Escaping sky sample of this pixel: direction, weight (T·gain·look),
+// equirect uv/lod and the radiance already added from the baked texture.
+var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
+var<private> gSkyW: f32 = 0.0;
+var<private> gSkyUv: vec3f = vec3f(0.0);
+var<private> gSkyFull: vec3f = vec3f(0.0);
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -73,7 +83,10 @@ fn hash12(p: vec2f) -> f32 {
   p3 += dot(p3, p3.yzx+33.33);
   return fract((p3.x+p3.y)*p3.z);
 }
-fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
+fn noteSky(dir: vec3f, w: f32, uv: vec2f, lod: f32, rad: vec3f) {
+  gSkyDir = dir; gSkyW = w; gSkyUv = vec3f(uv, lod); gSkyFull = rad;
+}
+fn background(dir: vec3f, gain: f32, rMin: f32, T: f32) -> vec3f {
   let pole = smoothstep(0.82, 0.995, abs(dir.y));
   var lon = atan2(dir.z, dir.x);
   lon = mix(lon, 0.0, pole);
@@ -81,9 +94,12 @@ fn background(dir: vec3f, gain: f32, rMin: f32) -> vec3f {
   let uv = vec2f(lon/(2.0*PI), 0.5 - lat/PI);
   var lod = pole * 4.2;
   if (rMin < 1.65) { lod = max(lod, (1.0-smoothstep(1.502, 1.65, rMin))*1.55); }
-  var cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain * 1.0;
+  let cat = textureSampleLevel(skyTex, skySamp, uv, lod).rgb;
+  var look = 1.0;
+  if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
+  let w = T * gain * look;
+  noteSky(dir, w, uv, lod, cat * w);
+  return cat * w;
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -175,7 +191,7 @@ fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   foot = max(foot, mix(0.048, pix, q*q));
   return clamp(foot, 0.0, 0.06);
 }
-fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
+fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32) -> vec3f {
   let pole = smoothstep(0.82, 0.995, abs(dir.y));
   var lon = atan2(dir.z, dir.x);
   lon = mix(lon, 0.0, pole);
@@ -192,8 +208,11 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32) -> vec3f {
     let meanC = textureSampleLevel(skyTex, skySamp, uv, min(lod + 2.4, 8.0)).rgb;
     cat = mix(cat, meanC, smoothstep(0.08, 1.0, t));
   }
-  if (cinemaLook() > 0.5) { cat *= 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
-  return cat * gain;
+  var look = 1.0;
+  if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
+  let w = T * gain * look;
+  noteSky(dir, w, uv, lod, cat * w);
+  return cat * w;
 }
 fn diskIn() -> f32 {
   if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
@@ -728,7 +747,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   if (escaped && Tr > 0.008) {
     let D = normalize(vel);
     let foot = skyFoot(D, rMin);
-    col += Tr * backgroundFoot(D, u.rot0_sky.w, rMin, foot);
+    col += backgroundFoot(D, u.rot0_sky.w, rMin, foot, Tr);
   }
   // A budget-exhausted ray stays black: it is never treated as a sky sample.
   let geometry = kerrNull(x,a); let k = geometry.xyz; let f = geometry.w;
@@ -971,7 +990,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
   let vel = normalize(-ww * rhat + uEsc * phat);
   let point = rhat * 80.0;
   let p = L * uEsc * phat + ((-L * ww - uEsc * E) / max(1.0 - uEsc, 1e-5)) * rhat;
-  if (T > 0.008) { col += T * background(vel, u.rot0_sky.w, rMin); }
+  if (T > 0.008) { col += background(vel, u.rot0_sky.w, rMin, T); }
   return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));
 }
 
@@ -982,7 +1001,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   if (L < 2e-5) {
     let inward=dot(pos,vel)<0.0;
     var color=vec3f(0.0);
-    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos)); }
+    if (!inward) { color=background(normalize(vel),u.rot0_sky.w,length(pos),1.0); }
     return TraceResult(color,pos,photon.xyz,vec4f(select(2.0,1.0,inward),0.0,0.0,0.0));
   }
   let ep=normalize(cross(angular,pos));
@@ -1045,7 +1064,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
       col += paintPhotonRing(pr * 0.95, Tr);
     }
   }
-  if (status==2.0 && Tr>0.008) { col+=Tr*background(normalize(vel),u.rot0_sky.w,rMin); }
+  if (status==2.0 && Tr>0.008) { col+=background(normalize(vel),u.rot0_sky.w,rMin,Tr); }
   let drift=(dot(s,s)-s.x*s.x*s.x-initialOrbitEnergy)/max(abs(initialOrbitEnergy),1e-8);
   return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));
 }
@@ -1079,6 +1098,113 @@ fn rcWrite(col: vec3f) -> CacheOut {
     vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
 }
 
+// ---- E1 prototype: point stars lensed through the screen Jacobian ----
+// A cube grid holds one star per cell (half RGB flux, unorm16 sub-cell
+// position). Each star is projected to pixels with the inverse Jacobian of
+// the escape direction and spread on a normalized Gaussian PSF; dividing by
+// the source solid angle of the pixel yields the lensing amplification.
+const STAR_SIGMA = 0.55;
+const STAR_REACH = 2.2;
+const STAR_MAX_EXT = 2.5;
+const STAR_FLUX = 3.7649e-5;
+const STAR_MU_MAX = 100.0;
+fn pointStarsOn() -> bool {
+  return u.stars.x > 0.5 && u.flags.y < 0.5;
+}
+fn cubeFace(d: vec3f) -> i32 {
+  let a = abs(d);
+  if (a.x >= a.y && a.x >= a.z) { return select(1, 0, d.x > 0.0); }
+  if (a.y >= a.z) { return select(3, 2, d.y > 0.0); }
+  return select(5, 4, d.z > 0.0);
+}
+fn faceN(f: i32) -> vec3f {
+  switch f {
+    case 0: { return vec3f(1.0, 0.0, 0.0); }
+    case 1: { return vec3f(-1.0, 0.0, 0.0); }
+    case 2: { return vec3f(0.0, 1.0, 0.0); }
+    case 3: { return vec3f(0.0, -1.0, 0.0); }
+    case 4: { return vec3f(0.0, 0.0, 1.0); }
+    default: { return vec3f(0.0, 0.0, -1.0); }
+  }
+}
+fn faceU(f: i32) -> vec3f {
+  switch f {
+    case 0: { return vec3f(0.0, 0.0, -1.0); }
+    case 1: { return vec3f(0.0, 0.0, 1.0); }
+    case 5: { return vec3f(-1.0, 0.0, 0.0); }
+    default: { return vec3f(1.0, 0.0, 0.0); }
+  }
+}
+fn faceV(f: i32) -> vec3f {
+  switch f {
+    case 2: { return vec3f(0.0, 0.0, -1.0); }
+    case 3: { return vec3f(0.0, 0.0, 1.0); }
+    default: { return vec3f(0.0, 1.0, 0.0); }
+  }
+}
+fn faceUv(f: i32, d: vec3f) -> vec2f {
+  return vec2f(dot(d, faceU(f)), dot(d, faceV(f))) / max(dot(d, faceN(f)), 1e-6);
+}
+fn faceDir(f: i32, p: vec2f) -> vec3f {
+  return normalize(faceN(f) + p.x*faceU(f) + p.y*faceV(f));
+}
+// Correction to add to the traced colour. Call only from an entry point, in
+// uniform control flow: it differentiates the escape direction across the quad.
+fn skyQuadStars() -> vec3f {
+  if (!pointStarsOn()) { return vec3f(0.0); }
+  let hit = select(0.0, 1.0, gSkyW > 0.0);
+  let D = gSkyDir;
+  let dDx = dpdxFine(D);
+  let dDy = dpdyFine(D);
+  let hx = dpdxFine(hit);
+  let hy = dpdyFine(hit);
+  if (hit < 0.5 || hx != 0.0 || hy != 0.0) { return vec3f(0.0); }
+  let f = cubeFace(D);
+  let n = f32(textureDimensions(starGrid).x);
+  let uvD = faceUv(f, D);
+  let jx = faceUv(f, D + dDx) - uvD;
+  let jy = faceUv(f, D + dDy) - uvD;
+  let ext = STAR_REACH * (abs(jx) + abs(jy)) * (0.5*n);
+  let keep = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y));
+  let det = jx.x*jy.y - jx.y*jy.x;
+  if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
+  // Baked stars already counted in this sample: keep the diffuse sky only.
+  let diff = textureSampleLevel(skyDiff, skySamp, gSkyUv.xy, max(gSkyUv.z - u.stars.y, 0.0)).rgb;
+  let baked = max(gSkyFull - diff*gSkyW, vec3f(0.0));
+  let pix = pixAng();
+  let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
+  let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
+  let c = (uvD*0.5 + 0.5)*n;
+  let lo = vec2i(floor(c - ext));
+  let hi = vec2i(floor(c + ext));
+  let last = i32(n) - 1;
+  let k2 = 0.5/(STAR_SIGMA*STAR_SIGMA);
+  var sum = vec3f(0.0);
+  for (var j = lo.y; j <= hi.y; j++) {
+    for (var i = lo.x; i <= hi.x; i++) {
+      var face = f;
+      var cell = vec2i(i, j);
+      if (i < 0 || j < 0 || i > last || j > last) {
+        // Past the face edge: find the cell that holds this direction.
+        let cd = faceDir(f, (vec2f(cell) + 0.5)/n*2.0 - 1.0);
+        face = cubeFace(cd);
+        cell = clamp(vec2i(floor((faceUv(face, cd)*0.5 + 0.5)*n)), vec2i(0), vec2i(last));
+      }
+      let q = textureLoad(starGrid, cell, face, 0);
+      if (q.x == 0u && q.y == 0u) { continue; }
+      let S = faceDir(face, (vec2f(cell) + unpack2x16unorm(q.z))/n*2.0 - 1.0);
+      if (dot(S, faceN(f)) <= 0.0) { continue; }
+      let dp = inv * (faceUv(f, S) - uvD);
+      let r2 = dot(dp, dp);
+      if (r2 > STAR_REACH*STAR_REACH) { continue; }
+      sum += vec3f(unpack2x16float(q.x), unpack2x16float(q.y).x) * exp(-k2*r2);
+    }
+  }
+  // u.stars.z = 1 (diagnostic ?pstars=2): remove baked stars, add no points.
+  let point = sum * (k2/PI) * (STAR_FLUX/omega) * gSkyW * (1.0 - u.stars.z);
+  return keep * (point - baked);
+}
+
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
   gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
@@ -1107,6 +1233,7 @@ fn rcWrite(col: vec3f) -> CacheOut {
 
   var col = vec3f(0.0);
   var Tr = 1.0;
+  var traced = false;
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -1134,12 +1261,14 @@ fn rcWrite(col: vec3f) -> CacheOut {
         col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
       }
     }
-    return vec4f(col, 1.0);
+    traced = true;
   } else {
-    return vec4f(traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color,1.0);
+    col = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
+    traced = true;
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
+  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr); }
+  col += skyQuadStars();
   return vec4f(col, 1.0);
 }
 
@@ -1173,6 +1302,7 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
 
   var col = vec3f(0.0);
   var Tr = 1.0;
+  var traced = false;
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -1189,13 +1319,14 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
       // Cache holds a single ray per pixel; 2x2 bundles are disabled.
       col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
     }
-    return col;
+    traced = true;
   } else {
-    return traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
+    col = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
+    traced = true;
   }
 
-  if (Tr>0.008) { col+=Tr*background(normalize(vel),skyGain,length(pos)); }
-  return col;
+  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr); }
+  return col + skyQuadStars();
 }
 
 @fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {

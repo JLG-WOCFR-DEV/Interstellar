@@ -156,17 +156,36 @@ const shaderList = require('./shaders.json');
 }
 
 {
-  const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|fwidth)\s*\(/;
+  // Tint rejects derivatives in non-uniform flow. Only skyQuadStars (E1) may
+  // use them, and only entry-point bodies may call it, after their branches.
+  const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|dpdxFine|dpdyFine|fwidth|fwidthFine|fwidthCoarse)\s*\(/;
+  const allowed = 'skyQuadStars';
   let derOk = true;
   for(const s of shaderList){
     if(!String(s.name).startsWith('WGSL_')) fail('non-WGSL shader entry: ' + s.name);
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');
-    if(derRe.test(src)){
-      fail(s.name + ' uses dpdx/dpdy (Tint rejects derivatives in non-uniform helper flow)');
-      derOk = false;
+    const fns = src.split(/\n(?=(?:@\w+(?:\([^)]*\))?\s+)*fn\s)/);
+    for(const chunk of fns){
+      if(!derRe.test(chunk)) continue;
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(name !== allowed){
+        fail(s.name + ': ' + (name || 'top level') + ' uses derivatives (only ' + allowed + ' may)');
+        derOk = false;
+      }
+    }
+    const callers = new Set();
+    for(const chunk of fns){
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
+    }
+    for(const name of callers){
+      if(!['fs', 'rcTraceRay'].includes(name)){
+        fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
+        derOk = false;
+      }
     }
   }
-  if(derOk) ok('WGSL has no dpdx/dpdy helpers');
+  if(derOk) ok('WGSL derivatives confined to skyQuadStars at entry level');
 }
 
 if(failed){
