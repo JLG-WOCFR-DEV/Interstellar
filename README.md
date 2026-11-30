@@ -3,11 +3,12 @@
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d’un espace-temps de Schwarzschild ou de Kerr.
 La V2 s’ouvre sur le preset **Interstellar** à la première visite. Les réglages
-enregistrés et ceux d’un lien partagé gardent la priorité.
+enregistrés et ceux d’un lien partagé gardent la priorité. La comparaison
+côte à côte s’active avec `B` ou avec un lien contenant `compare=1`.
 
 La V1 WebGL2 figée est incluse dans [`legacy/`](legacy/).
-[Notes V2](RELEASE_V2.md) · [Validation V2](docs/validation/V2.md) ·
-[Roadmap](ROADMAP.md).
+[Notes v2.1.0](RELEASE_V2_1.md) · [Notes v2.0.0](RELEASE_V2.md) ·
+[Validation v2.0.0](docs/validation/V2.md) · [Roadmap](ROADMAP.md).
 
 L'application tient dans une page web autonome, sans framework ni étape de
 compilation obligatoire. Le rendu requiert WebGPU et un contexte sécurisé (HTTPS ou localhost).
