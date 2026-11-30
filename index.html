@@ -3061,8 +3061,7 @@ function applyUrlPhysics(){
   else if(viewLink) settings.jets = false;
   if(_qs.has('bundles')) settings.bundles = _qs.get('bundles') === '1';
   else if(viewLink) settings.bundles = false;
-  if(_qs.has('compare')) settings.compare = _qs.get('compare') === '1';
-  else if(viewLink) settings.compare = false;
+  settings.compare = _qs.get('compare') === '1';
   if(_qs.has('probe')) settings.probe = _qs.get('probe') === '1';
   else if(viewLink) settings.probe = false;
   if(_qs.has('probeR')) settings.probeR = qNum('probeR', settings.probeR, 4, 30);
