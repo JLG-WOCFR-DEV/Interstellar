@@ -149,6 +149,22 @@ Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’a
 | F7 | Anticrénelage des bords | Fluidité | M | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
 | L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | Candidat local validé sur GTX 1070 ([preuve](docs/validation/V2.md)) |
 
+## Ciel physique (29 novembre 2026)
+
+But : étoiles ponctuelles amplifiées par la lentille, ciel sans artefact,
+Doppler du ciel et retard de propagation. Fiches : [CIEL](docs/roadmap/CIEL.md).
+Décision : **pas de chemin WebGL2** pour ce chantier.
+Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| [E1](docs/roadmap/CIEL.md#e1) | Étoiles ponctuelles amplifiées par la lentille | M–L | — | Très élevé | Actif par défaut, repli par `?pstars=0` ([mesures](docs/validation/E1.md)) |
+| [E2](docs/roadmap/CIEL.md#e2) | Fond diffus sans artefact polaire, flux corrigé | M | E1 | Élevé | Fait : ciel en cubemap, flux constant à 0,02 % ([preuve](docs/validation/E2.md)) |
+| [E3](docs/roadmap/CIEL.md#e3) | Doppler et intensité du ciel pour l'observateur | S–M | E1 | Élevé | Validé ([mesures](docs/validation/E3.md)) |
+| [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | Validé ([mesures](docs/validation/E4.md)) |
+| [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | HYG à V ≤ 9, embarqué ([mesures](docs/validation/E5.md)) |
+| [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
+
 ## Expériences optionnelles
 
 X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.

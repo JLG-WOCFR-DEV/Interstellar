@@ -29,13 +29,17 @@ finir la fluidité et l’interface (F, U), puis livrer la V2 (L1).
 - **Interdit :** GitHub Actions ou toute CI hébergée (payant), achat, service
   externe, nouvelle dépendance réseau à l’exécution. La distribution reste
   `index.html` + `stars.js` + `legacy/`, sans framework ni bundler.
-- Tests navigateur sur GPU matériel (GTX 1070), un seul test GPU à la fois :
+- Tests navigateur sur GPU matériel (GTX 1070), un seul test GPU à la fois,
+  sans fenêtre : le GPU réel passe par le `chromium-headless-shell` de
+  Playwright (défaut si `CHROMIUM_PATH` n’est pas défini ; pas
+  `/usr/bin/chromium`, dont le processus GPU plante en headless avec Vulkan).
+  `HEADFUL=1` uniquement si l’utilisateur demande explicitement à voir la
+  fenêtre :
 
 ```bash
 export NODE_PATH=/home/legoussejerome/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules
-export CHROMIUM_PATH=/usr/bin/chromium
-export GPU_ARGS='--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan'
-export HEADFUL=1 API=webgpu
+unset CHROMIUM_PATH GPU_ARGS HEADFUL   # chromium-headless-shell + ANGLE/Vulkan par défaut
+export API=webgpu
 ```
 
 - Validation minimale d’un lot touchant le rendu : `npm test`, `npm run check`,

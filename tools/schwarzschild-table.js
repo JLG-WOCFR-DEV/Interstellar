@@ -88,9 +88,9 @@ function generateDeflection(width = 256, height = 256, dphi = 2e-4){
       }
       if(Math.abs(w) < 0.02) h = Math.min(h, 5e-5);
       h = Math.max(h, 2e-6);
-      const dt = u > 1e-8 ? e * h / Math.max(u * u * (1 - u), 1e-12) : 0;
+      // Regularized ingoing Schwarzschild time t + r*, finite at infinity.
       const next = orbitRK4(u, w, h);
-      t += dt; phi += h; u = next[0]; w = next[1];
+      t += h / Math.max(e + 0.5*(w + next[1]), 1e-12); phi += h; u = next[0]; w = next[1];
     }
     const interp = (arr, targetU) => {
       if(!us.length) return 0;
@@ -138,9 +138,9 @@ function generateInverseRadius(width = 64, height = 32, dphi = 2e-4){
       let h = dphi;
       if(Math.abs(w) < 0.02) h = Math.min(h, 5e-5);
       h = Math.max(h, 2e-6);
-      const dt = u > 1e-8 ? e * h / Math.max(u * u * (1 - u), 1e-12) : 0;
+      // Regularized ingoing Schwarzschild time t + r*, finite at infinity.
       const next = orbitRK4(u, w, h);
-      t += dt; phi += h; u = next[0]; w = next[1];
+      t += h / Math.max(e + 0.5*(w + next[1]), 1e-12); phi += h; u = next[0]; w = next[1];
       phis.push(phi); us.push(u); ts.push(t);
     }
     const interp = (arr, targetPhi) => {

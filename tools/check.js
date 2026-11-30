@@ -65,12 +65,13 @@ while((m = btnRe.exec(html))){
 ok('button type attributes');
 
 {
-  if(!fs.existsSync(path.join(root, 'stars.js'))) fail('stars.js missing');
-  else {
-    const stars = fs.readFileSync(path.join(root, 'stars.js'), 'utf8');
-    if(!/window\.STAR_COUNT=\d+/.test(stars) || !/window\.STARS_B64="/.test(stars))
-      fail('stars.js missing STAR_COUNT / STARS_B64');
-    else ok('stars.js catalog');
+  for(const name of ['stars-hyg.js', 'stars.js']){
+    const stars = fs.readFileSync(path.join(root, name), 'utf8');
+    const count = Number(stars.match(/window\.STAR_COUNT=(\d+)/)?.[1]);
+    const payload = stars.match(/window\.STARS_B64="([A-Za-z0-9+/=]+)"/)?.[1];
+    if(!count || !payload || Buffer.from(payload, 'base64').length !== 6*count)
+      fail(name+' inconsistent catalogue length');
+    else ok(name+' catalog');
   }
 }
 {
@@ -156,17 +157,36 @@ const shaderList = require('./shaders.json');
 }
 
 {
-  const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|fwidth)\s*\(/;
+  // Tint rejects derivatives in non-uniform flow. Only skyQuadStars (E1) may
+  // use them, and only entry-point bodies may call it, after their branches.
+  const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|dpdxFine|dpdyFine|fwidth|fwidthFine|fwidthCoarse)\s*\(/;
+  const allowed = 'skyQuadStars';
   let derOk = true;
   for(const s of shaderList){
     if(!String(s.name).startsWith('WGSL_')) fail('non-WGSL shader entry: ' + s.name);
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');
-    if(derRe.test(src)){
-      fail(s.name + ' uses dpdx/dpdy (Tint rejects derivatives in non-uniform helper flow)');
-      derOk = false;
+    const fns = src.split(/\n(?=(?:@\w+(?:\([^)]*\))?\s+)*fn\s)/);
+    for(const chunk of fns){
+      if(!derRe.test(chunk)) continue;
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(name !== allowed){
+        fail(s.name + ': ' + (name || 'top level') + ' uses derivatives (only ' + allowed + ' may)');
+        derOk = false;
+      }
+    }
+    const callers = new Set();
+    for(const chunk of fns){
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
+    }
+    for(const name of callers){
+      if(!['fs', 'rcTraceRay'].includes(name)){
+        fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
+        derOk = false;
+      }
     }
   }
-  if(derOk) ok('WGSL has no dpdx/dpdy helpers');
+  if(derOk) ok('WGSL derivatives confined to skyQuadStars at entry level');
 }
 
 if(failed){

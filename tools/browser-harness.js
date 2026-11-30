@@ -10,7 +10,7 @@ function revision(o){
     harness:git('rev-parse','HEAD'),source:o.baseline?'commit':'working-tree'};
 }
 function source(o,file){
-  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
+  if(!o.baseline && process.env.DISTRIBUTION_DIR && ['index.html','stars.js','stars-hyg.js','legacy/index.html'].includes(file)) return fs.readFileSync(path.resolve(process.env.DISTRIBUTION_DIR,file),'utf8');
   return o.baseline?execFileSync('git',['show',o.baseline+':'+file],{cwd:root,encoding:'utf8',maxBuffer:20000000}):fs.readFileSync(path.join(root,file),'utf8');}
 async function start(o){
   const {chromium}=require('playwright');
@@ -19,6 +19,10 @@ async function start(o){
   rev.applicationHashes=Object.fromEntries(['index.html','stars.js','shaders/wgsl/scene.wgsl'].map(f=>[f,hash(source(o,f))]));
   rev.harnessHash=hash(fs.readdirSync(__dirname).filter(f=>f.endsWith('.js')).sort().map(f=>f+'\n'+fs.readFileSync(path.join(__dirname,f),'utf8')).join('\n'));
   const files={'/diagnostic':'<!doctype html><title>Shader diagnostics</title>','/':source(o,'index.html'),'/index.html':source(o,'index.html'),'/stars.js':source(o,'stars.js')};
+  if(files['/'].includes('src="stars-hyg.js"')){
+    files['/stars-hyg.js']=source(o,'stars-hyg.js');
+    rev.applicationHashes['stars-hyg.js']=hash(files['/stars-hyg.js']);
+  }
   if(!o.baseline || o.legacyRequired){files['/legacy/']=files['/legacy/index.html']=source(o,'legacy/index.html');}
   const server=http.createServer((req,res)=>{
     const p=new URL(req.url,'http://localhost').pathname;
@@ -27,9 +31,9 @@ async function start(o){
     res.setHeader('Content-Type',p.endsWith('.js')?'text/javascript':'text/html');res.end(files[p]);
   });
   await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-  const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan').split(' ').filter(Boolean)];
+  const args=['--no-sandbox','--enable-unsafe-webgpu',...(process.env.GPU_ARGS||(!process.env.CHROMIUM_PATH||/headless[_-]shell/.test(process.env.CHROMIUM_PATH)?'--ignore-gpu-blocklist --enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan --use-angle=vulkan':'--ignore-gpu-blocklist --use-angle=gl-egl')).split(' ').filter(Boolean)];
   let browser;
-  try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',args});}
+  try {browser=await chromium.launch({headless:process.env.HEADFUL!=='1',executablePath:process.env.CHROMIUM_PATH||undefined,args});}
   catch(e){await new Promise(r=>server.close(r));throw e;}
   return {browser,url:'http://127.0.0.1:'+server.address().port,
     metadata:{schema:2,revision:rev,measuredAt:new Date().toISOString(),os:[os.type(),os.release(),os.arch()].join(' '),browser:browser.version(),args,
@@ -50,7 +54,7 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
       GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
         const d=await request.apply(this,args);window.testGPU=d;return d;};}
   },{manual,timestamps:!!o.timestamps});
-  await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0'));
+  await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0')+(o.pointStars===0?'&pstars=0':''));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
   await waitForAssets(page);
   const hardware=await page.evaluate(()=>{

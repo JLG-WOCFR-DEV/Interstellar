@@ -3,11 +3,12 @@
 Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d’un espace-temps de Schwarzschild ou de Kerr.
 La V2 s’ouvre sur le preset **Interstellar** à la première visite. Les réglages
-enregistrés et ceux d’un lien partagé gardent la priorité.
+enregistrés et ceux d’un lien partagé gardent la priorité. La comparaison
+côte à côte s’active avec `B` ou avec un lien contenant `compare=1`.
 
 La V1 WebGL2 figée est incluse dans [`legacy/`](legacy/).
-[Notes V2](RELEASE_V2.md) · [Validation V2](docs/validation/V2.md) ·
-[Roadmap](ROADMAP.md).
+[Notes v2.1.0](RELEASE_V2_1.md) · [Notes v2.0.0](RELEASE_V2.md) ·
+[Validation v2.0.0](docs/validation/V2.md) · [Roadmap](ROADMAP.md).
 
 L'application tient dans une page web autonome, sans framework ni étape de
 compilation obligatoire. Le rendu requiert WebGPU et un contexte sécurisé (HTTPS ou localhost).
@@ -186,22 +187,39 @@ IndexedDB.
 
 ### Ciel étoilé
 
-Le catalogue d'étoiles est compressé dans `stars.js`. Chaque étoile stocke une
-position, une magnitude et un indice de couleur. Au démarrage, le navigateur
-transforme ces données en texture céleste et y ajoute un fond procédural pour la
-Voie lactée.
+Le catalogue embarqué HYG v4.0 de David Nash (AstroNexus) fournit
+83 479 étoiles jusqu’à la magnitude apparente V = 9. L’extrait quantifié
+est distribué sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+Les étoiles plus faibles que la magnitude 6,2 sont intégrées à la texture du ciel. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
+varie avec l’amplification de la lentille. Le moteur utilise la texture du
+ciel là où un pixel couvre trop d’étoiles, aux transitions entre ciel et
+matière opaque et en mode Kerr 2 × 2. Pour utiliser cette texture partout,
+ajouter `?pstars=0` à l’URL.
+
+### Sonde en orbite
+
+L’option « Sonde en orbite » (ou `?probe=1`) ajoute une petite sphère
+lumineuse sur une orbite circulaire de genre temps, à 12 Rs par défaut
+(`probeR`, de 4 à 30). En Schwarzschild, `probeInc` incline l’orbite (en
+degrés) ; en Kerr, elle reste dans le plan équatorial, seul plan où une orbite
+circulaire est exacte. La sonde est dessinée à l’instant où sa lumière est
+partie. Quand elle passe derrière le trou noir, on voit ses deux images, de
+part et d’autre de l’ombre. Le décalage Doppler et gravitationnel (g⁴) suit
+le réglage Doppler. Ce mode coupe les tables de Schwarzschild et le cache de
+rayons : l’image coûte plus cher tant qu’il est actif.
 
 ## Organisation du projet
 
 ```text
 index.html             application autonome et shaders embarqués
-stars.js               catalogue stellaire compressé
+stars-hyg.js           catalogue HYG de la V2
+stars.js               catalogue historique de la V1
 legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
 tools/embed-shaders.js synchronisation des shaders avec index.html
 tools/check.js         contrôles statiques et identité WGSL source/embarqué
 tools/lint-js.js       règles JavaScript du projet
-tools/build-stars.js   génération du catalogue stellaire
+tools/build-hyg.py     génération du catalogue HYG (npm run stars)
 ```
 
 Après une modification dans `shaders/`, il faut réintégrer les sources dans la
@@ -230,12 +248,14 @@ six contrôles de Carter Q. Le test navigateur couvre aussi le style Physique, l
 vues équatoriales et le tour cinématique. Ces commandes ne font pas partie de
 `npm test`. L'installation locale et les limites connues sont documentées
 dans [EXECUTION-IA.md](docs/roadmap/EXECUTION-IA.md).
-Les essais matériels exigent `HEADFUL=1` (affichage disponible), voir
-[W0](docs/validation/W0.md). `API=webgl2` est refusé par les outils.
+Les essais matériels tournent sans fenêtre : le GPU réel passe par le
+`chromium-headless-shell` de Playwright (binaire par défaut). `HEADFUL=1`
+seulement si l’on demande explicitement à voir la fenêtre, voir
+[EXECUTION-IA](docs/roadmap/EXECUTION-IA.md#6-commandes-disponibles). `API=webgl2` est refusé par les outils.
 Les comparaisons `BASELINE=<commit>` utilisent WebGPU, même pour un ancien commit.
 
 Pour distribuer la page et son secours : `npm run package` génère
-`artifacts/gargantua/` avec `index.html`, `stars.js`, `legacy/index.html`,
+`artifacts/gargantua/` avec `index.html`, `stars-hyg.js`, `stars.js`, `legacy/index.html`,
 les instructions de lancement et un manifeste SHA-256. Le dossier fonctionne
 hors ligne quand il est servi sur localhost.
 Les contrôles de migration sont décrits dans [W.md](docs/validation/W.md).

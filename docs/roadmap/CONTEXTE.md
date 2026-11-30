@@ -33,7 +33,7 @@ un lot identifié, sans refonte générale du dépôt.
 | P3 | Tables Schwarzschild de ciel et de disque, repli numérique | Région équatoriale et frontières demandent une quadrature adaptée |
 | P4 | Flux Page–Thorne corrigé, intégrale CPU indépendante, 299 cas GPU flux/dalle/matériau | Couleur/intensité approximatives ; convergence du disque texturé non démontrée |
 | P5 | Comparaison actuelle par demi-images et liens de vue | Deux images complètes synchronisées, repères et presets pédagogiques restent à faire |
-| Plateforme | WebGPU matériel validé sur GTX 1070, Chromium 152 ([W0](../validation/W0.md)) | Tests matériels avec affichage (`HEADFUL=1`) ; V1 figée pour les navigateurs sans WebGPU |
+| Plateforme | WebGPU matériel validé sur GTX 1070, Chromium 152 ([W0](../validation/W0.md)) | Tests matériels sans fenêtre via `chromium-headless-shell` (Vulkan) ; V1 figée pour les navigateurs sans WebGPU |
 
 Les 52 cas sans émission et les 299 cas de disque sont deux suites distinctes.
 Un test de dalle uniforme ne valide pas le rendu complet d'un disque bruité.

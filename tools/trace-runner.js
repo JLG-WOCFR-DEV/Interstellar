@@ -15,7 +15,7 @@ async function trace(page,o,api,view,inputs,variant={}){
   if(api !== 'webgpu') throw new Error('Only WebGPU traces are supported');
   const src=I.instrument(H.source(o,'shaders/wgsl/scene.wgsl'),api,variant);
   const cam=F.camera(view),W=Math.min(64,inputs.length),height=Math.ceil(inputs.length/W);
-  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height})=>{
+  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height,delayProbe})=>{
     const N=W*height,dirs=new Float32Array(N*4);
     inputs.forEach((r,i)=>dirs.set(r.direction,i*4));
     const focal=1/Math.tan(view.fov*Math.PI/360),errors=[];
@@ -38,28 +38,30 @@ async function trace(page,o,api,view,inputs,variant={}){
  let Q=kerrCarterQ(ray.x,ray.p,photon.w,a,photon.w,-cross(u.camPos_focal.xyz,photon.xyz).y);
  if(dTransfer.x<0.0){dSky=ray.color;}
  output[i*9]=ray.stats;output[i*9+1]=vec4f(ray.x,photon.w);output[i*9+2]=vec4f(ray.p,Q);output[i*9+3]=dTransfer;
- output[i*9+4]=vec4f(dDisk,ray.color.r);output[i*9+5]=vec4f(dArt,ray.color.g);output[i*9+6]=vec4f(dSky,ray.color.b);output[i*9+7]=dSteps;output[i*9+8]=dCost;
+ output[i*9+4]=vec4f(dDisk,ray.color.r);output[i*9+5]=vec4f(dArt,ray.color.g);output[i*9+6]=vec4f(dSky,ray.color.b);output[i*9+7]=dSteps;output[i*9+8]=${delayProbe?'vec4f(layerTimes.xy,0,layerTimes.z)':'dCost'};
 }`;
       const module=device.createShaderModule({code:src+main}),info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw new Error(info.messages.map(m=>m.message).join('\n'));
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'test'}});
       const buffer=(size,usage)=>device.createBuffer({size,usage});
-      const ub=buffer(128,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
-      const u=new Float32Array(32);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;
+      const ub=buffer(160,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+      const u=new Float32Array(40);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;if(view.probe)u.set(view.probe,36);
       device.queue.writeBuffer(ub,0,u);device.queue.writeBuffer(ib,0,dirs);
       const tex=(w,h,data,byte=false)=>{const t=device.createTexture({size:[w,h],format:byte?'rgba8unorm':'rgba32float',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:t},data,{bytesPerRow:w*(byte?4:16)},{width:w,height:h});return t;};
-      const sky=tex(1,1,new Uint8Array([255,255,255,255]),true),samp=device.createSampler(),ts=['defl','apsis','inv'].map(k=>tex(tables[k].w,tables[k].h,new Float32Array(tables[k].data)));
-      const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView()},{binding:2,resource:samp},...ts.map((t,i)=>({binding:i+3,resource:t.createView()})),{binding:6,resource:{buffer:out}},{binding:7,resource:{buffer:ib}}]});
+      // E2 sky is a cube; replayed baselines still declare a 2D sky.
+      const cube=src.includes('skyTex: texture_cube'),layers=cube?6:1;
+      const sky=device.createTexture({size:[1,1,layers],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:sky},new Uint8Array(4*layers).fill(255),{bytesPerRow:4,rowsPerImage:1},{width:1,height:1,depthOrArrayLayers:layers});const samp=device.createSampler(),ts=['defl','apsis','inv'].map(k=>tex(tables[k].w,tables[k].h,new Float32Array(tables[k].data)));
+      const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:cube?'cube':'2d'})},{binding:2,resource:samp},...ts.map((t,i)=>({binding:i+3,resource:t.createView()})),{binding:6,resource:{buffer:out}},{binding:7,resource:{buffer:ib}}]});
       const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(Math.ceil(inputs.length/32));pass.end();enc.copyBufferToBuffer(out,0,read,0,N*144);device.queue.submit([enc.finish()]);
       await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
     }finally{device.destroy();}
     return {hardware,software:adapter.info?.isFallbackAdapter ?? null,values:Array.from(values).slice(0,inputs.length*36)};
-  },{src,o,view,cam,inputs,tables:tables(),W,height});
+  },{src,o,view,cam,inputs,tables:tables(),W,height,delayProbe:!!variant.delays});
   const records=inputs.map((input,i)=>{
     const v=data.values.slice(i*36,(i+1)*36),x=v.slice(4,7),p=v.slice(8,11),pt=v[7],spin=view.metric==='kerr'?view.spin/2:0;
     const n=P.norm(input.direction),world=[0,1,2].map(k=>cam.rot[k]*n[0]+cam.rot[k+3]*n[1]+cam.rot[k+6]*n[2]);
     const seed=P.launch(cam.pos,world,spin,view.beta);
     const known=v[12]>=0,geometryKnown=!(view.metric==='schwarzschild'&&v[1]===0&&v[0]!==2);
-    return {pixel:input.pixel,direction:input.direction,terminationCause:v[0]===3&&known&&v[12]>=.012?'artistic-attenuation-after-budget': ['budget','captured','escaped','absorption','invalid'][v[0]],status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
+    return {...(variant.delays ? {delays:v.slice(32,32+v[35])} : {}),pixel:input.pixel,direction:input.direction,terminationCause:v[0]===3&&known&&v[12]>=.012?'artistic-attenuation-after-budget': ['budget','captured','escaped','absorption','invalid'][v[0]],status:v[0],attempts:v[1],accepted:v[2],rejected:v[32],terminalChecks:v[1]-v[2]-v[32],emittingSegments:view.metric==='kerr'?v[33]:null,invariant:v[3],x,p,pt,
       reconstructedInvariants:view.metric==='kerr'?invariants.diagnostics({x,p,pt},seed,spin):null,terminalGeometryAvailable:geometryKnown,radius:geometryKnown?P.geometry(x,spin).r:null,carterQ:geometryKnown?v[11]:null,initialQ:P.carterQ(seed,spin),transmission:known?v[12]:null,minRadius:known?v[13]:null,
       planeCrossings:v[14]>=0?v[14]:null,nextStep:known?v[15]:null,disk:v.slice(16,19),art:v.slice(20,23),sky:v.slice(24,27),linear:[v[19],v[23],v[27]],
       stepRange:view.metric==='kerr'&&v[1]>0&&!variant.invalid?{min:v[28],max:v[29],lastError:v[30],last:v[31]}:null};

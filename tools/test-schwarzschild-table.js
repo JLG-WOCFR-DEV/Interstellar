@@ -84,6 +84,40 @@ for(const impact of [2.599, 2.62, 2.7, 3, 4, 7]){
   maxSky = Math.max(maxSky, ang);
   assert(ang < 0.003, 'table sky angle b=' + impact + ': ' + ang);
 }
+// Point-source flux is inversely proportional to the solid angle mapped by a
+// pixel. Compare the cube shader's vector-area construction on table rays to
+// the area ratio of two spherical annuli traced independently by RK4.
+const observerRadius = 17, pixelAngle = 1e-4;
+function escapeDirection(theta, phi, reference){
+  const n = [Math.sin(theta)*Math.cos(phi), Math.sin(theta)*Math.sin(phi), -Math.cos(theta)];
+  const ray = P.launch([0, 0, observerRadius], n, 0);
+  if(reference){
+    const out = P.trace(ray, 0, 2);
+    assert.equal(out.status, 2);
+    return P.norm(P.derivative(out, 0).x);
+  }
+  const u = 1/observerRadius, v = P.derivative(ray, 0).x, er = P.norm(ray.x);
+  const angularMomentum = P.cross(ray.x, v);
+  const ep = P.norm(P.cross(angularMomentum, ray.x));
+  const w = -P.dot(v, er)/Math.hypot(...angularMomentum);
+  return T.skyDir(er, ep, u, w, w*w + u*u*(1-u), D, A).dir;
+}
+const amplification = [];
+for(const theta of [0.36, 0.38, 0.4, 0.42]){
+  const lo = theta - pixelAngle/2, hi = theta + pixelAngle/2;
+  const sourceLo = escapeDirection(lo, 0, true), sourceHi = escapeDirection(hi, 0, true);
+  // cos(source angle) is -dir.z. Common azimuthal width cancels.
+  const expected = Math.abs((Math.cos(lo) - Math.cos(hi))/(sourceHi[2] - sourceLo[2]));
+  const az = pixelAngle/Math.sin(theta);
+  const delta = (a, b) => a.map((x, i) => x - b[i]);
+  const dx = delta(escapeDirection(hi, 0, false), escapeDirection(lo, 0, false));
+  const dy = delta(escapeDirection(theta, az/2, false), escapeDirection(theta, -az/2, false));
+  const actual = pixelAngle**2/Math.hypot(...P.cross(dx, dy));
+  assert(expected > 1 && Math.abs(actual/expected - 1) < 0.02,
+    `magnification at ${theta} rad: ${actual}, RK4 ${expected}`);
+  amplification.push([theta, +actual.toFixed(3), +expected.toFixed(3)]);
+}
+console.log('ok    E1 Schwarzschild magnification [angle, Jacobian, RK4]', JSON.stringify(amplification));
 function rkU(e, phiStop){
   let u = 1e-6, w = e, phi = 0;
   const h = 2e-4;
