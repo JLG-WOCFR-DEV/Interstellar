@@ -85,6 +85,19 @@
     color: inherit; background: #252529; border: 1px solid #797267;
     border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer;
   }
+  #comparisonWarning {
+    box-sizing: border-box; width: min(440px, calc(100vw - 28px));
+    max-height: calc(100dvh - 28px); overflow: auto;
+    background: #101014; color: #e3dfd5; border: 1px solid #c8a05a;
+    border-radius: 6px; padding: 20px; font: 14px/1.5 Georgia, serif;
+  }
+  #comparisonWarning::backdrop { background: rgba(0,0,0,.7); }
+  #comparisonWarning h2 { margin: 0; color: #edc879; font-size: 17px; }
+  #comparisonWarning form { display: flex; flex-wrap: wrap; gap: 8px; }
+  #comparisonWarning button {
+    color: inherit; background: #252529; border: 1px solid #797267;
+    border-radius: 4px; padding: 8px 12px; min-height: 44px; font: inherit; cursor: pointer;
+  }
   #boot {
     position: fixed; inset: 0; z-index: 20; background: #000;
     color: #cfc8b8; display: flex; align-items: center; justify-content: center;
@@ -275,6 +288,14 @@
 <div id="bars" aria-hidden="true"><i></i><i></i></div>
 <div id="splitLab" aria-hidden="true"><span>Schwarzschild</span><span>Kerr</span></div>
 <div id="splitLine" aria-hidden="true"></div>
+<dialog id="comparisonWarning" aria-labelledby="comparisonWarningTitle" aria-describedby="comparisonWarningText">
+  <h2 id="comparisonWarningTitle">Comparaison gourmande en ressources</h2>
+  <p id="comparisonWarningText">Ce mode sollicite fortement le GPU. Il peut figer le navigateur ou faire planter l’ordinateur, surtout en qualité élevée ou avec les faisceaux 2×2.</p>
+  <form method="dialog">
+    <button type="submit" value="cancel" autofocus>Rester en vue simple</button>
+    <button type="submit" value="enable">Activer la comparaison</button>
+  </form>
+</dialog>
 <div id="ui"><span class="mouseHint">Glisser pour orbiter · Molette pour zoomer · ? pour les raccourcis</span><span class="touchHint">Glisser pour orbiter · Pincer pour zoomer</span></div>
 <div id="toast" role="status" aria-live="polite"></div>
 <div id="hud"></div>
@@ -3000,6 +3021,8 @@ function legacyUrl(view = new URL(location.href)){
   const u = new URL('legacy/', location.href);
   u.search = view.search;
   u.searchParams.delete('api');
+  // The frozen V1 otherwise restores comparison from shared local settings.
+  if(!u.searchParams.has('compare')) u.searchParams.set('compare', settings.compare ? '1' : '0');
   u.hash = view.hash;
   return u;
 }
@@ -4090,6 +4113,7 @@ function failRendering(reason){
   $('fallback').href = legacyUrl(u).toString();
   $('recoveryMessage').textContent = 'Le moteur graphique est indisponible. La vue est conservée : vous pouvez réessayer ou reprendre avec la V1 de secours.';
   $('recovery').hidden = false;
+  if($('comparisonWarning').open) $('comparisonWarning').close();
   if($('shortcuts').open) $('shortcuts').close();
   $('boot').style.display = 'none';
   menuEl.inert = true; canvas.inert = true; gearBtn.disabled = true; $('pause').disabled = true;
@@ -4157,6 +4181,40 @@ function setImageStyle(style){
   settings.style = style === 'physics' ? 'physics' : 'cinema';
   $('oStyle').value = settings.style;
   saveSettings(); resetAccum(); syncViewUrl();
+}
+
+const comparisonWarning = $('comparisonWarning');
+function confirmComparison(){
+  return new Promise(resolve => {
+    comparisonWarning.returnValue = '';
+    comparisonWarning.addEventListener('close', () => resolve(comparisonWarning.returnValue === 'enable'), {once:true});
+    comparisonWarning.showModal();
+  });
+}
+
+async function confirmInitialComparison(){
+  settings.compare = false;
+  if(await confirmComparison()){
+    settings.compare = true;
+    return;
+  }
+  const url = new URL(location.href);
+  if(url.searchParams.has('compare')){
+    url.searchParams.delete('compare');
+    history.replaceState(null, '', url);
+  }
+}
+
+async function setComparison(enabled, announce = false){
+  $('oCompare').checked = settings.compare;
+  if(renderState !== 'ready') return;
+  if(enabled && (!(await confirmComparison()) || renderState !== 'ready')) return;
+  settings.compare = enabled;
+  $('oCompare').checked = enabled;
+  syncKerrRows(); syncSplitUi();
+  clampOrbitDist();
+  saveSettings(); resetAccum(); syncViewUrl();
+  if(announce) toast(settings.compare ? 'Côte à côte S | K' : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
 }
 
 function wireMenu(){
@@ -4242,13 +4300,7 @@ function wireMenu(){
     syncViewUrl();
   });
   $('oStyle').addEventListener('change', e => setImageStyle(e.target.value));
-  $('oCompare').addEventListener('change', e => {
-    settings.compare = e.target.checked;
-    syncKerrRows(); syncSplitUi();
-    clampOrbitDist();
-    saveSettings(); resetAccum();
-    syncViewUrl();
-  });
+  $('oCompare').addEventListener('change', e => setComparison(e.target.checked));
   $('oCam').addEventListener('change', e => setCameraMode(e.target.value));
   $('oMetric').addEventListener('change', e => {
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
@@ -4393,7 +4445,7 @@ canvas.addEventListener('dblclick', () => {
 });
 
 addEventListener('keydown', e => {
-  if(shortcuts.open || e.ctrlKey || e.metaKey || e.altKey) return;
+  if(comparisonWarning.open || shortcuts.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if(e.key === '?'){
     if(!e.repeat) showShortcuts();
     return;
@@ -4432,15 +4484,7 @@ addEventListener('keydown', e => {
     saveSettings(); resetAccum();
     syncViewUrl();
   }
-  if(e.code === 'KeyB' && !e.repeat){
-    settings.compare = !settings.compare;
-    $('oCompare').checked = settings.compare;
-    syncKerrRows(); syncSplitUi();
-    clampOrbitDist();
-    saveSettings(); resetAccum();
-    syncViewUrl();
-    toast(settings.compare ? 'Côte à côte S | K' : (settings.metric === 'kerr' ? 'Kerr' : 'Schwarzschild'));
-  }
+  if(e.code === 'KeyB' && !e.repeat) setComparison(!settings.compare, true);
   if(e.code === 'KeyR' && !e.repeat) resetCamera();
   if(e.code === 'KeyI' && !e.repeat) applyGargantuaPreset();
   if(e.code === 'KeyH' && !e.repeat) togglePerformanceHud();
@@ -5006,8 +5050,9 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
 }
 
 (async () => {
-  if(!navigator.gpu){ location.replace(legacyUrl().toString()); return; }
   applyUrlPhysics();
+  if(settings.compare) await confirmInitialComparison();
+  if(!navigator.gpu){ location.replace(legacyUrl().toString()); return; }
   clampOrbitDist();
   wireMenu();
   try {
