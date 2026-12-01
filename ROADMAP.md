@@ -258,9 +258,10 @@ Matériel testé : GTX 1070, Chromium headless-shell, WebGPU Vulkan
 Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
   Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
   de 15 % ; LOD du fond diffus encore par skyFoot (E2, point 3 reporté) ;
-  cellules comptées deux fois aux coins du cube ; sonde hors cache
+  sonde hors cache
 E7 (après v2.1.0) : étoiles ponctuelles en Kerr 2 × 2, sur feat/kerr-point-stars
-Prochain : cellules en double aux coins du cube, puis LOD du fond diffus
+Correctif E1 : recherche sans doublons aux coins du cube (preuve dans E1.md)
+Prochain : LOD du fond diffus
 Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
   m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
   à porter ou archiver, aucune décision prise
