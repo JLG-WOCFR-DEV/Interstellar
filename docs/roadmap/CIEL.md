@@ -137,3 +137,19 @@ temps, dont les images multiples sont visibles. Pédagogique.
 Acceptation : mode coupé identique ; sur GPU, rayons touchés identiques à un
 oracle CPU indépendant, deux images au moins derrière le trou noir, luminance à
 3 % ; coût mesuré. Fait ([preuve](../validation/E6.md)).
+
+## E7
+
+**Étoiles ponctuelles dans le rendu Kerr par faisceaux 2 × 2.** Le mode
+`bundles` trace quatre sous-rayons par pixel. Ils écrasaient les globales du
+ciel, ce qui obligeait à revenir à la texture sur tout le champ.
+
+1. Remettre `gSkyW` à zéro avant chaque sous-rayon et appeler
+   `skyQuadStars` après chacun : le même sous-rayon dans les pixels voisins
+   donne un jacobien d'un pixel, et la PSF est évaluée à son décalage.
+2. `kerrOn()` dépend du pixel en comparaison : la boucle des sous-rayons
+   sort de sa branche pour que les dérivées restent en flot uniforme.
+
+Acceptation : image des faisceaux proche de celle du rayon unique, avec les
+étoiles en points et non en texture ; surcoût mesuré sur la GTX 1070.
+Fait ([mesures](../validation/E7.md)).

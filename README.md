@@ -4,7 +4,9 @@ Gargantua est un visualiseur interactif de trou noir qui calcule en temps réel
 la trajectoire de la lumière autour d’un espace-temps de Schwarzschild ou de Kerr.
 La V2 s’ouvre sur le preset **Interstellar** à la première visite. Les réglages
 enregistrés et ceux d’un lien partagé gardent la priorité. La comparaison
-côte à côte s’active avec `B` ou avec un lien contenant `compare=1`.
+côte à côte se demande dans les options, avec `B` ou via un lien contenant
+`compare=1`. L’activation demande une confirmation, car la charge GPU peut
+figer le navigateur ou faire planter l’ordinateur.
 
 La V1 WebGL2 figée est incluse dans [`legacy/`](legacy/).
 [Notes v2.1.0](RELEASE_V2_1.md) · [Notes v2.0.0](RELEASE_V2.md) ·
@@ -192,8 +194,9 @@ Le catalogue embarqué HYG v4.0 de David Nash (AstroNexus) fournit
 est distribué sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 Les étoiles plus faibles que la magnitude 6,2 sont intégrées à la texture du ciel. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
 varie avec l’amplification de la lentille. Le moteur utilise la texture du
-ciel là où un pixel couvre trop d’étoiles, aux transitions entre ciel et
-matière opaque et en mode Kerr 2 × 2. Pour utiliser cette texture partout,
+ciel là où un pixel couvre trop d’étoiles et aux transitions entre ciel et
+matière opaque. En mode Kerr 2 × 2, chaque sous-rayon reçoit ses étoiles
+ponctuelles. Pour utiliser cette texture partout,
 ajouter `?pstars=0` à l’URL.
 
 ### Sonde en orbite

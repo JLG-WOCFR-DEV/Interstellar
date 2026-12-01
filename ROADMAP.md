@@ -5,14 +5,18 @@ et la validation matérielle. La V1 contemplative (J1) reste disponible dans
 `legacy/` comme secours WebGL2. Le cache géodésique WebGPU, le chargement du
 ciel et des tables en arrière-plan, et le bloom allégé sont livrés (F1, F2, F5).
 L’image Cinéma intègre le disque filamentaire, le tone mapping filmique et le
-preset Interstellar (I1–I3). Le [candidat V2.0.0](RELEASE_V2.md) ajoute
-la qualité pilotée au temps GPU, le tracé de mouvement à résolution réduite,
-la nouvelle interface et le cache compact Schwarzschild.
+preset Interstellar (I1–I3). La [V2.0.0](RELEASE_V2.md) ajoute la qualité
+pilotée au temps GPU, le tracé de mouvement à résolution réduite, la nouvelle
+interface et le cache compact Schwarzschild.
 [Preuve matérielle V2](docs/validation/V2.md).
+La [V2.1.0](RELEASE_V2_1.md) livre le chantier « Ciel physique » (E1–E6) :
+étoiles ponctuelles lentillées, ciel en cubemap, Doppler du ciel, retard de
+propagation sur le disque, catalogue HYG à V ≤ 9 et sonde optionnelle.
 
 ## Reprise en une minute
 
-- **V2 : candidat local préparé** ([notes](RELEASE_V2.md), [preuve](docs/validation/V2.md)).
+- **V2.1.0 : livrée** (tag `v2.1.0`, fusionnée dans `main`) ; [notes](RELEASE_V2_1.md).
+- **V2.0.0 : livrée** (tag `v2.0.0`) ; [notes](RELEASE_V2.md), [preuve](docs/validation/V2.md).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
 - R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
 - Le développement nécessaire à la V1 est terminé. La suite scientifique commence
@@ -154,7 +158,7 @@ Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’a
 But : étoiles ponctuelles amplifiées par la lentille, ciel sans artefact,
 Doppler du ciel et retard de propagation. Fiches : [CIEL](docs/roadmap/CIEL.md).
 Décision : **pas de chemin WebGL2** pour ce chantier.
-Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
+Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -164,6 +168,7 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
 | [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | Validé ([mesures](docs/validation/E4.md)) |
 | [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | HYG à V ≤ 9, embarqué ([mesures](docs/validation/E5.md)) |
 | [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
+| [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
 
 ## Expériences optionnelles
 
@@ -246,12 +251,20 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lots : N1–N3, I4–I9, U1–U2, F3, F4 et F6 validés ; candidat L1 vérifié (8 suites GPU sur 8)
-F7 et F8 : prototypes non retenus, preuves dans docs/validation/
-Preuve de livraison : docs/validation/V2.md ; paquet : artifacts/gargantua/
-Matériel testé : GTX 1070, Chromium, WebGPU Vulkan
-Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à Schwarzschild
-Prochain : relecture du candidat local ; suite scientifique dans la roadmap
+Version : v2.1.0 (tag), fusionnée dans main (PR #3) ; chantier E1–E6 livré
+Avant : V2.0.0 — N1–N3, I4–I9, U1–U2, F3, F4, F6 validés ; F7, F8 non retenus
+Preuves : docs/validation/E1.md … E6.md, V2.md ; paquet : npm run package
+Matériel testé : GTX 1070, Chromium headless-shell, WebGPU Vulkan
+Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
+  Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
+  de 15 % ; LOD du fond diffus encore par skyFoot (E2, point 3 reporté) ;
+  sonde hors cache
+E7 (après v2.1.0) : étoiles ponctuelles en Kerr 2 × 2, sur feat/kerr-point-stars
+Correctif E1 : recherche sans doublons aux coins du cube (preuve dans E1.md)
+Prochain : LOD du fond diffus
+Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
+  m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
+  à porter ou archiver, aucune décision prise
 ```
 
 Passation précédente :

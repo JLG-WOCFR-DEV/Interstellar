@@ -1256,7 +1256,7 @@ const STAR_MAX_EXT = 2.5;
 const STAR_FLUX = 3.7649e-5;
 const STAR_MU_MAX = 100.0;
 fn pointStarsOn() -> bool {
-  return u.stars.x > 0.5 && u.flags.y < 0.5;
+  return u.stars.x > 0.5;
 }
 fn cubeFace(d: vec3f) -> i32 {
   let a = abs(d);
@@ -1292,8 +1292,23 @@ fn faceV(f: i32) -> vec3f {
 fn faceUv(f: i32, d: vec3f) -> vec2f {
   return vec2f(dot(d, faceU(f)), dot(d, faceV(f))) / max(dot(d, faceN(f)), 1e-6);
 }
+fn facePlane(f: i32, p: vec2f) -> vec3f {
+  return faceN(f) + p.x*faceU(f) + p.y*faceV(f);
+}
 fn faceDir(f: i32, p: vec2f) -> vec3f {
-  return normalize(faceN(f) + p.x*faceU(f) + p.y*faceV(f));
+  return normalize(facePlane(f, p));
+}
+fn starCellBounds(lo: vec2f, hi: vec2f, n: f32) -> vec4i {
+  return vec4i(floor((vec4f(lo, hi)*0.5 + 0.5)*n));
+}
+fn adjacentStarBounds(f: i32, face: i32, lo: vec2f, hi: vec2f, n: f32) -> vec4i {
+  // The rectangle is clipped to the side facing this neighbour, so the
+  // projection denominator is positive and its extrema are at the corners.
+  let a = faceUv(face, facePlane(f, lo));
+  let b = faceUv(face, facePlane(f, vec2f(hi.x, lo.y)));
+  let c = faceUv(face, facePlane(f, vec2f(lo.x, hi.y)));
+  let d = faceUv(face, facePlane(f, hi));
+  return starCellBounds(min(min(a, b), min(c, d)), max(max(a, b), max(c, d)), n);
 }
 // Correction to add to the traced colour. Call only from an entry point, in
 // uniform control flow: it differentiates the escape direction across the quad.
@@ -1311,8 +1326,8 @@ fn skyQuadStars() -> vec3f {
   let uvD = faceUv(f, D);
   let jx = faceUv(f, D + dDx) - uvD;
   let jy = faceUv(f, D + dDy) - uvD;
-  let ext = STAR_REACH * (abs(jx) + abs(jy)) * (0.5*n);
-  let keep = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y));
+  let ext = STAR_REACH * (abs(jx) + abs(jy));
+  let keep = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y)*(0.5*n));
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
   // Replace the full sky with its faint-star level plus resolved bright points.
@@ -1321,31 +1336,46 @@ fn skyQuadStars() -> vec3f {
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
-  let c = (uvD*0.5 + 0.5)*n;
-  let lo = vec2i(floor(c - ext));
-  let hi = vec2i(floor(c + ext));
+  let lo = uvD - ext;
+  let hi = uvD + ext;
+  let primary = starCellBounds(lo, hi, n);
+  let touchesEdge = any(lo <= vec2f(-1.0)) || any(hi >= vec2f(1.0));
   let last = i32(n) - 1;
   let k2 = 0.5/(STAR_SIGMA*STAR_SIGMA);
   var sum = vec3f(0.0);
-  for (var j = lo.y; j <= hi.y; j++) {
-    for (var i = lo.x; i <= hi.x; i++) {
-      var face = f;
-      var cell = vec2i(i, j);
-      if (i < 0 || j < 0 || i > last || j > last) {
-        // Past the face edge: find the cell that holds this direction.
-        let cd = faceDir(f, (vec2f(cell) + 0.5)/n*2.0 - 1.0);
-        face = cubeFace(cd);
-        cell = clamp(vec2i(floor((faceUv(face, cd)*0.5 + 0.5)*n)), vec2i(0), vec2i(last));
+  // The footprint is under 2.5 cells wide on either side of the centre,
+  // so it can reach at most one neighbour along each axis of this face.
+  for (var side = 0; side < select(1, 3, touchesEdge); side++) {
+    var face = f;
+    var bounds = primary;
+    if (side > 0) {
+      let axis = side - 1;
+      let normal = select(faceU(f), faceV(f), axis == 1);
+      var edgeLo = lo;
+      var edgeHi = hi;
+      if (lo[axis] <= -1.0) {
+        face = cubeFace(-normal);
+        edgeHi[axis] = -1.0;
+      } else if (hi[axis] >= 1.0) {
+        face = cubeFace(normal);
+        edgeLo[axis] = 1.0;
+      } else { continue; }
+      bounds = adjacentStarBounds(f, face, edgeLo, edgeHi, n);
+    }
+    bounds = clamp(bounds, vec4i(0), vec4i(last));
+    // Visit each real cell once. The PSF clips the rectangular bounds.
+    for (var j = bounds.y; j <= bounds.w; j++) {
+      for (var i = bounds.x; i <= bounds.z; i++) {
+        let cell = vec2i(i, j);
+        let q = textureLoad(starGrid, cell, face, 0);
+        if (q.x == 0u && q.y == 0u) { continue; }
+        let S = faceDir(face, (vec2f(cell) + unpack2x16unorm(q.z))/n*2.0 - 1.0);
+        let dp = inv * (faceUv(f, S) - uvD);
+        let r2 = dot(dp, dp);
+        if (r2 > STAR_REACH*STAR_REACH) { continue; }
+        let star = vec4f(unpack2x16float(q.x), unpack2x16float(q.y).x, bitcast<f32>(q.w));
+        sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
       }
-      let q = textureLoad(starGrid, cell, face, 0);
-      if (q.x == 0u && q.y == 0u) { continue; }
-      let S = faceDir(face, (vec2f(cell) + unpack2x16unorm(q.z))/n*2.0 - 1.0);
-      if (dot(S, faceN(f)) <= 0.0) { continue; }
-      let dp = inv * (faceUv(f, S) - uvD);
-      let r2 = dot(dp, dp);
-      if (r2 > STAR_REACH*STAR_REACH) { continue; }
-      let star = vec4f(unpack2x16float(q.x), unpack2x16float(q.y).x, bitcast<f32>(q.w));
-      sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
   }
   // u.stars.z = 1 (diagnostic ?pstars=2): retain the faint background, add no bright points.
@@ -1382,6 +1412,8 @@ fn skyQuadStars() -> vec3f {
   var col = vec3f(0.0);
   var Tr = 1.0;
   var traced = false;
+  let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+  let bundled = u.flags.y > 0.5 && lensing >= 0.5;
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -1398,21 +1430,8 @@ fn skyQuadStars() -> vec3f {
     let pr = probeHit(col, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
     col = pr.xyz; Tr = pr.w;
   } else if (kerrOn() > 0.5) {
-    {
-      let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
-        let px = 2.0 / max(res.y, 8.0);
-        var acc = vec3f(0.0);
-        for (var k = 0u; k < 4u; k++) {
-          let ox = select(-0.25, 0.25, (k & 1u) != 0u);
-          let oy = select(-0.25, 0.25, (k & 2u) != 0u);
-          let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
-          acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
-        }
-        col = acc * 0.25;
-      } else {
-        col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
-      }
+    if (!bundled) {
+      col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
     }
     traced = true;
   } else {
@@ -1422,6 +1441,27 @@ fn skyQuadStars() -> vec3f {
 
   if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
   col += skyQuadStars();
+  // Kerr 2x2 bundles: four sub-rays per pixel. Derivatives need uniform flow,
+  // and kerrOn() varies per pixel in comparison, so loop outside its branch.
+  // Each sub-ray gets its own point stars: the same sub-ray in the
+  // neighbouring pixels gives a one-pixel Jacobian and the PSF at its offset.
+  if (bundled) {
+    let kerrPixel = kerrOn() > 0.5;
+    let px = 2.0 / max(res.y, 8.0);
+    var acc = vec3f(0.0);
+    for (var k = 0u; k < 4u; k++) {
+      // Clear the sky globals so a captured or non-Kerr sub-ray adds no star.
+      gSkyW = 0.0;
+      if (kerrPixel) {
+        let ox = select(-0.25, 0.25, (k & 1u) != 0u);
+        let oy = select(-0.25, 0.25, (k & 2u) != 0u);
+        let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
+        acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+      }
+      acc += skyQuadStars();
+    }
+    col += acc * 0.25;
+  }
   return vec4f(min(col, vec3f(65504.0)), 1.0);
 }
 
