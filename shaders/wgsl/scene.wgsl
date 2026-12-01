@@ -1256,7 +1256,7 @@ const STAR_MAX_EXT = 2.5;
 const STAR_FLUX = 3.7649e-5;
 const STAR_MU_MAX = 100.0;
 fn pointStarsOn() -> bool {
-  return u.stars.x > 0.5 && u.flags.y < 0.5;
+  return u.stars.x > 0.5;
 }
 fn cubeFace(d: vec3f) -> i32 {
   let a = abs(d);
@@ -1382,6 +1382,8 @@ fn skyQuadStars() -> vec3f {
   var col = vec3f(0.0);
   var Tr = 1.0;
   var traced = false;
+  let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+  let bundled = u.flags.y > 0.5 && lensing >= 0.5;
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -1398,21 +1400,8 @@ fn skyQuadStars() -> vec3f {
     let pr = probeHit(col, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
     col = pr.xyz; Tr = pr.w;
   } else if (kerrOn() > 0.5) {
-    {
-      let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-      if (u.flags.y > 0.5) {
-        let px = 2.0 / max(res.y, 8.0);
-        var acc = vec3f(0.0);
-        for (var k = 0u; k < 4u; k++) {
-          let ox = select(-0.25, 0.25, (k & 1u) != 0u);
-          let oy = select(-0.25, 0.25, (k & 2u) != 0u);
-          let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
-          acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
-        }
-        col = acc * 0.25;
-      } else {
-        col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
-      }
+    if (!bundled) {
+      col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
     }
     traced = true;
   } else {
@@ -1422,6 +1411,27 @@ fn skyQuadStars() -> vec3f {
 
   if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
   col += skyQuadStars();
+  // Kerr 2x2 bundles: four sub-rays per pixel. Derivatives need uniform flow,
+  // and kerrOn() varies per pixel in comparison, so loop outside its branch.
+  // Each sub-ray gets its own point stars: the same sub-ray in the
+  // neighbouring pixels gives a one-pixel Jacobian and the PSF at its offset.
+  if (bundled) {
+    let kerrPixel = kerrOn() > 0.5;
+    let px = 2.0 / max(res.y, 8.0);
+    var acc = vec3f(0.0);
+    for (var k = 0u; k < 4u; k++) {
+      // Clear the sky globals so a captured or non-Kerr sub-ray adds no star.
+      gSkyW = 0.0;
+      if (kerrPixel) {
+        let ox = select(-0.25, 0.25, (k & 1u) != 0u);
+        let oy = select(-0.25, 0.25, (k & 2u) != 0u);
+        let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
+        acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+      }
+      acc += skyQuadStars();
+    }
+    col += acc * 0.25;
+  }
   return vec4f(min(col, vec3f(65504.0)), 1.0);
 }
 

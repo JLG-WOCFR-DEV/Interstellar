@@ -158,7 +158,7 @@ Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’a
 But : étoiles ponctuelles amplifiées par la lentille, ciel sans artefact,
 Doppler du ciel et retard de propagation. Fiches : [CIEL](docs/roadmap/CIEL.md).
 Décision : **pas de chemin WebGL2** pour ce chantier.
-Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
+Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -168,6 +168,7 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel.
 | [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | Validé ([mesures](docs/validation/E4.md)) |
 | [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | HYG à V ≤ 9, embarqué ([mesures](docs/validation/E5.md)) |
 | [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
+| [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
 
 ## Expériences optionnelles
 
@@ -258,7 +259,8 @@ Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
   Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
   de 15 % ; LOD du fond diffus encore par skyFoot (E2, point 3 reporté) ;
   cellules comptées deux fois aux coins du cube ; sonde hors cache
-Prochain : E7, étoiles ponctuelles dans le rendu Kerr par faisceaux 2 × 2
+E7 (après v2.1.0) : étoiles ponctuelles en Kerr 2 × 2, sur feat/kerr-point-stars
+Prochain : cellules en double aux coins du cube, puis LOD du fond diffus
 Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
   m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
   à porter ou archiver, aucune décision prise
