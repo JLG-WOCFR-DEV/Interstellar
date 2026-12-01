@@ -257,11 +257,10 @@ Preuves : docs/validation/E1.md … E6.md, V2.md ; paquet : npm run package
 Matériel testé : GTX 1070, Chromium headless-shell, WebGPU Vulkan
 Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
   Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
-  de 15 % ; LOD du fond diffus encore par skyFoot (E2, point 3 reporté) ;
-  sonde hors cache
-E7 (après v2.1.0) : étoiles ponctuelles en Kerr 2 × 2, sur feat/kerr-point-stars
-Correctif E1 : recherche sans doublons aux coins du cube (preuve dans E1.md)
-Prochain : LOD du fond diffus
+  de 15 % ; sonde hors cache
+Livré sur main (PR #4) : étoiles ponctuelles en Kerr 2 × 2 (E7),
+  recherche sans doublons aux coins du cube (E1)
+E2.3 : LOD du fond diffus par empreinte des rayons, sur feat/diffuse-sky-lod
 Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
   m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
   à porter ou archiver, aucune décision prise

@@ -195,9 +195,10 @@ est distribué sous [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.
 Les étoiles plus faibles que la magnitude 6,2 sont intégrées à la texture du ciel. Par défaut, les étoiles brillantes restent ponctuelles et leur flux
 varie avec l’amplification de la lentille. Le moteur utilise la texture du
 ciel là où un pixel couvre trop d’étoiles et aux transitions entre ciel et
-matière opaque. En mode Kerr 2 × 2, chaque sous-rayon reçoit ses étoiles
-ponctuelles. Pour utiliser cette texture partout,
-ajouter `?pstars=0` à l’URL.
+matière opaque. Le niveau de détail du fond diffus suit l’empreinte des rayons
+voisins sur le ciel. En mode Kerr 2 × 2, chaque sous-rayon reçoit ses étoiles
+ponctuelles et filtre le fond à l’échelle d’un demi-pixel. Pour utiliser le
+rendu texturé partout, ajouter `?pstars=0` à l’URL.
 
 ### Sonde en orbite
 

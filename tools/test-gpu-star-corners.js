@@ -62,6 +62,7 @@ function reference(corner, x, y){
       const adapter = await navigator.gpu.requestAdapter();
       const device = await adapter.requestDevice();
       try {
+        const sky = src.includes('fn skyQuadStars(footprintScale:') ? 'skyQuadStars(1.0)' : 'skyQuadStars()';
         const code = src + `
 @vertex fn cornerVs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
@@ -72,7 +73,7 @@ function reference(corner, x, y){
   let local = p.xy - vec2f(f32(k)*${tile}.0, 0) - ${tile/2}.0;
   gSkyDir = normalize(corner + vec3f(local*${step}, 0));
   gSkyW = 1.0;
-  return vec4f(skyQuadStars(), 1);
+  return vec4f(${sky}, 1);
 }`;
         const module = device.createShaderModule({code});
         const info = await module.getCompilationInfo();

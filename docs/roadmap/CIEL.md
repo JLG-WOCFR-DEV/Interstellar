@@ -71,8 +71,8 @@ de repli sur une grande partie du champ.
 
 Acceptation : capture d'un pôle céleste sans croix ni flou forcé ; flux par
 bande de latitude constant à 1 % sur une fixture à magnitude uniforme.
-Fait par une cubemap ([preuve](../validation/E2.md)) ; le point 3 est reporté et
-`skyFoot` est conservé.
+Fait par une cubemap. Le niveau de détail suit maintenant l’empreinte des
+rayons, avec `skyFoot` en repli ([validation E2](../validation/E2.md)).
 
 ## E3
 

@@ -380,11 +380,10 @@ var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
 var<private> gUvX: f32 = 0.0;
 // Escaping sky sample of this pixel: direction, weight (T·gain·look),
-// frequency shift, cube LOD and radiance already added from the baked texture.
+// frequency shift and radiance already added from the baked texture.
 var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> gSkyW: f32 = 0.0;
 var<private> gSkyShift: f32 = 1.0;
-var<private> gSkyLod: f32 = 0.0;
 var<private> gSkyFull: vec3f = vec3f(0.0);
 
 const PI = 3.14159265358979;
@@ -437,14 +436,14 @@ fn skyChroma(sample: vec4f, g: f32) -> vec3f {
   return shifted * (Y/max(dot(shifted, SKY_LUMA), 1e-30));
 }
 
-fn observedBackground(dir: vec3f, w: f32, lod: f32, sample: vec4f, E: f32) -> vec3f {
+fn observedBackground(dir: vec3f, w: f32, sample: vec4f, E: f32) -> vec3f {
   // launchPhoton normalizes p.u_obs to 1. Its past-directed p_t is the
   // energy seen by a static emitter at infinity. E <= 0 cannot reach it.
   var g = 1.0;
   if (u.rot2_physy.w > 0.5) { g = select(0.0, 1.0/max(E, 1e-5), E > 0.0); }
   let g2 = g*g;
   gSkyShift = g;
-  gSkyDir = dir; gSkyW = w*(g2*g2); gSkyLod = lod;
+  gSkyDir = dir; gSkyW = w*(g2*g2);
   gSkyFull = skyChroma(sample, g)*gSkyW;
   return gSkyFull;
 }
@@ -456,7 +455,7 @@ fn background(dir: vec3f, gain: f32, rMin: f32, T: f32, E: f32) -> vec3f {
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  return observedBackground(dir, w, lod, cat, E);
+  return observedBackground(dir, w, cat, E);
 }
 fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32) -> f32 {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
@@ -562,7 +561,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
   var look = 1.0;
   if (cinemaLook() > 0.5) { look = 1.0 - 0.58*(1.0-smoothstep(1.505, 2.05, rMin)); }
   let w = T * gain * look;
-  return observedBackground(dir, w, lod, cat, E);
+  return observedBackground(dir, w, cat, E);
 }
 // E6: a small self-luminous probe on a circular timelike geodesic.
 // u.probe: x on, y orbit radius (Boyer-Lindquist), z inclination, w body radius.
@@ -1642,7 +1641,7 @@ fn adjacentStarBounds(f: i32, face: i32, lo: vec2f, hi: vec2f, n: f32) -> vec4i 
 }
 // Correction to add to the traced colour. Call only from an entry point, in
 // uniform control flow: it differentiates the escape direction across the quad.
-fn skyQuadStars() -> vec3f {
+fn skyQuadStars(footprintScale: f32) -> vec3f {
   if (!pointStarsOn()) { return vec3f(0.0); }
   let hit = select(0.0, 1.0, gSkyW > 0.0);
   let D = gSkyDir;
@@ -1650,7 +1649,9 @@ fn skyQuadStars() -> vec3f {
   let dDy = dpdyFine(D);
   let hx = dpdxFine(hit);
   let hy = dpdyFine(hit);
-  if (hit < 0.5 || hx != 0.0 || hy != 0.0) { return vec3f(0.0); }
+  var seam = 0.0;
+  if (u.flags.x > 0.5) { seam = dpdxFine(kerrOn()); }
+  if (hit < 0.5 || hx != 0.0 || hy != 0.0 || seam != 0.0) { return vec3f(0.0); }
   let f = cubeFace(D);
   let n = f32(textureDimensions(starGrid).x);
   let uvD = faceUv(f, D);
@@ -1660,8 +1661,15 @@ fn skyQuadStars() -> vec3f {
   let keep = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y)*(0.5*n));
   let det = jx.x*jy.y - jx.y*jy.x;
   if (keep <= 0.0 || abs(det) < 1e-16) { return vec3f(0.0); }
-  // Replace the full sky with its faint-star level plus resolved bright points.
-  let diff = textureSampleLevel(skyDiff, skySamp, gSkyDir, max(gSkyLod - u.stars.y, 0.0));
+  // Filter the diffuse cube by the largest singular value of the UV Jacobian.
+  // This includes shear and uses the actual diffuse face size in texels.
+  let a = dot(jx, jx);
+  let b = dot(jy, jy);
+  let c = dot(jx, jy);
+  let width = footprintScale * sqrt(0.5 * (a + b + length(vec2f(a - b, 2.0*c))));
+  let texels = width * 0.5 * f32(textureDimensions(skyDiff).x);
+  let lod = log2(max(texels, 1.0));
+  let diff = textureSampleLevel(skyDiff, skySamp, D, lod);
   let baked = gSkyFull - skyChroma(diff, gSkyShift)*gSkyW;
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
@@ -1770,11 +1778,11 @@ fn skyQuadStars() -> vec3f {
   }
 
   if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
-  col += skyQuadStars();
+  col += skyQuadStars(1.0);
   // Kerr 2x2 bundles: four sub-rays per pixel. Derivatives need uniform flow,
   // and kerrOn() varies per pixel in comparison, so loop outside its branch.
-  // Each sub-ray gets its own point stars: the same sub-ray in the
-  // neighbouring pixels gives a one-pixel Jacobian and the PSF at its offset.
+  // Neighbouring sub-rays give a one-pixel Jacobian for the point-star PSF.
+  // Each sub-ray filters the diffuse cube for its own half-pixel footprint.
   if (bundled) {
     let kerrPixel = kerrOn() > 0.5;
     let px = 2.0 / max(res.y, 8.0);
@@ -1788,7 +1796,7 @@ fn skyQuadStars() -> vec3f {
         let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
         acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
       }
-      acc += skyQuadStars();
+      acc += skyQuadStars(0.5);
     }
     col += acc * 0.25;
   }
@@ -1850,7 +1858,7 @@ fn rcTraceRay(inp: FSIn) -> vec3f {
   }
 
   if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
-  return min(col + skyQuadStars(), vec3f(65504.0));
+  return min(col + skyQuadStars(1.0), vec3f(65504.0));
 }
 
 @fragment fn fsCacheTrace(inp: FSIn) -> CacheOut {
@@ -3969,7 +3977,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
     ub[32]=state.stars && state.pointStars && assets.pointSky ? 1 : 0;
-    ub[33]=assets.pointSky ? Math.log2(assets.skyTex.width/assets.diffTex.width) : 0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
+    ub[33]=0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
     ub[36]=state.probe ? 1 : 0; ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180; ub[39]=0.3; // probe body radius (Rs)
     // The moving probe is not in the cached rays: trace every frame.
     const usedCache = state.useCache && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, sc, enc);
