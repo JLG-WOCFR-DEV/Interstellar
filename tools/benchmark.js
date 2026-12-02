@@ -3,7 +3,7 @@
 const F=require('./fixtures'),H=require('./browser-harness');
 function distribution(xs){const a=[...xs].sort((a,b)=>a-b);return {medianMs:a[Math.floor(a.length/2)],p95Ms:a[Math.ceil(a.length*.95)-1],minMs:a[0],maxMs:a[a.length-1]};}
 (async()=>{
-  const o={...F.options('benchmark'),timestamps:true},series=F.integer(process.env.SERIES,1,'SERIES',1,10),run=await H.start(o);
+  const o={...F.options('benchmark'),timestamps:true,waitForPipelines:true},series=F.integer(process.env.SERIES,1,'SERIES',1,10),run=await H.start(o);
   const moving=process.env.MOTION==='1';
   const report={...run.metadata,moving,note:'Synchronous wall-clock frame latency, not FPS. JS includes application state, encoding and submission; completion includes that work plus GPU completion. No capture in timed frames.',results:[]};
   try{
@@ -20,6 +20,10 @@ function distribution(xs){const a=[...xs].sort((a,b)=>a-b);return {medianMs:a[Ma
           },moving);
           return H.render(page,1,false,true);
         };
+        // The first draw can request a metric-specific pipeline. Finish its
+        // compilation before collecting samples on the steady-state renderer.
+        await draw();
+        await page.evaluate(()=>Promise.allSettled(window.fixturePipelines));
         for(let i=0;i<8;i++)await draw();
         const rows=[];
         for(let s=0;s<series;s++){const js=[],completion=[],gpu=[],trace=[];let gpuReason=null;

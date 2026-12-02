@@ -340,6 +340,7 @@ struct U {
   flags: vec4f,
   stars: vec4f,
   probe: vec4f,
+  diskSpin: vec4f, // ISCO radius and the three Page–Thorne roots
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_cube<f32>;
@@ -357,6 +358,7 @@ struct U {
 @group(1) @binding(2) var rcTex2: texture_2d<u32>;
 @group(1) @binding(3) var rcTex3: texture_2d<u32>;
 override rcTraversals: i32 = 3;
+override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
 struct CacheOut {
   @location(0) q0: vec4u,
@@ -399,6 +401,7 @@ const SQRT_2_3 = 0.816496580927726;
 const SQRT_1_3 = 0.5773502691896257;
 
 fn cinemaLook() -> f32 {
+  if (kerrCinemaSingle) { return 1.0; }
   return u.flags.z;
 }
 fn photonRingLight(strength: f32, T: f32) -> vec3f {
@@ -525,15 +528,6 @@ fn bbColor(t: f32) -> vec3f {
   c = mix(c, vec3f(1.00, 0.58, 0.10), smoothstep(0.42, 0.68, t));
   return mix(c, vec3f(1.00, 0.78, 0.28), smoothstep(0.68, 1.0, t));
 }
-fn iscoR(astar0: f32) -> f32 {
-  let astar = clamp(astar0, 0.0, 0.998);
-  let as2 = astar*astar;
-  let Z1 = 1.0 + pow(max(1.0-as2, 0.0), 1.0/3.0)
-         * (pow(1.0+astar, 1.0/3.0) + pow(max(1.0-astar, 0.0), 1.0/3.0));
-  let Z2 = sqrt(3.0*as2 + Z1*Z1);
-  let rM = 3.0 + Z2 - sqrt(max((3.0-Z1)*(3.0+Z1+2.0*Z2), 0.0));
-  return rM * 0.5;
-}
 fn rHorizon(astar0: f32) -> f32 {
   let a = clamp(astar0, 0.0, 0.998)*0.5;
   return 0.5 + sqrt(max(0.25 - a*a, 0.0));
@@ -543,6 +537,7 @@ fn rPhoton(astar0: f32) -> f32 {
   return 1.0 + cos((2.0/3.0)*acos(clamp(-astar, -1.0, 1.0)));
 }
 fn kerrOn() -> f32 {
+  if (kerrCinemaSingle) { return 1.0; }
   if (schwarzschildOnly) { return 0.0; }
   if (u.flags.x > 0.5) { return select(0.0, 1.0, gUvX >= 0.5); }
   return u.jitter_pad.z;
@@ -578,7 +573,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
 const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
 const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
-  return u.probe.x > 0.5;
+  return !kerrCinemaSingle && u.probe.x > 0.5;
 }
 fn probeInclination() -> f32 {
   return select(u.probe.z, 0.0, kerrOn() > 0.5);
@@ -635,7 +630,7 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
   return vec4f(col + T*I, 0.0);
 }
 fn diskIn() -> f32 {
-  if (kerrOn() > 0.5) { return iscoR(u.jitter_pad.w); }
+  if (kerrOn() > 0.5) { return u.diskSpin.x; }
   return 3.0;
 }
 fn diskR(p: vec3f) -> f32 {
@@ -666,13 +661,9 @@ fn ntFlux(R: f32, rIn: f32) -> f32 {
     return max(Q / ((R - 1.5)*R*R*sqrt(R)), 0.0);
   }
   let x = sqrt(R / 0.5); let x0 = sqrt(rIn / 0.5);
-  let th = acos(clamp(astar, -1.0, 1.0)) / 3.0;
-  var x1 = 2.0 * cos(th - PI / 3.0);
-  var x3 = -2.0 * cos(th);
-  // Refine transcendental roots: WGSL backends can approximate acos/cos.
-  x1 -= (x1*x1*x1 - 3.0*x1 + 2.0*astar)/(3.0*x1*x1 - 3.0);
-  x3 -= (x3*x3*x3 - 3.0*x3 + 2.0*astar)/(3.0*x3*x3 - 3.0);
-  let x2 = -2.0 * astar / (x1 * x3);
+  let x1 = u.diskSpin.y;
+  let x2 = u.diskSpin.z;
+  let x3 = u.diskSpin.w;
   let brace = x - x0 - 1.5 * astar * log(x / x0)
     - ptLogTerm(x, x0, astar, x1, x2, x3)
     - ptLogTerm(x, x0, astar, x2, x1, x3)
@@ -902,11 +893,9 @@ fn kerrFlow(x: vec3f, p: vec3f, pt: f32, a: f32) -> KerrF {
   var o: KerrF;
   o.dx = p - f*Qv*k;
   o.delayRate = pt - f*Qv; // -dt_KS/dlambda for a past-directed photon
-  let dD = 2.0*x;
-  let dS = (D*dD + vec3f(0.0, 4.0*a2*x.y, 0.0)) / max(S, 1e-8);
-  let dr = (0.5*(dD + dS)) / (2.0*max(r, 1e-8));
-  let dden = 4.0*r2*r*dr + vec3f(0.0, 2.0*a2*x.y, 0.0);
-  let df = (3.0*r2*dr*den - r2*r*dden) / (den*den);
+  let dr = (r2*x + vec3f(0.0, a2*x.y, 0.0)) / (r*S);
+  let df = ((r2/den)*(3.0 - 4.0*r2*r2/den))*dr
+    - vec3f(0.0, 2.0*f*a2*x.y/den, 0.0);
   let invra = 1.0 / max(ra, 1e-12);
   // Differentiate dot(k,p) directly, collecting the terms proportional to dr.
   let invr = 1.0/r;
@@ -1065,6 +1054,34 @@ fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: 
   }
   return minR > 0.02;
 }
+// On [rp,r], Delta is increasing and P is monotone. If P keeps its sign,
+// the smaller endpoint magnitude bounds P^2 from below over the interval.
+fn noRadialTurn(r: f32, rp: f32, a: f32, E: f32, L: f32, Q: f32) -> bool {
+  let horizonP = E*(rp*rp + a*a) - a*L;
+  let currentP = E*(r*r + a*a) - a*L;
+  let angular = L - a*E;
+  let barrier = max(r*r - r + a*a, 0.0)*max(Q + angular*angular, 0.0);
+  return horizonP*currentP > 0.0 &&
+    min(horizonP*horizonP, currentP*currentP) > 1.001*barrier + 0.02;
+}
+fn capturedInsideDisk(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32,
+                      seedL: f32, seedQ: f32, cutoff2: f32) -> bool {
+  let r = kerrBLR(x,a);
+  if (r*r >= cutoff2 || !noRadialTurn(r,rp,a,E,seedL,seedQ)) { return false; }
+  let geometry = kerrNull(x,a);
+  let projection = dot(geometry.xyz,p) - E;
+  let dx = p - geometry.w*projection*geometry.xyz;
+  if (kerrRadialRate(r,x,dx,a) >= -0.001) { return false; }
+  let localL = -cross(x,p).y;
+  let localQ = kerrCarterQ(x,p,E,a,E,localL);
+  // A rounded Hamiltonian state may be slightly off the null cone. Bound
+  // its additional radial barrier by max(-2H,0)*(r^2+a^2), including
+  // headroom for cancellation in the three Hamiltonian terms.
+  let pp = dot(p,p);
+  let kTerm = geometry.w*projection*projection;
+  let mass2 = max((E*E - pp + kTerm) + 8e-6*(E*E + pp + kTerm), 0.0);
+  return noRadialTurn(r,rp,a,E,localL,localQ + mass2*(r*r+a*a));
+}
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
@@ -1091,7 +1108,13 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
   var nextH = 0.25;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
-  if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, kerrCarterQ(x, p, pt, a, E, Lz), rp)) { captured = true; }
+  let carter = kerrCarterQ(x,p,pt,a,E,Lz);
+  let inner = diskIn();
+  // Once inward, rho <= sqrt(r^2+a^2). Leave 6% clearance from the
+  // projected disk edge for the curved Cinema hit (overshoot <= h|dx|/4).
+  let cutoff2 = 0.94*0.94*(inner*inner + a*a) - a*a;
+  let canStopInsideDisk = emission && !probeOn() && jets < 0.5;
+  if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
   for (var i = 0; i < 640; i++) {
     if (captured) { break; }
     if (f32(i) >= stepBudget) { break; }
@@ -1140,6 +1163,9 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
+    if (canStopInsideDisk && r < 1.2*inner && capturedInsideDisk(x,p,E,a,rp,Lz,carter,cutoff2)) {
+      captured = true; break;
+    }
   }
   // Finish the last accepted step even when the attempt budget just ran out.
   // Freeze physical termination before applying any artistic attenuation.
@@ -1557,6 +1583,9 @@ fn packTimedPosition(p: vec2f, delay: f32) -> u32 {
   let phase = u32(round(fract(delay/MATERIAL_PERIOD)*256.0)) & 255u;
   return xy.x | (xy.y<<12u) | (phase<<24u);
 }
+// Ring strength is nonnegative. Its half-float sign bit in q0.y records
+// whether the ray crossed the disk, in both full and compact cache layouts.
+const RC_HAS_DISK = 0x80000000u;
 fn rcWrite(col: vec3f) -> CacheOut {
   var layers: array<u32, 6>;
   var emitFront: vec4f;
@@ -1567,8 +1596,9 @@ fn rcWrite(col: vec3f) -> CacheOut {
     emitFront[k] = rcTau[k].y;
     emitBack[k] = rcTau[k].w;
   }
+  let terminal = pack2x16float(vec2f(col.b, rcRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
   return CacheOut(
-    vec4u(pack2x16float(col.rg), pack2x16float(vec2f(col.b, rcRing)),
+    vec4u(pack2x16float(col.rg), terminal,
       packTimedPosition(rcPos[0].xy, rcDelay[0].x), packTimedPosition(rcPos[0].zw, rcDelay[0].y)),
     vec4u(packTimedPosition(rcPos[1].xy, rcDelay[1].x), packTimedPosition(rcPos[1].zw, rcDelay[1].y),
       packTimedPosition(rcPos[2].xy, rcDelay[2].x), packTimedPosition(rcPos[2].zw, rcDelay[2].y)),
@@ -1577,13 +1607,14 @@ fn rcWrite(col: vec3f) -> CacheOut {
 }
 
 // ---- E1 prototype: point stars lensed through the screen Jacobian ----
-// A cube grid holds one star per cell (half RGB flux, unorm16 sub-cell
-// position). Each star is projected to pixels with the inverse Jacobian of
+// Each cell stores its candidate stars in the coordinate system of its own
+// cube face. Each star is projected to pixels with the inverse Jacobian of
 // the escape direction and spread on a normalized Gaussian PSF; dividing by
 // the source solid angle of the pixel yields the lensing amplification.
 const STAR_SIGMA = 0.55;
 const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
+const STAR_NEAR_EXT = 1.3;
 const STAR_FLUX = 3.7649e-5;
 const STAR_MU_MAX = 100.0;
 fn pointStarsOn() -> bool {
@@ -1595,48 +1626,10 @@ fn cubeFace(d: vec3f) -> i32 {
   if (a.y >= a.z) { return select(3, 2, d.y > 0.0); }
   return select(5, 4, d.z > 0.0);
 }
-fn faceN(f: i32) -> vec3f {
-  switch f {
-    case 0: { return vec3f(1.0, 0.0, 0.0); }
-    case 1: { return vec3f(-1.0, 0.0, 0.0); }
-    case 2: { return vec3f(0.0, 1.0, 0.0); }
-    case 3: { return vec3f(0.0, -1.0, 0.0); }
-    case 4: { return vec3f(0.0, 0.0, 1.0); }
-    default: { return vec3f(0.0, 0.0, -1.0); }
-  }
-}
-fn faceU(f: i32) -> vec3f {
-  switch f {
-    case 0: { return vec3f(0.0, 0.0, -1.0); }
-    case 1: { return vec3f(0.0, 0.0, 1.0); }
-    case 5: { return vec3f(-1.0, 0.0, 0.0); }
-    default: { return vec3f(1.0, 0.0, 0.0); }
-  }
-}
-fn faceV(f: i32) -> vec3f {
-  switch f {
-    case 2: { return vec3f(0.0, 0.0, -1.0); }
-    case 3: { return vec3f(0.0, 0.0, 1.0); }
-    default: { return vec3f(0.0, 1.0, 0.0); }
-  }
-}
-fn faceUv(f: i32, d: vec3f) -> vec2f {
-  return vec2f(dot(d, faceU(f)), dot(d, faceV(f))) / max(dot(d, faceN(f)), 1e-6);
-}
-fn facePlane(f: i32, p: vec2f) -> vec3f {
-  return faceN(f) + p.x*faceU(f) + p.y*faceV(f);
-}
-fn starCellBounds(lo: vec2f, hi: vec2f, n: f32) -> vec4i {
-  return vec4i(floor((vec4f(lo, hi)*0.5 + 0.5)*n));
-}
-fn adjacentStarBounds(f: i32, face: i32, lo: vec2f, hi: vec2f, n: f32) -> vec4i {
-  // The rectangle is clipped to the side facing this neighbour, so the
-  // projection denominator is positive and its extrema are at the corners.
-  let a = faceUv(face, facePlane(f, lo));
-  let b = faceUv(face, facePlane(f, vec2f(hi.x, lo.y)));
-  let c = faceUv(face, facePlane(f, vec2f(lo.x, hi.y)));
-  let d = faceUv(face, facePlane(f, hi));
-  return starCellBounds(min(min(a, b), min(c, d)), max(max(a, b), max(c, d)), n);
+// Absolute record addresses use the 256-by-256 atlas layout.
+fn readStarEntry(address: u32) -> vec4u {
+  let cell = vec2i(i32(address & 255u), i32((address >> 8u) & 255u));
+  return textureLoad(starGrid, cell, i32(address >> 16u), 0);
 }
 // Resolve the deferred sky. Call only from an entry point, in
 // uniform control flow: it differentiates the escape direction across the quad.
@@ -1653,13 +1646,35 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   if (hit < 0.5) { return vec3f(0.0); }
   let f = cubeFace(D);
   let n = f32(textureDimensions(starGrid).x);
-  let uvD = faceUv(f, D);
-  let jx = faceUv(f, D + dDx) - uvD;
-  let jy = faceUv(f, D + dDy) - uvD;
+  // Project D and both offset directions onto the same cube face. Each
+  // vector below holds one coordinate for all three directions.
+  let neighbourX = D + dDx;
+  let neighbourY = D + dDy;
+  var faceX: vec3f;
+  var faceY: vec3f;
+  var normal: vec3f;
+  let worldX = vec3f(D.x, neighbourX.x, neighbourY.x);
+  let worldY = vec3f(D.y, neighbourX.y, neighbourY.y);
+  let worldZ = vec3f(D.z, neighbourX.z, neighbourY.z);
+  switch f {
+    case 0: { faceX = -worldZ; faceY = worldY; normal = worldX; }
+    case 1: { faceX = worldZ; faceY = worldY; normal = -worldX; }
+    case 2: { faceX = worldX; faceY = -worldZ; normal = worldY; }
+    case 3: { faceX = worldX; faceY = worldZ; normal = -worldY; }
+    case 4: { faceX = worldX; faceY = worldY; normal = worldZ; }
+    default: { faceX = -worldX; faceY = worldY; normal = -worldZ; }
+  }
+  let den = max(normal, vec3f(1e-6));
+  faceX /= den;
+  faceY /= den;
+  let uvD = vec2f(faceX.x, faceY.x);
+  let jx = vec2f(faceX.y, faceY.y) - uvD;
+  let jy = vec2f(faceX.z, faceY.z) - uvD;
   let ext = STAR_REACH * (abs(jx) + abs(jy));
   let det = jx.x*jy.y - jx.y*jy.x;
   let invalidQuad = hx != 0.0 || hy != 0.0 || seam != 0.0 || abs(det) < 1e-16;
-  let pointWeight = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, max(ext.x, ext.y)*(0.5*n));
+  let extentCells = max(ext.x, ext.y)*(0.5*n);
+  let pointWeight = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, extentCells);
   let keep = select(pointWeight, 0.0, invalidQuad);
   var baked = vec3f(0.0);
   if (keep < 1.0) {
@@ -1682,48 +1697,30 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let pix = pixAng();
   let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
-  let lo = uvD - ext;
-  let hi = uvD + ext;
-  let primary = starCellBounds(lo, hi, n);
-  let touchesEdge = any(lo <= vec2f(-1.0)) || any(hi >= vec2f(1.0));
-  let last = i32(n) - 1;
+  let cell = clamp(vec2i((uvD*0.5 + 0.5)*n), vec2i(0), vec2i(i32(n) - 1));
+  var entry = textureLoad(starGrid, cell, f, 0);
+  // The header stores the first candidate and both list lengths. The near
+  // candidates are a prefix, so either footprint uses the same tail address.
+  let addressMask = 0x00ffffffu;
+  let count = select(entry.w >> 24u, entry.z >> 24u, extentCells <= STAR_NEAR_EXT);
+  if (count == 0u) { return sky; }
+  var tail = entry.w & addressMask;
   let k2 = 0.5/(STAR_SIGMA*STAR_SIGMA);
   var sum = vec3f(0.0);
-  // The footprint is under 2.5 cells wide on either side of the centre,
-  // so it can reach at most one neighbour along each axis of this face.
-  for (var side = 0; side < select(1, 3, touchesEdge); side++) {
-    var face = f;
-    var bounds = primary;
-    if (side > 0) {
-      let axis = side - 1;
-      let normal = select(faceU(f), faceV(f), axis == 1);
-      var edgeLo = lo;
-      var edgeHi = hi;
-      if (lo[axis] <= -1.0) {
-        face = cubeFace(-normal);
-        edgeHi[axis] = -1.0;
-      } else if (hi[axis] >= 1.0) {
-        face = cubeFace(normal);
-        edgeLo[axis] = 1.0;
-      } else { continue; }
-      bounds = adjacentStarBounds(f, face, edgeLo, edgeHi, n);
+  var i = 0u;
+  loop {
+    let starUv = bitcast<vec2f>(entry.xy);
+    let dp = inv * (starUv - uvD);
+    let r2 = dot(dp, dp);
+    if (r2 <= STAR_REACH*STAR_REACH) {
+      let phot = readStarEntry(entry.z & addressMask);
+      let star = vec4f(unpack2x16float(phot.x), unpack2x16float(phot.y).x, bitcast<f32>(phot.w));
+      sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
-    bounds = clamp(bounds, vec4i(0), vec4i(last));
-    // Visit each real cell once. The PSF clips the rectangular bounds.
-    for (var j = bounds.y; j <= bounds.w; j++) {
-      for (var i = bounds.x; i <= bounds.z; i++) {
-        let cell = vec2i(i, j);
-        let q = textureLoad(starGrid, cell, face, 0);
-        if (q.x == 0u && q.y == 0u) { continue; }
-        var starUv = (vec2f(cell) + unpack2x16unorm(q.z))/n*2.0 - 1.0;
-        if (side > 0) { starUv = faceUv(f, facePlane(face, starUv)); }
-        let dp = inv * (starUv - uvD);
-        let r2 = dot(dp, dp);
-        if (r2 > STAR_REACH*STAR_REACH) { continue; }
-        let star = vec4f(unpack2x16float(q.x), unpack2x16float(q.y).x, bitcast<f32>(q.w));
-        sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
-      }
-    }
+    i++;
+    if (i >= count) { break; }
+    entry = readStarEntry(tail);
+    tail++;
   }
   let point = sum * (k2/PI) * (STAR_FLUX/omega) * gSkyW;
   return sky + keep*point;
@@ -1738,11 +1735,11 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let focal = u.camPos_focal.w;
   let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
-  let lensing = u.rot1_physx.w;
+  let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle);
   let doppler = u.rot2_physy.w;
   let jitter = u.jitter_pad.xy;
   let beta = u.beta_pad.xyz;
-  let jets = u.beta_pad.w;
+  let jets = select(u.beta_pad.w, 0.0, kerrCinemaSingle);
 
   // Camera coordinates point upward, unlike top-left texture coordinates.
   var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + jitter;
@@ -1759,7 +1756,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   var Tr = 1.0;
   var traced = false;
   let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-  let bundled = !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5;
+  let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5;
 
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
@@ -1885,6 +1882,13 @@ struct CompactCacheOut {
   return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
 }
 
+fn rcCompositeTerminal(q0: vec4u, acc: vec4f) -> vec4f {
+  let terminal = unpack2x16float(q0.y & ~RC_HAS_DISK);
+  let sky = vec3f(unpack2x16float(q0.x), terminal.x);
+  let ring = photonRingLight(terminal.y, acc.w);
+  return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
+}
+
 fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let xz = array<u32, 6>(q0.z, q0.w, q1.x, q1.y, q1.z, q1.w);
   let layers = array<u32, 6>(q2.x, q2.y, q2.z, q2.w, q3.x, q3.y);
@@ -1904,24 +1908,29 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
       acc = rcLayer(d, layer.y, select(1.0, emit, cinemaLook() > 0.5), acc.xyz, acc.w);
     }
   }
-  let terminal = unpack2x16float(q0.y);
-  let sky = vec3f(unpack2x16float(q0.x), terminal.x);
-  let ring = photonRingLight(terminal.y, acc.w);
-  return vec4f(acc.xyz + acc.w*sky + ring, 1.0);
+  return rcCompositeTerminal(q0, acc);
 }
 
 @fragment fn fsCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
   gUvX = inp.uv.x;
   let px = vec2i(fragPos.xy);
-  return rcShade(textureLoad(rcTex0, px, 0), textureLoad(rcTex1, px, 0),
+  let q0 = textureLoad(rcTex0, px, 0);
+  if ((q0.y & RC_HAS_DISK) == 0u) {
+    return rcCompositeTerminal(q0, vec4f(0.0, 0.0, 0.0, 1.0));
+  }
+  return rcShade(q0, textureLoad(rcTex1, px, 0),
     textureLoad(rcTex2, px, 0), textureLoad(rcTex3, px, 0));
 }
 
 @fragment fn fsCompactCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
   gUvX = inp.uv.x;
   let px = vec2i(fragPos.xy);
+  let q0 = textureLoad(rcTex0, px, 0);
+  if ((q0.y & RC_HAS_DISK) == 0u) {
+    return rcCompositeTerminal(q0, vec4f(0.0, 0.0, 0.0, 1.0));
+  }
   let q1 = textureLoad(rcTex1, px, 0);
-  return rcShade(textureLoad(rcTex0, px, 0), vec4u(q1.xy, 0, 0),
+  return rcShade(q0, vec4u(q1.xy, 0, 0),
     textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
 }
 `;
@@ -2071,7 +2080,7 @@ fn agxContrast(x: vec3f) -> vec3f {
        - 0.00232;
 }
 fn agx(colorIn: vec3f) -> vec3f {
-  let toRec2020 = mat3x3f(
+  const toRec2020 = mat3x3f(
     vec3f(0.6274, 0.0691, 0.0164),
     vec3f(0.3293, 0.9195, 0.0880),
     vec3f(0.0433, 0.0113, 0.8956)
@@ -2081,7 +2090,7 @@ fn agx(colorIn: vec3f) -> vec3f {
     vec3f(-0.5876, 1.1329, -0.1006),
     vec3f(-0.0728, -0.0083, 1.1187)
   );
-  let inset = mat3x3f(
+  const inset = mat3x3f(
     vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
     vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
     vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859)
@@ -2093,7 +2102,8 @@ fn agx(colorIn: vec3f) -> vec3f {
   );
   let minEv = -12.47393;
   let maxEv = 4.026069;
-  var color = inset * (toRec2020 * colorIn);
+  const inputMatrix = inset * toRec2020;
+  var color = inputMatrix * colorIn;
   color = max(color, vec3f(1e-10));
   color = log2(color);
   color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
@@ -2110,16 +2120,20 @@ fn agx(colorIn: vec3f) -> vec3f {
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
-  let off = cc*r2*0.015*fx.z;
-  var col = vec3f(
-    textureSample(sceneT, samp, uv-off).r,
-    textureSample(sceneT, samp, uv).g,
-    textureSample(sceneT, samp, uv+off).b
-  );
-  col += (textureSample(bloomT, samp, uv).rgb*0.38 + textureSample(wideT, samp, uv).rgb*0.16)*u.y;
-  col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+  var col = textureSample(sceneT, samp, uv).rgb;
+  if (fx.z != 0.0) {
+    let off = cc*r2*0.015*fx.z;
+    col.r = textureSampleLevel(sceneT, samp, uv-off, 0.0).r;
+    col.b = textureSampleLevel(sceneT, samp, uv+off, 0.0).b;
+  }
+  if (u.y != 0.0) {
+    col += (textureSampleLevel(bloomT, samp, uv, 0.0).rgb*0.38 + textureSampleLevel(wideT, samp, uv, 0.0).rgb*0.16)*u.y;
+    if (fx.x != 0.0) {
+      col += textureSampleLevel(anaT, samp, uv, 0.0).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+    }
+  }
   var ghosts = vec3f(0.0);
-  if (fx.y > 0.5) {
+  if (u.y != 0.0 && fx.y > 0.5) {
     let p = uv - vec2f(0.5);
     let sc = array<f32,4>(-1.05, -0.73, -0.50, -0.31);
     let ds = array<f32,4>(0.010, 0.007, 0.0045, 0.0030);
@@ -2134,9 +2148,9 @@ fn agx(colorIn: vec3f) -> vec3f {
       let gu = vec2f(0.5) + p*k;
       let fade = smoothstep(0.0, 0.22, min(min(gu.x,1.0-gu.x), min(gu.y,1.0-gu.y)));
       var g = vec3f(0.0);
-      g.r = textureSample(ghostT, samp, vec2f(0.5)+p*(k-d)).r;
-      g.g = textureSample(ghostT, samp, gu).g;
-      g.b = textureSample(ghostT, samp, vec2f(0.5)+p*(k+d)).b;
+      g.r = textureSampleLevel(ghostT, samp, vec2f(0.5)+p*(k-d), 0.0).r;
+      g.g = textureSampleLevel(ghostT, samp, gu, 0.0).g;
+      g.b = textureSampleLevel(ghostT, samp, vec2f(0.5)+p*(k+d), 0.0).b;
       ghosts += g*wt[i]*fade;
     }
   }
@@ -2272,9 +2286,8 @@ function skyCubeAreas(n){
   }
   return out;
 }
-function skyMilkyWayCube(n, mwW){
+function skyMilkyWayCube(n, mwW, mw = skyMilkyWay(mwW, mwW >> 1)){
   const mwH = mwW >> 1, CH = 4, TAU = 2*Math.PI;
-  const mw = skyMilkyWay(mwW, mwH);
   const out = new Float32Array(6*n*n*CH);
   for(let f=0;f<6;f++) for(let j=0;j<n;j++){
     const tc = 2*(j+0.5)/n - 1;
@@ -2310,9 +2323,9 @@ function skyMilkyWayCube(n, mwW){
   }
   return out;
 }
-function skyCubeMips(faces, n){
+function skyCubeMips(faces, n, area = skyCubeAreas(n)){
   const CH = 4, levels = [];
-  let cur = faces, cn = n, area = skyCubeAreas(n);
+  let cur = faces, cn = n;
   while(true){
     const u16 = new Uint16Array(cur.length);
     for(let i=0;i<cur.length;i++) u16[i] = toHalf(cur[i]);
@@ -2337,9 +2350,9 @@ function skyCubeMips(faces, n){
   }
   return levels;
 }
-function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, faintOnly = false){
+function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, faintOnly = false, inputs){
   const N = faintOnly ? skyCubeSize(skyRes) >> 1 : skyCubeSize(skyRes), CH = 4;
-  const buf = skyMilkyWayCube(N, Math.min(skyRes, 512));
+  const buf = skyMilkyWayCube(N, Math.min(skyRes, 512), inputs?.milkyWay);
   const area = skyCubeAreas(N);
   // Integrated flux of a vis = 1 star, as the equirectangular bake had at the equator.
   const STAR_FLUX = (2*Math.PI/1024)**2;
@@ -2382,7 +2395,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
   };
 
   if(typeof starsB64 === 'string' && starCount > 0){
-    const bin = atob(starsB64);
+    const bin = inputs?.catalog ?? atob(starsB64);
     for(let i=0;i<starCount;i++){
       const o = i*6;
       drawStarF(
@@ -2403,7 +2416,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   }
 
-  return skyCubeMips(buf, N);
+  return skyCubeMips(buf, N, area);
 }
 
 function skyMilkyWay(mwW, mwH){
@@ -2443,13 +2456,13 @@ function starCubeFace(d){
   if(ay >= az) return d[1] > 0 ? 2 : 3;
   return d[2] > 0 ? 4 : 5;
 }
-function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT){
+function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, inputs){
   const data = new Uint32Array(n*n*6*4);
   const moments = new Float32Array(data.buffer); // fourth word, read as f32 in WGSL
   const flux = new Float32Array(n*n*6*4);
   const stats = {stars: 0, merged: 0};
   if(typeof starsB64 !== 'string' || !(starCount > 0)) return {n, data, stats};
-  const bin = atob(starsB64);
+  const bin = inputs?.catalog ?? atob(starsB64);
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
   for(let i=0;i<starCount;i++){
     const o = i*6;
@@ -2491,10 +2504,91 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
   }
   return {n, data, stats};
 }
-function bakePointSky(skyRes, starsB64, starCount){
+// Convert the cached one-star-per-cell grid to receiver-cell candidate lists during the asset bake.
+// The first six layers are headers. Photometry is stored once per occupied source
+// cell, followed by contiguous overflow records. Addresses count rgba32uint texels.
+function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
+  const cells = 6*n*n, count = new Uint8Array(cells), near = new Uint8Array(cells);
+  const reach = 2.501, nearReach = 1.301; // Include rounding at the shader's 2.5/1.3 cutoffs.
+  const tail = new Uint32Array(cells);
+  let words, floats;
+
+  function visit(write){
+    let phot = cells;
+    for(let source = 0; source < cells; source++){
+      const k = source*4;
+      if(!(grid[k] || grid[k+1])) continue;
+      if(write) words.set(grid.subarray(k,k+4), phot*4);
+      const face = Math.floor(source/(n*n));
+      const x = source%n + (grid[k+2]&65535)/65535;
+      const y = Math.floor(source/n)%n + (grid[k+2]>>>16)/65535;
+      const u = x*2/n-1, v = y*2/n-1;
+      const [normal, axisU, axisV] = faces[face];
+      const dx = normal[0]+u*axisU[0]+v*axisV[0];
+      const dy = normal[1]+u*axisU[1]+v*axisV[1];
+      const dz = normal[2]+u*axisU[2]+v*axisV[2];
+      const dot = axis => dx*axis[0]+dy*axis[1]+dz*axis[2];
+      for(let f = 0; f < 6; f++){
+        let sx = x, sy = y;
+        if(f !== face){
+          const [normal, U, V] = faces[f], den = dot(normal);
+          if(den <= 0) continue;
+          sx = (dot(U)/den+1)*n/2;
+          sy = (dot(V)/den+1)*n/2;
+        }
+        const x0 = Math.max(0, Math.floor(sx-reach)), x1 = Math.min(n-1, Math.floor(sx+reach));
+        const y0 = Math.max(0, Math.floor(sy-reach)), y1 = Math.min(n-1, Math.floor(sy+reach));
+        for(let cy = y0; cy <= y1; cy++) for(let cx = x0; cx <= x1; cx++){
+          const cell = (f*n+cy)*n+cx;
+          const close = Math.max(cx-sx, sx-cx-1, cy-sy, sy-cy-1) <= nearReach;
+          if(write){
+            // After prefix allocation near[] and count[] are independent write cursors.
+            const slot = close ? near[cell]++ : count[cell]++;
+            const dst = 4*(slot === 0 ? cell : tail[cell]+slot-1);
+            floats[dst] = sx*2/n-1;
+            floats[dst+1] = sy*2/n-1;
+            words[dst+2] |= phot;
+          } else {
+            if(count[cell] === 255) throw new RangeError('Point-star atlas candidate count exceeds 8 bits');
+            count[cell]++;
+            if(close) near[cell]++;
+          }
+        }
+      }
+      phot++;
+    }
+    return phot-cells;
+  }
+
+  const stars = visit(false);
+  let size = cells+stars;
+  for(let cell = 0; cell < cells; cell++){
+    if(count[cell]){
+      tail[cell] = size;
+      size += count[cell]-1;
+    }
+  }
+  if(size >= 2**24) throw new RangeError('Point-star atlas address exceeds 24 bits');
+  const layers = Math.ceil(size/(n*n));
+  words = new Uint32Array(layers*n*n*4);
+  floats = new Float32Array(words.buffer);
+  for(let cell = 0; cell < cells; cell++){
+    words[cell*4+2] = near[cell]<<24;
+    words[cell*4+3] = tail[cell] | (count[cell]<<24);
+    count[cell] = near[cell];
+    near[cell] = 0;
+  }
+  visit(true);
+  return {n, data: words, layers};
+}
+
+function bakePointSky(skyRes, starsB64, starCount, inputs){
   // Keep the faint population in a mipmapped cube. Only the bright stars
   // need a per-pixel grid search and a lens-amplified point spread function.
-  return { diffuse: bakeSky(skyRes, starsB64, starCount, true), grid: bakeStarGrid(256, starsB64, starCount) };
+  const source = bakeStarGrid(256, starsB64, starCount, inputs);
+  const grid = buildStarAtlas(source);
+  grid.stats = source.stats;
+  return {diffuse: bakeSky(skyRes, starsB64, starCount, true, inputs), grid};
 }
 
 function padHalfRows(src, w, h){
@@ -2502,14 +2596,6 @@ function padHalfRows(src, w, h){
   const dst = new Uint16Array((stride/2)*h);
   for(let y=0;y<h;y++){
     dst.set(src.subarray(y*w*4, (y+1)*w*4), y*(stride/2));
-  }
-  return { data: dst, bytesPerRow: stride };
-}
-function padFloatRows(src, w, h){
-  const stride = Math.max(256, Math.ceil(w*16/256)*256);
-  const dst = new Float32Array((stride/4)*h);
-  for(let y=0;y<h;y++){
-    dst.set(src.subarray(y*w*4, (y+1)*w*4), y*(stride/4));
   }
   return { data: dst, bytesPerRow: stride };
 }
@@ -2691,6 +2777,13 @@ function kerrIscoRjs(astar){
   const Z2 = Math.sqrt(3*as2 + Z1*Z1);
   const rM = 3 + Z2 - Math.sqrt(Math.max((3-Z1)*(3+Z1+2*Z2), 0));
   return rM * GEO_M;
+}
+function diskSpinConstants(astar){
+  astar = Math.max(0, Math.min(0.998, astar));
+  const theta = Math.acos(astar) / 3;
+  const x1 = 2 * Math.cos(theta - Math.PI / 3);
+  const x3 = -2 * Math.cos(theta);
+  return [kerrIscoRjs(astar), x1, -2 * astar / (x1*x3), x3];
 }
 function kerrBLRjs(p, a){
   const a2 = a*a, R2 = p[0]*p[0]+p[1]*p[1]+p[2]*p[2], d = R2 - a2;
@@ -3477,27 +3570,27 @@ function createTargets(device, format){
 }
 
 function createSceneAssets(device, hdr){
-  function makeTableTex(w, h){
-    return device.createTexture({
-      size: [w, h], format: 'rgba32float',
+  function makeTableTex(channels, table){
+    const { width = 2, height = 2, data } = table || {};
+    const tex = device.createTexture({
+      size: [width, height], format: channels === 1 ? 'r32float' : 'rg32float',
       usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
     });
+    if(data){
+      // Worker and cached tables use RGBA. Upload just the shader's channels.
+      const packed = new Float32Array(width * height * channels);
+      for(let i = 0; i < width * height; i++){
+        packed[i*channels] = data[i*4];
+        if(channels === 2) packed[i*channels+1] = data[i*4+1];
+      }
+      device.queue.writeTexture({ texture: tex }, packed,
+        { bytesPerRow: width*channels*4 }, { width, height });
+    }
+    return tex;
   }
-  function writeTableTex(tex, src, w, h){
-    const padded = padFloatRows(src, w, h);
-    device.queue.writeTexture(
-      { texture: tex },
-      padded.data,
-      { bytesPerRow: padded.bytesPerRow },
-      { width: w, height: h }
-    );
-  }
-  let deflTex = makeTableTex(2, 2);
-  let apsisTex = makeTableTex(2, 2);
-  let invTexGpu = makeTableTex(2, 2);
-  writeTableTex(deflTex, new Float32Array(16), 2, 2);
-  writeTableTex(apsisTex, new Float32Array(16), 2, 2);
-  writeTableTex(invTexGpu, new Float32Array(16), 2, 2);
+  let deflTex = makeTableTex(2);
+  let apsisTex = makeTableTex(1);
+  let invTexGpu = makeTableTex(2);
   let tableReady = 0;
 
   const blackTex = device.createTexture({
@@ -3518,8 +3611,8 @@ function createSceneAssets(device, hdr){
   });
   const blackCube = makeCubeTex(1); // WebGPU zero-initializes; only .rgb is read.
   let skyTex = blackCube;
-  const makeGridTex = n => device.createTexture({
-    size: [n, n, 6], format: 'rgba32uint', dimension: '2d',
+  const makeGridTex = (n, layers = 6) => device.createTexture({
+    size: [n, n, layers], format: 'rgba32uint', dimension: '2d',
     usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
   });
   const emptyGrid = makeGridTex(1);
@@ -3530,9 +3623,9 @@ function createSceneAssets(device, hdr){
   function uploadPointSky({diffuse, grid}){
     const tex = makeCubeTex(diffuse[0].w, diffuse.length);
     writeCube(tex, diffuse);
-    const g = makeGridTex(grid.n);
+    const g = makeGridTex(grid.n, grid.layers);
     device.queue.writeTexture({ texture: g }, grid.data,
-      { bytesPerRow: grid.n*16, rowsPerImage: grid.n }, { width: grid.n, height: grid.n, depthOrArrayLayers: 6 });
+      { bytesPerRow: grid.n*16, rowsPerImage: grid.n }, { width: grid.n, height: grid.n, depthOrArrayLayers: grid.layers });
     if(diffTex !== blackCube) diffTex.destroy();
     if(gridTex !== emptyGrid) gridTex.destroy();
     diffTex = tex; gridTex = g;
@@ -3547,12 +3640,9 @@ function createSceneAssets(device, hdr){
 
   function setTables(tables){
     if(!tables || !tables.defl || !tables.apsis || !tables.inv) return;
-    const nextDefl = makeTableTex(tables.defl.width, tables.defl.height);
-    const nextApsis = makeTableTex(tables.apsis.width, tables.apsis.height);
-    const nextInv = makeTableTex(tables.inv.width, tables.inv.height);
-    writeTableTex(nextDefl, tables.defl.data, tables.defl.width, tables.defl.height);
-    writeTableTex(nextApsis, tables.apsis.data, tables.apsis.width, tables.apsis.height);
-    writeTableTex(nextInv, tables.inv.data, tables.inv.width, tables.inv.height);
+    const nextDefl = makeTableTex(2, tables.defl);
+    const nextApsis = makeTableTex(1, tables.apsis);
+    const nextInv = makeTableTex(2, tables.inv);
     deflTex.destroy();
     apsisTex.destroy();
     invTexGpu.destroy();
@@ -3916,6 +4006,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
+  let diskSpin;
   let sceneHeld = false, heldBloom = false, heldAna = false;
   let motionPose = null, transitionMs = 0;
   const upscaleLayout = pUpscale.getBindGroupLayout(0);
@@ -3937,7 +4028,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   function drawFinal(enc, state, acc, measurement, eligible){
     let h = state.hdr||0;
     if(h >= 2 && !swap.pq) h = swap.hdr ? 1 : 0;
-    tmp4[0]=state.expo; tmp4[1]=state.bloom; tmp4[2]=state.t; tmp4[3]=h;
+    tmp4[0]=state.expo; tmp4[1]=state.bloomOn ? state.bloom : 0; tmp4[2]=state.t; tmp4[3]=h;
     device.queue.writeBuffer(finalUB, 0, tmp4);
     tmp4[0]=state.ana?1:0; tmp4[1]=state.ghost?1:0; tmp4[2]=state.ca?1:0; tmp4[3]=state.vig?1:0;
     device.queue.writeBuffer(fxUB, 0, tmp4);
@@ -3951,15 +4042,11 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       pending++;
       device.queue.onSubmittedWorkDone().catch(() => {}).finally(() => { pending--; });
     }
-    device.popErrorScope().then(err => {
-      if(err && !unavailable()) failRendering(err.message);
-    });
     state.timing?.submitted(eligible);
   }
 
   function draw(state){
     if(unavailable() || !targets.scene) return;
-    device.pushErrorScope('validation');
     rayCache.updateMotion(state.moving, state.frameNow);
     const sc = targets.scene;
     const enc = device.createCommandEncoder();
@@ -3970,32 +4057,12 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }
     const measurement = state.timing ? timer?.begin(enc) : null;
     const priorBuilds = state.timing && state.useCache ? rayCache.info().builds : null;
-    const color = state.moving && !state.useCache ? motionTarget(state.motionScale) : sc;
-    const ub = sceneData;
-    ub[0]=color.width; ub[1]=color.height; ub[2]=state.diskTime; ub[3]=state.steps;
-    ub[4]=state.camPos[0]; ub[5]=state.camPos[1]; ub[6]=state.camPos[2]; ub[7]=state.focal;
-    ub[8]=state.camRot[0]; ub[9]=state.camRot[1]; ub[10]=state.camRot[2]; ub[11]=state.skyGain;
-    ub[12]=state.camRot[3]; ub[13]=state.camRot[4]; ub[14]=state.camRot[5]; ub[15]=state.lensing?1:0;
-    ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
-    ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
-    ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
-    ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
-    ub[32]=state.stars && state.pointStars && assets.pointSky ? 1 : 0;
-    ub[33]=0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
-    ub[36]=state.probe ? 1 : 0; ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180; ub[39]=0.3; // probe body radius (Rs)
-    // The moving probe is not in the cached rays: trace every frame.
-    const usedCache = state.useCache && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, sc, enc);
-    if(!usedCache){
-      device.queue.writeBuffer(sceneUB, 0, ub);
-      const {pipeline, layout} = sceneFor(state);
-      pass(enc, pipeline, viewOf(color), sceneBG(!!state.stars, layout));
-      if(color !== sc) upscale(enc, color, sc);
-    }
-
+    const motion = state.moving && !state.useCache ? motionTarget(state.motionScale) : sc;
+    const reduced = motion !== sc;
     let w = state.historyWeight;
     let useHistory = state.sampleCount > 1;
     if(state.moving){
-      motionPose = color !== sc ? [...state.camPos, ...state.camRot, state.focal] : null;
+      motionPose = reduced ? [...state.camPos, ...state.camRot, state.focal] : null;
       transitionMs = motionPose ? 225 : 0;
     } else if(transitionMs > 0){
       const pose = [...state.camPos, ...state.camRot, state.focal];
@@ -4010,13 +4077,42 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       }
       if(transitionMs <= 0) motionPose = null;
     }
-    tmp4[0]=w; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
-    device.queue.writeBuffer(wUB, 0, tmp4);
     const destI = useHistory ? 1 - accumI : 0;
-    const prevTex = useHistory ? accumOf(accumI) : sc;
-    pass(enc, pAccum, viewOf(accumOf(destI)), accumBG(prevTex));
+    const acc = accumOf(destI);
+    // Seed history directly in the first ping-pong target.
+    const current = useHistory ? sc : acc;
+    const color = reduced ? motion : current;
+    const ub = sceneData;
+    ub[0]=color.width; ub[1]=color.height; ub[2]=state.diskTime; ub[3]=state.steps;
+    ub[4]=state.camPos[0]; ub[5]=state.camPos[1]; ub[6]=state.camPos[2]; ub[7]=state.focal;
+    ub[8]=state.camRot[0]; ub[9]=state.camRot[1]; ub[10]=state.camRot[2]; ub[11]=state.skyGain;
+    ub[12]=state.camRot[3]; ub[13]=state.camRot[4]; ub[14]=state.camRot[5]; ub[15]=state.lensing?1:0;
+    ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
+    ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
+    if(diskSpin !== ub[23]){
+      diskSpin = ub[23];
+      ub.set(diskSpinConstants(diskSpin), 40);
+    }
+    ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
+    ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
+    ub[32]=state.stars && state.pointStars && assets.pointSky ? 1 : 0;
+    ub[33]=0; ub[34]=state.pointStars === 2 ? 1 : 0; ub[35]=0;
+    ub[36]=state.probe ? 1 : 0; ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180; ub[39]=0.3; // probe body radius (Rs)
+    // The moving probe is not in the cached rays: trace every frame.
+    const usedCache = state.useCache && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
+    if(!usedCache){
+      device.queue.writeBuffer(sceneUB, 0, ub);
+      const {pipeline, layout} = sceneFor(state);
+      pass(enc, pipeline, viewOf(color), sceneBG(!!state.stars, layout));
+      if(reduced) upscale(enc, color, current);
+    }
+
+    if(useHistory){
+      tmp4[0]=w; tmp4[1]=0; tmp4[2]=0; tmp4[3]=0;
+      device.queue.writeBuffer(wUB, 0, tmp4);
+      pass(enc, pAccum, viewOf(acc), accumBG(accumOf(accumI)));
+    }
     accumI = destI;
-    const acc = accumOf(accumI);
 
     if(state.bloomOn) bloom.encode(enc, acc, sc, canvas.width / canvas.height, state.ana);
 
@@ -4067,19 +4163,27 @@ async function createGPURenderer(canvas){
     ]);
 
     const generalScene = {pipeline: pScene, layout: pScene.getBindGroupLayout(0)};
-    let schwarzschildScene = null, requestedSchwarzschild = false;
+    function lazyScene(label, constants){
+      let scene = generalScene, requested = false;
+      return () => {
+        if(!requested){
+          requested = true;
+          makePipe2(sceneModule, hdr, label, constants).then(pipeline => {
+            if(!unavailable()) scene = {pipeline, layout: pipeline.getBindGroupLayout(0)};
+          }).catch(e => {
+            if(!unavailable()) console.warn(label, e.message);
+          });
+        }
+        return scene;
+      };
+    }
+    const schwarzschildScene = lazyScene('scene Schwarzschild', {schwarzschildOnly: 1});
+    const kerrCinemaScene = lazyScene('scene Kerr Cinema', {kerrCinemaSingle: 1});
     function sceneFor(state){
-      if(state.kerr || state.compare) return generalScene;
-      if(!requestedSchwarzschild){
-        // Draw with the general pipeline while the specialization compiles.
-        requestedSchwarzschild = true;
-        makePipe2(sceneModule, hdr, 'scene Schwarzschild', {schwarzschildOnly: 1}).then(pipeline => {
-          if(!unavailable()) schwarzschildScene = {pipeline, layout: pipeline.getBindGroupLayout(0)};
-        }).catch(e => {
-          if(!unavailable()) console.warn('Schwarzschild pipeline', e.message);
-        });
-      }
-      return schwarzschildScene ?? generalScene;
+      if(state.compare) return generalScene;
+      if(!state.kerr) return schwarzschildScene();
+      if(state.style === 'cinema' && state.lensing && !state.bundles && !state.jets && !state.probe) return kerrCinemaScene();
+      return generalScene;
     }
 
     const targetPool = createTargets(device, hdr);
@@ -4088,12 +4192,12 @@ async function createGPURenderer(canvas){
     const sampClamp = device.createSampler({ magFilter:'linear', minFilter:'linear', addressModeU:'clamp-to-edge', addressModeV:'clamp-to-edge' });
     const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
     const uniforms = {
-      sceneUB: device.createBuffer({ size: 160, usage }),
+      sceneUB: device.createBuffer({ size: 176, usage }),
       wUB: device.createBuffer({ size: 16, usage }),
       finalUB: device.createBuffer({ size: 16, usage }),
       fxUB: device.createBuffer({ size: 16, usage })
     };
-    const sceneData = new Float32Array(40);
+    const sceneData = new Float32Array(44);
     const tmp4 = new Float32Array(4);
     const bindings = createBindGroupCache(device, {pAccum, pFinal, sampClamp, ...uniforms, targets, assets});
     const {viewOf, sceneBG, invalidateSkyBG} = bindings;
@@ -4943,12 +5047,18 @@ function frame(now){
 /* ---------------- asynchronous startup assets (also embedded in the Blob Worker) ---------------- */
 function assetWorkerMain(){
   self.onmessage = ({data}) => {
+    // Both resolutions sample the same Milky Way map before stamping their own texels.
+    const mwW = Math.min(data.skyRes, 512);
+    const inputs = data.point ? {
+      milkyWay: skyMilkyWay(mwW, mwW >> 1),
+      catalog: typeof data.starsB64 === 'string' ? atob(data.starsB64) : null
+    } : undefined;
     if(data.sky){
-      const value = bakeSky(data.skyRes, data.starsB64, data.starCount);
+      const value = bakeSky(data.skyRes, data.starsB64, data.starCount, false, inputs);
       self.postMessage({kind: 'sky', value}, value.map(level => level.data.buffer));
     }
     if(data.point){
-      const value = bakePointSky(data.skyRes, data.starsB64, data.starCount);
+      const value = bakePointSky(data.skyRes, data.starsB64, data.starCount, inputs);
       self.postMessage({kind: 'point', value}, [value.grid.data.buffer, ...value.diffuse.map(level => level.data.buffer)]);
     }
     if(data.tables){
@@ -4960,7 +5070,7 @@ function assetWorkerMain(){
 function assetWorkerSource(){
   return '"use strict";\nconst _f32 = new Float32Array(1), _i32 = new Int32Array(_f32.buffer);\n' +
     'const STAR_FACES = ' + JSON.stringify(STAR_FACES) + ';\n' +
-    [starCubeFace, bakeStarGrid, bakePointSky, toHalf, bvTemperature, kelvinRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
+    [starCubeFace, bakeStarGrid, buildStarAtlas, bakePointSky, toHalf, bvTemperature, kelvinRGB, n2, fbm2, galLB, skyMilkyWay, skyCubeSize, skyCubeLocate, skyCubeDir, skyCubeAreas,
       skyMilkyWayCube, skyCubeMips, bakeSky, buildSchwarzschildTables, assetWorkerMain]
       .map(fn => Function.prototype.toString.call(fn)).join('\n') + '\nassetWorkerMain();';
 }
@@ -5062,7 +5172,8 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     });
     const grid = cached?.point?.grid;
     if(needPoint && grid?.n === 256 && grid.data instanceof Uint32Array &&
-       grid.data.length === 6*256*256*4 && validCube(cached.point.diffuse, skyN >> 1))
+       Number.isInteger(grid.layers) && grid.layers >= 6 && grid.layers <= 256 &&
+       grid.data.length === grid.layers*256*256*4 && validCube(cached.point.diffuse, skyN >> 1))
       accept({kind: 'point', value: cached.point});
     if(validCube(cached?.sky, skyN)) accept({kind: 'sky', value: cached.sky});
     if(needTables && !assets.tables && validTables)
@@ -5071,19 +5182,20 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
     const request = {sky: !assets.sky, point: needPoint && !assets.point, tables: needTables && !assets.tables, skyRes,
       starsB64: window.STARS_B64, starCount: window.STAR_COUNT};
     const worked = await new Promise((resolve, reject) => {
-      let worker, url, finished = false;
+      const workers = [];
+      let url, finished = false;
       const finish = (ok, error) => {
         if(finished) return;
         finished = true;
-        worker?.terminate();
+        for(const worker of workers) worker.terminate();
         if(url) URL.revokeObjectURL(url);
         load.stopWorker = null;
         if(error) reject(error); else resolve(ok);
       };
       load.stopWorker = () => finish(false);
-      try {
-        url = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
-        worker = new Worker(url);
+      function startWorker(job){
+        const worker = new Worker(url);
+        workers.push(worker);
         worker.onerror = e => { e.preventDefault(); finish(false); };
         worker.onmessageerror = () => finish(false);
         worker.onmessage = ({data}) => {
@@ -5093,7 +5205,14 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
             if(target.assetsReady) finish(true);
           } catch(e){ finish(false, e); }
         };
-        worker.postMessage(request);
+        worker.postMessage(job);
+      }
+      try {
+        url = URL.createObjectURL(new Blob([source], {type: 'text/javascript'}));
+        if(request.tables && (request.sky || request.point)){
+          startWorker({...request, tables: false});
+          startWorker({tables: true});
+        } else startWorker(request);
       } catch(e){ finish(false); }
     });
     if(!worked){

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 'use strict';
+const diskSpinConstants = require('./scene-uniforms');
 // Execute the production flux and disk intersection functions on WebGPU.
 // A uniform emitting medium replaces diskAt only, so the analytic Beer law
 // can test geometry independently of spatial texture and temperature changes.
@@ -87,7 +88,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   let ray = u.rot0_sky; let mode = u.rot1_physx.x; let R = u.rot1_physx.y;
   if(mode > 3.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
   if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
-  if(mode < 0.5){ result = vec4f(ntFlux(R,iscoR(u.jitter_pad.w)),0,0,0); return; }
+  if(mode < 0.5){ result = vec4f(ntFlux(R,diskIn()),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
   let start = vec3f(5.0,ray.x,0.0); let delta = select(vec3f(0.03,ray.y-ray.x,0.0), vec3f(0.0,ray.y-ray.x,0.03), mode > 1.5 && cinemaLook() > 0.5);
   for(var i=0; i<64; i++){
@@ -107,7 +108,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           const info = await module.getCompilationInfo();
           if(info.messages.some(m => m.type === 'error')) throw new Error(info.messages.map(m => m.message).join('\n'));
           const pipe = await device.createComputePipelineAsync({ layout: 'auto', compute: { module, entryPoint: 'test' } });
-          const ub = device.createBuffer({ size: 160, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+          const ub = device.createBuffer({ size: 176, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
           const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
           const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
           const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
@@ -115,9 +116,10 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           ] });
           const values = [];
           for(const c of cases){
-            const u = new Float32Array(40); u.set(c.cam||[0,0,17],4);u[2]=2;
+            const u = new Float32Array(44); u.set(c.cam||[0,0,17],4);u[2]=2;
             u.set([c.y0 || 0, c.y1 || 0, c.thick || 0, c.n || 1], 8);
             u[12] = c.mode; u[13] = c.R || 5; u[19]=c.doppler||0;u[22] = c.metric??1; u[23] = c.spin || 0;u[30]=c.style??1;
+            u.set(c.diskSpin, 40);
             device.queue.writeBuffer(ub, 0, u);
             const enc = device.createCommandEncoder(), pass = enc.beginComputePass();
             pass.setPipeline(pipe); pass.setBindGroup(0, group); pass.dispatchWorkgroups(1); pass.end();
@@ -127,7 +129,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           }
           return values;
         } finally { device.destroy(); }
-      }, { api, src, cases });
+      }, { api, src, cases: cases.map(c => ({...c, diskSpin:diskSpinConstants(Math.fround(c.spin || 0))})) });
       let maxError = 0,maxMaterialError=0;const paired=new Map();
       for(let i = 0; i < cases.length; i++){
         const c = cases[i];

@@ -36,6 +36,9 @@ function instrument(source,api,variant={}){
     k=once(k,'let stepBudget = min(640.0,max(96.0,steps*2.0));',`let stepBudget = ${variant.budget}.0;`);
     k=once(k,'i < 640',`i < ${Math.max(1,variant.budget)}`);
   }
+  if(variant.fullPlunge){
+    k=once(k,'let canStopInsideDisk = emission && !probeOn() && jets < 0.5;', 'let canStopInsideDisk = false;');
+  }
   if(variant.precision){assert(variant.precision>0&&variant.precision<=16);k=once(k,'0.0000002*pow',`${(2e-7/variant.precision).toFixed(12)}*pow`);}
   if(variant.invalid){
     k=once(k,'if (h < 1e-7)','if (true)');

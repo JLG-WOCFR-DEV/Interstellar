@@ -64,6 +64,8 @@ jusqu'à fermeture de K5 ; retirer les variantes mortes de la production.
 
 **Étudier une terminaison anticipée sûre pour les rayons émissifs.**
 
+Le rendu WebGPU utilise désormais la preuve de capture pour les rayons rentrants sous le bord intérieur du disque, sans jets ni sonde. Le rapport donne le domaine géométrique, les comparaisons GPU et CPU et le coût selon la distance de la caméra. [Validation WebGPU](../validation/optimisations-webgpu.md#capture-sous-le-bord-intérieur-du-disque)
+
 Nature : faisabilité conditionnelle, pas promesse d'une accélération.
 Le potentiel radial peut prouver une capture et laisser encore du disque à
 observer. La dalle a une épaisseur finie et le rayon peut la retraverser.

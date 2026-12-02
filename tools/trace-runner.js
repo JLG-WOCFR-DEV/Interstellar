@@ -1,4 +1,5 @@
 'use strict';
+const diskSpinConstants = require('./scene-uniforms');
 const F=require('./fixtures'),H=require('./browser-harness'),I=require('./trace-instrumentation'),T=require('./schwarzschild-table'),P=require('./physics-reference');
 const invariants=require('./kerr-invariants');
 let cachedTables;
@@ -15,7 +16,7 @@ async function trace(page,o,api,view,inputs,variant={}){
   if(api !== 'webgpu') throw new Error('Only WebGPU traces are supported');
   const src=I.instrument(H.source(o,'shaders/wgsl/scene.wgsl'),api,variant);
   const cam=F.camera(view),W=Math.min(64,inputs.length),height=Math.ceil(inputs.length/W);
-  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height,delayProbe})=>{
+  const data=await page.evaluate(async({src,o,view,cam,inputs,tables,W,height,diskSpin,delayProbe})=>{
     const N=W*height,dirs=new Float32Array(N*4);
     inputs.forEach((r,i)=>dirs.set(r.direction,i*4));
     const focal=1/Math.tan(view.fov*Math.PI/360),errors=[];
@@ -43,8 +44,10 @@ async function trace(page,o,api,view,inputs,variant={}){
       const module=device.createShaderModule({code:src+main}),info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw new Error(info.messages.map(m=>m.message).join('\n'));
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'test'}});
       const buffer=(size,usage)=>device.createBuffer({size,usage});
-      const ub=buffer(160,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
-      const u=new Float32Array(40);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;if(view.probe)u.set(view.probe,36);
+      const ub=buffer(176,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+      const u=new Float32Array(44);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;if(view.probe)u.set(view.probe,36);
+      // Historical shader revisions consume the same uniform prefix.
+      u.set(diskSpin,40);
       device.queue.writeBuffer(ub,0,u);device.queue.writeBuffer(ib,0,dirs);
       const tex=(w,h,data,byte=false)=>{const t=device.createTexture({size:[w,h],format:byte?'rgba8unorm':'rgba32float',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:t},data,{bytesPerRow:w*(byte?4:16)},{width:w,height:h});return t;};
       // E2 sky is a cube; replayed baselines still declare a 2D sky.
@@ -55,7 +58,7 @@ async function trace(page,o,api,view,inputs,variant={}){
       await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
     }finally{device.destroy();}
     return {hardware,software:adapter.info?.isFallbackAdapter ?? null,values:Array.from(values).slice(0,inputs.length*36)};
-  },{src,o,view,cam,inputs,tables:tables(),W,height,delayProbe:!!variant.delays});
+  },{src,o,view,cam,inputs,tables:tables(),W,height,diskSpin:diskSpinConstants(Math.fround(view.spin)),delayProbe:!!variant.delays});
   const records=inputs.map((input,i)=>{
     const v=data.values.slice(i*36,(i+1)*36),x=v.slice(4,7),p=v.slice(8,11),pt=v[7],spin=view.metric==='kerr'?view.spin/2:0;
     const n=P.norm(input.direction),world=[0,1,2].map(k=>cam.rot[k]*n[0]+cam.rot[k+3]*n[1]+cam.rot[k+6]*n[2]);

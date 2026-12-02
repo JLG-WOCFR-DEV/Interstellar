@@ -28,7 +28,7 @@ fn agxContrast(x: vec3f) -> vec3f {
        - 0.00232;
 }
 fn agx(colorIn: vec3f) -> vec3f {
-  let toRec2020 = mat3x3f(
+  const toRec2020 = mat3x3f(
     vec3f(0.6274, 0.0691, 0.0164),
     vec3f(0.3293, 0.9195, 0.0880),
     vec3f(0.0433, 0.0113, 0.8956)
@@ -38,7 +38,7 @@ fn agx(colorIn: vec3f) -> vec3f {
     vec3f(-0.5876, 1.1329, -0.1006),
     vec3f(-0.0728, -0.0083, 1.1187)
   );
-  let inset = mat3x3f(
+  const inset = mat3x3f(
     vec3f(0.856627153315983, 0.137318972929847, 0.11189821299995),
     vec3f(0.0951212405381588, 0.761241990602591, 0.0767994186031903),
     vec3f(0.0482516061458583, 0.101439036467562, 0.811302368396859)
@@ -50,7 +50,8 @@ fn agx(colorIn: vec3f) -> vec3f {
   );
   let minEv = -12.47393;
   let maxEv = 4.026069;
-  var color = inset * (toRec2020 * colorIn);
+  const inputMatrix = inset * toRec2020;
+  var color = inputMatrix * colorIn;
   color = max(color, vec3f(1e-10));
   color = log2(color);
   color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
@@ -67,16 +68,20 @@ fn agx(colorIn: vec3f) -> vec3f {
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
-  let off = cc*r2*0.015*fx.z;
-  var col = vec3f(
-    textureSample(sceneT, samp, uv-off).r,
-    textureSample(sceneT, samp, uv).g,
-    textureSample(sceneT, samp, uv+off).b
-  );
-  col += (textureSample(bloomT, samp, uv).rgb*0.38 + textureSample(wideT, samp, uv).rgb*0.16)*u.y;
-  col += textureSample(anaT, samp, uv).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+  var col = textureSample(sceneT, samp, uv).rgb;
+  if (fx.z != 0.0) {
+    let off = cc*r2*0.015*fx.z;
+    col.r = textureSampleLevel(sceneT, samp, uv-off, 0.0).r;
+    col.b = textureSampleLevel(sceneT, samp, uv+off, 0.0).b;
+  }
+  if (u.y != 0.0) {
+    col += (textureSampleLevel(bloomT, samp, uv, 0.0).rgb*0.38 + textureSampleLevel(wideT, samp, uv, 0.0).rgb*0.16)*u.y;
+    if (fx.x != 0.0) {
+      col += textureSampleLevel(anaT, samp, uv, 0.0).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+    }
+  }
   var ghosts = vec3f(0.0);
-  if (fx.y > 0.5) {
+  if (u.y != 0.0 && fx.y > 0.5) {
     let p = uv - vec2f(0.5);
     let sc = array<f32,4>(-1.05, -0.73, -0.50, -0.31);
     let ds = array<f32,4>(0.010, 0.007, 0.0045, 0.0030);
@@ -91,9 +96,9 @@ fn agx(colorIn: vec3f) -> vec3f {
       let gu = vec2f(0.5) + p*k;
       let fade = smoothstep(0.0, 0.22, min(min(gu.x,1.0-gu.x), min(gu.y,1.0-gu.y)));
       var g = vec3f(0.0);
-      g.r = textureSample(ghostT, samp, vec2f(0.5)+p*(k-d)).r;
-      g.g = textureSample(ghostT, samp, gu).g;
-      g.b = textureSample(ghostT, samp, vec2f(0.5)+p*(k+d)).b;
+      g.r = textureSampleLevel(ghostT, samp, vec2f(0.5)+p*(k-d), 0.0).r;
+      g.g = textureSampleLevel(ghostT, samp, gu, 0.0).g;
+      g.b = textureSampleLevel(ghostT, samp, vec2f(0.5)+p*(k+d), 0.0).b;
       ghosts += g*wt[i]*fade;
     }
   }

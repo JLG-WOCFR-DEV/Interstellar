@@ -119,25 +119,27 @@ function equalData(a, b){
   try { await c.loadRendererAssets(first, 64, true); }
   finally { clearInterval(heartbeat); }
   assert(first.assetsReady); assert(ticks > 0, 'main event loop runs during asset generation');
-  assert.equal(f.requests.length, 1);
-  assert.deepEqual(f.messages, ['sky', 'tables'], 'both results came from the real Worker');
+  assert.equal(f.requests.length, 2);
+  assert.deepEqual([...f.messages].sort(), ['sky', 'tables'], 'both results came from real Workers');
+  assert.equal(f.requests[0].tables, false);
+  assert.deepEqual(Object.keys(f.requests[1]), ['tables']);
   assert.deepEqual(f.workerErrors, []);
   assert.equal(f.requests[0].starsB64, c.STARS_B64);
-  assert.equal(first.calls[0][0], 'sky'); assert.equal(first.calls[1][0], 'tables');
-  first.calls[0][1].forEach((level, i) => equalData(level.data, expectedSky[i].data));
-  for(const name of ['defl', 'apsis', 'inv']) equalData(first.calls[1][1][name].data, expectedTables[name].data);
+  const generated = Object.fromEntries(first.calls);
+  generated.sky.forEach((level, i) => equalData(level.data, expectedSky[i].data));
+  for(const name of ['defl', 'apsis', 'inv']) equalData(generated.tables[name].data, expectedTables[name].data);
   assert.equal(f.urls.size, 0); assert.equal(f.threads.size, 0);
   assert.match(f.db.writes[0], /^[a-f0-9]{64}$/);
 
   const warm = f.target();
   await c.loadRendererAssets(warm, 64, true);
-  assert(warm.assetsReady); assert.equal(f.requests.length, 1, 'warm cache bypasses Worker');
+  assert(warm.assetsReady); assert.equal(f.requests.length, 2, 'warm cache bypasses Workers');
   const numeric = f.target();
   await c.loadRendererAssets(numeric, 64, false);
   assert(numeric.assetsReady); assert.deepEqual(numeric.calls.map(c => c[0]), ['sky'], '?table=0 ignores cached tables');
   const otherResolution = f.target();
   await c.loadRendererAssets(otherResolution, 128, false);
-  assert(otherResolution.assetsReady); assert.equal(f.requests[1].tables, false);
+  assert(otherResolution.assetsReady); assert.equal(f.requests[2].tables, false);
   assert.notEqual(f.db.writes[0], f.db.writes[1], 'resolution invalidates cache');
 
   const stored = f.db.entries.get(f.db.writes[0]);
@@ -215,8 +217,10 @@ function equalData(a, b){
 
   // A Worker may die after delivering the sky; only missing tables are recomputed.
   c.Worker = class {
-    postMessage(){ setTimeout(() => { this.onmessage({data: {kind: 'sky', value: expectedSky}});
-      assert.equal(c.renderer.assetsReady, false); this.onerror({preventDefault(){}}); }, 0); }
+    postMessage(job){ setTimeout(() => {
+      if(job.sky) this.onmessage({data: {kind: 'sky', value: expectedSky}});
+      else { assert.equal(c.renderer.assetsReady, false); this.onerror({preventDefault(){}}); }
+    }, 0); }
     terminate(){}
   };
   const partial = f.target(); await c.loadRendererAssets(partial, 64, true);
@@ -248,22 +252,23 @@ function equalData(a, b){
   const selectSky = value => changeSky({target: {value: String(value)}});
   const startup = ctx.loadRendererAssets(renderer, 64);
   selectSky(128);
-  const [initial, replacement] = workers;
+  const [initial, oldTables, replacement, newTables] = workers;
+  assert.equal(oldTables.terminations, 1);
   assert.equal(initial.terminations, 1, 'changing resolution stops the startup Worker');
   assert.equal(replacement.request.skyRes, 128);
-  assert.equal(replacement.request.tables, true, 'unfinished startup tables are still requested');
+  assert.equal(newTables.request.tables, true, 'unfinished startup tables are still requested');
   replacement.deliver('sky', [{w: 128}]);
   assert.equal(renderer.assetsReady, false, 'sky alone does not complete startup');
-  replacement.deliver('tables', expectedTables);
+  newTables.deliver('tables', expectedTables);
   initial.deliver('sky', expectedSky);
-  initial.deliver('tables', expectedTables);
+  oldTables.deliver('tables', expectedTables);
   await startup;
   assert.deepEqual(renderer.calls, [['sky', [{w: 128}]], ['tables', expectedTables]], 'late startup messages and fallback cannot replace the new assets');
   assert.equal(renderer.assetsReady, true);
 
   selectSky(256);
   selectSky(64);
-  const [, , superseded, latest] = workers;
+  const [superseded, latest] = workers.slice(4);
   assert.equal(superseded.terminations, 1);
   assert.equal(latest.request.tables, false, 'changing the sky does not rebuild installed tables');
   assert.equal(renderer.calls.length, 2, 'the current sky remains installed during generation');

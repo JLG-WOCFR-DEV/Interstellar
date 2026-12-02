@@ -14,12 +14,14 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     live.add(r);return r;
   }
   const queue = {
-    writeTexture(){},writeBuffer:(buffer,_offset,data)=>{buffer.data=Array.from(data);},
+    writeTexture({texture}, data, {bytesPerRow}){
+      texture.upload = {data, bytesPerRow};
+    },writeBuffer:(buffer,_offset,data)=>{buffer.data=Array.from(data);},
     submit:encoders=>{for(const enc of encoders)for(const c of enc.calls){
       if(!c.pipeline)continue; // Initial clear of the black texture.
       const entries = c.bind.entries, at=n=>entries.find(e=>e.binding === n)?.resource;
       const uniform=at(2)?.buffer;
-      if(c.pipeline.label === 'scene' || c.pipeline.label === 'scene Schwarzschild'){
+      if(c.pipeline.label === 'scene' || c.pipeline.label?.startsWith('scene ')){
         assert.equal(c.bind.layout,c.pipeline.getBindGroupLayout(0),'bind group matches the scene pipeline layout');
       }
       calls.push({name:c.pipeline.name,label:c.pipeline.label,target:c.target,reads:entries.filter(e=>e.resource.texture).map(e=>e.resource.texture),
@@ -37,7 +39,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     },
     createSampler:()=>({}),createTexture:d=>{
       assert(d.size.every(n=>Number.isInteger(n) && n >= 1),'every GPU texture is nonempty');
-      return resource(...d.size);
+      return Object.assign(resource(...d.size), {format:d.format});
     },createBuffer:()=>resource(),
     createBindGroup:d=>d,
     createCommandEncoder:()=>{
@@ -57,19 +59,38 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
     GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
-    toHalf:()=>0,padFloatRows:(data,w)=>({data,bytesPerRow:w*16})
+    diskSpinConstants:require('./scene-uniforms'), toHalf:()=>0
   };
   for(const shader of shaders)globals[shader.name]=shader.name;
   const start=html.indexOf('const BLOOM_RADII ='),end=html.indexOf('/* ---------------- UI + main',start);
   assert(start >= 0 && end > start);
   vm.runInNewContext(html.slice(start,end),globals);
-  return {globals,canvas,calls,live,pipelines};
+  return {globals,canvas,calls,live,pipelines,device};
 }
 function state(extra={}){
   return {camPos:[0,0,17.5],camRot:[1,0,0,0,1,0,0,0,1],beta:[0,0,0],steps:130,diskTime:2,t:2,
     focal:1,skyGain:1,bloom:.28,bloomOn:true,ana:false,sampleCount:1,historyWeight:0,expo:.0625,jx:0,jy:0,...extra};
 }
 (async()=>{
+  {
+    const {globals,device,live} = environment();
+    const assets = globals.createSceneAssets(device, 'rgba16float');
+    const placeholders = [assets.deflTex, assets.apsisTex, assets.invTexGpu];
+    const formats = ['rg32float', 'r32float', 'rg32float'];
+    assert.deepEqual(placeholders.map(t => t.format), formats);
+    const table = {width:3, height:2, data:Float32Array.from({length:24}, (_,i) => i+0.25)};
+    assets.setTables({defl:table, apsis:table, inv:table});
+    const tables = [assets.deflTex, assets.apsisTex, assets.invTexGpu];
+    assert.deepEqual(tables.map(t => t.format), formats);
+    for(const [i, tex] of tables.entries()){
+      const channels = i === 1 ? 1 : 2;
+      assert.equal(tex.upload.bytesPerRow, table.width*channels*4);
+      assert.deepEqual(Array.from(tex.upload.data), Array.from(table.data.filter((_, n) => n%4 < channels)));
+    }
+    assert(placeholders.every(t => !live.has(t)));
+    assets.destroy(); assert.equal(live.size, 0);
+    console.log('ok    WebGPU tables: compact formats preserve channels and tight row strides');
+  }
   for(const capabilities of [{maxTextureDimension2D:2048}, {isFallbackAdapter:true}]){
     const e=environment(capabilities), renderer=await e.globals.createGPURenderer(e.canvas);
     assert.equal(renderer.defaultSkyRes,1024);
@@ -98,6 +119,15 @@ function state(extra={}){
     assert.equal(draw({kerr:true}), 'scene');
     assert.equal(draw({compare:true}), 'scene');
     assert.equal(draw({stars:true}), 'scene Schwarzschild');
+    const cinema = {kerr:true, style:'cinema', lensing:true};
+    assert.equal(draw(cinema), 'scene');
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(draw(cinema), 'scene Kerr Cinema');
+    for(const flags of [{compare:true}, {jets:true}, {probe:true}, {bundles:true}, {style:'physics'}, {lensing:false}]){
+      assert.equal(draw({...cinema, ...flags}), 'scene');
+    }
+    assert.equal(draw({...cinema, stars:true, doppler:true}), 'scene Kerr Cinema');
+    assert.equal(e.pipelines.filter(p => p.fragment.constants?.kerrCinemaSingle).length, 1);
     renderer.destroy();
     console.log('ok    WebGPU Schwarzschild: lazy specialization, matching layouts and metric switching');
   }
@@ -109,6 +139,22 @@ function state(extra={}){
     const draw = extra => renderer.draw(state({bloomOn:false, motionScale:.6, frameDelta:16, ...extra}));
     const bytes = () => renderer.cacheInfo().bytes;
     renderer.resize(1024,768);
+    const sceneConstants = [];
+    const write = e.device.queue.writeBuffer;
+    e.device.queue.writeBuffer = (buffer, offset, data) => {
+      if(data.length === 44) sceneConstants.push(Array.from(data.slice(40)));
+      write(buffer, offset, data);
+    };
+    for(const [spin, useCache] of [[0, false], [.6, false], [.998, true], [0, true]]){
+      const writes = sceneConstants.length;
+      draw({kerr:true, spin, useCache});
+      assert.equal(sceneConstants.length, writes+1);
+      const [radius, ...roots] = sceneConstants.at(-1);
+      const a = Math.min(.998, Math.fround(spin));
+      assert.equal(radius, Math.fround(require('./disk-profile').iscoR(a)));
+      assert(roots[0] > roots[1] && roots[1] > roots[2]);
+      for(const x of roots) assert(Math.abs(x*x*x - 3*x + 2*a) < 1e-6);
+    }
     draw({useCache:true});
     assert.equal(bytes(), 48*1024*1024, 'full cache at the budget');
     renderer.resize(1024,769);
@@ -178,23 +224,33 @@ function state(extra={}){
       assert.equal(draw(state({ana:false,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,0);
       assert.equal(draw(state({ana:true,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,4);
       const off=draw(state({bloomOn:false,reuseScene:true}));
-      assert.equal(off.length,3,'bloom disabled skips all filter passes');
+      assert.equal(off.length,2,'bloom disabled skips all filter passes');
       for(const t of off.at(-1).reads.slice(1))assert.equal(t.width*t.height,1,'black bloom inputs');
     }
     for(const [width,height] of [[640,360],[0,0]]){
       renderer.resize(width,height);
       const [sw,sh]=renderer.sceneSize;
       const moving=draw(state({moving:true,motionScale:.6,bloomOn:false}));
-      assert.deepEqual(moving.map(p=>p.name),['WGSL_SCENE','WGSL_UPSCALE','WGSL_ACCUM','WGSL_FINAL']);
+      const reduced = sw > 1 || sh > 1;
+      assert.deepEqual(moving.map(p=>p.name), reduced ?
+        ['WGSL_SCENE','WGSL_UPSCALE','WGSL_FINAL'] : ['WGSL_SCENE','WGSL_FINAL']);
       assert.equal(moving[0].target.width,Math.max(1,Math.round(sw*.6)));
       assert.equal(moving[0].target.height,Math.max(1,Math.round(sh*.6)));
-      assert.equal(moving[1].reads[0],moving[0].target,'upscale reads traced motion');
-      assert.equal(moving[2].reads[1],moving[1].target,'history reads full-resolution upscale');
+      const seed = moving.at(-2).target;
+      if(reduced) assert.equal(moving[1].reads[0],moving[0].target,'upscale reads traced motion');
+      assert.equal(moving.at(-1).reads[0],seed,'final reads the history seed directly');
+      assert.equal(draw(state({reuseScene:true,bloomOn:false}))[0].reads[0],seed,'held source is the history seed');
 
-      const resting=draw(state({frameDelta:16,bloomOn:false}));
+      const resting = draw(state({frameDelta:16,bloomOn:false,sampleCount:reduced ? 1 : 2,
+        historyWeight:reduced ? 0 : .5}));
       assert.deepEqual(resting.map(p=>p.name),['WGSL_SCENE','WGSL_ACCUM','WGSL_FINAL']);
-      assert.equal(resting[0].target,moving[1].target,'stationary rays use the full scene');
-      assert.equal(resting[1].reads[0],moving[2].target,'stationary history fades from motion');
+      assert.equal(resting[1].reads[0],seed,'history reads the previous full-resolution image');
+      assert.equal(resting[1].reads[1],resting[0].target,'history reads the current scene');
+      assert(!resting[1].reads.includes(resting[1].target),'history writes to the other ping-pong target');
+      const next = draw(state({frameDelta:16,bloomOn:false,sampleCount:3,historyWeight:.5}));
+      assert.equal(next[1].reads[0],resting[1].target,'history reads the last blended result');
+      assert.equal(next[1].target,seed,'history alternates back to the seed target');
+
     }
     renderer.destroy();assert.equal(e.live.size,0,'all textures and buffers released');
     console.log('ok    WebGPU F5: pass counts, radii, bindings, frozen toggles, tiny/empty viewports, resize and disposal');

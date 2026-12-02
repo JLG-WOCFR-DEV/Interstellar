@@ -28,15 +28,17 @@ function referencePost(){
   }
   return adaptSceneContract(html);
 }
-// The reference renderer predates the E1/E2/E6 scene contract: a 160-byte
+// The reference renderer predates the E1/E2/E6 scene contract: a 176-byte
 // uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid). Upload the
 // current cube levels and feed it empty point-star inputs.
 function adaptSceneContract(html){
   const blackCube = '(device.__blackCube ||= device.createTexture({size:[1,1,6], format:hdr, usage:GPUTextureUsage.TEXTURE_BINDING}))';
   const patches = [
     ['const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });',
-     'const sceneUB = device.createBuffer({ size: 160, usage: ubUsage });'],
-    ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(40);'],
+     'const sceneUB = device.createBuffer({ size: 176, usage: ubUsage });'],
+    ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(44);'],
+    ['ub[23]=state.spin||0;', 'ub[23]=state.spin||0; ub.set(diskSpinConstants(ub[23]), 40);'],
+    ['const padded = padFloatRows(src, w, h);', 'const padded = {data:src, bytesPerRow:w*16};'],
     ['      size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,',
      '      size: [levels[0].w, levels[0].h, 6], format: hdr, mipLevelCount: levels.length,'],
     ['      const padded = padHalfRows(lv.data, lv.w, lv.h);\n      device.queue.writeTexture(\n        { texture: tex, mipLevel: i },\n        padded.data,\n        { bytesPerRow: padded.bytesPerRow },\n        { width: lv.w, height: lv.h }',

@@ -58,7 +58,9 @@ function reference(corner, x, y){
     const page = await run.browser.newPage();
     await page.goto(run.url + '/diagnostic');
     const src = H.source(options, 'shaders/wgsl/scene.wgsl');
-    const {rgb, adapter} = await page.evaluate(async ({src, stars, n, tile, step, focal}) => {
+    const builder = H.source(options, 'index.html').match(/^function buildStarAtlas\([\s\S]*?^}/m);
+    if(builder) await page.addScriptTag({content: builder[0]});
+    const {rgb, adapter} = await page.evaluate(async ({src, stars, n, tile, step, focal, faces}) => {
       const adapter = await navigator.gpu.requestAdapter();
       const device = await adapter.requestDevice();
       try {
@@ -83,16 +85,19 @@ function reference(corner, x, y){
         const pipe = await device.createRenderPipelineAsync({layout: 'auto',
           vertex: {module, entryPoint: 'cornerVs'},
           fragment: {module, entryPoint: 'cornerFs', targets: [{format: 'rgba32float'}]}});
-        const grid = device.createTexture({size: [n,n,6], format: 'rgba32uint',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
-        const black = device.createTexture({size: [1,1,6], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING});
+        const cells = new Uint32Array(6*n*n*4);
         for(const {face,x,y,subcell} of stars){
           const channel = face >> 1;
-          const flux = new Uint32Array([channel === 0 ? 0x3c00 : channel === 1 ? 0x3c000000 : 0,
-            channel === 2 ? 0x3c00 : 0, subcell, 0]);
-          device.queue.writeTexture({texture: grid, origin: [x,y,face]}, flux, {}, [1,1,1]);
+          cells.set([channel === 0 ? 0x3c00 : channel === 1 ? 0x3c000000 : 0,
+            channel === 2 ? 0x3c00 : 0, subcell, 0], ((face*n+y)*n+x)*4);
         }
-        const u = new Float32Array(40), width = 8*tile, stride = width*16;
+        // Historical baselines bind the source grid directly.
+        const atlas = typeof buildStarAtlas === 'function' ? buildStarAtlas({n,data:cells}, faces) : {data:cells,layers:6};
+        const grid = device.createTexture({size: [n,n,atlas.layers], format: 'rgba32uint',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+        device.queue.writeTexture({texture:grid}, atlas.data, {bytesPerRow:n*16,rowsPerImage:n}, [n,n,atlas.layers]);
+        const black = device.createTexture({size: [1,1,6], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING});
+        const u = new Float32Array(44), width = 8*tile, stride = width*16;
         u[1] = tile; u[7] = focal; u[32] = 1;
         const uniform = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(uniform, 0, u);
@@ -114,7 +119,7 @@ function reference(corner, x, y){
         await read.mapAsync(GPUMapMode.READ);
         return {rgb: Array.from(new Float32Array(read.getMappedRange())), adapter: adapter.info.vendor};
       } finally { device.destroy(); }
-    }, {src, stars: stars.map(({direction, ...cell}) => cell), n, tile, step, focal});
+    }, {src, stars: stars.map(({direction, ...cell}) => cell), n, tile, step, focal, faces});
     let maxError = 0, threeFaces = 0;
     for(const [k, corner] of corners.entries()){
       let allFacesAtCorner = 0;

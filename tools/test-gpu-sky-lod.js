@@ -55,7 +55,8 @@ function reference({dx, dy, edge, scale = 1}){
   let j = array<vec4f, ${cases.length}>(${gradients.join(',')})[k];
   let edge = array<i32, ${cases.length}>(${edges.join(',')})[k];
   let scale = array<f32, ${cases.length}>(${scales.join(',')})[k];
-  let dir = normalize(facePlane(0, j.xy*local.x + j.zw*local.y));
+  let uv = j.xy*local.x + j.zw*local.y;
+  let dir = normalize(vec3f(1.0, uv.y, -uv.x));
   gUvX = select(0.25, 0.75, edge == 2 && local.x > 0.0);
   var col = vec3f(0.0);
   if (edge != 0) {
@@ -81,7 +82,7 @@ function reference({dx, dy, edge, scale = 1}){
         }
         const grid = device.createTexture({size: [gridSize, gridSize, 6], format: 'rgba32uint',
           usage: GPUTextureUsage.TEXTURE_BINDING});
-        const u = new Float32Array(40);
+        const u = new Float32Array(44);
         u[1] = 2; u[7] = 100; u[28] = 1; u[32] = 1; u[33] = 1;
         const buffer = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(buffer, 0, u);

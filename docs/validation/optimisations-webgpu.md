@@ -1,0 +1,84 @@
+# Optimisations WebGPU après `9ff828b`
+
+Mesures sur GeForce GTX 1070 (adaptateur NVIDIA Pascal matériel), avec Playwright headless, ANGLE/Vulkan et les horodatages GPU. Les variantes isolées partent de `9ff828b`. Sauf indication contraire, la résolution est de 1280 × 720, en qualité haute, avec les étoiles ponctuelles et sans cache de rayons. Les temps de tracé couvrent la première passe GPU. Les temps d’image représentent la somme des passes GPU. Les gains mesurés séparément ne s’additionnent pas.
+
+## Démarrage
+
+Huit contextes neufs par version, en quatre groupes alternés avant/après/après/avant, avec un ciel à 2048 et les tables activées. La première soumission du rendu passe de 190 à 175 ms en médiane. Le navigateur dispose de toutes les ressources à **1 356 ms**, contre **2 305 ms** auparavant. Le gain de 949 ms porte principalement sur la disponibilité du ciel et des tables.
+
+Les tables et le ciel se calculent dans deux workers. Les deux résolutions de ciel partagent le décodage du catalogue et la carte de la Voie lactée. Sur trois paires d’essais CPU avec le catalogue réel, la génération passe de 1 702 à 1 071 ms. Les empreintes du ciel, du fond diffus, de la grille et des tables concordent. La modification du générateur renouvelle une fois la clé du cache local.
+
+## Rendu et mémoire
+
+| Mesure isolée | Référence | Variante |
+|---|---:|---:|
+| Image GPU, Schwarzschild loin, première image d’accumulation, 1080p | 2,64 ms | 2,41–2,43 ms |
+| Image GPU, même caméra en mouvement, 1080p | 1,71–1,72 ms | 1,48–1,49 ms |
+| Recomposition du cache chaud, Schwarzschild loin | 0,304 ms | 0,211 ms |
+| Recomposition du cache chaud, Kerr loin | 0,841 ms | 0,758 ms |
+| Tables de Schwarzschild résidentes sur GPU | 400 Kio | 196 Kio |
+
+Une image fraîche initialise directement la texture d’historique. Une image mobile de résolution réduite y est agrandie. Les images suivantes conservent le mélange temporel. Les images de cache sans traversée du disque lisent uniquement la première texture. La comparaison RGB est exacte dans les deux vues de cache mesurées. Les tables utilisent `rg32float` pour la déflexion et le rayon inverse, et `r32float` pour l’apside. Les deux vues Schwarzschild donnent une image identique avec ces formats.
+
+Pour la passe finale, une mire déterministe a été rendue dans une cible `rgba16float` avec les trois modes de sortie (SDR, HDR étendu, PQ), effets coupés, bloom seul et tous effets actifs. L’écart absolu maximal en sortie est de 0,000489. Le test porte sur le signal du shader, avant affichage sur un moniteur.
+
+## Kerr
+
+Le gradient analytique de la coordonnée radiale utilise le discriminant déjà disponible dans `kerrFlow`. La factorisation de la dérivée de la fonction métrique réduit les multiplications et divisions nécessaires. Le temps de tracé passe d’environ 16,3 à 14,8–15,4 ms au loin et de 47,2 à 43,3 ms à spin 0,998. Le test GPU des invariants et des événements terminaux passe.
+
+Les opérations en f32 changent l’arrondi et parfois les pas acceptés. À un échantillon, en Kerr équatorial, l’écart quadratique moyen (RMSE, codes RGB sur 255) est de 2,21 et 0,22 % des pixels ont un écart supérieur à 32 sur un canal. Après 16 échantillons, le RMSE est de 0,93 et cette fraction tombe à 0,020 %. Au loin et à haut spin, les RMSE correspondants sont de 0,75 et 0,052.
+
+Le CPU calcule le rayon ISCO et les trois racines du modèle de Page–Thorne au changement de spin. Dans la variante isolée, la recomposition du cache Kerr loin passe de 0,842 à 0,721 ms. Le maximum d’écart sur la vue directe à haut spin est de 1 code RGB. Dans le cache à haut spin, il atteint 9 codes (RMSE 0,024).
+
+Le pipeline Kerr Cinéma 1× spécialise aussi la lentille, les jets et la sonde. Il se compile à la première utilisation. La comparaison, le mode Physique, les faisceaux 2×2, les jets et la sonde utilisent le pipeline général. Les temps suivants portent sur **l’image GPU complète** et la médiane de trois séries de 31 images, après observation du pipeline attendu sur les passes réelles.
+
+| Kerr Cinéma, 720p | `9ff828b` | Optimisations intégrées |
+|---|---:|---:|
+| Loin, spin 0,6 | 16,69 ms | 11,72 ms |
+| Près, spin 0,6 | 21,07 ms | 9,50 ms |
+| Près, spin 0,998 | 47,84 ms | 30,20 ms |
+
+### Capture sous le bord intérieur du disque
+
+Après un pas accepté et le contrôle de l’absorption, le shader peut terminer un rayon rentrant, sans jets ni sonde, si deux conditions sont réunies.
+
+1. Le rayon n’atteindra plus de matière émissive. En coordonnées du shader, son rayon cylindrique est au plus √(r² + a²). La preuve exige une marge de 6 % par rapport au rayon cylindrique du bord intérieur du disque. Le test du disque Physique est une interpolation linéaire. Pour le disque Cinéma, le point interpolé est une combinaison convexe des deux extrémités, augmentée de s(1−s)h·dx. L’écart est au plus h|dx|/4 ≤ 0,025r sous le bord intérieur. La marge couvre donc aussi les échantillons enregistrés dans le cache.
+2. Le mouvement radial ne peut pas se retourner. Sur l’intervalle entre l’horizon et la position courante, Δ croît et P = E(r²+a²)−aL est monotone. Si P garde son signe, le plus petit P² aux deux extrémités minore P² sur l’intervalle. Le shader le compare à un majorant de la barrière centrifuge, avec des marges relative (0,001) et absolue (0,02). Il effectue le contrôle avec les invariants de lancement puis avec ceux reconstruits au point d’arrêt. Pour le second test, la borne inclut le résidu du Hamiltonien f32 et une marge d’arrondi. Le ciel et l’anneau ne contribuent pas aux rayons capturés.
+
+**Contrôle GPU.** Sur 6 728 rayons, 1 864 s’arrêtent plus tôt. Sur ces rayons, le tracé prolongé à 4 096 tentatives retrouve exactement la classification, la transmission et la couleur linéaire de la variante intégrée. Les 960 rayons de la vue avec jets et les 960 de la vue avec sonde conservent leur nombre de tentatives. Une première version testait la capture à l’itération suivante. Les fixtures aux budgets de 53, 85 et 252 tentatives ont révélé qu’elle pouvait déclarer le rayon non résolu au dernier pas. La version intégrée teste la capture dès ce pas accepté.
+
+**Contrôle CPU indépendant.** Les 1 864 trajectoires ont été reprises depuis leur point d’arrêt en f64, avec deux tailles de pas RK4. Toutes atteignent la surface numérique r₊ + 0,008 en restant rentrantes. Le minimum du potentiel radial, évalué aux extrémités et aux points stationnaires sur l’intervalle, vaut au moins 0,02339 avec les constantes locales et le résidu de masse effectif. La division du pas par deux déplace la position finale d’au plus 3,65 × 10⁻⁷. Ces chiffres décrivent le corpus testé. La régression de la classification et du transfert sur les fixtures fait partie de `node tools/test-gpu-kerr.js`.
+
+La différence de coût dépend de la portion de l’image occupée par les captures. Avant l’ajout de l’arrêt anticipé, la version avec gradient simplifié, constantes de spin et spécialisation Cinéma prenait 11,57 ms au loin, 16,14 ms près du disque et 36,39 ms à haut spin. L’arrêt fait gagner 6 à 7 ms sur les deux vues proches, au prix d’environ 0,15 ms au loin.
+
+## Autres variantes mesurées
+
+- **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.
+- **Surcoût des étoiles dans la version intégrée.** Avec la grille dense et le pipeline spécialisé, les images consécutives dans la même page alternent points actifs et coupés, puis inversent l’ordre. Sur trois séries de 31 paires, les médianes de surcoût de l’image GPU complète sont de +40,0 à +40,5 % au loin et de +10,6 à +11,2 % de près. Les durées absolues varient avec la fréquence du GPU. Le seuil de 15 % est atteint sur la vue proche.
+- **Filtrage matériel de la déflexion.** Avec `float32-filterable`, le tracé Schwarzschild loin passe de 0,98 à 0,95 ms. L’écart atteint 13 codes RGB au loin. Les lectures manuelles restent le chemin commun aux adaptateurs.
+- **Premier étage après rejet.** Réutiliser le premier étage seul coûte environ 48,5 ms à haut spin. Renvoyer aussi le rayon et sa dérivée dans la variante au gradient simplifié donne 43,25 ms, très près des 43,3 ms du gradient seul. Le déplacement de la vitesse initiale dans la branche sans lentille laisse les temps de tracé pratiquement identiques.
+- **Tétrade caméra sur CPU.** Deux matrices affines permettent le mode comparaison. L’erreur maximale de composante face à la référence CPU est de 2,29 × 10⁻⁷ sur 1 536 photons. Le temps de tracé passe de 16,34 à 15,54 ms en Kerr loin et de 47,49 à 45,27 ms à haut spin, mais de 0,98 à 1,10 ms en Schwarzschild loin. La variante reste expérimentale.
+- **Pipeline Kerr spécialisé.** En Kerr 1×, l’écart reste inférieur à 0,1 ms dans les deux vues. La réduction mesurée pour la variante Cinéma ci-dessus nécessite également la spécialisation des options de rendu.
+- **Puissance 1,5.** L’écriture `r*sqrt(r)` ne donne pas de gain reproductible sur les deux vues Kerr (16,5 et 48,0 ms dans cette série).
+
+Pour reproduire les mesures de rendu du dépôt, exécuter `VIEW=kerr-far,kerr-high-spin WIDTH=1280 HEIGHT=720 QUALITY=high SERIES=3 npm run benchmark` avec puis sans `BASELINE=9ff828b`. Pour les passes plein écran, utiliser `VIEW=schwarzschild-far WIDTH=1920 HEIGHT=1080`, puis répéter avec `MOTION=1`.
+
+La version intégrée passe `npm run verify` et les huit suites de `npm run verify:gpu` sur l’adaptateur matériel. Le benchmark attend les compilations de pipelines demandées par le premier rendu avant de commencer ses séries.
+
+## Projection cubique des étoiles
+
+Le shader sélectionne une seule fois les axes de la face pour projeter les trois directions nécessaires à la reconstruction de l’empreinte du pixel. La grille, le filtre du fond diffus et le profil de luminosité des étoiles sont conservés.
+
+Sur la GTX 1070 à 720p, deux pipelines précompilés ont alterné dans la même page, points actifs, pendant trois séries de 31 paires. La projection groupée réduit le temps GPU total de 3,6 à 3,8 % au loin et de 2,6 à 2,8 % de près. Une mesure séparée alterne points coupés, points actifs et fond diffus seul. Dans cette mesure, le surcoût des étoiles passe de 39,3–40,6 % à **34,3–35,0 %** au loin, et de 10,8–11,2 % à **8,1–8,4 %** de près. Au loin, les médianes de la version intégrée sont d’environ 1,04 ms points coupés, 1,13 ms pour le fond diffus seul et 1,40 ms pour le ciel ponctuel complet.
+
+Deux index ont été essayés dans les 16 bits libres de chaque cellule de la grille dense. Une liste de deux voisins avec repli sur la recherche complète donne 38,4–38,9 % de surcoût au loin. Un masque glissant de 4 × 4 cellules donne 38,1–38,6 %. Ces variantes restent hors du moteur.
+
+Les comparaisons RGB de la projection groupée sont identiques en Schwarzschild loin et près et en Kerr loin. Sur l’image Kerr à haut spin, un canal diffère d’un niveau sur 255. Les tests GPU des huit coins du cube, des niveaux de mip, du ciel et du cache de rayons passent, ainsi que `npm run verify`.
+
+## Index des étoiles par cellule de réception
+
+Le worker projette les étoiles brillantes sur chaque face du cube où leur profil peut atteindre un pixel. Chaque cellule contient directement sa première candidate et deux longueurs de liste, pour des empreintes allant jusqu’à 1,3 ou 2,5 cellules. Les candidates supplémentaires sont contiguës et partagent les mêmes données photométriques entre les faces. Le shader applique ensuite le test elliptique et le profil de luminosité habituels. Le catalogue et le filtrage du fond diffus sont conservés.
+
+Sur la GTX 1070 à 720p, trois séries de 31 paires alternent points actifs et ciel précalculé, dans les deux ordres, sans cache de rayons. En Schwarzschild lointain, les médianes de chaque série sont de **+16,2 à +16,6 %** (1,225–1,227 ms avec les points et 1,051–1,054 ms sans eux). Une autre exécution a donné +16,8 à +17,0 %. En Schwarzschild proche, le surcoût est de **+5,9 à +6,5 %**. Le seuil de +15 % au loin reste ouvert. Pour reproduire les deux vues, lancer `VIEW=schwarzschild-far,schwarzschild-near node tools/benchmark-stars.js`.
+
+La différence maximale entre les captures RGB avant et après l’indexation est d’un niveau sur 255 en Schwarzschild loin, Kerr loin et Kerr à haut spin. L’image Schwarzschild proche est identique. Le test des huit coins du cube compare également 512 pixels à une somme indépendante, dont 48 reçoivent des étoiles de trois faces.

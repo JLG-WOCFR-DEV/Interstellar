@@ -41,6 +41,20 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
             productionInvariants:b.reconstructedInvariants,extendedInvariants:e.reconstructedInvariants});
         });
       }
+      // Compare the entire linear-light transfer for rays certified inside the ISCO.
+      // Jets and the probe can still emit there, so they require the full plunge.
+      const probeRay=cases.find(c=>c.name==='high-spin-deep-plunge');
+      const plungeView=F.catalog.find(v=>v.name===probeRay.view);
+      for(const options of [{style:'physics'},{style:'cinema'},{jets:true},{probe:[1,12,0,.3]}]){
+        const v={...plungeView,...options};
+        const full=(await R.trace(page,o,api,v,[probeRay],{budget:4096,fullPlunge:true})).records[0];
+        const shortcut=(await R.trace(page,o,api,v,[probeRay],{budget:4096})).records[0];
+        assert.equal(shortcut.status,full.status,'capture classification');
+        assert.equal(shortcut.transmission,full.transmission,'disk transmission');
+        assert.deepEqual(shortcut.linear,full.linear,'retained disk, sky, jets, probe and ring');
+        if(v.jets || v.probe)assert.equal(shortcut.accepted,full.accepted,'optional source retains the suffix');
+        else assert(shortcut.accepted<full.accepted,'certified plunge saves integration steps');
+      }
       for(const name of ['high-spin-deep-plunge','near-budget-boundary','far-critical-escape']){
         const c=cases.find(c=>c.name===name),view=F.catalog.find(v=>v.name===c.view);
         const full=(await R.trace(page,o,api,view,[c],{budget:1024})).records[0];
