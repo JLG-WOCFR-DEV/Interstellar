@@ -98,7 +98,7 @@ function reference(corner, x, y){
         device.queue.writeTexture({texture:grid}, atlas.data, {bytesPerRow:n*16,rowsPerImage:n}, [n,n,atlas.layers]);
         const black = device.createTexture({size: [1,1,6], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING});
         const u = new Float32Array(44), width = 8*tile, stride = width*16;
-        u[1] = tile; u[7] = focal; u[32] = 1;
+        u[1] = tile; u[7] = focal; u[32] = 1; u[33] = 1; u[35] = (2/(focal*tile))**2/100;
         const uniform = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(uniform, 0, u);
         const bind = device.createBindGroup({layout: pipe.getBindGroupLayout(0), entries: [

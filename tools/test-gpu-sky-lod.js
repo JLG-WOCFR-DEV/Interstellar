@@ -83,7 +83,7 @@ function reference({dx, dy, edge, scale = 1}){
         const grid = device.createTexture({size: [gridSize, gridSize, 6], format: 'rgba32uint',
           usage: GPUTextureUsage.TEXTURE_BINDING});
         const u = new Float32Array(44);
-        u[1] = 2; u[7] = 100; u[28] = 1; u[32] = 1; u[33] = 1;
+        u[1] = 2; u[7] = 100; u[28] = 1; u[32] = 1; u[33] = diffuseSize; u[35] = (2/800)**2/100;
         const buffer = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(buffer, 0, u);
         const binding = device.createBindGroup({layout: pipeline.getBindGroupLayout(0), entries: [

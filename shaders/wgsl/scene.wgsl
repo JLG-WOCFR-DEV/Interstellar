@@ -8,7 +8,7 @@ struct U {
   jitter_pad: vec4f,
   beta_pad: vec4f,
   flags: vec4f,
-  stars: vec4f,
+  stars: vec4f, // enabled, diffuse face size, diffuse only, minimum pixel solid angle
   probe: vec4f,
   diskSpin: vec4f, // ISCO radius and the three Page–Thorne roots
 }
@@ -1286,15 +1286,8 @@ const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
 const STAR_NEAR_EXT = 1.3;
 const STAR_FLUX = 3.7649e-5;
-const STAR_MU_MAX = 100.0;
 fn pointStarsOn() -> bool {
   return u.stars.x > 0.5;
-}
-fn cubeFace(d: vec3f) -> i32 {
-  let a = abs(d);
-  if (a.x >= a.y && a.x >= a.z) { return select(1, 0, d.x > 0.0); }
-  if (a.y >= a.z) { return select(3, 2, d.y > 0.0); }
-  return select(5, 4, d.z > 0.0);
 }
 // Absolute record addresses use the 256-by-256 atlas layout.
 fn readStarEntry(address: u32) -> vec4u {
@@ -1314,8 +1307,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   var seam = 0.0;
   if (!schwarzschildOnly && u.flags.x > 0.5) { seam = dpdxFine(kerrOn()); }
   if (hit < 0.5) { return vec3f(0.0); }
-  let f = cubeFace(D);
-  let n = f32(textureDimensions(starGrid).x);
+  let n = 256.0; // Fixed by the atlas record layout in readStarEntry.
   // Project D and both offset directions onto the same cube face. Each
   // vector below holds one coordinate for all three directions.
   let neighbourX = D + dDx;
@@ -1326,24 +1318,37 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let worldX = vec3f(D.x, neighbourX.x, neighbourY.x);
   let worldY = vec3f(D.y, neighbourX.y, neighbourY.y);
   let worldZ = vec3f(D.z, neighbourX.z, neighbourY.z);
-  switch f {
-    case 0: { faceX = -worldZ; faceY = worldY; normal = worldX; }
-    case 1: { faceX = worldZ; faceY = worldY; normal = -worldX; }
-    case 2: { faceX = worldX; faceY = -worldZ; normal = worldY; }
-    case 3: { faceX = worldX; faceY = worldZ; normal = -worldY; }
-    case 4: { faceX = worldX; faceY = worldY; normal = worldZ; }
-    default: { faceX = -worldX; faceY = worldY; normal = -worldZ; }
+  let ad = abs(D);
+  var f: i32;
+  if (ad.x >= max(ad.y, ad.z)) {
+    let negative = D.x <= 0.0;
+    f = select(0, 1, negative);
+    normal = select(worldX, -worldX, negative);
+    faceX = select(-worldZ, worldZ, negative);
+    faceY = worldY;
+  } else if (ad.y >= ad.z) {
+    let negative = D.y <= 0.0;
+    f = select(2, 3, negative);
+    normal = select(worldY, -worldY, negative);
+    faceX = worldX;
+    faceY = select(-worldZ, worldZ, negative);
+  } else {
+    let negative = D.z <= 0.0;
+    f = select(4, 5, negative);
+    normal = select(worldZ, -worldZ, negative);
+    faceX = select(worldX, -worldX, negative);
+    faceY = worldY;
   }
-  let den = max(normal, vec3f(1e-6));
-  faceX /= den;
-  faceY /= den;
+  let reciprocal = 1.0 / max(normal, vec3f(1e-6));
+  faceX *= reciprocal;
+  faceY *= reciprocal;
   let uvD = vec2f(faceX.x, faceY.x);
   let jx = vec2f(faceX.y, faceY.y) - uvD;
   let jy = vec2f(faceX.z, faceY.z) - uvD;
-  let ext = STAR_REACH * (abs(jx) + abs(jy));
+  let ext = abs(jx) + abs(jy);
   let det = jx.x*jy.y - jx.y*jy.x;
   let invalidQuad = hx != 0.0 || hy != 0.0 || seam != 0.0 || abs(det) < 1e-16;
-  let extentCells = max(ext.x, ext.y)*(0.5*n);
+  let extentCells = max(ext.x, ext.y)*(0.5*n*STAR_REACH);
   let pointWeight = 1.0 - smoothstep(0.6*STAR_MAX_EXT, STAR_MAX_EXT, extentCells);
   let keep = select(pointWeight, 0.0, invalidQuad);
   var baked = vec3f(0.0);
@@ -1353,19 +1358,19 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   if (keep <= 0.0) { return baked; }
   // Filter the diffuse cube by the largest singular value of the UV Jacobian.
   // This includes shear and uses the actual diffuse face size in texels.
-  let a = dot(jx, jx);
-  let b = dot(jy, jy);
-  let c = dot(jx, jy);
-  let width = footprintScale * sqrt(0.5 * (a + b + length(vec2f(a - b, 2.0*c))));
-  let texels = width * 0.5 * f32(textureDimensions(skyDiff).x);
+  // In two dimensions the largest singular value equals half the sum below.
+  let orthogonal = vec2f(-jy.y, jy.x);
+  let width = 0.5*footprintScale*(length(jx+orthogonal)+length(jx-orthogonal));
+  let texels = width * 0.5 * u.stars.y;
   let lod = log2(max(texels, 1.0));
   let diff = textureSampleLevel(skyDiff, skySamp, D, lod);
-  let diffuse = skyChroma(diff, gSkyShift)*gSkyW;
-  let sky = mix(baked, diffuse, keep);
+  let gain = keep*gSkyW;
+  let sky = baked*(1.0-keep)+skyChroma(diff, gSkyShift)*gain;
   // ?pstars=2 shows the diffuse background without adding bright points.
   if (u.stars.z > 0.5) { return sky; }
-  let pix = pixAng();
-  let omega = max(length(cross(dDx, dDy)), pix*pix/STAR_MU_MAX);
+  let area = cross(dDx, dDy);
+  let minArea = u.stars.w;
+  let inverseOmega = inverseSqrt(max(dot(area, area), minArea*minArea));
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
   let cell = clamp(vec2i((uvD*0.5 + 0.5)*n), vec2i(0), vec2i(i32(n) - 1));
   var entry = textureLoad(starGrid, cell, f, 0);
@@ -1384,7 +1389,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     let r2 = dot(dp, dp);
     if (r2 <= STAR_REACH*STAR_REACH) {
       let phot = readStarEntry(entry.z & addressMask);
-      let star = vec4f(unpack2x16float(phot.x), unpack2x16float(phot.y).x, bitcast<f32>(phot.w));
+      let star = bitcast<vec4f>(phot);
       sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
     i++;
@@ -1392,8 +1397,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     entry = readStarEntry(tail);
     tail++;
   }
-  let point = sum * (k2/PI) * (STAR_FLUX/omega) * gSkyW;
-  return sky + keep*point;
+  return sky + sum*((k2/PI)*STAR_FLUX*inverseOmega*gain);
 }
 
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {

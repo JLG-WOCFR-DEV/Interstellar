@@ -79,6 +79,21 @@ Les comparaisons RGB de la projection groupée sont identiques en Schwarzschild 
 
 Le worker projette les étoiles brillantes sur chaque face du cube où leur profil peut atteindre un pixel. Chaque cellule contient directement sa première candidate et deux longueurs de liste, pour des empreintes allant jusqu’à 1,3 ou 2,5 cellules. Les candidates supplémentaires sont contiguës et partagent les mêmes données photométriques entre les faces. Le shader applique ensuite le test elliptique et le profil de luminosité habituels. Le catalogue et le filtrage du fond diffus sont conservés.
 
-Sur la GTX 1070 à 720p, trois séries de 31 paires alternent points actifs et ciel précalculé, dans les deux ordres, sans cache de rayons. En Schwarzschild lointain, les médianes de chaque série sont de **+16,2 à +16,6 %** (1,225–1,227 ms avec les points et 1,051–1,054 ms sans eux). Une autre exécution a donné +16,8 à +17,0 %. En Schwarzschild proche, le surcoût est de **+5,9 à +6,5 %**. Le seuil de +15 % au loin reste ouvert. Pour reproduire les deux vues, lancer `VIEW=schwarzschild-far,schwarzschild-near node tools/benchmark-stars.js`.
+Sur la GTX 1070 à 720p, trois séries de 31 paires alternent points actifs et ciel précalculé, dans les deux ordres, sans cache de rayons. En Schwarzschild lointain, les médianes de chaque série sont de **+16,2 à +16,6 %** (1,225–1,227 ms avec les points et 1,051–1,054 ms sans eux). Une autre exécution a donné +16,8 à +17,0 %. En Schwarzschild proche, le surcoût est de **+5,9 à +6,5 %**. Cette première version de l’index dépasse encore le seuil de +15 % au loin. Pour reproduire les deux vues, lancer `VIEW=schwarzschild-far,schwarzschild-near node tools/benchmark-stars.js`.
 
 La différence maximale entre les captures RGB avant et après l’indexation est d’un niveau sur 255 en Schwarzschild loin, Kerr loin et Kerr à haut spin. L’image Schwarzschild proche est identique. Le test des huit coins du cube compare également 512 pixels à une somme indépendante, dont 48 reçoivent des étoiles de trois faces.
+
+## Validation en Schwarzschild lointain
+
+Le shader choisit la face du cube et ses axes en un seul branchement. Il partage la division de projection entre les deux coordonnées et utilise une forme équivalente de la plus grande valeur singulière pour filtrer le fond diffus. Le worker décode les trois radiances de chaque étoile une seule fois. La taille du cube diffus et le plancher d’angle solide sont fournis au shader pour chaque image.
+
+Sur la version intégrée, deux exécutions indépendantes du benchmark sur GTX 1070 ont chacune mesuré trois séries de 31 paires à 1280 × 720, qualité haute. Chaque paire compare l’image GPU complète avec et sans étoiles ponctuelles, en alternant l’ordre. Le fond diffus garde son filtrage et les deux états utilisent le même cache de rayons désactivé.
+
+| Schwarzschild lointain | Série 1 | Série 2 | Série 3 |
+|---|---:|---:|---:|
+| Première exécution | +14,41 % | +14,96 % | +14,62 % |
+| Deuxième exécution | +14,06 % | +14,20 % | +14,56 % |
+
+La deuxième exécution donne 1,117 à 1,123 ms avec les points et 0,979 à 0,980 ms avec le ciel précalculé. Sur la vue proche, les trois médianes vont de +5,04 à +5,70 %. Ces résultats caractérisent ces vues, cette résolution et cet adaptateur.
+
+Sur cinq vues comparées au premier atlas (`704c173`), les deux Schwarzschild, Kerr lointain et Kerr à haut spin en style Physique donnent des captures RGB identiques. En style Cinéma à haut spin, un seul canal diffère d’un niveau sur 255. Les coins du cube et le filtrage des mips sont également contrôlés par les fixtures GPU.
