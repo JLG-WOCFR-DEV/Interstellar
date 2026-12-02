@@ -25,7 +25,8 @@ function fixture(selector = '', pstars){
     $: id => { if(!elements.has(id)) elements.set(id, {style: {}, focus(){}}); return elements.get(id); },
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, saveSettings(){},
     console: {warn(){}}, hdrMode: () => 0, hdrOn: () => false,
-    WGSL_VS: '', WGSL_SCENE: ''
+    WGSL_VS: '', WGSL_SCENE: '', WGSL_ACCUM: '', WGSL_UPSCALE: '', WGSL_FINAL: '',
+    WGSL_BRIGHT: '', WGSL_BLUR: '', WGSL_BLOOM_DOWN: '', WGSL_BLOOM_UP: ''
   });
   vm.runInContext(urls + gpu + recovery, context);
   return {context, redirects, elements};
@@ -73,7 +74,7 @@ function fixture(selector = '', pstars){
     assert.equal(redirects.length, 1, failure + ' redirects at startup');
     assert.equal(new URL(redirects[0]).pathname, '/gargantua/legacy/');
     if(failure === 'pipeline'){
-      assert.equal(pipelineCalls, 1); assert.equal(destroyed, 1);
+      assert.equal(pipelineCalls, 8); assert.equal(destroyed, 1);
       assert.equal(c.isSoftwareGPU, true);
     }
   }

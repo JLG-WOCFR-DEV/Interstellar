@@ -6,8 +6,9 @@ const assert = require('node:assert/strict'), fs = require('node:fs'), path = re
 const html = fs.readFileSync(path.join(__dirname,'../index.html'),'utf8');
 const shaders = require('./shaders.json');
 const taps = Object.fromEntries(shaders.map(s=>[s.name,(fs.readFileSync(path.join(__dirname,'..',s.file),'utf8').match(/\btextureSample\(/g)||[]).length]));
-function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, maxColorAttachmentBytesPerSample = 32} = {}){
-  const live = new Set(), calls = [];
+function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, maxColorAttachmentBytesPerSample = 32,
+  schwarzschildReady} = {}){
+  const live = new Set(), calls = [], pipelines = [];
   function resource(w=0,h=0){
     const r = {width:w,height:h,destroy(){live.delete(r);},createView(){return {texture:r};}};
     live.add(r);return r;
@@ -18,14 +19,22 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
       if(!c.pipeline)continue; // Initial clear of the black texture.
       const entries = c.bind.entries, at=n=>entries.find(e=>e.binding === n)?.resource;
       const uniform=at(2)?.buffer;
-      calls.push({name:c.pipeline.name,target:c.target,reads:entries.filter(e=>e.resource.texture).map(e=>e.resource.texture),
+      if(c.pipeline.label === 'scene' || c.pipeline.label === 'scene Schwarzschild'){
+        assert.equal(c.bind.layout,c.pipeline.getBindGroupLayout(0),'bind group matches the scene pipeline layout');
+      }
+      calls.push({name:c.pipeline.name,label:c.pipeline.label,target:c.target,reads:entries.filter(e=>e.resource.texture).map(e=>e.resource.texture),
         offset:uniform?.data,buffer:uniform,ana:at(3)?.texture});
     }}
   };
   const device = {
     limits:{maxTextureDimension2D},
     queue,lost:new Promise(()=>{}),addEventListener(){},pushErrorScope(){},popErrorScope:async()=>null,
-    createShaderModule:x=>x, createRenderPipelineAsync:async d=>({name:d.fragment.module.code,getBindGroupLayout:()=>({})}),
+    createShaderModule:x=>x, async createRenderPipelineAsync(d){
+      pipelines.push(d);
+      if(d.fragment.constants?.schwarzschildOnly) await schwarzschildReady;
+      const layouts = [{}, {}];
+      return {name:d.fragment.module.code,label:d.label,getBindGroupLayout:i=>layouts[i]};
+    },
     createSampler:()=>({}),createTexture:d=>{
       assert(d.size.every(n=>Number.isInteger(n) && n >= 1),'every GPU texture is nonempty');
       return resource(...d.size);
@@ -54,7 +63,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
   const start=html.indexOf('const BLOOM_RADII ='),end=html.indexOf('/* ---------------- UI + main',start);
   assert(start >= 0 && end > start);
   vm.runInNewContext(html.slice(start,end),globals);
-  return {globals,canvas,calls,live};
+  return {globals,canvas,calls,live,pipelines};
 }
 function state(extra={}){
   return {camPos:[0,0,17.5],camRot:[1,0,0,0,1,0,0,0,1],beta:[0,0,0],steps:130,diskTime:2,t:2,
@@ -65,6 +74,32 @@ function state(extra={}){
     const e=environment(capabilities), renderer=await e.globals.createGPURenderer(e.canvas);
     assert.equal(renderer.defaultSkyRes,1024);
     renderer.destroy();
+  }
+  {
+    let finishCompilation;
+    const schwarzschildReady = new Promise(resolve => { finishCompilation = resolve; });
+    const e = environment({schwarzschildReady}), renderer = await e.globals.createGPURenderer(e.canvas);
+    renderer.resize(640, 360);
+    const draw = extra => {
+      e.calls.length = 0;
+      renderer.draw(state({bloomOn:false, ...extra}));
+      return e.calls[0].label;
+    };
+    const specializations = () => e.pipelines.filter(p => p.fragment.constants?.schwarzschildOnly);
+    assert.equal(draw({kerr:true}), 'scene');
+    assert.equal(draw({compare:true}), 'scene');
+    assert.equal(specializations().length, 0, 'compile only when Schwarzschild is drawn');
+    assert.equal(draw(), 'scene', 'use the general pipeline while compiling');
+    assert.equal(draw(), 'scene');
+    assert.equal(specializations().length, 1, 'compile the specialization once');
+    finishCompilation();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(draw(), 'scene Schwarzschild');
+    assert.equal(draw({kerr:true}), 'scene');
+    assert.equal(draw({compare:true}), 'scene');
+    assert.equal(draw({stars:true}), 'scene Schwarzschild');
+    renderer.destroy();
+    console.log('ok    WebGPU Schwarzschild: lazy specialization, matching layouts and metric switching');
   }
   {
     const e=environment({maxColorAttachmentBytesPerSample:64});

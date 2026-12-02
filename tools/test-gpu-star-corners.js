@@ -63,6 +63,7 @@ function reference(corner, x, y){
       const device = await adapter.requestDevice();
       try {
         const sky = src.includes('fn skyQuadStars(footprintScale:') ? 'skyQuadStars(1.0)' : 'skyQuadStars()';
+        const resolvesFullSky = src.includes('fn fullSky(');
         const code = src + `
 @vertex fn cornerVs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
@@ -96,7 +97,9 @@ function reference(corner, x, y){
         const uniform = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(uniform, 0, u);
         const bind = device.createBindGroup({layout: pipe.getBindGroupLayout(0), entries: [
-          {binding: 0, resource: {buffer: uniform}}, {binding: 2, resource: device.createSampler()},
+          {binding: 0, resource: {buffer: uniform}},
+          ...(resolvesFullSky ? [{binding: 1, resource: black.createView({dimension: 'cube'})}] : []),
+          {binding: 2, resource: device.createSampler()},
           {binding: 6, resource: black.createView({dimension: 'cube'})},
           {binding: 7, resource: grid.createView({dimension: '2d-array'})}
         ]});

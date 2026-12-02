@@ -55,7 +55,7 @@ function reference({dx, dy, edge, scale = 1}){
   let j = array<vec4f, ${cases.length}>(${gradients.join(',')})[k];
   let edge = array<i32, ${cases.length}>(${edges.join(',')})[k];
   let scale = array<f32, ${cases.length}>(${scales.join(',')})[k];
-  let dir = faceDir(0, j.xy*local.x + j.zw*local.y);
+  let dir = normalize(facePlane(0, j.xy*local.x + j.zw*local.y));
   gUvX = select(0.25, 0.75, edge == 2 && local.x > 0.0);
   var col = vec3f(0.0);
   if (edge != 0) {
