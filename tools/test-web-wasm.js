@@ -40,6 +40,10 @@ async function openPage(browser, url, query) {
   await page.evaluate(() => window.gargantuaReady);
   const bootMs = Date.now() - t0;
   const assetsMs = await page.evaluate(() => window.gargantuaAssets);
+  const status = page.locator('#status');
+  assert.equal(await status.isVisible(), false, 'startup overlay must disappear after boot');
+  assert.equal(await status.evaluate(el => getComputedStyle(el).backdropFilter), 'none',
+    'the startup overlay must never blur the entire canvas');
   page.testErrors = errors;
   page.timing = { bootMs, assetsMs };
   return page;
@@ -139,6 +143,8 @@ async function main() {
     await runFrames(page, 1000 + 24 * 16, 12);
     const after = await snapshot(page);
     assert.notEqual(after.hash, before, 'drag did not move the camera');
+
+    await Promise.all(Object.values(results).map(({ page }) => page.close()));
 
     // Free-running requestAnimationFrame loop, for an indicative frame rate.
     const live = await openPage(browser, url, 'quality=high&metric=kerr&spin=0.6');

@@ -17,7 +17,8 @@
   #controls select, #controls input[type=range] { width: 150px; }
   #toast { left: 50%; bottom: 24px; transform: translateX(-50%); opacity: 0; transition: opacity .25s; pointer-events: none; }
   #toast.show { opacity: 1; }
-  #status { inset: 0; display: grid; place-items: center; background: none; border: 0; pointer-events: none; color: var(--dim); }
+  #status { position: fixed; inset: 0; display: grid; place-items: center; pointer-events: none; color: var(--dim); }
+  #status[hidden] { display: none; }
   #status.error { color: #ff9a8a; pointer-events: auto; }
   @media (max-width: 640px) { #controls { top: auto; bottom: 12px; right: 12px; left: 12px; } #controls select, #controls input[type=range] { width: 100%; } }
 </style>
@@ -39,7 +40,7 @@
   <input id="raycache" type="checkbox">
 </div>
 <div id="toast" class="panel"></div>
-<div id="status" class="panel">Initialisation WebGPU…</div>
+<div id="status" role="status">Initialisation WebGPU…</div>
 <script type="module" src="./main.js"></script>
 </body>
 </html>

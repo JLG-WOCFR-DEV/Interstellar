@@ -128,7 +128,7 @@ async function boot() {
       }
       worker.onmessage = ({ data }) => {
         worker.terminate();
-        if (data.error) { reject(new Error(data.error)); return; }
+        if (data.error) { onMainThread(kind); return; }
         try { received(data.kind, data.bytes, data.ms); } catch (e) { reject(e); }
       };
       worker.onerror = e => { e.preventDefault(); worker.terminate(); onMainThread(kind); };
