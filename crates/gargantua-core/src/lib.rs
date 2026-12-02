@@ -1,0 +1,26 @@
+//! Core simulation, relativistic camera mechanics, Schwarzschild lookup tables,
+//! and HYG sky / point-star atlas generation shared across native (GPUI / wgpu)
+//! and Web (WASM / WebGPU) builds of Gargantua.
+
+pub mod camera;
+pub mod physics;
+pub mod quality;
+pub mod settings;
+pub mod sky;
+pub mod tables;
+
+pub use camera::{CameraController, CameraFrame, FreeKeys, RenderState};
+pub use physics::{GEO_M, GeodesicState, disk_spin_constants, kerr_blr, kerr_horizon_r, kerr_isco_r};
+pub use quality::QualityPilot;
+pub use settings::{
+    BLOOM_RADII, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric, PLUNGE_RACE_SPIN,
+    QualityPreset, RENDER_VER, Settings, bloom_filter_mix, history_weight,
+};
+pub use sky::{
+    BakedAssets, CubeMipLevel, PointSky, StarAtlas, StarCatalog, bake_all_sky_assets,
+    bake_point_sky, bake_sky, build_star_atlas, sky_cube_size,
+};
+pub use tables::{
+    SchwarzschildTables, Table2D, build_schwarzschild_tables, build_schwarzschild_tables_part,
+    merge_schwarzschild_tables_part,
+};

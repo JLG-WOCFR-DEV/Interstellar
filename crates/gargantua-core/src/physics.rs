@@ -1,0 +1,441 @@
+use crate::settings::Metric;
+
+pub const GEO_M: f64 = 0.5;
+
+pub fn kerr_horizon_r(astar: f64) -> f64 {
+    let a = astar.clamp(0.0, 0.998) * GEO_M;
+    GEO_M + (GEO_M * GEO_M - a * a).max(0.0).sqrt()
+}
+
+pub fn kerr_isco_r(astar: f64) -> f64 {
+    let a = astar.clamp(0.0, 0.998);
+    let as2 = a * a;
+    let z1 = 1.0 + (1.0 - as2).max(0.0).cbrt() * ((1.0 + a).cbrt() + (1.0 - a).max(0.0).cbrt());
+    let z2 = (3.0 * as2 + z1 * z1).sqrt();
+    let rm = 3.0 + z2 - ((3.0 - z1) * (3.0 + z1 + 2.0 * z2)).max(0.0).sqrt();
+    rm * GEO_M
+}
+
+/// ISCO radius and the three Page-Thorne cubic roots, packed for `U.diskSpin`.
+pub fn disk_spin_constants(astar: f32) -> [f32; 4] {
+    let a = (astar as f64).clamp(0.0, 0.998);
+    let theta = a.acos() / 3.0;
+    let x1 = 2.0 * (theta - std::f64::consts::FRAC_PI_3).cos();
+    let x3 = -2.0 * theta.cos();
+    let x2 = -2.0 * a / (x1 * x3);
+    [kerr_isco_r(a) as f32, x1 as f32, x2 as f32, x3 as f32]
+}
+
+pub fn kerr_blr(p: [f64; 3], a: f64) -> f64 {
+    let a2 = a * a;
+    let r2 = p[0] * p[0] + p[1] * p[1] + p[2] * p[2];
+    let d = r2 - a2;
+    (0.5 * (d + (d * d + 4.0 * a2 * p[1] * p[1]).max(0.0).sqrt()))
+        .max(1e-10)
+        .sqrt()
+}
+
+pub fn circ_el(r: f64) -> (f64, f64) {
+    let r = r.max(1.51);
+    let en = (r - 1.0) / (r * (r - 1.5)).max(1e-8).sqrt();
+    let l = (GEO_M * r).sqrt() / (1.0 - 1.5 / r).max(1e-6).sqrt();
+    (en, l)
+}
+
+pub fn kerr_circ_el(r: f64, spin: f64) -> (f64, f64) {
+    let m = GEO_M;
+    let a = spin * m;
+    let sqrt_m = m.sqrt();
+    let isco = kerr_isco_r(spin);
+    let r = r.max(isco * 0.999);
+    let sqrt_r = r.sqrt();
+    let r32 = r * sqrt_r;
+    let den = r.powf(0.75) * (r32 - 3.0 * m * sqrt_r + 2.0 * a * sqrt_m).max(1e-8).sqrt();
+    let en = (r32 - 2.0 * m * sqrt_r + a * sqrt_m) / den;
+    let l = (sqrt_m * (r * r - 2.0 * a * sqrt_m * sqrt_r + a * a)) / den;
+    (en, l)
+}
+
+fn acc_r(r: f64, l: f64) -> f64 {
+    let u = 1.0 / r;
+    0.5 * u * u * (l * l * u * (2.0 - 3.0 * u) - 1.0)
+}
+
+fn veff(r: f64, l: f64) -> f64 {
+    (1.0 - 1.0 / r) * (1.0 + l * l / (r * r))
+}
+
+fn kerr_delta(r: f64, a: f64) -> f64 {
+    r * r - 2.0 * GEO_M * r + a * a
+}
+
+fn kerr_pmom(r: f64, e: f64, l: f64, a: f64) -> f64 {
+    e * (r * r + a * a) - a * l
+}
+
+fn kerr_rpot(r: f64, e: f64, l: f64, a: f64) -> f64 {
+    let p = kerr_pmom(r, e, l, a);
+    let d = kerr_delta(r, a);
+    let x = l - a * e;
+    p * p - d * (r * r + x * x)
+}
+
+fn kerr_ur2(r: f64, e: f64, l: f64, a: f64) -> f64 {
+    kerr_rpot(r, e, l, a) / r.max(1e-3).powi(4)
+}
+
+fn kerr_acc_r(r: f64, e: f64, l: f64, a: f64, horizon: f64) -> f64 {
+    let eps = (2e-4_f64).max(r * 1.2e-4);
+    let rp = r + eps;
+    let rm = (r - eps).max(horizon + 0.01);
+    0.5 * (kerr_ur2(rp, e, l, a) - kerr_ur2(rm, e, l, a)) / (rp - rm)
+}
+
+fn kerr_dphi_dtau(r: f64, e: f64, l: f64, a: f64) -> f64 {
+    let d = kerr_delta(r, a).max(1e-6);
+    let p = kerr_pmom(r, e, l, a);
+    (l - a * e + a * p / d) / (r * r)
+}
+
+fn kerr_azimuth_dtau(r: f64, ur: f64, e: f64, l: f64, a: f64) -> f64 {
+    kerr_dphi_dtau(r, e, l, a)
+        + a * (1.0 / kerr_delta(r, a).max(1e-6) - 1.0 / (r * r + a * a)) * ur
+}
+
+fn kerr_dt_dtau(r: f64, e: f64, l: f64, a: f64) -> f64 {
+    let d = kerr_delta(r, a).max(1e-6);
+    let p = kerr_pmom(r, e, l, a);
+    (a * (l - a * e) + (r * r + a * a) * p / d) / (r * r)
+}
+
+#[derive(Debug, Clone)]
+pub struct GeodesicState {
+    pub r: f64,
+    pub ur: f64,
+    pub phi: f64,
+    pub en: f64,
+    pub l: f64,
+    pub e1: [f64; 3],
+    pub e2: [f64; 3],
+    pub playing: bool,
+    pub tau: f64,
+    pub captured: bool,
+}
+
+impl Default for GeodesicState {
+    fn default() -> Self {
+        Self {
+            r: 13.5,
+            ur: 0.0,
+            phi: 0.0,
+            en: 1.0,
+            l: 0.0,
+            e1: [1.0, 0.0, 0.0],
+            e2: [0.0, 0.0, 1.0],
+            playing: false,
+            tau: 0.0,
+            captured: false,
+        }
+    }
+}
+
+impl GeodesicState {
+    pub fn geo_rmin(metric: Metric, spin: f64) -> f64 {
+        if metric == Metric::Kerr {
+            kerr_horizon_r(spin) + 0.16
+        } else {
+            1.6
+        }
+    }
+
+    pub fn geo_isco(metric: Metric, spin: f64) -> f64 {
+        if metric == Metric::Kerr {
+            kerr_isco_r(spin)
+        } else {
+            3.0
+        }
+    }
+
+    pub fn world_pos(&self, metric: Metric, spin: f64) -> [f64; 3] {
+        let a = if metric == Metric::Kerr {
+            spin * GEO_M
+        } else {
+            0.0
+        };
+        let rho = (self.r * self.r + a * a).sqrt();
+        let (s, c) = self.phi.sin_cos();
+        [
+            rho * (c * self.e1[0] + s * self.e2[0]),
+            rho * (c * self.e1[1] + s * self.e2[1]),
+            rho * (c * self.e1[2] + s * self.e2[2]),
+        ]
+    }
+
+    pub fn init_from_pos(&mut self, pos: [f64; 3], metric: Metric, spin: f64) {
+        let a = if metric == Metric::Kerr {
+            spin * GEO_M
+        } else {
+            0.0
+        };
+        if metric == Metric::Kerr {
+            let n = pos[0].hypot(pos[2]).max(1e-6);
+            self.e1 = [pos[0] / n, 0.0, pos[2] / n];
+            self.e2 = [self.e1[2], 0.0, -self.e1[0]];
+            self.r = kerr_blr(pos, a);
+        } else {
+            let r = (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2])
+                .sqrt()
+                .max(1e-6);
+            self.e1 = [pos[0] / r, pos[1] / r, pos[2] / r];
+            let az = [pos[2], 0.0, -pos[0]];
+            let al = (az[0] * az[0] + az[2] * az[2]).sqrt().max(1e-6);
+            self.e2 = [az[0] / al, 0.0, az[2] / al];
+            self.r = r;
+        }
+        self.phi = 0.0;
+        self.ur = 0.0;
+        self.tau = 0.0;
+        self.captured = false;
+        if metric == Metric::Kerr {
+            let (en, l) = kerr_circ_el(self.r, spin);
+            self.en = en;
+            self.l = l;
+            if self.r < Self::geo_isco(metric, spin) {
+                let u2 = kerr_ur2(self.r, self.en, self.l, a);
+                self.ur = if u2 > 0.0 { -u2.sqrt() } else { 0.0 };
+            }
+        } else {
+            let (en, l) = circ_el(self.r);
+            self.en = en;
+            self.l = l;
+            if self.r < 3.0 {
+                let v = veff(self.r, self.l);
+                let ur2 = self.en * self.en - v;
+                self.ur = if ur2 > 0.0 { -ur2.sqrt() } else { 0.0 };
+            }
+        }
+    }
+
+    pub fn circularize(&mut self, metric: Metric, spin: f64) {
+        if metric == Metric::Kerr {
+            if self.r < Self::geo_isco(metric, spin) * 1.02 {
+                return;
+            }
+            let (en, l) = kerr_circ_el(self.r, spin);
+            self.en = en;
+            self.l = l;
+            self.ur = 0.0;
+            self.captured = false;
+            return;
+        }
+        if self.r < 1.52 {
+            return;
+        }
+        let (en, l) = circ_el(self.r);
+        self.en = en;
+        self.l = l;
+        self.ur = 0.0;
+        self.captured = false;
+    }
+
+    pub fn step_kerr(&mut self, dtau: f64, spin: f64) {
+        let a = spin * GEO_M;
+        let rh = kerr_horizon_r(spin);
+        let sub = 8;
+        let h = dtau / (sub as f64);
+        for _ in 0..sub {
+            let (r, ur, e, l) = (self.r, self.ur, self.en, self.l);
+            let rm = r.max(rh + 0.02);
+            let a1 = kerr_acc_r(rm, e, l, a, rh);
+            let p1 = kerr_azimuth_dtau(rm, ur, e, l, a);
+            let r2 = r + 0.5 * h * ur;
+            let ur2 = ur + 0.5 * h * a1;
+            let rm2 = r2.max(rh + 0.02);
+            let a2 = kerr_acc_r(rm2, e, l, a, rh);
+            let p2 = kerr_azimuth_dtau(rm2, ur2, e, l, a);
+            let r3 = r + 0.5 * h * ur2;
+            let ur3 = ur + 0.5 * h * a2;
+            let rm3 = r3.max(rh + 0.02);
+            let a3 = kerr_acc_r(rm3, e, l, a, rh);
+            let p3 = kerr_azimuth_dtau(rm3, ur3, e, l, a);
+            let r4 = r + h * ur3;
+            let ur4 = ur + h * a3;
+            let rm4 = r4.max(rh + 0.02);
+            let a4 = kerr_acc_r(rm4, e, l, a, rh);
+            let p4 = kerr_azimuth_dtau(rm4, ur4, e, l, a);
+            self.r += (h / 6.0) * (ur + 2.0 * ur2 + 2.0 * ur3 + ur4);
+            self.ur += (h / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+            self.phi += (h / 6.0) * (p1 + 2.0 * p2 + 2.0 * p3 + p4);
+            self.r = self.r.max(rh + 0.012);
+            if self.r <= rh + 0.02 {
+                self.captured = true;
+                self.ur = 0.0;
+                break;
+            }
+            let u2e = kerr_ur2(self.r, self.en, self.l, a);
+            if u2e <= 0.0 {
+                self.ur = 0.0;
+            } else if self.ur != 0.0 {
+                self.ur = self.ur.signum() * u2e.max(0.0).sqrt();
+            }
+        }
+        self.tau += dtau;
+    }
+
+    pub fn step_schwarzschild(&mut self, dtau: f64) {
+        let sub = 8;
+        let h = dtau / (sub as f64);
+        for _ in 0..sub {
+            let (r, ur, l) = (self.r, self.ur, self.l);
+            let a1 = acc_r(r.max(1.02), l);
+            let p1 = l / (r * r);
+            let r2 = r + 0.5 * h * ur;
+            let ur2 = ur + 0.5 * h * a1;
+            let a2 = acc_r(r2.max(1.02), l);
+            let p2 = l / (r2 * r2);
+            let r3 = r + 0.5 * h * ur2;
+            let ur3 = ur + 0.5 * h * a2;
+            let a3 = acc_r(r3.max(1.02), l);
+            let p3 = l / (r3 * r3);
+            let r4 = r + h * ur3;
+            let ur4 = ur + h * a3;
+            let a4 = acc_r(r4.max(1.02), l);
+            let p4 = l / (r4 * r4);
+            self.r += (h / 6.0) * (ur + 2.0 * ur2 + 2.0 * ur3 + ur4);
+            self.ur += (h / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+            self.phi += (h / 6.0) * (p1 + 2.0 * p2 + 2.0 * p3 + p4);
+            self.r = self.r.max(1.015);
+            if self.r <= 1.02 {
+                self.captured = true;
+                self.ur = 0.0;
+                break;
+            }
+            let v = veff(self.r, self.l);
+            let ur2e = self.en * self.en - v;
+            if ur2e <= 0.0 {
+                self.ur = 0.0;
+            } else if self.ur != 0.0 {
+                self.ur = self.ur.signum() * ur2e.sqrt();
+            }
+        }
+        self.tau += dtau;
+    }
+
+    pub fn observer_beta(&self, pos: [f64; 3], metric: Metric, spin: f64) -> [f32; 3] {
+        let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let cross3 = |a: [f64; 3], b: [f64; 3]| {
+            [
+                a[1] * b[2] - a[2] * b[1],
+                a[2] * b[0] - a[0] * b[2],
+                a[0] * b[1] - a[1] * b[0],
+            ]
+        };
+        let norm3 = |a: [f64; 3]| {
+            let l = dot3(a, a).sqrt().max(1e-6);
+            [a[0] / l, a[1] / l, a[2] / l]
+        };
+
+        let er = norm3(pos);
+        let up = if er[1].abs() > 0.995 {
+            [1.0, 0.0, 0.0]
+        } else {
+            [0.0, 1.0, 0.0]
+        };
+        let e_ph = norm3(cross3(up, er));
+        let e_th = cross3(e_ph, er);
+
+        if metric == Metric::Kerr {
+            let a = spin * GEO_M;
+            let dt = kerr_dt_dtau(self.r, self.en, self.l, a);
+            let dphi = kerr_azimuth_dtau(self.r, self.ur, self.en, self.l, a);
+            let rho = (self.r * self.r + a * a).sqrt();
+            let (s, c) = self.phi.sin_cos();
+            let n = [
+                c * self.e1[0] + s * self.e2[0],
+                c * self.e1[1] + s * self.e2[1],
+                c * self.e1[2] + s * self.e2[2],
+            ];
+            let np = [
+                -s * self.e1[0] + c * self.e2[0],
+                -s * self.e1[1] + c * self.e2[1],
+                -s * self.e1[2] + c * self.e2[2],
+            ];
+            let drho = (self.r / rho.max(1e-6)) * self.ur;
+            let v = [
+                drho * n[0] + rho * dphi * np[0],
+                drho * n[1] + rho * dphi * np[1],
+                drho * n[2] + rho * dphi * np[2],
+            ];
+            let dt_ks = dt + self.r / kerr_delta(self.r, a).max(1e-6) * self.ur;
+            let four_v = [v[0], v[1], v[2], dt_ks];
+
+            let r = kerr_blr(pos, a);
+            let ra = r * r + a * a;
+            let k = [
+                (r * pos[0] - a * pos[2]) / ra,
+                pos[1] / r,
+                (r * pos[2] + a * pos[0]) / ra,
+            ];
+            let f = r * r * r / (r * r * r * r + a * a * pos[1] * pos[1]);
+            let metric_dot = |u: [f64; 4], w: [f64; 4]| {
+                u[0] * w[0] + u[1] * w[1] + u[2] * w[2] - u[3] * w[3]
+                    + f * (u[3] + k[0] * u[0] + k[1] * u[1] + k[2] * u[2])
+                        * (w[3] + k[0] * w[0] + k[1] * w[1] + k[2] * w[2])
+            };
+            let psi = [pos[2], 0.0, -pos[0]];
+            let kp = dot3(k, psi);
+            let omega = -f * kp / (dot3(psi, psi) + f * kp * kp).max(1e-12);
+            let mut obs = [omega * psi[0], 0.0, omega * psi[2], 1.0];
+            let inv = 1.0 / (-metric_dot(obs, obs)).max(1e-10).sqrt();
+            for x in &mut obs {
+                *x *= inv;
+            }
+            let mut basis: Vec<[f64; 4]> = Vec::with_capacity(3);
+            for v3 in [er, e_th, e_ph] {
+                let mut b = [v3[0], v3[1], v3[2], 0.0];
+                let proj = metric_dot(b, obs);
+                for i in 0..4 {
+                    b[i] += proj * obs[i];
+                }
+                for e in &basis {
+                    let p = metric_dot(b, *e);
+                    for i in 0..4 {
+                        b[i] -= p * e[i];
+                    }
+                }
+                let len = metric_dot(b, b).max(1e-10).sqrt();
+                for x in &mut b {
+                    *x /= len;
+                }
+                basis.push(b);
+            }
+            let gamma = (-metric_dot(four_v, obs)).max(1e-8);
+            return [
+                (metric_dot(four_v, basis[0]) / gamma) as f32,
+                (metric_dot(four_v, basis[1]) / gamma) as f32,
+                (metric_dot(four_v, basis[2]) / gamma) as f32,
+            ];
+        }
+
+        let r = dot3(pos, pos).sqrt().max(1.0);
+        let f = (1.0 - 1.0 / r).max(1e-4);
+        let ut = self.en / f;
+        let (s, c) = self.phi.sin_cos();
+        let e_phi = [
+            -s * self.e1[0] + c * self.e2[0],
+            -s * self.e1[1] + c * self.e2[1],
+            -s * self.e1[2] + c * self.e2[2],
+        ];
+        let vel = [
+            self.ur * er[0] + r * (self.l / (r * r)) * e_phi[0],
+            self.ur * er[1] + r * (self.l / (r * r)) * e_phi[1],
+            self.ur * er[2] + r * (self.l / (r * r)) * e_phi[2],
+        ];
+        let sqrt_f = f.sqrt();
+        [
+            (dot3(vel, er) / (f * ut)) as f32,
+            (dot3(vel, e_th) / (sqrt_f * ut)) as f32,
+            (dot3(vel, e_ph) / (sqrt_f * ut)) as f32,
+        ]
+    }
+}

@@ -1,0 +1,60 @@
+# Rust, GPUI Fast et Web (WASM/WebGPU)
+
+L’application existe en trois coques autour d’un même moteur Rust :
+
+| Crate | Rôle |
+|---|---|
+| `crates/gargantua-core` | Physique, caméras, pilote de qualité, tables de Schwarzschild, ciel HYG et atlas d’étoiles. Natif avec Rayon, monothread en `wasm32`. |
+| `crates/gargantua-wgpu` | Rendu `wgpu` 30. Compile directement `shaders/wgsl/*.wgsl`, les mêmes sources que `index.html`. |
+| `crates/gargantua-gpui` | Application native GPUI Kit / GPUI Fast. Rend sans copie dans la texture partagée de GPUI. |
+| `crates/gargantua-web` | Point d’entrée Web : `wasm32-unknown-unknown`, canvas WebGPU, page `web/`. |
+
+`index.html` reste l’application JavaScript de référence. Après toute modification de `shaders/wgsl/`, il faut relancer `node tools/embed-shaders.js`.
+
+## Cache de rayons en buffers `storage`
+
+GPUI Fast ouvre son device partagé avec `wgpu::Limits::downlevel_defaults()`, soit 32 octets de couleur par échantillon. Le cache de rayons à attachements demande 48 octets (Schwarzschild, trois `rgba32uint`) ou 64 octets (Kerr, quatre `rgba32uint`). Il était donc désactivé dans GPUI.
+
+La disposition `storage` garde `q0` dans une seule cible `rgba32uint` (16 octets) et écrit `q1..q3` dans trois buffers `storage` de 16 octets par pixel (`fsStoreCacheTrace`, `fsStoreCacheShade`, groupe 2). Elle demande trois buffers `storage` par étage et trois groupes de liaison, ce que `downlevel_defaults` accorde. En 4K, chaque buffer fait 127 Mio, sous la limite de liaison de 128 Mio.
+
+Choix de la disposition (`CachePreference::Auto`) : compacte pour une petite scène Schwarzschild, complète si le device accepte 64 octets, sinon `storage`. `CachePreference::Storage` force la disposition `storage`.
+
+Mesures sur GeForce GTX 1070, 1280 × 720, Kerr a* = 0,6, `cargo run --release --example bench_native -p gargantua-wgpu` :
+
+| Limites du device | Disposition | Construction du cache | Recomposition |
+|---|---|---:|---:|
+| 64 octets par échantillon | complète | 13,33 ms | 1,11 ms |
+| GPUI Fast (`GPUI_LIMITS=1`) | `storage` | 12,71 ms | 1,10 ms |
+
+Les tests `cargo test --release -p gargantua-wgpu` comparent les deux dispositions en Kerr 0,6, Kerr 0,998 et Schwarzschild : les images sont identiques à l’octet. Le test Web ci-dessous fait la même comparaison dans Chromium.
+
+## Point d’entrée Web
+
+Prérequis :
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install wasm-bindgen-cli --version 0.2.130 --locked   # version de Cargo.lock
+```
+
+Construction puis service statique de `web/` (le `.wasm` doit être servi en `application/wasm`) :
+
+```sh
+npm run build:web        # tools/build-web.sh → web/pkg/
+npm run test:web         # Chromium headless, vrai GPU
+```
+
+`web/main.js` pilote la boucle `requestAnimationFrame` et transmet les entrées (glisser, molette, raccourcis clavier de l’application native). Des Web Workers (`web/bake-worker.js`) chargent le même module WASM et cuisent en parallèle le ciel, le fond diffus, l’atlas et les tables. Les tables, le travail le plus long, sont réparties en parts entrelacées (jusqu’à quatre, selon `navigator.hardwareConcurrency`) : chaque part calcule les colonnes d’indice congru à son numéro, et l’assemblage redonne les tables natives au bit près (test `interleaved_parts_merge_to_the_full_tables`). Les buffers sont transférés sans copie à la page, puis copiés une fois dans la mémoire WASM. Sans Worker, la cuisson se fait sur le fil principal.
+
+Paramètres d’URL : `cache=storage`, `metric=kerr`, `spin=0.9`, `quality=high`, `raycache=1`, `hud=1`, `manual=1` (pas de boucle rAF, pour les tests). Touches : `h` affiche le HUD, `o` les réglages.
+
+API exposée par `window.gargantua` : `frame(t)`, `settings()`, `set_settings(json)`, `stats()`, `snapshot()`, `pointer_*`, `wheel`, `key_down`, `key_up`.
+
+`tools/test-web-wasm.js` vérifie, sur l’adaptateur matériel :
+
+- démarrage WebGPU, cuisson et téléversement des assets, aucune erreur de validation ;
+- image attendue (disque éclairé, ombre au-dessus du disque) ;
+- cache utilisé en disposition complète et `storage`, images identiques à l’octet sur la même séquence d’images ;
+- le glisser de la souris déplace la caméra, et la boucle rAF tourne.
+
+Mesure du 2 décembre 2026 (GTX 1070, 640 × 360, ciel 2048) : module prêt en 50 à 130 ms, assets prêts en **0,52 à 0,54 s** (1,36 s pour l’application JavaScript, mesurée dans `docs/validation/optimisations-webgpu.md`). Le ciel devient le chemin critique (0,45 s), devant le fond diffus (0,25 s), les tables en quatre parts (0,20 s) et l’atlas (0,06 s). Avec les tables dans un seul Worker, les assets étaient prêts en 0,96 s, dont 0,92 s pour les tables.

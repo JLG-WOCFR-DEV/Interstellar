@@ -1,0 +1,226 @@
+use serde::{Deserialize, Serialize};
+
+pub const RENDER_VER: &str = "v2.1.0-rust";
+pub const DEFAULT_MOTION_SCALE: f32 = 0.60;
+pub const PLUNGE_RACE_SPIN: f32 = 0.975;
+pub const BLOOM_RADII: [f32; 3] = [2.9, 3.5, 6.0];
+
+pub const HALTON: [[f32; 2]; 8] = [
+    [0.5, 0.333],
+    [0.25, 0.667],
+    [0.75, 0.111],
+    [0.125, 0.444],
+    [0.625, 0.778],
+    [0.375, 0.222],
+    [0.875, 0.556],
+    [0.0625, 0.889],
+];
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Metric {
+    Schwarzschild,
+    Kerr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageStyle {
+    Cinema,
+    Physics,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CameraMode {
+    Orbit,
+    Cinematic,
+    Free,
+    Geodesic,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum QualityPreset {
+    Auto,
+    Low,
+    Medium,
+    High,
+    Ultra,
+    Extreme,
+    Custom,
+}
+
+impl QualityPreset {
+    pub fn params(self) -> Option<(f32, f32, f32)> {
+        // (scale, steps, dpr_cap)
+        match self {
+            Self::Low => Some((0.45, 80.0, 1.0)),
+            Self::Medium => Some((0.70, 130.0, 1.2)),
+            Self::High => Some((1.00, 150.0, 1.25)),
+            Self::Ultra => Some((1.00, 190.0, 1.5)),
+            Self::Extreme => Some((1.00, 220.0, 2.0)),
+            Self::Auto | Self::Custom => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Auto",
+            Self::Low => "Basse",
+            Self::Medium => "Moyenne",
+            Self::High => "Haute",
+            Self::Ultra => "Ultra",
+            Self::Extreme => "Extrême",
+            Self::Custom => "Personnalisée",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Settings {
+    pub quality: QualityPreset,
+    pub scale: f32,
+    pub steps: f32,
+    pub fov: f32,
+    pub sky_res: u32,
+    pub expo_auto: bool,
+    pub paused: bool,
+    pub expo: f32,
+    pub sky: f32,
+    pub speed: f32,
+    pub bloom: f32,
+    pub bloom_on: bool,
+    pub stars: bool,
+    pub point_stars: u8, // 0 = baked texture, 1 = point stars, 2 = diffuse only
+    pub ana: bool,
+    pub ghost: bool,
+    pub ca: bool,
+    pub vig: bool,
+    pub cam: CameraMode,
+    pub lensing: bool,
+    pub doppler: bool,
+    pub metric: Metric,
+    pub spin: f32,
+    pub jets: bool,
+    pub cinema_bars: bool,
+    pub compare: bool,
+    pub bundles: bool,
+    pub style: ImageStyle,
+    pub hdr_mode: u8,
+    pub ray_cache: bool,
+    pub probe: bool,
+    pub probe_r: f32,
+    pub probe_inc: f32,
+}
+
+impl Default for Settings {
+    /// Matches V2's first-launch Interstellar preset.
+    fn default() -> Self {
+        Self::interstellar()
+    }
+}
+
+impl Settings {
+    pub fn interstellar() -> Self {
+        Self {
+            quality: QualityPreset::Auto,
+            scale: 0.70,
+            steps: 130.0,
+            fov: 46.0,
+            sky_res: 2048,
+            expo_auto: true,
+            paused: false,
+            expo: 0.0625, // -4 EV
+            sky: 1.25,
+            speed: 1.0,
+            bloom: 0.28,
+            bloom_on: true,
+            stars: true,
+            point_stars: 1,
+            ana: false,
+            ghost: false,
+            ca: false,
+            vig: true,
+            cam: CameraMode::Orbit,
+            lensing: true,
+            doppler: false,
+            metric: Metric::Kerr,
+            spin: 0.6,
+            jets: false,
+            cinema_bars: false,
+            compare: false,
+            bundles: false,
+            style: ImageStyle::Cinema,
+            hdr_mode: 0,
+            ray_cache: true,
+            probe: false,
+            probe_r: 12.0,
+            probe_inc: 0.0,
+        }
+    }
+
+    pub fn apply_interstellar(&mut self) {
+        self.metric = Metric::Kerr;
+        self.spin = 0.6;
+        self.style = ImageStyle::Cinema;
+        self.doppler = false;
+        self.expo = 0.0625;
+        self.ana = false;
+        self.ghost = false;
+        self.ca = false;
+        self.vig = true;
+        self.jets = false;
+        self.compare = false;
+        self.fov = 46.0;
+        self.cam = CameraMode::Orbit;
+    }
+
+    pub fn kerr_visual(&self) -> bool {
+        self.metric == Metric::Kerr || self.compare
+    }
+
+    pub fn expo_ev(&self) -> f32 {
+        self.expo.max(1.0 / 256.0).log2()
+    }
+
+    pub fn set_expo_ev(&mut self, ev: f32) {
+        self.expo = 2.0_f32.powf(ev.clamp(-8.0, 1.0));
+    }
+
+    pub fn clamp_all(&mut self) {
+        self.scale = self.scale.clamp(0.35, 1.0);
+        self.steps = self.steps.clamp(48.0, 220.0);
+        self.fov = self.fov.clamp(35.0, 80.0);
+        self.expo = self.expo.clamp(1.0 / 256.0, 2.0);
+        self.sky = self.sky.clamp(0.4, 3.5);
+        self.speed = self.speed.clamp(0.0, 3.0);
+        self.bloom = self.bloom.clamp(0.0, 2.0);
+        self.spin = self.spin.clamp(0.0, 0.998);
+        self.probe_r = self.probe_r.clamp(4.0, 30.0);
+        self.probe_inc = self.probe_inc.clamp(0.0, 89.0);
+    }
+}
+
+pub fn bloom_filter_mix(height: u32, wide: bool) -> f32 {
+    let h = height.max(1) as f32;
+    if wide {
+        1.0 / (1.0 + (260.0 / h).powi(3))
+    } else {
+        1.0 / (1.0 + (90.0 / h).powi(2))
+    }
+}
+
+/// Weight of the previous image, not the current sample.
+/// Animated emission gets a time-based 45 ms history; frozen scenes accumulate up to 256 samples.
+pub fn history_weight(count: u32, dt: f32, speed: f32) -> f32 {
+    if count <= 1 {
+        return 0.0;
+    }
+    let progressive = 1.0 - 1.0 / (count.min(256) as f32);
+    if speed > 0.0 {
+        progressive.min((-dt * speed / 0.045).exp())
+    } else {
+        progressive
+    }
+}

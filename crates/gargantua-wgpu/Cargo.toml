@@ -1,0 +1,19 @@
+[package]
+name = "gargantua-wgpu"
+version.workspace = true
+edition.workspace = true
+description = "Shared wgpu 30 WebGPU/Vulkan/Metal/DX12 renderer for Gargantua reusing shaders/wgsl/*.wgsl directly"
+
+[dependencies]
+anyhow.workspace = true
+bytemuck.workspace = true
+gargantua-core = { path = "../gargantua-core" }
+log.workspace = true
+wgpu.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+pollster = "0.4"
+wgpu = { workspace = true, features = ["std", "vulkan", "metal", "dx12", "gles", "wgsl"] }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wgpu = { workspace = true, features = ["webgpu", "wgsl"] }

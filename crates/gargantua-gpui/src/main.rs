@@ -1,0 +1,336 @@
+mod ui;
+mod viewport;
+
+use std::{cell::RefCell, rc::Rc};
+
+use gargantua_core::{CameraController, CameraMode, Metric, QualityPilot, Settings};
+use gpui_kit::{component::Theme, *};
+
+use crate::viewport::GpuViewport;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OptionsTab {
+    Essential,
+    Advanced,
+}
+
+pub struct GargantuaApp {
+    pub settings: Settings,
+    pub camera: CameraController,
+    pub pilot: QualityPilot,
+    pub viewport: Rc<RefCell<GpuViewport>>,
+    pub focus_handle: FocusHandle,
+    pub menu_open: bool,
+    pub options_tab: OptionsTab,
+    pub show_perf_hud: bool,
+    pub show_shortcuts: bool,
+    pub toast_text: Option<String>,
+    toast_until_ms: f64,
+    last_pointer: Option<Point<Pixels>>,
+}
+
+impl GargantuaApp {
+    fn new(cx: &mut Context<Self>) -> Self {
+        let settings = Settings::interstellar();
+        let viewport = Rc::new(RefCell::new(GpuViewport::new(settings.sky_res)));
+        Self {
+            settings,
+            camera: CameraController::default(),
+            pilot: QualityPilot::new(false),
+            viewport,
+            focus_handle: cx.focus_handle(),
+            menu_open: false,
+            options_tab: OptionsTab::Essential,
+            show_perf_hud: false,
+            show_shortcuts: false,
+            toast_text: None,
+            toast_until_ms: 0.0,
+            last_pointer: None,
+        }
+    }
+
+    pub fn toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
+        self.toast_text = Some(msg.into());
+        self.toast_until_ms = self.viewport.borrow().now_ms() + 1600.0;
+        cx.notify();
+    }
+
+    pub fn apply_interstellar(&mut self, cx: &mut Context<Self>) {
+        self.settings.apply_interstellar();
+        self.camera.reset_interstellar();
+        self.viewport.borrow_mut().reset_history();
+        self.toast("Preset Interstellar", cx);
+    }
+
+    pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        self.settings.paused = !self.settings.paused;
+        self.toast(if self.settings.paused { "Pause" } else { "Lecture" }, cx);
+    }
+
+    pub fn set_metric(&mut self, metric: Metric, cx: &mut Context<Self>) {
+        let geo_pos = (self.settings.cam == CameraMode::Geodesic)
+            .then(|| self.camera.geo.world_pos(self.settings.metric, self.settings.spin as f64));
+        self.settings.metric = metric;
+        self.camera.clamp_orbit_dist(&self.settings);
+        if let Some(p) = geo_pos {
+            self.camera
+                .geo
+                .init_from_pos(p, self.settings.metric, self.settings.spin as f64);
+        }
+        self.camera.reset_accum();
+        cx.notify();
+    }
+
+    fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        let shift = event.keystroke.modifiers.shift;
+        self.camera.free_keys.fast = shift;
+
+        if self.settings.cam == CameraMode::Free {
+            match key {
+                "w" | "z" | "up" => self.camera.free_keys.forward = true,
+                "s" | "down" => self.camera.free_keys.backward = true,
+                "a" | "q" | "left" => self.camera.free_keys.left = true,
+                "d" | "right" => self.camera.free_keys.right = true,
+                "space" => self.camera.free_keys.up = true,
+                "c" => self.camera.free_keys.down = true,
+                _ => {}
+            }
+        }
+
+        if event.is_held {
+            return;
+        }
+        let now_ms = self.viewport.borrow().now_ms();
+        match key {
+            "k" => {
+                let next = if self.settings.metric == Metric::Kerr {
+                    Metric::Schwarzschild
+                } else {
+                    Metric::Kerr
+                };
+                self.set_metric(next, cx);
+                self.toast(
+                    if next == Metric::Kerr {
+                        "Métrique : Kerr"
+                    } else {
+                        "Métrique : Schwarzschild"
+                    },
+                    cx,
+                );
+            }
+            "i" => self.apply_interstellar(cx),
+            "r" => {
+                self.camera.reset_interstellar();
+                self.toast("Caméra réinitialisée", cx);
+            }
+            "b" => {
+                self.settings.compare = !self.settings.compare;
+                self.camera.reset_accum();
+                self.toast(
+                    if self.settings.compare {
+                        "Comparaison activée"
+                    } else {
+                        "Comparaison désactivée"
+                    },
+                    cx,
+                );
+            }
+            "f" => {
+                let next = if self.settings.cam == CameraMode::Free {
+                    CameraMode::Orbit
+                } else {
+                    CameraMode::Free
+                };
+                self.camera.set_mode(&mut self.settings, next, now_ms);
+                cx.notify();
+            }
+            "g" => {
+                let next = if self.settings.cam == CameraMode::Geodesic {
+                    CameraMode::Orbit
+                } else {
+                    CameraMode::Geodesic
+                };
+                self.camera.set_mode(&mut self.settings, next, now_ms);
+                cx.notify();
+            }
+            "p" if self.settings.cam == CameraMode::Geodesic => {
+                self.camera.geo.playing = !self.camera.geo.playing;
+                cx.notify();
+            }
+            "c" if self.settings.cam == CameraMode::Geodesic => {
+                self.camera
+                    .geo
+                    .circularize(self.settings.metric, self.settings.spin as f64);
+                self.camera.reset_accum();
+                cx.notify();
+            }
+            "o" => {
+                self.menu_open = !self.menu_open;
+                cx.notify();
+            }
+            "h" => {
+                self.show_perf_hud = !self.show_perf_hud;
+                cx.notify();
+            }
+            "space" if self.settings.cam != CameraMode::Free => {
+                self.toggle_pause(cx);
+            }
+            "?" => {
+                self.show_shortcuts = !self.show_shortcuts;
+                cx.notify();
+            }
+            "escape" => {
+                self.menu_open = false;
+                self.show_shortcuts = false;
+                cx.notify();
+            }
+            "left" if self.settings.cam != CameraMode::Free => {
+                self.camera.on_drag(&mut self.settings, 18.0, 0.0, now_ms);
+                cx.notify();
+            }
+            "right" if self.settings.cam != CameraMode::Free => {
+                self.camera.on_drag(&mut self.settings, -18.0, 0.0, now_ms);
+                cx.notify();
+            }
+            "up" if self.settings.cam != CameraMode::Free => {
+                self.camera.on_drag(&mut self.settings, 0.0, 14.0, now_ms);
+                cx.notify();
+            }
+            "down" if self.settings.cam != CameraMode::Free => {
+                self.camera.on_drag(&mut self.settings, 0.0, -14.0, now_ms);
+                cx.notify();
+            }
+            "+" | "=" => {
+                self.camera.on_zoom(&mut self.settings, -120.0, now_ms);
+                cx.notify();
+            }
+            "-" | "_" => {
+                self.camera.on_zoom(&mut self.settings, 120.0, now_ms);
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    fn on_key_up(&mut self, event: &KeyUpEvent, _window: &mut Window, _cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        self.camera.free_keys.fast = event.keystroke.modifiers.shift;
+        match key {
+            "w" | "z" | "up" => self.camera.free_keys.forward = false,
+            "s" | "down" => self.camera.free_keys.backward = false,
+            "a" | "q" | "left" => self.camera.free_keys.left = false,
+            "d" | "right" => self.camera.free_keys.right = false,
+            "space" => self.camera.free_keys.up = false,
+            "c" => self.camera.free_keys.down = false,
+            _ => {}
+        }
+    }
+}
+
+impl Render for GargantuaApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // Expire transient toast message
+        if self.toast_text.is_some() && self.viewport.borrow().now_ms() > self.toast_until_ms {
+            self.toast_text = None;
+        }
+
+        // Request continuous display-synced animation frames
+        window.request_animation_frame();
+
+        let viewport = Rc::clone(&self.viewport);
+        let entity = cx.entity();
+
+        div()
+            .id("gargantua-root")
+            .track_focus(&self.focus_handle)
+            .size_full()
+            .relative()
+            .bg(rgb(0x000000))
+            .on_key_down(cx.listener(Self::on_key_down))
+            .on_key_up(cx.listener(Self::on_key_up))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus_handle, cx);
+                    this.camera.dragging = true;
+                    this.last_pointer = Some(ev.position);
+                    this.camera.last_interact_ms = this.viewport.borrow().now_ms();
+                }),
+            )
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _ev: &MouseUpEvent, _window, _cx| {
+                    this.camera.dragging = false;
+                    this.last_pointer = None;
+                }),
+            )
+            .on_mouse_move(cx.listener(|this, ev: &MouseMoveEvent, _window, cx| {
+                if !this.camera.dragging {
+                    return;
+                }
+                if let Some(prev) = this.last_pointer {
+                    let dx = f32::from(ev.position.x - prev.x) as f64;
+                    let dy = f32::from(ev.position.y - prev.y) as f64;
+                    let now_ms = this.viewport.borrow().now_ms();
+                    this.camera.on_drag(&mut this.settings, dx, dy, now_ms);
+                    cx.notify();
+                }
+                this.last_pointer = Some(ev.position);
+            }))
+            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                let delta = match ev.delta {
+                    ScrollDelta::Lines(p) => -(p.y as f64) * 40.0,
+                    ScrollDelta::Pixels(p) => -(f32::from(p.y) as f64),
+                };
+                let now_ms = this.viewport.borrow().now_ms();
+                this.camera.on_zoom(&mut this.settings, delta, now_ms);
+                cx.notify();
+            }))
+            // Zero-copy WebGPU black-hole canvas rendered on GPUI Fast's shared device
+            .child(
+                canvas(
+                    move |_bounds, _window, _cx| {},
+                    move |bounds, (), window, cx| {
+                        entity.update(cx, |this, _cx| {
+                            viewport.borrow_mut().render_and_paint(
+                                bounds,
+                                window,
+                                &this.settings,
+                                &mut this.camera,
+                                &mut this.pilot,
+                            );
+                        });
+                    },
+                )
+                .size_full(),
+            )
+            .child(ui::render_overlay(self, cx))
+    }
+}
+
+fn main() {
+    gpui_kit::application().run(|cx| {
+        gpui_kit::init(cx);
+        Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
+
+        let bounds = Bounds::centered(None, size(px(1280.0), px(720.0)), cx);
+        let options = WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Gargantua — Relativistic Black Hole (GPUI Fast · WebGPU)".into()),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+
+        let (_, view) = gpui_kit::open_window(options, cx, |window, cx| {
+            let entity = cx.new(GargantuaApp::new);
+            let focus = entity.read(cx).focus_handle.clone();
+            window.focus(&focus, cx);
+            entity
+        })
+        .expect("failed to open Gargantua GPUI window");
+        let _ = view;
+    });
+}

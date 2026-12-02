@@ -1,0 +1,108 @@
+use bytemuck::{Pod, Zeroable};
+use gargantua_core::{ImageStyle, RenderState, disk_spin_constants};
+
+/// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct SceneUniform {
+    pub res_time_steps: [f32; 4],
+    pub cam_pos_focal: [f32; 4],
+    pub rot0_sky: [f32; 4],
+    pub rot1_physx: [f32; 4],
+    pub rot2_physy: [f32; 4],
+    pub jitter_pad: [f32; 4],
+    pub beta_pad: [f32; 4],
+    pub flags: [f32; 4],
+    pub stars: [f32; 4],
+    pub probe: [f32; 4],
+    pub disk_spin: [f32; 4],
+}
+
+const _: () = assert!(std::mem::size_of::<SceneUniform>() == 176);
+
+impl SceneUniform {
+    #[allow(clippy::too_many_arguments)]
+    pub fn from_state(
+        state: &RenderState,
+        target_w: u32,
+        target_h: u32,
+        table_ready: bool,
+        point_sky_ready: bool,
+        diff_tex_width: u32,
+    ) -> Self {
+        let pixel_angle = 2.0 / (state.focal * (target_h.max(8) as f32)).max(1.0);
+        let min_area = pixel_angle * pixel_angle / 100.0;
+        let spin = state.spin;
+        Self {
+            res_time_steps: [
+                target_w as f32,
+                target_h as f32,
+                state.disk_time,
+                state.steps,
+            ],
+            cam_pos_focal: [
+                state.cam_pos[0],
+                state.cam_pos[1],
+                state.cam_pos[2],
+                state.focal,
+            ],
+            rot0_sky: [
+                state.cam_rot[0],
+                state.cam_rot[1],
+                state.cam_rot[2],
+                state.sky_gain,
+            ],
+            rot1_physx: [
+                state.cam_rot[3],
+                state.cam_rot[4],
+                state.cam_rot[5],
+                if state.lensing { 1.0 } else { 0.0 },
+            ],
+            rot2_physy: [
+                state.cam_rot[6],
+                state.cam_rot[7],
+                state.cam_rot[8],
+                if state.doppler { 1.0 } else { 0.0 },
+            ],
+            jitter_pad: [
+                state.jx,
+                state.jy,
+                if state.kerr { 1.0 } else { 0.0 },
+                spin,
+            ],
+            beta_pad: [
+                state.beta[0],
+                state.beta[1],
+                state.beta[2],
+                if state.jets { 1.0 } else { 0.0 },
+            ],
+            flags: [
+                if state.compare { 1.0 } else { 0.0 },
+                if state.bundles { 1.0 } else { 0.0 },
+                if state.style == ImageStyle::Physics { 0.0 } else { 1.0 },
+                if table_ready { 1.0 } else { 0.0 },
+            ],
+            stars: [
+                if state.stars && state.point_stars != 0 && point_sky_ready {
+                    1.0
+                } else {
+                    0.0
+                },
+                diff_tex_width as f32,
+                if state.point_stars == 2 { 1.0 } else { 0.0 },
+                min_area,
+            ],
+            probe: [
+                if state.probe { 1.0 } else { 0.0 },
+                state.probe_r,
+                state.probe_inc.to_radians(),
+                0.3,
+            ],
+            disk_spin: disk_spin_constants(spin),
+        }
+    }
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct Vec4Uniform(pub [f32; 4]);

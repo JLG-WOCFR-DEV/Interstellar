@@ -25,7 +25,9 @@
     "test:v1-render": "node tools/test-v1-render.js",
     "test:bloom": "node tools/test-bloom-render.js",
     "test:cache": "node tools/test-ray-cache.js",
-    "package": "node tools/package.js"
+    "package": "node tools/package.js",
+    "build:web": "bash tools/build-web.sh",
+    "test:web": "node tools/test-web-wasm.js"
   },
   "devDependencies": {
     "playwright": "1.62.1"

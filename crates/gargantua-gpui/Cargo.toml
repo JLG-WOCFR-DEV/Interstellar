@@ -1,0 +1,14 @@
+[package]
+name = "gargantua-gpui"
+version.workspace = true
+edition.workspace = true
+description = "Native desktop Gargantua black-hole visualizer built with GPUI Kit, GPUI Fast, and zero-copy wgpu"
+
+[dependencies]
+anyhow.workspace = true
+gargantua-core = { path = "../gargantua-core" }
+gargantua-wgpu = { path = "../gargantua-wgpu" }
+gpui-fast-wgpu.workspace = true
+gpui-kit.workspace = true
+log.workspace = true
+wgpu.workspace = true

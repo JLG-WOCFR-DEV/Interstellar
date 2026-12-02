@@ -1,0 +1,684 @@
+use std::sync::{Arc, Mutex};
+
+use gargantua_core::{
+    CameraController, CameraMode, Metric, PointSky, QualityPilot, QualityPreset, RenderState,
+    SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
+    build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
+};
+use gargantua_wgpu::{CacheLayout, CachePreference, GargantuaRenderer, wgpu};
+use js_sys::{Object, Promise, Reflect, Uint8Array};
+use serde_json::{Value, json};
+use wasm_bindgen::prelude::*;
+use wasm_bindgen_futures::{JsFuture, future_to_promise};
+use web_sys::HtmlCanvasElement;
+
+use crate::pack::{Reader, Writer};
+
+fn js_err(e: impl std::fmt::Display) -> JsValue {
+    js_sys::Error::new(&e.to_string()).into()
+}
+
+#[wasm_bindgen(start)]
+fn init_module() {
+    std::panic::set_hook(Box::new(|info| {
+        web_sys::console::error_1(&format!("gargantua-web panic: {info}").into());
+    }));
+}
+
+/// Bakes one startup asset and returns it packed for `App::upload_asset`.
+///
+/// `kind` is `tables`, `tables:<part>/<parts>` (one interleaved share of the
+/// tables, see `build_schwarzschild_tables_part`), `sky` (full star cubemap),
+/// `diffuse` (faint-star cubemap) or `atlas` (point-star atlas). Meant to run
+/// inside a Web Worker; the page falls back to calling it on the main thread.
+#[wasm_bindgen]
+pub fn bake_asset(kind: &str, sky_res: u32) -> Result<Vec<u8>, JsValue> {
+    if let Some((part, parts)) = table_part(kind)? {
+        return Ok(Writer::default().tables(&build_schwarzschild_tables_part(part, parts)));
+    }
+    let out = match kind {
+        "tables" => Writer::default().tables(&build_schwarzschild_tables()),
+        "sky" => Writer::default().cube(&bake_sky(sky_res, &StarCatalog::embedded_hyg(), false)),
+        "diffuse" => Writer::default().cube(&bake_sky(sky_res, &StarCatalog::embedded_hyg(), true)),
+        "atlas" => Writer::default().atlas(&build_star_atlas(&StarCatalog::embedded_hyg())),
+        _ => return Err(js_err(format!("unknown asset kind {kind}"))),
+    };
+    Ok(out)
+}
+
+/// Parses `tables:<part>/<parts>`.
+fn table_part(kind: &str) -> Result<Option<(usize, usize)>, JsValue> {
+    let Some(spec) = kind.strip_prefix("tables:") else {
+        return Ok(None);
+    };
+    let parsed = spec
+        .split_once('/')
+        .and_then(|(a, b)| Some((a.parse::<usize>().ok()?, b.parse::<usize>().ok()?)));
+    match parsed {
+        Some((part, parts)) if part < parts && parts <= 64 => Ok(Some((part, parts))),
+        _ => Err(js_err(format!("invalid table part {kind}"))),
+    }
+}
+
+/// The settings a fresh page starts from, as JSON.
+#[wasm_bindgen]
+pub fn default_settings() -> String {
+    serde_json::to_string(&Settings::interstellar()).unwrap_or_default()
+}
+
+/// Opens WebGPU on `canvas` and builds the renderer.
+///
+/// `cache` is `"auto"` (attachment cache when the device allows 64 color
+/// bytes per sample) or `"storage"` (storage-buffer cache, as in GPUI Fast).
+#[wasm_bindgen]
+pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<App, JsValue> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends: wgpu::Backends::BROWSER_WEBGPU,
+        ..wgpu::InstanceDescriptor::new_without_display_handle()
+    });
+    let surface = instance
+        .create_surface(wgpu::SurfaceTarget::Canvas(canvas.clone()))
+        .map_err(js_err)?;
+    let adapter = instance
+        .request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            force_fallback_adapter: false,
+            apply_limit_buckets: false,
+        })
+        .await
+        .map_err(|e| js_err(format!("WebGPU indisponible : {e}")))?;
+    let info = adapter.get_info();
+
+    let adapter_limits = adapter.limits();
+    let mut limits = wgpu::Limits::default();
+    if adapter_limits.max_color_attachment_bytes_per_sample >= 64 {
+        limits.max_color_attachment_bytes_per_sample = 64;
+    }
+    let limits = limits
+        .using_resolution(adapter_limits.clone())
+        .using_alignment(adapter_limits);
+
+    let (device, queue) = adapter
+        .request_device(&wgpu::DeviceDescriptor {
+            label: Some("gargantua_web"),
+            required_features: wgpu::Features::empty(),
+            required_limits: limits,
+            memory_hints: wgpu::MemoryHints::Performance,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        })
+        .await
+        .map_err(js_err)?;
+
+    let gpu_errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    {
+        let sink = Arc::clone(&gpu_errors);
+        device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+            let msg = e.to_string();
+            web_sys::console::error_1(&format!("WebGPU: {msg}").into());
+            if let Ok(mut v) = sink.lock()
+                && v.len() < 16
+            {
+                v.push(msg);
+            }
+        }));
+    }
+
+    let caps = surface.get_capabilities(&adapter);
+    let format = caps
+        .formats
+        .iter()
+        .copied()
+        .find(|f| !f.is_srgb())
+        .or_else(|| caps.formats.first().copied())
+        .ok_or_else(|| js_err("canvas sans format compatible"))?;
+    let config = wgpu::SurfaceConfiguration {
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+        format,
+        width: canvas.width().max(2),
+        height: canvas.height().max(2),
+        present_mode: wgpu::PresentMode::Fifo,
+        desired_maximum_frame_latency: 2,
+        alpha_mode: wgpu::CompositeAlphaMode::Opaque,
+        view_formats: vec![],
+        color_space: wgpu::SurfaceColorSpace::Auto,
+    };
+    surface.configure(&device, &config);
+
+    // The renderer shares the device as `Arc`, like GPUI Fast does natively.
+    #[allow(clippy::arc_with_non_send_sync)]
+    let device = Arc::new(device);
+    let queue = Arc::new(queue);
+    let mut renderer = GargantuaRenderer::new(
+        Arc::clone(&device),
+        Arc::clone(&queue),
+        format,
+        config.width,
+        config.height,
+    )
+    .map_err(js_err)?;
+    if cache.as_deref() == Some("storage") {
+        renderer.set_cache_preference(CachePreference::Storage);
+    }
+
+    Ok(App {
+        canvas,
+        surface,
+        device,
+        queue,
+        config,
+        renderer,
+        settings: Settings::interstellar(),
+        camera: CameraController::default(),
+        pilot: QualityPilot::new(false),
+        adapter: [info.name.as_str(), info.driver.as_str(), info.driver_info.as_str()]
+            .into_iter()
+            .find(|s| !s.is_empty())
+            .map_or_else(|| "WebGPU".to_owned(), |n| format!("WebGPU · {n}")),
+        gpu_errors,
+        last_now_ms: None,
+        last_delta_ms: 0.0,
+        fps: 0.0,
+        fps_frames: 0,
+        fps_window_ms: 0.0,
+        frames: 0,
+        used_cache: false,
+        last_state: None,
+        pointer: None,
+        pending_diffuse: None,
+        pending_tables: None,
+        bake_ms: serde_json::Map::new(),
+    })
+}
+
+#[wasm_bindgen]
+pub struct App {
+    canvas: HtmlCanvasElement,
+    surface: wgpu::Surface<'static>,
+    device: Arc<wgpu::Device>,
+    queue: Arc<wgpu::Queue>,
+    config: wgpu::SurfaceConfiguration,
+    renderer: GargantuaRenderer,
+    settings: Settings,
+    camera: CameraController,
+    pilot: QualityPilot,
+    adapter: String,
+    gpu_errors: Arc<Mutex<Vec<String>>>,
+    last_now_ms: Option<f64>,
+    last_delta_ms: f64,
+    fps: f64,
+    fps_frames: u32,
+    fps_window_ms: f64,
+    frames: u64,
+    used_cache: bool,
+    last_state: Option<RenderState>,
+    pointer: Option<(f64, f64)>,
+    /// The faint-star cubemap waits for the atlas: both upload as one point sky.
+    pending_diffuse: Option<Vec<gargantua_core::CubeMipLevel>>,
+    /// Table shares merged so far, with the parts already received.
+    pending_tables: Option<(SchwarzschildTables, Vec<bool>)>,
+    bake_ms: serde_json::Map<String, Value>,
+}
+
+#[wasm_bindgen]
+impl App {
+    /// Renders one frame; `now_ms` is the `requestAnimationFrame` timestamp.
+    pub fn frame(&mut self, now_ms: f64) {
+        let delta_ms = self
+            .last_now_ms
+            .map_or(16.0, |t| (now_ms - t).clamp(0.5, 100.0));
+        self.last_now_ms = Some(now_ms);
+        self.last_delta_ms = delta_ms;
+
+        let dpr_cap = self.settings.quality.params().map_or(1.25, |(_, _, d)| d) as f64;
+        let dpr = web_sys::window().map_or(1.0, |w| w.device_pixel_ratio());
+        let eff = dpr.min(dpr_cap);
+        let max_dim = self.device.limits().max_texture_dimension_2d;
+        let out_w = ((self.canvas.client_width() as f64 * eff).round() as u32).clamp(2, max_dim);
+        let out_h = ((self.canvas.client_height() as f64 * eff).round() as u32).clamp(2, max_dim);
+        if (out_w, out_h) != (self.config.width, self.config.height) {
+            self.canvas.set_width(out_w);
+            self.canvas.set_height(out_h);
+            self.config.width = out_w;
+            self.config.height = out_h;
+            self.surface.configure(&self.device, &self.config);
+        }
+
+        let (scale, base_steps) = match self.settings.quality {
+            QualityPreset::Auto => (self.pilot.scale, self.pilot.steps),
+            QualityPreset::Custom => (self.settings.scale, self.settings.steps),
+            preset => preset
+                .params()
+                .map_or((self.settings.scale, self.settings.steps), |(q, s, _)| (q, s)),
+        };
+        let sw = ((out_w as f32 * scale).round() as u32).max(2);
+        let sh = ((out_h as f32 * scale).round() as u32).max(2);
+        self.renderer.resize(sw, sh);
+
+        let state = self.camera.step(
+            &self.settings,
+            now_ms,
+            delta_ms,
+            sw,
+            sh,
+            base_steps,
+            self.pilot.motion_scale,
+        );
+
+        let frame = match self.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
+            wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
+                self.surface.configure(&self.device, &self.config);
+                return;
+            }
+            _ => return,
+        };
+        let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        self.used_cache = self.renderer.render_to_view(&view, out_w, out_h, &state);
+        self.queue.present(frame);
+        self.frames += 1;
+
+        if self.renderer.assets_ready() {
+            let (resized, _) = self.pilot.observe(
+                delta_ms as f32,
+                now_ms,
+                state.moving,
+                self.settings.quality == QualityPreset::Auto,
+                self.settings.kerr_visual(),
+                false,
+            );
+            if resized {
+                self.camera.reset_accum();
+            }
+        }
+        self.last_state = Some(state);
+
+        self.fps_frames += 1;
+        self.fps_window_ms += delta_ms;
+        if self.fps_window_ms >= 500.0 {
+            self.fps = self.fps_frames as f64 * 1000.0 / self.fps_window_ms;
+            self.fps_frames = 0;
+            self.fps_window_ms = 0.0;
+        }
+    }
+
+    /// Uploads one packed asset returned by `bake_asset`.
+    pub fn upload_asset(&mut self, kind: &str, bytes: &Uint8Array, bake_ms: f64) -> Result<(), JsValue> {
+        let reader = Reader::new(bytes);
+        if let Some((part, parts)) = table_part(kind)? {
+            let share = reader.tables().map_err(js_err)?;
+            if self.pending_tables.as_ref().is_some_and(|(_, seen)| seen.len() != parts) {
+                return Err(js_err("table parts with different counts"));
+            }
+            let (tables, seen) = self
+                .pending_tables
+                .get_or_insert_with(|| (share.clone(), vec![false; parts]));
+            merge_schwarzschild_tables_part(tables, &share, part, parts);
+            seen[part] = true;
+            let slowest = self.bake_ms.get("tables").and_then(Value::as_f64).unwrap_or(0.0);
+            self.bake_ms.insert("tables".into(), json!(slowest.max(bake_ms)));
+            if seen.iter().all(|&s| s) {
+                let (tables, _) = self.pending_tables.take().expect("pending tables");
+                self.renderer.upload_tables(&tables);
+                self.camera.reset_accum();
+            }
+            return Ok(());
+        }
+        match kind {
+            "tables" => self.renderer.upload_tables(&reader.tables().map_err(js_err)?),
+            "sky" => self.renderer.upload_sky(&reader.cube().map_err(js_err)?),
+            "diffuse" => self.pending_diffuse = Some(reader.cube().map_err(js_err)?),
+            "atlas" => {
+                let atlas = reader.atlas().map_err(js_err)?;
+                let diffuse = self
+                    .pending_diffuse
+                    .take()
+                    .ok_or_else(|| js_err("atlas reçu avant le ciel diffus"))?;
+                self.renderer.upload_point_sky(&PointSky { diffuse, atlas });
+            }
+            _ => return Err(js_err(format!("unknown asset kind {kind}"))),
+        }
+        self.bake_ms.insert(kind.into(), json!(bake_ms));
+        self.camera.reset_accum();
+        Ok(())
+    }
+
+    /// Current settings as JSON.
+    pub fn settings(&self) -> String {
+        serde_json::to_string(&self.settings).unwrap_or_default()
+    }
+
+    /// Merges a JSON object of setting fields into the current settings.
+    pub fn set_settings(&mut self, patch: &str) -> Result<(), JsValue> {
+        let patch: Value = serde_json::from_str(patch).map_err(js_err)?;
+        let Value::Object(patch) = patch else {
+            return Err(js_err("settings patch must be a JSON object"));
+        };
+        let mut merged = serde_json::to_value(&self.settings).map_err(js_err)?;
+        if let Value::Object(m) = &mut merged {
+            m.extend(patch);
+        }
+        let mut next: Settings = serde_json::from_value(merged).map_err(js_err)?;
+        next.clamp_all();
+
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        if next.metric != self.settings.metric {
+            self.set_metric(next.metric);
+        }
+        let mode = next.cam;
+        next.cam = self.settings.cam;
+        next.metric = self.settings.metric;
+        self.settings = next;
+        if mode != self.settings.cam {
+            self.camera.set_mode(&mut self.settings, mode, now_ms);
+        }
+        self.camera.clamp_orbit_dist(&self.settings);
+        self.camera.reset_accum();
+        Ok(())
+    }
+
+    /// Ray-cache layout used on this device: `full`, `compact`, `storage` or `none`.
+    pub fn set_cache_preference(&mut self, cache: &str) {
+        self.renderer.set_cache_preference(if cache == "storage" {
+            CachePreference::Storage
+        } else {
+            CachePreference::Auto
+        });
+    }
+
+    /// Frame, cache and asset counters as JSON (for the HUD and tests).
+    pub fn stats(&self) -> String {
+        let cache = self.renderer.cache_stats();
+        let layout = match cache.layout {
+            Some(CacheLayout::Full) => "full",
+            Some(CacheLayout::Compact) => "compact",
+            Some(CacheLayout::Storage) => "storage",
+            None => "none",
+        };
+        let (sw, sh) = self.renderer.scene_size();
+        let limits = self.device.limits();
+        let errors = self.gpu_errors.lock().map(|v| v.clone()).unwrap_or_default();
+        json!({
+            "adapter": self.adapter,
+            "format": format!("{:?}", self.config.format),
+            "colorBytesPerSample": limits.max_color_attachment_bytes_per_sample,
+            "frames": self.frames,
+            "fps": self.fps,
+            "frameMs": self.last_delta_ms,
+            "out": [self.config.width, self.config.height],
+            "scene": [sw, sh],
+            "steps": self.last_state.as_ref().map(|s| s.steps),
+            "pilotMedianMs": self.pilot.median_ms,
+            "sampleCount": self.camera.sample_count,
+            "assets": {
+                "tables": self.renderer.tables_ready(),
+                "sky": self.renderer.sky_ready(),
+                "ready": self.renderer.assets_ready(),
+                "bakeMs": self.bake_ms,
+            },
+            "cache": {
+                "enabled": self.settings.ray_cache,
+                "supported": cache.supported,
+                "layout": layout,
+                "used": self.used_cache,
+                "valid": cache.valid,
+                "builds": cache.builds,
+                "shades": cache.shades,
+                "bytes": cache.bytes,
+            },
+            "gpuErrors": errors,
+        })
+        .to_string()
+    }
+
+    pub fn pointer_down(&mut self, x: f64, y: f64) {
+        self.camera.dragging = true;
+        self.pointer = Some((x, y));
+        self.camera.last_interact_ms = self.last_now_ms.unwrap_or(0.0);
+    }
+
+    pub fn pointer_move(&mut self, x: f64, y: f64) {
+        if !self.camera.dragging {
+            return;
+        }
+        if let Some((px, py)) = self.pointer {
+            let now_ms = self.last_now_ms.unwrap_or(0.0);
+            self.camera.on_drag(&mut self.settings, x - px, y - py, now_ms);
+        }
+        self.pointer = Some((x, y));
+    }
+
+    pub fn pointer_up(&mut self) {
+        self.camera.dragging = false;
+        self.pointer = None;
+    }
+
+    /// Wheel delta in pixels (positive = zoom out), as in `WheelEvent.deltaY`.
+    pub fn wheel(&mut self, delta: f64) {
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.on_zoom(&mut self.settings, delta, now_ms);
+    }
+
+    /// Handles a `keydown` (`KeyboardEvent.key`); returns a short message for the HUD.
+    pub fn key_down(&mut self, key: &str, shift: bool, repeat: bool) -> Option<String> {
+        let key = normalize_key(key);
+        self.camera.free_keys.fast = shift;
+        if self.settings.cam == CameraMode::Free {
+            set_free_key(&mut self.camera, &key, true);
+        }
+        if repeat {
+            return None;
+        }
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        let orbiting = self.settings.cam != CameraMode::Free;
+        match key.as_str() {
+            "k" => {
+                let next = if self.settings.metric == Metric::Kerr {
+                    Metric::Schwarzschild
+                } else {
+                    Metric::Kerr
+                };
+                self.set_metric(next);
+                Some(if next == Metric::Kerr {
+                    "Métrique : Kerr".into()
+                } else {
+                    "Métrique : Schwarzschild".into()
+                })
+            }
+            "i" => {
+                self.settings.apply_interstellar();
+                self.camera.reset_interstellar();
+                self.renderer.reset_history();
+                Some("Preset Interstellar".into())
+            }
+            "r" => {
+                self.camera.reset_interstellar();
+                Some("Caméra réinitialisée".into())
+            }
+            "b" => {
+                self.settings.compare = !self.settings.compare;
+                self.camera.reset_accum();
+                Some(if self.settings.compare {
+                    "Comparaison activée".into()
+                } else {
+                    "Comparaison désactivée".into()
+                })
+            }
+            "f" | "g" => {
+                let target = if key == "f" { CameraMode::Free } else { CameraMode::Geodesic };
+                let next = if self.settings.cam == target { CameraMode::Orbit } else { target };
+                self.camera.set_mode(&mut self.settings, next, now_ms);
+                Some(format!("Caméra : {next:?}"))
+            }
+            "p" if self.settings.cam == CameraMode::Geodesic => {
+                self.camera.geo.playing = !self.camera.geo.playing;
+                None
+            }
+            "c" if self.settings.cam == CameraMode::Geodesic => {
+                self.camera
+                    .geo
+                    .circularize(self.settings.metric, self.settings.spin as f64);
+                self.camera.reset_accum();
+                None
+            }
+            "space" if orbiting => {
+                self.settings.paused = !self.settings.paused;
+                Some(if self.settings.paused { "Pause".into() } else { "Lecture".into() })
+            }
+            "left" if orbiting => self.nudge(18.0, 0.0),
+            "right" if orbiting => self.nudge(-18.0, 0.0),
+            "up" if orbiting => self.nudge(0.0, 14.0),
+            "down" if orbiting => self.nudge(0.0, -14.0),
+            "+" | "=" => {
+                self.camera.on_zoom(&mut self.settings, -120.0, now_ms);
+                None
+            }
+            "-" | "_" => {
+                self.camera.on_zoom(&mut self.settings, 120.0, now_ms);
+                None
+            }
+            _ => None,
+        }
+    }
+
+    pub fn key_up(&mut self, key: &str, shift: bool) {
+        self.camera.free_keys.fast = shift;
+        set_free_key(&mut self.camera, &normalize_key(key), false);
+    }
+
+    /// Re-presents the last frame into an offscreen texture and reads it back.
+    /// Resolves to `{width, height, format, data}` with tightly packed RGBA8.
+    pub fn snapshot(&mut self) -> Result<Promise, JsValue> {
+        let mut state = self
+            .last_state
+            .clone()
+            .ok_or_else(|| js_err("aucune image rendue"))?;
+        state.reuse_scene = true;
+        let (w, h, format) = (self.config.width, self.config.height, self.config.format);
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gargantua_snapshot"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let bpr = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gargantua_snapshot_read"),
+            size: bpr as u64 * h as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("snapshot") });
+        self.renderer.encode_frame(&mut enc, &view, w, h, &state);
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bpr),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        self.queue.submit(std::iter::once(enc.finish()));
+
+        let bgra = matches!(format, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb);
+        let format_name = format!("{format:?}");
+        Ok(future_to_promise(async move {
+            let mapped = {
+                let buf = buf.clone();
+                Promise::new(&mut move |resolve, reject| {
+                    buf.map_async(wgpu::MapMode::Read, .., move |r| {
+                        let _ = match r {
+                            Ok(()) => resolve.call0(&JsValue::NULL),
+                            Err(e) => reject.call1(&JsValue::NULL, &js_err(e)),
+                        };
+                    });
+                })
+            };
+            JsFuture::from(mapped).await?;
+            let mut rgba = vec![0u8; (w * h * 4) as usize];
+            {
+                let src = buf.get_mapped_range(..).map_err(js_err)?;
+                for y in 0..h as usize {
+                    let row = &src[y * bpr as usize..][..w as usize * 4];
+                    let dst = &mut rgba[y * w as usize * 4..][..w as usize * 4];
+                    dst.copy_from_slice(row);
+                    if bgra {
+                        for px in dst.as_chunks_mut::<4>().0 {
+                            px.swap(0, 2);
+                        }
+                    }
+                }
+            }
+            buf.unmap();
+            drop(tex);
+            let out = Object::new();
+            Reflect::set(&out, &"width".into(), &w.into())?;
+            Reflect::set(&out, &"height".into(), &h.into())?;
+            Reflect::set(&out, &"format".into(), &format_name.into())?;
+            Reflect::set(&out, &"data".into(), &Uint8Array::from(rgba.as_slice()))?;
+            Ok(out.into())
+        }))
+    }
+}
+
+impl App {
+    fn set_metric(&mut self, metric: Metric) {
+        let geo_pos = (self.settings.cam == CameraMode::Geodesic)
+            .then(|| self.camera.geo.world_pos(self.settings.metric, self.settings.spin as f64));
+        self.settings.metric = metric;
+        self.camera.clamp_orbit_dist(&self.settings);
+        if let Some(p) = geo_pos {
+            self.camera
+                .geo
+                .init_from_pos(p, self.settings.metric, self.settings.spin as f64);
+        }
+        self.camera.reset_accum();
+    }
+
+    fn nudge(&mut self, dx: f64, dy: f64) -> Option<String> {
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.on_drag(&mut self.settings, dx, dy, now_ms);
+        None
+    }
+}
+
+fn normalize_key(key: &str) -> String {
+    match key {
+        " " | "Spacebar" => "space".into(),
+        "ArrowUp" => "up".into(),
+        "ArrowDown" => "down".into(),
+        "ArrowLeft" => "left".into(),
+        "ArrowRight" => "right".into(),
+        k => k.to_lowercase(),
+    }
+}
+
+fn set_free_key(camera: &mut CameraController, key: &str, down: bool) {
+    let k = &mut camera.free_keys;
+    match key {
+        "w" | "z" | "up" => k.forward = down,
+        "s" | "down" => k.backward = down,
+        "a" | "q" | "left" => k.left = down,
+        "d" | "right" => k.right = down,
+        "space" => k.up = down,
+        "c" => k.down = down,
+        _ => {}
+    }
+}

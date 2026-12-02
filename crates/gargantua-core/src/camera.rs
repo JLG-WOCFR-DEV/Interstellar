@@ -1,0 +1,640 @@
+use crate::physics::{GeodesicState, kerr_horizon_r};
+use crate::settings::{CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, history_weight};
+
+pub const INTERSTELLAR_YAW: f64 = 0.28;
+pub const INTERSTELLAR_PITCH: f64 = 0.060;
+pub const INTERSTELLAR_DIST: f64 = 17.5;
+
+const CINEMATIC_PERIOD: f64 = 48.0;
+
+#[derive(Clone, Copy)]
+struct CinematicShot {
+    at: f64,
+    yaw: f64,
+    pitch: f64,
+    dist: f64,
+}
+
+const CINEMATIC_SHOTS: [CinematicShot; 4] = [
+    CinematicShot { at: 0.0, yaw: 0.0, pitch: 0.025, dist: 17.5 },
+    CinematicShot { at: 12.0, yaw: -0.2, pitch: 0.34, dist: 18.5 },
+    CinematicShot { at: 26.0, yaw: -0.32, pitch: 0.18, dist: 10.0 },
+    CinematicShot { at: 38.0, yaw: 0.22, pitch: 0.065, dist: 12.0 },
+];
+
+#[derive(Debug, Default, Clone, Copy)]
+pub struct FreeKeys {
+    pub forward: bool,
+    pub backward: bool,
+    pub left: bool,
+    pub right: bool,
+    pub up: bool,
+    pub down: bool,
+    pub fast: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct CameraFrame {
+    pub cam_pos: [f32; 3],
+    pub cam_rot: [f32; 9],
+    pub beta: [f32; 3],
+    pub cam_moved: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct RenderState {
+    pub disk_time: f32,
+    pub steps: f32,
+    pub focal: f32,
+    pub sky_gain: f32,
+    pub cam_pos: [f32; 3],
+    pub cam_rot: [f32; 9],
+    pub jx: f32,
+    pub jy: f32,
+    pub lensing: bool,
+    pub doppler: bool,
+    pub kerr: bool,
+    pub spin: f32,
+    pub jets: bool,
+    pub hdr_mode: u8,
+    pub compare: bool,
+    pub bundles: bool,
+    pub style: ImageStyle,
+    pub probe: bool,
+    pub probe_r: f32,
+    pub probe_inc: f32,
+    pub beta: [f32; 3],
+    pub stars: bool,
+    pub point_stars: u8,
+    pub quality: QualityPreset,
+    pub sample_count: u32,
+    pub use_cache: bool,
+    pub reuse_scene: bool,
+    pub moving: bool,
+    pub motion_scale: f32,
+    pub frame_delta_ms: f32,
+    pub frame_now_ms: f64,
+    pub history_weight: f32,
+    pub bloom_on: bool,
+    pub expo: f32,
+    pub bloom: f32,
+    pub ana: bool,
+    pub ghost: bool,
+    pub ca: bool,
+    pub vig: bool,
+    pub t: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct CameraController {
+    pub yaw: f64,
+    pub pitch: f64,
+    pub dist: f64,
+    pub vyaw: f64,
+    pub vpitch: f64,
+    pub dragging: bool,
+    pub last_interact_ms: f64,
+    pub intro: bool,
+    pub intro_t0_ms: f64,
+    pub free_pos: [f64; 3],
+    pub free_keys: FreeKeys,
+    pub look_yaw: f64,
+    pub look_pitch: f64,
+    pub geo: GeodesicState,
+    pub cinematic_t0_ms: f64,
+    pub cinematic_yaw0: f64,
+    pub cinematic_pitch0: f64,
+    pub cinematic_dist0: f64,
+    pub visual_time: f64,
+    pub disk_time: f64,
+    pub sample_count: u32,
+    pub was_moving: bool,
+    pub expo_adapt: f64,
+}
+
+impl Default for CameraController {
+    fn default() -> Self {
+        Self {
+            yaw: INTERSTELLAR_YAW,
+            pitch: INTERSTELLAR_PITCH,
+            dist: INTERSTELLAR_DIST,
+            vyaw: 0.0,
+            vpitch: 0.0,
+            dragging: false,
+            last_interact_ms: -1e9,
+            intro: false,
+            intro_t0_ms: 0.0,
+            free_pos: [0.0, 0.0, 0.0],
+            free_keys: FreeKeys::default(),
+            look_yaw: 0.0,
+            look_pitch: 0.0,
+            geo: GeodesicState::default(),
+            cinematic_t0_ms: 0.0,
+            cinematic_yaw0: INTERSTELLAR_YAW,
+            cinematic_pitch0: INTERSTELLAR_PITCH,
+            cinematic_dist0: INTERSTELLAR_DIST,
+            visual_time: 0.0,
+            disk_time: 0.0,
+            sample_count: 1,
+            was_moving: false,
+            expo_adapt: 0.0,
+        }
+    }
+}
+
+impl CameraController {
+    pub fn reset_accum(&mut self) {
+        self.sample_count = 1;
+    }
+
+    pub fn orbit_min_dist(settings: &Settings) -> f64 {
+        if settings.cam == CameraMode::Geodesic {
+            GeodesicState::geo_rmin(settings.metric, settings.spin as f64)
+        } else if settings.kerr_visual() {
+            2.55
+        } else {
+            4.0
+        }
+    }
+
+    pub fn clamp_orbit_dist(&mut self, settings: &Settings) {
+        self.dist = self.dist.clamp(Self::orbit_min_dist(settings), 40.0);
+    }
+
+    pub fn reset_interstellar(&mut self) {
+        self.yaw = INTERSTELLAR_YAW;
+        self.pitch = INTERSTELLAR_PITCH;
+        self.dist = INTERSTELLAR_DIST;
+        self.vyaw = 0.0;
+        self.vpitch = 0.0;
+        self.intro = false;
+        self.reset_accum();
+    }
+
+    pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
+        if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
+            let p = self.geo.world_pos(settings.metric, settings.spin as f64);
+            self.set_from_pos(p);
+        } else if settings.cam == CameraMode::Free && mode == CameraMode::Cinematic {
+            self.set_from_pos(self.free_pos);
+        }
+        settings.cam = mode;
+        match mode {
+            CameraMode::Free => {
+                self.free_pos = pos_from_orbit(self.yaw, self.pitch, self.dist);
+            }
+            CameraMode::Geodesic => {
+                let p = pos_from_orbit(self.yaw, self.pitch, self.dist);
+                self.geo.init_from_pos(p, settings.metric, settings.spin as f64);
+                self.look_yaw = 0.0;
+                self.look_pitch = 0.0;
+                self.geo.playing = false;
+            }
+            CameraMode::Cinematic => {
+                self.intro = false;
+                self.vyaw = 0.0;
+                self.vpitch = 0.0;
+                self.cinematic_t0_ms = now_ms;
+                self.cinematic_yaw0 = self.yaw;
+                self.cinematic_pitch0 = self.pitch;
+                self.cinematic_dist0 = self.dist;
+            }
+            CameraMode::Orbit => {}
+        }
+        self.reset_accum();
+    }
+
+    pub fn set_from_pos(&mut self, p: [f64; 3]) {
+        self.dist = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        self.pitch = (p[1] / self.dist.max(1e-6)).clamp(-1.0, 1.0).asin();
+        self.yaw = p[0].atan2(p[2]);
+    }
+
+    pub fn on_drag(&mut self, settings: &mut Settings, dx: f64, dy: f64, now_ms: f64) {
+        if settings.cam == CameraMode::Cinematic {
+            self.set_mode(settings, CameraMode::Orbit, now_ms);
+        }
+        self.intro = false;
+        self.last_interact_ms = now_ms;
+        if settings.cam == CameraMode::Geodesic {
+            self.look_yaw = (self.look_yaw + dx * 0.0055).clamp(-3.0, 3.0);
+            self.look_pitch = (self.look_pitch - dy * 0.0055).clamp(-1.2, 1.2);
+        } else {
+            self.vyaw = -dx * 0.006;
+            self.vpitch = dy * 0.006;
+            self.yaw += self.vyaw;
+            self.pitch = (self.pitch + self.vpitch).clamp(-1.35, 1.35);
+        }
+        self.reset_accum();
+    }
+
+    pub fn on_zoom(&mut self, settings: &mut Settings, delta: f64, now_ms: f64) {
+        if settings.cam == CameraMode::Cinematic {
+            self.set_mode(settings, CameraMode::Orbit, now_ms);
+        }
+        self.intro = false;
+        self.last_interact_ms = now_ms;
+        let factor = (1.0 + delta * 0.0012).clamp(0.7, 1.4);
+        if settings.cam == CameraMode::Geodesic {
+            self.geo.r = (self.geo.r * factor).clamp(Self::orbit_min_dist(settings), 40.0);
+            self.geo.circularize(settings.metric, settings.spin as f64);
+        } else {
+            self.dist = (self.dist * factor).clamp(Self::orbit_min_dist(settings), 40.0);
+        }
+        self.reset_accum();
+    }
+
+    pub fn step(
+        &mut self,
+        settings: &Settings,
+        now_ms: f64,
+        delta_ms: f64,
+        scene_w: u32,
+        scene_h: u32,
+        eff_steps_base: f32,
+        motion_scale: f32,
+    ) -> RenderState {
+        let dt_f = if settings.paused {
+            0.0
+        } else {
+            (delta_ms / 1000.0).min(0.1)
+        };
+        if settings.paused {
+            self.cinematic_t0_ms += delta_ms;
+            self.intro_t0_ms += delta_ms;
+        }
+        self.visual_time += dt_f;
+        self.disk_time += dt_f * (settings.speed as f64);
+
+        let cam = self.advance_camera(settings, now_ms, dt_f);
+        let moving = self.dragging
+            || (self.vyaw.abs() + self.vpitch.abs()) > 1e-5
+            || (now_ms - self.last_interact_ms) < 250.0
+            || cam.cam_moved
+            || (!settings.paused && self.intro)
+            || (!settings.paused && settings.cam == CameraMode::Geodesic && self.geo.playing);
+
+        let (mut jx, mut jy) = (0.0_f32, 0.0_f32);
+        if moving {
+            self.reset_accum();
+        } else {
+            if self.was_moving {
+                self.reset_accum();
+            }
+            if self.sample_count > 1 {
+                let h = HALTON[((self.sample_count - 2) as usize) % HALTON.len()];
+                jx = (h[0] - 0.5) * 1.25 / (scene_w.max(2) as f32);
+                jy = (h[1] - 0.5) * 1.25 / (scene_h.max(2) as f32);
+            }
+        }
+        self.was_moving = moving;
+
+        let expo = self.update_exposure(settings, cam.cam_pos, dt_f);
+        let cache_mode = !moving && !settings.paused && settings.speed > 0.0 && settings.ray_cache;
+        let reuse_scene =
+            !moving && self.sample_count > 257 && (settings.paused || settings.speed == 0.0);
+
+        let extra = if cache_mode || self.sample_count > 8 {
+            48.0
+        } else if self.sample_count > 3 {
+            16.0
+        } else {
+            0.0
+        };
+        let kerr_extra = if cache_mode || self.sample_count > 8 {
+            24.0
+        } else if self.sample_count > 3 {
+            8.0
+        } else {
+            0.0
+        };
+        let eff_steps = if settings.kerr_visual() {
+            (eff_steps_base + kerr_extra).min(300.0)
+        } else {
+            (eff_steps_base + extra).min(220.0)
+        };
+        let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+
+        let state = RenderState {
+            disk_time: self.disk_time as f32,
+            steps: eff_steps,
+            focal,
+            sky_gain: settings.sky,
+            cam_pos: cam.cam_pos,
+            cam_rot: cam.cam_rot,
+            jx,
+            jy,
+            lensing: settings.lensing,
+            doppler: settings.doppler,
+            kerr: settings.metric == Metric::Kerr,
+            spin: settings.spin,
+            jets: settings.kerr_visual() && settings.jets,
+            hdr_mode: settings.hdr_mode,
+            compare: settings.compare,
+            bundles: settings.kerr_visual() && settings.bundles,
+            style: settings.style,
+            probe: settings.probe,
+            probe_r: settings.probe_r,
+            probe_inc: settings.probe_inc,
+            beta: cam.beta,
+            stars: settings.stars,
+            point_stars: settings.point_stars,
+            quality: settings.quality,
+            sample_count: self.sample_count,
+            use_cache: cache_mode,
+            reuse_scene,
+            moving,
+            motion_scale,
+            frame_delta_ms: delta_ms as f32,
+            frame_now_ms: now_ms,
+            history_weight: history_weight(
+                self.sample_count,
+                dt_f as f32,
+                if settings.paused { 0.0 } else { settings.speed },
+            ),
+            bloom_on: settings.bloom_on,
+            expo,
+            bloom: settings.bloom,
+            ana: settings.ana,
+            ghost: settings.ghost,
+            ca: settings.ca,
+            vig: settings.vig,
+            t: self.visual_time as f32,
+        };
+        self.sample_count = self.sample_count.saturating_add(1);
+        state
+    }
+
+    pub fn geodesic_hud(&self, settings: &Settings) -> String {
+        let isco = GeodesicState::geo_isco(settings.metric, settings.spin as f64);
+        let st = if self.geo.captured {
+            "CAPTURE"
+        } else if self.geo.r < isco {
+            "INSTABLE (r < ISCO)"
+        } else {
+            "STABLE"
+        };
+        let met = if settings.metric == Metric::Kerr {
+            format!("KERR a*={:.3}", settings.spin)
+        } else {
+            "SCHWARZSCHILD".to_string()
+        };
+        format!(
+            "GEO  {met}\nr    {:.3} Rs   tau {:.2}   ISCO {:.2}\nE    {:.4}    L {:.4}\nur   {:.4}    {st}\n{}  C circulariser  G quitter",
+            self.geo.r,
+            self.geo.tau,
+            isco,
+            self.geo.en,
+            self.geo.l,
+            self.geo.ur,
+            if self.geo.playing { "P pause" } else { "P lecture" },
+        )
+    }
+
+    pub fn free_hud(&self, settings: &Settings) -> String {
+        let p = self.free_pos;
+        let d = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        let rh = if settings.metric == Metric::Kerr {
+            format!("{:.2}", kerr_horizon_r(settings.spin as f64))
+        } else {
+            "1".to_string()
+        };
+        format!(
+            "POS  x {:.2}  y {:.2}  z {:.2}  Rs\n|d|  {d:.3} Rs (horizon {rh}, ISCO {:.2})\nZQSD/WASD  Espace/C  Maj rapide  F quitter",
+            p[0],
+            p[1],
+            p[2],
+            GeodesicState::geo_isco(settings.metric, settings.spin as f64),
+        )
+    }
+
+    fn step_inertia(&mut self, paused: bool) {
+        if paused || self.dragging {
+            return;
+        }
+        if self.vyaw.abs() < 2e-4 && self.vpitch.abs() < 2e-4 {
+            self.vyaw = 0.0;
+            self.vpitch = 0.0;
+        }
+        self.yaw += self.vyaw;
+        self.pitch = (self.pitch + self.vpitch).clamp(-1.35, 1.35);
+        self.vyaw *= 0.85;
+        self.vpitch *= 0.85;
+    }
+
+    fn advance_camera(&mut self, settings: &Settings, now_ms: f64, dt: f64) -> CameraFrame {
+        match settings.cam {
+            CameraMode::Geodesic => {
+                let cam_moved = !settings.paused && self.geo.playing && !self.geo.captured;
+                if cam_moved {
+                    let dtau = dt * 18.0 * (settings.speed as f64).max(0.15);
+                    if settings.metric == Metric::Kerr {
+                        self.geo.step_kerr(dtau, settings.spin as f64);
+                    } else {
+                        self.geo.step_schwarzschild(dtau);
+                    }
+                }
+                let p = self.geo.world_pos(settings.metric, settings.spin as f64);
+                let bl = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1.0);
+                let base = [-p[0] / bl, -p[1] / bl, -p[2] / bl];
+                let fwd = apply_look_offset(base, self.look_yaw, self.look_pitch);
+                let beta = self.geo.observer_beta(p, settings.metric, settings.spin as f64);
+                CameraFrame {
+                    cam_pos: [p[0] as f32, p[1] as f32, p[2] as f32],
+                    cam_rot: look_matrix_toward(fwd),
+                    beta,
+                    cam_moved,
+                }
+            }
+            CameraMode::Free => {
+                self.step_inertia(settings.paused);
+                let mut pos = self.free_pos;
+                let mut cam_moved = false;
+                let speed = if self.free_keys.fast { 12.0 } else { 3.0 } * dt;
+                let (sp, cp) = self.pitch.sin_cos();
+                let (sy, cy) = self.yaw.sin_cos();
+                let fw = [-cp * sy, -sp, -cp * cy];
+                let rl = fw[2].hypot(fw[0]).max(1e-6);
+                let rt = [-fw[2] / rl, 0.0, fw[0] / rl];
+                if self.free_keys.forward {
+                    for i in 0..3 {
+                        pos[i] += fw[i] * speed;
+                    }
+                    cam_moved = true;
+                }
+                if self.free_keys.backward {
+                    for i in 0..3 {
+                        pos[i] -= fw[i] * speed;
+                    }
+                    cam_moved = true;
+                }
+                if self.free_keys.right {
+                    pos[0] += rt[0] * speed;
+                    pos[2] += rt[2] * speed;
+                    cam_moved = true;
+                }
+                if self.free_keys.left {
+                    pos[0] -= rt[0] * speed;
+                    pos[2] -= rt[2] * speed;
+                    cam_moved = true;
+                }
+                if self.free_keys.up {
+                    pos[1] += speed;
+                    cam_moved = true;
+                }
+                if self.free_keys.down {
+                    pos[1] -= speed;
+                    cam_moved = true;
+                }
+                let d_keep = (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt();
+                let r_keep = if settings.metric == Metric::Kerr {
+                    2.2
+                } else {
+                    1.65
+                };
+                if d_keep > 1e-6 && d_keep < r_keep {
+                    let s = r_keep / d_keep;
+                    pos[0] *= s;
+                    pos[1] *= s;
+                    pos[2] *= s;
+                }
+                if settings.metric == Metric::Kerr {
+                    let rho = pos[0].hypot(pos[2]);
+                    if rho < 9.2 && pos[1].abs() < 0.12 {
+                        pos[1] = if pos[1] >= 0.0 { 0.12 } else { -0.12 };
+                    }
+                }
+                self.free_pos = pos;
+                CameraFrame {
+                    cam_pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
+                    cam_rot: look_matrix_toward(fw),
+                    beta: [0.0; 3],
+                    cam_moved,
+                }
+            }
+            CameraMode::Cinematic => {
+                let min_dist = Self::orbit_min_dist(settings);
+                let elapsed = (now_ms - self.cinematic_t0_ms).max(0.0);
+                let period_ms = CINEMATIC_PERIOD * 1000.0;
+                let phase = (elapsed % period_ms) / 1000.0;
+                let idx = CINEMATIC_SHOTS
+                    .iter()
+                    .rposition(|s| phase >= s.at)
+                    .unwrap_or(0);
+                let from = CINEMATIC_SHOTS[idx];
+                let to = CINEMATIC_SHOTS[(idx + 1) % CINEMATIC_SHOTS.len()];
+                let end = if to.at > 0.0 { to.at } else { CINEMATIC_PERIOD };
+                let mix = smootherstep((phase - from.at) / (end - from.at));
+                let blend = smootherstep((elapsed / 3000.0).min(1.0));
+                self.yaw = self.cinematic_yaw0
+                    + (elapsed / period_ms * std::f64::consts::TAU
+                        + from.yaw
+                        + (to.yaw - from.yaw) * mix)
+                        * blend;
+                self.pitch = self.cinematic_pitch0
+                    + (from.pitch + (to.pitch - from.pitch) * mix - self.cinematic_pitch0) * blend;
+                self.dist = (self.cinematic_dist0
+                    + (from.dist + (to.dist - from.dist) * mix - self.cinematic_dist0) * blend)
+                    .clamp(min_dist, 40.0);
+                orbit_pose(self.yaw, self.pitch, self.dist, !settings.paused)
+            }
+            CameraMode::Orbit => {
+                self.step_inertia(settings.paused);
+                if self.intro {
+                    let k = ((now_ms - self.intro_t0_ms) / 9000.0).clamp(0.0, 1.0);
+                    let e = k * k * (3.0 - 2.0 * k);
+                    self.dist = 28.0 - (28.0 - 17.5) * e;
+                    if k >= 1.0 {
+                        self.intro = false;
+                    }
+                }
+                self.dist = self.dist.clamp(Self::orbit_min_dist(settings), 40.0);
+                orbit_pose(self.yaw, self.pitch, self.dist, false)
+            }
+        }
+    }
+
+    fn update_exposure(&mut self, settings: &Settings, cam_pos: [f32; 3], dt: f64) -> f32 {
+        let cam_r = ((cam_pos[0] as f64).powi(2)
+            + (cam_pos[1] as f64).powi(2)
+            + (cam_pos[2] as f64).powi(2))
+        .sqrt()
+        .max(1e-6);
+        let edge = 1.0 - (self.pitch.abs() / 1.3).min(1.0);
+        let close = ((11.0 - cam_r) / 8.0).clamp(0.0, 1.0);
+        let fill = close * edge * ((settings.fov as f64) / 46.0).clamp(0.7, 1.15);
+        let rate = if fill > self.expo_adapt { 8.0 } else { 2.5 };
+        self.expo_adapt += (fill - self.expo_adapt) * (1.0 - (-rate * dt).exp());
+        self.expo_adapt = self.expo_adapt.clamp(0.0, 0.65);
+        let factor = if settings.expo_auto && !settings.compare {
+            2.0_f64.powf(-0.5 * self.expo_adapt)
+        } else {
+            1.0
+        };
+        (settings.expo as f64 * factor) as f32
+    }
+}
+
+fn smootherstep(k: f64) -> f64 {
+    k * k * k * (k * (6.0 * k - 15.0) + 10.0)
+}
+
+pub fn pos_from_orbit(yaw: f64, pitch: f64, dist: f64) -> [f64; 3] {
+    let (sp, cp) = pitch.sin_cos();
+    let (sy, cy) = yaw.sin_cos();
+    [dist * cp * sy, dist * sp, dist * cp * cy]
+}
+
+fn orbit_pose(yaw: f64, pitch: f64, dist: f64, cam_moved: bool) -> CameraFrame {
+    let p = pos_from_orbit(yaw, pitch, dist);
+    let fl = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1.0);
+    let fwd = [-p[0] / fl, -p[1] / fl, -p[2] / fl];
+    CameraFrame {
+        cam_pos: [p[0] as f32, p[1] as f32, p[2] as f32],
+        cam_rot: look_matrix_toward(fwd),
+        beta: [0.0; 3],
+        cam_moved,
+    }
+}
+
+pub fn look_matrix_toward(f: [f64; 3]) -> [f32; 9] {
+    let rx = -f[2];
+    let rz = f[0];
+    let rl = rx.hypot(rz);
+    let r = if rl < 1e-4 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [rx / rl, 0.0, rz / rl]
+    };
+    let u = [
+        r[1] * f[2] - r[2] * f[1],
+        r[2] * f[0] - r[0] * f[2],
+        r[0] * f[1] - r[1] * f[0],
+    ];
+    [
+        r[0] as f32, r[1] as f32, r[2] as f32,
+        u[0] as f32, u[1] as f32, u[2] as f32,
+        -f[0] as f32, -f[1] as f32, -f[2] as f32,
+    ]
+}
+
+fn apply_look_offset(base_fwd: [f64; 3], yaw_off: f64, pitch_off: f64) -> [f64; 3] {
+    let (sp, cp) = pitch_off.sin_cos();
+    let (sy, cy) = yaw_off.sin_cos();
+    let rx = -base_fwd[2];
+    let rz = base_fwd[0];
+    let rl = rx.hypot(rz).max(1e-6);
+    let r = [rx / rl, 0.0, rz / rl];
+    let u = [
+        r[1] * base_fwd[2] - r[2] * base_fwd[1],
+        r[2] * base_fwd[0] - r[0] * base_fwd[2],
+        r[0] * base_fwd[1] - r[1] * base_fwd[0],
+    ];
+    let f = [
+        base_fwd[0] * cp * cy + r[0] * cp * sy + u[0] * sp,
+        base_fwd[1] * cp * cy + r[1] * cp * sy + u[1] * sp,
+        base_fwd[2] * cp * cy + r[2] * cp * sy + u[2] * sp,
+    ];
+    let fl = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt().max(1.0);
+    [f[0] / fl, f[1] / fl, f[2] / fl]
+}

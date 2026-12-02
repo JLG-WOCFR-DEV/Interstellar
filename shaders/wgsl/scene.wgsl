@@ -1647,6 +1647,27 @@ struct CompactCacheOut {
   return CompactCacheOut(q.q0, vec4u(q.q1.xy, q.q3.zw), q.q2);
 }
 
+// Storage-buffer cache for devices limited to 32 color bytes per sample
+// (WebGPU and downlevel defaults, e.g. the shared GPUI Fast device). q0
+// stays a color target; q1..q3 go to three buffers of one vec4u per pixel,
+// so a 3840x2160 cache keeps each binding under 128 MiB. Rows are
+// u.res_time_steps.x pixels wide, the scene size shared by both passes.
+@group(2) @binding(0) var<storage, read_write> rcStore1: array<vec4u>;
+@group(2) @binding(1) var<storage, read_write> rcStore2: array<vec4u>;
+@group(2) @binding(2) var<storage, read_write> rcStore3: array<vec4u>;
+fn rcStoreIndex(fragPos: vec4f) -> u32 {
+  let px = vec2u(fragPos.xy);
+  return px.y*u32(u.res_time_steps.x) + px.x;
+}
+@fragment fn fsStoreCacheTrace(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4u {
+  let q = rcWrite(rcTraceRay(inp));
+  let i = rcStoreIndex(fragPos);
+  if (i < arrayLength(&rcStore1)) {
+    rcStore1[i] = q.q1; rcStore2[i] = q.q2; rcStore3[i] = q.q3;
+  }
+  return q.q0;
+}
+
 fn rcCompositeTerminal(q0: vec4u, acc: vec4f) -> vec4f {
   let terminal = unpack2x16float(q0.y & ~RC_HAS_DISK);
   let sky = vec3f(unpack2x16float(q0.x), terminal.x);
@@ -1697,4 +1718,14 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let q1 = textureLoad(rcTex1, px, 0);
   return rcShade(q0, vec4u(q1.xy, 0, 0),
     textureLoad(rcTex2, px, 0), vec4u(0, 0, q1.zw));
+}
+
+@fragment fn fsStoreCacheShade(inp: FSIn, @builtin(position) fragPos: vec4f) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  let q0 = textureLoad(rcTex0, vec2i(fragPos.xy), 0);
+  let i = rcStoreIndex(fragPos);
+  if ((q0.y & RC_HAS_DISK) == 0u || i >= arrayLength(&rcStore1)) {
+    return rcCompositeTerminal(q0, vec4f(0.0, 0.0, 0.0, 1.0));
+  }
+  return rcShade(q0, rcStore1[i], rcStore2[i], rcStore3[i]);
 }
