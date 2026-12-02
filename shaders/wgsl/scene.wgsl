@@ -39,17 +39,25 @@ struct CacheOut {
   @location(2) q2: vec4u,
   @location(3) q3: vec4u,
 }
-// Per traversal: front/back (x,z), front/back (kTau,kEmit), front/back g.
 var<private> rcTrace: bool = false;
 // Lookback in horizon light-crossing units at the sampled disk layer.
 var<private> hitDelay: f32;
 var<private> segmentStart: f32;
 var<private> segmentDuration: f32;
-var<private> rcDelay: array<vec2f, 3>;
-var<private> rcPos: array<vec4f, 3>;
-var<private> rcTau: array<vec4f, 3>;
-var<private> rcG: array<f32, 3> = array<f32, 3>(1.0, 1.0, 1.0);
-var<private> rcBackG: array<f32, 3>;
+// Cache layers in ray order (see rcRecord). Each holds its first point
+// (x, z, delay) and its path weight. Cinema layers also sum their extinction
+// weight and their (source, 1, g), weighted by path weight and expected
+// visibility; rcLast sums (x, z, delay, 1) of the last layer, also weighted
+// by source.
+var<private> rcPoint: array<vec3f, 6>;
+var<private> rcPath: array<f32, 6>;
+var<private> rcExt: array<f32, 6>;
+var<private> rcSrc: array<vec3f, 6>;
+var<private> rcLast: vec4f;
+var<private> rcCurrent: i32 = -1;
+var<private> rcDepth: f32 = 0.0;
+// Sign of the recorded kTau: negative for the Kerr Cinema slab.
+var<private> rcSign: f32 = 1.0;
 var<private> rcCount: i32 = 0;
 var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
@@ -433,42 +441,70 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
   return diskAtG(pos, diskG(R, E, Lz, doppler), time);
 }
-// Up to three traversals, with two layers each. Joined segments accumulate in
-// the back layer, which keeps its first point (averaging can enter the ISCO).
+// Six layers. Physique and Schwarzschild: up to three traversals, the first
+// segment of each in its front layer, the joined segments in its back layer,
+// shaded at their first point.
+// Kerr Cinema samples each step once, and its thick slab spans many
+// steps. Its layers are runs of samples within RC_CLUSTER of the run's first
+// point, in ray order, the last layer taking the rest. A layer is shaded at
+// its first point, where the material noise is read; the last one at the
+// mean of its samples weighted by their expected light, away from the inner
+// edge. Its extinction and source brightness are the smooth radial and
+// Doppler profiles integrated over its samples, relative to their value at
+// that point: one point with the summed path weight would misplace the light
+// of a long grazing chord, along which density, temperature and beaming
+// change.
+const RC_CLUSTER = 0.02;
 fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
   let din = diskIn();
   let R = diskR(p);
   if (R < din || R > DISK_OUT || kTau == 0.0) { return; }
   if (diskEnvelope(R, din) < 0.001) { return; }
-  var joined = rcCount > 0 && all(a == rcEnd);
-  let cinema = cinemaLook() > 0.5;
-  if (cinema && joined && rcCount < rcTraversals) {
-    let i = rcCount - 1;
-    // A broad Gaussian chord can cross multiple filaments. Use another
-    // pair of cache samples when there is still room to resolve it.
-    if (rcTau[i].z != 0.0 && distance(rcPos[i].zw, p.xz) > 0.04) { joined = false; }
-  }
+  let joined = rcCount > 0 && all(a == rcEnd);
   rcEnd = b;
   if (!joined) { rcCount++; }
-  if (!joined && rcCount <= rcTraversals) {
-    rcDelay[rcCount-1].x = hitDelay;
-    rcPos[rcCount-1] = vec4f(p.xz, p.xz);
-    rcTau[rcCount-1] = vec4f(kTau, kEmit, 0.0, 0.0);
-    rcG[rcCount-1] = diskG(R, E, Lz, doppler);
-    return;
+  let cinema = kTau < 0.0;
+  rcSign = sign(kTau);
+  var L = rcCurrent;
+  if (cinema) {
+    if (L < 0 || (L < 5 && (!joined || distance(rcPoint[L].xy, p.xz) > RC_CLUSTER))) { L++; }
+  } else if (!joined) {
+    L = min(2*(rcCount-1), 5);
+  } else if (L % 2 == 0) {
+    L++;
   }
-  let i = min(rcCount, rcTraversals) - 1;
-  var t = rcTau[i];
-  let w0 = abs(t.z); let w1 = abs(kTau); let w = w0 + w1;
-  if (w0 == 0.0) {
-    rcDelay[i].y = hitDelay;
-    rcPos[i] = vec4f(rcPos[i].xy, p.xz);
-    rcBackG[i] = rcG[i];
-    if (cinema) { rcBackG[i] = diskG(R, E, Lz, doppler); }
+  rcCurrent = L;
+  let w = abs(kTau);
+  let g = diskG(R, E, Lz, doppler);
+  if (rcPath[L] == 0.0) { rcPoint[L] = vec3f(p.xz, hitDelay); }
+  rcPath[L] += w;
+  var vis = 1.0;
+  var source = kEmit;
+  if (cinema) {
+    let m = rcExtinction(R, din);
+    // Floored so that a layer deep behind an opaque one keeps finite means.
+    vis = max(exp(-(rcDepth + 0.5*w*m)), 1e-20);
+    rcDepth += w*m;
+    rcExt[L] += w*m;
+    source = kEmit*rcSource(R, din, g);
   }
-  t.w = (t.w*w0 + kEmit*w1)/w;
-  t.z = sign(t.x)*w;
-  rcTau[i] = t;
+  rcSrc[L] += w*vis*vec3f(source, 1.0, g);
+  if (L == 5) { rcLast += w*vis*source*vec4f(p.xz, hitDelay, 1.0); }
+}
+// Cinema extinction per unit of path weight with the material noise at its
+// mean, and source brightness without the noise and colour, as in diskAtG
+// and the shading transfer.
+fn rcExtinction(R: f32, din: f32) -> f32 {
+  let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
+  let d = diskEnvelope(R, din)*0.95*(0.32 + 0.95*temp);
+  return d*mix(0.50, 1.05, clamp(d, 0.0, 1.0));
+}
+fn rcSource(R: f32, din: f32, g: f32) -> f32 {
+  let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
+  let b = pow(g, 3.15);
+  let beam = 0.22 + 1.65*b/(1.0 + 0.48*b);
+  let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
+  return beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner);
 }
 // Clip the segment to the slab in parameter space, including parallel rays.
 fn slabInterval(y0: f32, y1: f32, thick: f32) -> vec2f {
@@ -481,9 +517,12 @@ fn cinemaSlabMayHit(a: vec3f, b: vec3f) -> bool {
   return all(min(a,b) <= bound) && all(max(a,b) >= -bound);
 }
 // The Cinema scale height flares from 1% at the ISCO to 3% at the rim.
-fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
-  let R = min(length(mix(a.xz, b.xz, 0.5)), DISK_OUT);
+fn cinemaHeightAt(xz: vec2f) -> f32 {
+  let R = min(length(xz), DISK_OUT);
   return max(R, 0.2) * mix(0.01, 0.03, clamp((R-DISK_IN)/(DISK_OUT-DISK_IN), 0.0, 1.0));
+}
+fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
+  return cinemaHeightAt(mix(a.xz, b.xz, 0.5));
 }
 // Approximate the integral of the unit Gaussian from zero to z, divided
 // by sqrt(pi/2). The clip at three scale heights omits 0.27% of the column.
@@ -493,18 +532,28 @@ fn gaussianIntegral(z: f32) -> f32 {
   let poly = (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t;
   return sign(z)*(1.0 - poly*exp(-x*x));
 }
-fn cinemaPath(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> f32 {
+// Path weight of the slab chord from a to b clipped to span, and the segment
+// parameter of its density-weighted centre: E[y] = (phi(y0) - phi(y1)) /
+// integral of phi, in scale heights.
+fn cinemaPiece(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> vec2f {
   let y0 = mix(a.y, b.y, span.x)/height;
   let y1 = mix(a.y, b.y, span.y)/height;
   let delta = y1-y0;
   var mean: f32;
+  var centre = 0.5*(span.x+span.y);
   if (abs(delta) < 0.05) {
     let mid = 0.5*(y0+y1);
     mean = 0.39894228*exp(-0.5*mid*mid);
   } else {
-    mean = 0.5*(gaussianIntegral(y1)-gaussianIntegral(y0))/delta;
+    let mass = gaussianIntegral(y1)-gaussianIntegral(y0);
+    mean = 0.5*mass/delta;
+    let y = (exp(-0.5*y0*y0) - exp(-0.5*y1*y1))/(1.25331414*mass);
+    centre = mix(span.x, span.y, clamp((y-y0)/delta, 0.0, 1.0));
   }
-  return mean * (column/height) * length(b-a) * (span.y-span.x);
+  return vec2f(mean * (column/height) * length(b-a) * (span.y-span.x), centre);
+}
+fn cinemaPath(a: vec3f, b: vec3f, span: vec2f, height: f32, column: f32) -> f32 {
+  return cinemaPiece(a, b, span, height, column).x;
 }
 fn hitPlane(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, phi: f32, thick: f32) -> vec4f {
   let y0 = a.y; let y1 = b.y;
@@ -606,61 +655,92 @@ fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTria
   let delay = h*(37.0/378.0*k1.delayRate + 250.0/621.0*k3.delayRate + 125.0/594.0*k4.delayRate + 512.0/1771.0*k6.delayRate);
   return KerrTrial(xn,pn,max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0)),delay);
 }
+// Root in [lo, hi] of y(s) = y0 + dy*s + A*s^2, the height along an
+// integration step; the chord root when there is none.
+fn stepCrossing(y0: f32, dy: f32, A: f32, lo: f32, hi: f32, chord: f32) -> f32 {
+  if (abs(A) < 1e-7) {
+    if (dy == 0.0) { return chord; }
+    let s = -y0/dy;
+    return select(chord, s, s >= lo && s <= hi);
+  }
+  let disc = dy*dy - 4.0*A*y0;
+  if (disc < 0.0) { return chord; }
+  let sq = sqrt(disc);
+  let r1 = (-dy - sq)/(2.0*A);
+  let r2 = (-dy + sq)/(2.0*A);
+  let k1 = r1 >= lo && r1 <= hi;
+  let k2 = r2 >= lo && r2 <= hi;
+  if (k1 && k2) { return min(r1, r2); }
+  if (k1) { return r1; }
+  if (k2) { return r2; }
+  return chord;
+}
 fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
-  let y0 = a.y; let y1 = b.y;
   if (!cinemaSlabMayHit(a, b)) { return vec4f(col, T); }
-  let height = cinemaHeight(a, b);
-  let span = slabInterval(y0, y1, 3.0*height);
-  if (span.y <= span.x) { return vec4f(col, T); }
-  var s = -1.0;
-  if (y0*y1 >= 0.0) {
-    s = 0.5*(span.x+span.y);
-  } else {
-    let dy = da.y * h;
-    let A = y1 - y0 - dy;
-    let Blin = dy;
-    let C = y0;
-    if (abs(A) < 1e-7) {
-      let den = y0 - y1;
-      if (den == 0.0) { return vec4f(col, T); }
-      s = y0 / den;
-    } else {
-      let disc = Blin*Blin - 4.0*A*C;
-      if (disc >= 0.0) {
-        let sq = sqrt(disc);
-        let r1 = (-Blin - sq)/(2.0*A);
-        let r2 = (-Blin + sq)/(2.0*A);
-        let k1 = (r1 >= 0.0) && (r1 <= 1.0);
-        let k2 = (r2 >= 0.0) && (r2 <= 1.0);
-        if (k1 && k2) { s = min(r1, r2); }
-        else if (k1) { s = r1; }
-        else if (k2) { s = r2; }
-      }
-      if (s < 0.0) {
-        let den = y0 - y1;
-        if (den == 0.0) { return vec4f(col, T); }
-        s = y0 / den;
-      }
+  // Integration steps far from the hole can be longer than the slab is thick,
+  // bend around the hole, and cross a slab that flares with radius. Follow
+  // the step curve c(s) = a + s*h*da + s^2*(b - a - h*da) in one or two
+  // pieces and clip each against the scale height read inside it. The step
+  // is sampled once, with the summed path weight, at the path-weighted mean
+  // of the pieces' density-weighted centres. This point and weight move
+  // continuously as step boundaries slide between neighbouring pixels; one
+  // height and a sample at the equatorial crossing tore the rim into steps.
+  // A step across the plane is split half a step away from the crossing, so
+  // that the piece across it holds the slab. The split moves continuously
+  // with the crossing, and is the mid-step split of the other long or bent
+  // steps when the crossing reaches a step end. A second material sample per
+  // step costs more than it shows, and the cache records the same single
+  // sample, so that it matches the direct render.
+  let bend = b - a - h*da;
+  var split = 1.0;
+  if (length(b-a) > 0.6 || length(bend) > 0.02) {
+    split = 0.5;
+    if (a.y*b.y < 0.0) {
+      let cross = stepCrossing(a.y, h*da.y, bend.y, 0.0, 1.0, a.y/(a.y - b.y));
+      split = select(cross - 0.5, cross + 0.5, cross < 0.5);
     }
   }
-  if (s < 0.0 || s > 1.0) { return vec4f(col, T); }
-  var hp = a + s*(h*da) + (s*s)*(b - a - h*da);
+  let edges = array<f32, 3>(0.0, split, 1.0);
+  var acc = vec4f(col, T);
+  var total = 0.0;
+  var centre = 0.0;
+  for (var k = 0; k < 2; k++) {
+    let sa = edges[k];
+    let sb = edges[k+1];
+    if (sb <= sa) { continue; }
+    let pa = select(a + sa*(h*da) + (sa*sa)*bend, a, sa == 0.0);
+    let pb = select(a + sb*(h*da) + (sb*sb)*bend, b, sb == 1.0);
+    var height = cinemaHeight(pa, pb);
+    var span = slabInterval(pa.y, pb.y, 3.0*height);
+    if (span.y <= span.x) { continue; }
+    height = cinemaHeightAt(mix(pa.xz, pb.xz, 0.5*(span.x+span.y)));
+    span = slabInterval(pa.y, pb.y, 3.0*height);
+    if (span.y <= span.x) { continue; }
+    let piece = cinemaPiece(pa, pb, span, height, 2.0*thick);
+    total += piece.x;
+    centre += piece.x*mix(sa, sb, piece.y);
+  }
+  if (total <= 0.0) { return acc; }
+  let s = centre/total;
+  return kerrDiskSample(acc, a + s*(h*da) + (s*s)*bend, s, total, E, Lz, time, doppler, fade, a, b);
+}
+fn kerrDiskSample(acc: vec4f, point: vec3f, s: f32, path: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32,
+    pa: vec3f, pb: vec3f) -> vec4f {
+  var hp = point;
   hp.y = 0.0;
-  hitDelay = segmentStart + s*segmentDuration;
   let nearFade = smoothstep(0.9, 2.8, length(hp - u.camPos_focal.xyz));
-  if (nearFade < 0.02) { return vec4f(col, T); }
+  if (nearFade < 0.02) { return acc; }
+  hitDelay = segmentStart + s*segmentDuration;
   if (rcTrace) {
-    let path = cinemaPath(a, b, span, height, 2.0*thick);
-    rcRecord(hp, a, b, E, Lz, doppler, -((path/0.028) * nearFade), fade);
-    return vec4f(col, T);
+    rcRecord(hp, pa, pb, E, Lz, doppler, -((path/0.028) * nearFade), fade);
+    return acc;
   }
   let d = diskAt(hp, E, Lz, time-hitDelay, doppler);
-  if (d.w < 0.0002) { return vec4f(col, T); }
-  let path = cinemaPath(a, b, span, height, 2.0*thick);
+  if (d.w < 0.0002) { return acc; }
   let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
-  return vec4f(col + T * d.xyz * (1.0 - exp(-tau)) * fade, T * exp(-tau));
+  return vec4f(acc.xyz + acc.w * d.xyz * (1.0 - exp(-tau)) * fade, acc.w * exp(-tau));
 }
 fn staticTetrad(p: vec3f) -> mat3x3f {
   let r = length(p);
@@ -1349,20 +1429,39 @@ fn packTimedPosition(p: vec2f, delay: f32) -> u32 {
 const RC_HAS_DISK = 0x80000000u;
 fn rcWrite(col: vec3f) -> CacheOut {
   var layers: array<u32, 6>;
-  var emitFront: vec4f;
-  var emitBack: vec4f;
-  for (var k = 0; k < 3; k++) {
-    layers[2*k] = pack2x16float(vec2f(rcG[k], rcTau[k].x));
-    layers[2*k+1] = pack2x16float(vec2f(rcBackG[k], rcTau[k].z));
-    emitFront[k] = rcTau[k].y;
-    emitBack[k] = rcTau[k].w;
+  var points: array<u32, 6>;
+  var emit: array<f32, 6>;
+  for (var L = 0; L < 6; L++) {
+    if (rcPath[L] <= 0.0) { continue; }
+    let src = rcSrc[L];
+    var g = src.z/src.y;
+    var kTau = rcPath[L];
+    var e = src.x/src.y;
+    var point = rcPoint[L];
+    if (rcSign < 0.0) {
+      if (L == 5 && rcLast.w > 0.0) {
+        let m = rcLast.xyz/rcLast.w;
+        let edge = diskR(vec3f(m.x, 0.0, m.y))/diskIn();
+        point = mix(point, m, smoothstep(1.05, 1.25, edge));
+      }
+      let din = diskIn();
+      let R = max(diskR(vec3f(point.x, 0.0, point.y)), din);
+      kTau = rcExt[L]/max(rcExtinction(R, din), 1e-6);
+      e = src.x/(src.y*max(rcSource(R, din, g), 1e-6));
+    } else if (L % 2 == 1 && rcPath[L-1] > 0.0) {
+      // A back layer keeps the shift of its front layer.
+      g = rcSrc[L-1].z/rcSrc[L-1].y;
+    }
+    layers[L] = pack2x16float(vec2f(g, rcSign*kTau));
+    points[L] = packTimedPosition(point.xy, point.z);
+    emit[L] = e;
   }
+  let emitFront = vec4f(emit[0], emit[2], emit[4], 0.0);
+  let emitBack = vec4f(emit[1], emit[3], emit[5], 0.0);
   let terminal = pack2x16float(vec2f(col.b, rcRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
   return CacheOut(
-    vec4u(pack2x16float(col.rg), terminal,
-      packTimedPosition(rcPos[0].xy, rcDelay[0].x), packTimedPosition(rcPos[0].zw, rcDelay[0].y)),
-    vec4u(packTimedPosition(rcPos[1].xy, rcDelay[1].x), packTimedPosition(rcPos[1].zw, rcDelay[1].y),
-      packTimedPosition(rcPos[2].xy, rcDelay[2].x), packTimedPosition(rcPos[2].zw, rcDelay[2].y)),
+    vec4u(pack2x16float(col.rg), terminal, points[0], points[1]),
+    vec4u(points[2], points[3], points[4], points[5]),
     vec4u(layers[0], layers[1], layers[2], layers[3]),
     vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
 }

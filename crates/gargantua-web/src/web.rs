@@ -432,6 +432,18 @@ impl App {
         .to_string()
     }
 
+    /// Places the orbit camera (radians, distance in Rs), stopping any inertia.
+    pub fn set_orbit(&mut self, yaw: f64, pitch: f64, dist: f64) {
+        self.camera.yaw = yaw;
+        self.camera.pitch = pitch;
+        self.camera.dist = dist;
+        self.camera.vyaw = 0.0;
+        self.camera.vpitch = 0.0;
+        self.camera.intro = false;
+        self.camera.clamp_orbit_dist(&self.settings);
+        self.camera.reset_accum();
+    }
+
     pub fn pointer_down(&mut self, x: f64, y: f64) {
         self.camera.dragging = true;
         self.pointer = Some((x, y));

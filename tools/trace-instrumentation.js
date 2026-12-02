@@ -69,9 +69,12 @@ function instrument(source,api,variant={}){
     s='var<private> layerTimes: vec3f;\n'+s;
     const record='if(layerTimes.z<2.0){layerTimes[u32(layerTimes.z)]=hitDelay; layerTimes.z+=1.0;}';
     const tableHit='  let d = diskAt(pHit, E, Lz, time-hitDelay, doppler);';
-    const kerrHit='  let d = diskAt(hp, E, Lz, time-hitDelay, doppler);';
     s=once(s,tableHit,'  '+record+'\n'+tableHit);
-    s=once(s,kerrHit,'  if(y0*y1<0.0 && diskR(hp)>=diskIn() && diskR(hp)<=DISK_OUT){'+record+'}\n'+kerrHit);
+    // Kerr Cinema samples the slab at density centres, which a step ending
+    // just past the plane splits: record the delay where the step crosses.
+    const kerrStep='  let bend = b - a - h*da;\n';
+    s=once(s,kerrStep,kerrStep+'  if(a.y*b.y<0.0){let sc=stepCrossing(a.y,h*da.y,bend.y,0.0,1.0,a.y/(a.y-b.y)); var hp=a+sc*(h*da)+(sc*sc)*bend; hp.y=0.0;'+
+      ' if(diskR(hp)>=diskIn() && diskR(hp)<=DISK_OUT){hitDelay=segmentStart+sc*segmentDuration; '+record+'}}\n');
   }
   return s;
 }

@@ -77,6 +77,36 @@ Temps GPU de l’image complète, médianes de trois séries de 31 images, deux 
 
 Captures RGB de production après 16 échantillons, à 640 × 360, avant et après la modification. Kerr lointain, Kerr proche, Kerr équatorial et Kerr à haut spin en Physique sont identiques. En Cinéma à spin 0,998, l’écart maximal est d’un niveau sur 255 (RMSE 0,0012). Ce cas utilise le nouveau pipeline spécialisé. La version intégrée passe `npm run verify` et les huit suites de `npm run verify:gpu`.
 
+## Bord du disque Kerr Cinéma en escalier
+
+Loin du trou, les pas d’intégration Kerr sont plus longs que la tranche gaussienne n’est épaisse. L’ancienne version prenait une seule hauteur d’échelle par pas et échantillonnait la matière au croisement du plan équatorial. Le point d’échantillonnage sautait d’un pixel à l’autre quand les bornes des pas glissaient, ce qui découpait le bord externe en marches et en peigne. Le défaut touchait la version JS et la version Rust/WASM, qui partagent `scene.wgsl`.
+
+`hitKerrDisk` suit désormais la courbe du pas en un ou deux morceaux. Le découpage s’applique aux pas plus longs que 0,6 ou courbés de plus de 0,02. Pour un pas qui traverse le plan, la coupure est placée à un demi-pas du croisement. Chaque morceau est découpé selon la hauteur d’échelle lue en son milieu. Le pas est échantillonné une seule fois, avec la somme des poids de trajet, au barycentre des centres de densité des morceaux. Ce point et ce poids varient continûment d’un pixel à l’autre. Le cache de rayons enregistre le même échantillon unique. Il range les couches Cinéma par grappes de points proches, dans l’ordre du rayon, et stocke l’extinction et la source intégrées par rapport au point d’ombrage. Physique et Schwarzschild gardent le schéma avant/arrière d’origine, avec des écarts identiques au test du cache.
+
+Écart RMSE cache/direct (`npm run test:cache`, seuils inchangés : 0,75, et 3 au-delà d’un spin de 0,99) :
+
+| Vue | Avant | Après |
+|---|---:|---:|
+| Kerr loin | 0,706 | 0,375 |
+| Kerr équatorial | 0,645 | 0,390 |
+| Kerr haut spin | 2,225 (0,16 % de pixels chauds) | 0,768 (0,003 %) |
+| Comparaison | 0,560 | 0,342 |
+
+Temps GPU de l’image complète, 1280 × 720, qualité haute, sans cache. Médianes de deux séries de 31 images :
+
+| Kerr Cinéma | `0e0f9d2` | Bord continu |
+|---|---:|---:|
+| Loin, spin 0,6 | 11,34–11,42 ms | 12,33 ms |
+| Près, spin 0,6 | 9,11–9,17 ms | 10,25 ms |
+| Spin 0,998 | 21,01–21,16 ms | 23,11–23,15 ms |
+
+Variantes écartées :
+- un second échantillon de matière par morceau coûtait de 0,2 à 0,7 ms de plus, et l’écart du cache montait à 0,69 ;
+- un découpage à partir de 1,2 seulement laissait un peigne visible au bord en vue rasante ;
+- échantillonner au croisement exact ramenait l’escalier.
+
+Le calcul commun du poids de trajet et du centre (`cinemaPiece`) économise de 0,25 à 0,5 ms. Les délais de lumière du test GPU restent à moins de 5 × 10⁻⁴ de la référence.
+
 ## Autres variantes mesurées
 
 - **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.
