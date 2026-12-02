@@ -51,6 +51,32 @@ Après un pas accepté et le contrôle de l’absorption, le shader peut termine
 
 La différence de coût dépend de la portion de l’image occupée par les captures. Avant l’ajout de l’arrêt anticipé, la version avec gradient simplifié, constantes de spin et spécialisation Cinéma prenait 11,57 ms au loin, 16,14 ms près du disque et 36,39 ms à haut spin. L’arrêt fait gagner 6 à 7 ms sur les deux vues proches, au prix d’environ 0,15 ms au loin.
 
+### Plongée près de l’extrémalité
+
+À spin 0,998, dans la vue proche (r = 3, inclinaison 1 rad), les rayons capturés coûtaient 81 % des tentatives d’intégration, soit environ 205 tentatives par rayon (grille 64 × 36, qualité haute). Ils tournent longtemps dans la gorge proche de l’horizon. Ils restent alors entre le bord intérieur du disque (r = 0,618) et le cylindre de l’arrêt précédent (r = 0,556), sans revenir vers le disque.
+
+Au-dessus de ce cylindre, un rayon rentrant s’arrête désormais s’il atteint de façon prouvable le rayon d’arrêt rₛ avant que |y| puisse revenir dans la tranche émissive. Le rayon d’arrêt rₛ est celui du cylindre ou, à défaut, la surface de capture. La tranche émissive correspond à la couche Physique (|y| ≤ 0,02) ou à trois hauteurs d’échelle Cinéma, évaluées au rayon cylindrique √(r² + a²). La comparaison se fait en temps de Mino, dans lequel r et cos θ évoluent séparément.
+
+1. **Chute radiale.** Le temps de chute est majoré par Σ Δr/√R_min sur six sous-intervalles de [rₛ, r]. Sur chacun, R = P² − ΔK est minoré comme dans le test précédent, avec les mêmes marges (0,001 et 0,02). Deux sous-intervalles sur [r₊, rₛ] excluent un point de retournement après l’arrêt.
+2. **Retour vers le disque.** Avec u = cos θ et w = u², (du/dλ)² = Q − Bw − Cw² est concave en w. Son maximum sur deux sous-intervalles minore le temps nécessaire pour que |u| descende jusqu’à la tranche. Si le rayon s’éloigne de l’équateur, l’aller-retour jusqu’au point de retournement s’ajoute. Ce point est calculé avec un Q minoré, pour ne jamais le placer trop loin.
+3. **Arrondis.** Les invariants sont reconstruits au point courant. Q est élargi de 0,1 % + 0,02 et du résidu du Hamiltonien f32. Le rayon s’arrête si le temps polaire dépasse 1,25 fois le temps radial, plus 0,001.
+
+Le test est évalué un pas accepté sur 32. L’évaluer plus souvent coûte davantage : à spin 0,998, l’image passe à 25,5 ms pour un test tous les 4 pas, 21,7 ms tous les 16 pas et 21,1 ms tous les 32 pas. Sur ce GPU, la simple présence du code ralentit d’environ 3 % les vues où il n’arrête aucun rayon (allocation des registres). La constante de pipeline `plungeRace` le retire donc du pipeline Kerr Cinéma sous un spin de 0,975. Le pipeline général le conserve. Sur des grilles de 48 × 27 rayons à 3 et 6 de distance, le test réduit le nombre moyen de tentatives de 0 à 3 % à spin 0,95, de 3 à 4 % à 0,97, de 7 à 9 % à 0,98, de 12 à 21 % à 0,99, de 19 à 32 % à 0,995 et de 35 à 49 % à 0,998.
+
+**Contrôle GPU.** `node tools/test-gpu-plunge.js` compare l’arrêt anticipé avec la plongée intégrale, au budget de 4 096 tentatives, sur huit vues de 1 296 rayons. Les spins vont de 0,3 à 0,998, en Cinéma et en Physique. La classification, la transmission et la lumière linéaire sont identiques au bit près pour tous les rayons. Le nouveau critère arrête 2 156 rayons dans les quatre vues à spin 0,998. Le cylindre en arrête 3 768.
+
+**Contrôle CPU indépendant.** Les 2 156 trajectoires sont reprises depuis leur état d’arrêt GPU en f64, avec des pas RK4 d’au plus 0,004, jusqu’à rₛ. Le rayon décroît strictement à chaque pas. |y| reste au moins 1,72 fois supérieur à la demi-épaisseur de la tranche. Dans `test-gpu-kerr.js`, la plongée lente passe de 2 352 à 160 tentatives. Le rayon `high-spin-emitting-unresolved`, autrefois non résolu au budget de production, est capturé en 128 tentatives. Le témoin de calibration de densité, qui doit épuiser son budget, s’exécute donc sans le nouveau critère (variante `noRace`).
+
+Temps GPU de l’image complète, médianes de trois séries de 31 images, deux alternances avant/après :
+
+| Kerr Cinéma, 720p | `4148c33` | Plongée près de l’extrémalité |
+|---|---:|---:|
+| Loin, spin 0,6 | 11,34–11,46 ms | 11,35–11,38 ms |
+| Près, spin 0,6 | 9,02–9,13 ms | 9,15–9,19 ms |
+| Près, spin 0,998 | 29,39–29,59 ms | 20,99–21,17 ms |
+
+Captures RGB de production après 16 échantillons, à 640 × 360, avant et après la modification. Kerr lointain, Kerr proche, Kerr équatorial et Kerr à haut spin en Physique sont identiques. En Cinéma à spin 0,998, l’écart maximal est d’un niveau sur 255 (RMSE 0,0012). Ce cas utilise le nouveau pipeline spécialisé. La version intégrée passe `npm run verify` et les huit suites de `npm run verify:gpu`.
+
 ## Autres variantes mesurées
 
 - **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.

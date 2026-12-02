@@ -39,6 +39,9 @@ function instrument(source,api,variant={}){
   if(variant.fullPlunge){
     k=once(k,'let canStopInsideDisk = emission && !probeOn() && jets < 0.5;', 'let canStopInsideDisk = false;');
   }
+  if(variant.noRace){
+    k=once(k,'fract(0.03125*accepted) == 0.0)','false)');
+  }
   if(variant.precision){assert(variant.precision>0&&variant.precision<=16);k=once(k,'0.0000002*pow',`${(2e-7/variant.precision).toFixed(12)}*pow`);}
   if(variant.invalid){
     k=once(k,'if (h < 1e-7)','if (true)');

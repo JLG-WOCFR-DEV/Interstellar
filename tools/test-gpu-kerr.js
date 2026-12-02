@@ -76,11 +76,13 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
       // The termination regression must survive disk texture changes. Calibrate
       // density only in the diagnostic shader, targeting the middle of the
       // original interval; do not replace transmission or bypass the transfer.
+      // The Mino-time plunge test now certifies this ray as captured before the
+      // budget; disable it here so the witness still exhausts its budget.
       const witnessBudget=128,target=.024,calibration=[];
       let low=0,high=64,densityScale;
       for(let i=0;i<12;i++){
         densityScale=(low+high)/2;
-        const s=(await R.trace(page,o,api,view,[c],{budget:witnessBudget,densityScale})).records[0];
+        const s=(await R.trace(page,o,api,view,[c],{budget:witnessBudget,densityScale,noRace:true})).records[0];
         assert(Number.isFinite(s.transmission)&&s.transmission>=0&&s.transmission<=1,'density calibration transmission');
         assert(s.status===0||s.status===3,'density calibration must exhaust budget or physically absorb');
         calibration.push({densityScale,status:s.status,transmission:s.transmission});
@@ -90,7 +92,7 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
       const stops=[];
       let witness=false;
       for(const budget of [0,64,128,260,320,1024]){
-        const s=(await R.trace(page,o,api,view,[c],{budget,densityScale})).records[0];
+        const s=(await R.trace(page,o,api,view,[c],{budget,densityScale,noRace:true})).records[0];
         assert(!(s.status===3&&s.transmission>=.012),'art must not turn budget exhaustion into absorption');
         if(s.status===0){assert.deepEqual(s.art,[0,0,0],'unresolved ray has no painted ring');if(s.transmission>=.012&&s.transmission<.012/.28)witness=true;}
         stops.push({budget,status:s.status,transmission:s.transmission});

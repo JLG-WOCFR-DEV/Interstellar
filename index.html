@@ -360,6 +360,9 @@ struct U {
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
+// The Mino-time plunge test only pays for itself at spins near 1. The Kerr
+// Cinema pipeline compiles it out below that (see sceneFor).
+override plungeRace: bool = true;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -1064,14 +1067,90 @@ fn noRadialTurn(r: f32, rp: f32, a: f32, E: f32, L: f32, Q: f32) -> bool {
   return horizonP*currentP > 0.0 &&
     min(horizonP*horizonP, currentP*currentP) > 1.001*barrier + 0.02;
 }
-fn capturedInsideDisk(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32,
-                      seedL: f32, seedQ: f32, cutoff2: f32) -> bool {
+// Lower bound of R = P^2 - Delta*K on [r0,r1] above the horizon, with the
+// margins of noRadialTurn. P is monotone and Delta increasing there.
+fn radialFloor(r0: f32, r1: f32, a: f32, E: f32, L: f32, K: f32) -> f32 {
+  let P0 = E*(r0*r0 + a*a) - a*L;
+  let P1 = E*(r1*r1 + a*a) - a*L;
+  if (P0*P1 <= 0.0) { return -1.0; }
+  return min(P0*P0, P1*P1) - 1.001*max(r1*r1 - r1 + a*a, 0.0)*K - 0.02;
+}
+// Upper bound on the Mino time (dr/dlambda_M = -sqrt(R)) needed to fall from
+// r to rs, or -1 when a radial turning point on [rp,r] is not excluded.
+fn minoFallBound(r: f32, rs: f32, rp: f32, a: f32, E: f32, L: f32, K: f32) -> f32 {
+  for (var i = 0; i < 2; i++) {
+    let r0 = mix(rp, rs, 0.5*f32(i)); let r1 = mix(rp, rs, 0.5*f32(i+1));
+    if (radialFloor(r0, r1, a, E, L, K) <= 0.0) { return -1.0; }
+  }
+  var g = 0.0;
+  for (var i = 0; i < 6; i++) {
+    let r0 = mix(rs, r, f32(i)/6.0); let r1 = mix(rs, r, f32(i+1)/6.0);
+    let bound = radialFloor(r0, r1, a, E, L, K);
+    if (bound <= 0.0) { return -1.0; }
+    g += (r1 - r0)*inverseSqrt(bound);
+  }
+  return g;
+}
+// With u = cos(theta) and w = u^2, (du/dlambda_M)^2 = Q - B*w - C*w^2,
+// B = Q + L^2 - C, C = a^2 E^2. Concave in w: return its maximum on [w0,w1].
+fn polarPeak(w0: f32, w1: f32, Q: f32, B: f32, C: f32) -> f32 {
+  var w = select(w1, w0, B > 0.0);
+  if (C > 1e-12) { w = clamp(-0.5*B/C, w0, w1); }
+  let v = Q - B*vec3f(w0, w1, w) - C*vec3f(w0*w0, w1*w1, w*w);
+  return max(max(v.x, v.y), v.z);
+}
+// Lower bound on the Mino time before |u| can fall from u to us. Qhi bounds
+// the polar speed from above. A ray leaving the equator first reaches its
+// turning point, which Qlo places no farther than the true one.
+fn minoSlabBound(u: f32, us: f32, away: bool, Qhi: f32, Qlo: f32, L: f32, C: f32) -> f32 {
+  let B = Qhi + L*L - C;
+  var g = 0.0;
+  for (var i = 0; i < 2; i++) {
+    let u0 = mix(us, u, 0.5*f32(i)); let u1 = mix(us, u, 0.5*f32(i+1));
+    let peak = polarPeak(u0*u0, u1*u1, Qhi, B, C);
+    if (peak <= 1e-9) { return 0.0; }
+    g += (u1 - u0)*inverseSqrt(peak);
+  }
+  if (away && Qlo > 0.0) {
+    let Bl = Qlo + L*L - C;
+    let s = sqrt(Bl*Bl + 4.0*C*Qlo);
+    let wTurn = select((s - Bl)/max(2.0*C, 1e-20), 2.0*Qlo/(Bl + s), Bl > 0.0);
+    let uTurn = sqrt(clamp(wTurn, 0.0, 1.0));
+    if (uTurn > u) {
+      let peak = polarPeak(u*u, uTurn*uTurn, Qhi, B, C);
+      if (peak > 1e-9) { g += 2.0*(uTurn - u)*inverseSqrt(peak); }
+    }
+  }
+  return g;
+}
+// A plunging ray stops once it can no longer reach emitting matter (no jets
+// or probe). Inside the cutoff cylinder: once inward, rho <= sqrt(r^2+a^2)
+// stays 6% inside the projected disk edge, covering the curved Cinema hit
+// (overshoot <= h|dx|/4). Above it (checked when slab is set): the ray
+// provably reaches rs (the cylinder, or the capture radius) before |y| can
+// enter the emitting slab, i.e. the Physique layer (|y| <= 0.02) or three
+// Cinema scale heights at a radius of at most sqrt(r^2+a^2) on every later
+// chord. That race uses Mino time, in which r and cos(theta) separate.
+fn capturedBeforeEmission(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32, seedL: f32, seedQ: f32,
+                          cutoff2: f32, rs: f32, slab: bool) -> bool {
   let r = kerrBLR(x,a);
-  if (r*r >= cutoff2 || !noRadialTurn(r,rp,a,E,seedL,seedQ)) { return false; }
+  let inside = r*r < cutoff2;
+  var us = 0.0;
+  let u = abs(x.y)/r;
+  if (inside) {
+    if (!noRadialTurn(r,rp,a,E,seedL,seedQ)) { return false; }
+  } else {
+    if (!slab || r <= rs) { return false; }
+    let rho = sqrt(r*r + a*a);
+    let scale = max(rho, 0.2)*mix(0.01, 0.03, clamp((min(rho, DISK_OUT) - DISK_IN)/(DISK_OUT - DISK_IN), 0.0, 1.0));
+    us = (1.25*max(0.020, 3.0*scale) + 0.01)/rs;
+    if (u <= us) { return false; }
+  }
   let geometry = kerrNull(x,a);
   let projection = dot(geometry.xyz,p) - E;
   let dx = p - geometry.w*projection*geometry.xyz;
-  if (kerrRadialRate(r,x,dx,a) >= -0.001) { return false; }
+  let dr = kerrRadialRate(r,x,dx,a);
+  if (dr >= -0.001) { return false; }
   let localL = -cross(x,p).y;
   let localQ = kerrCarterQ(x,p,E,a,E,localL);
   // A rounded Hamiltonian state may be slightly off the null cone. Bound
@@ -1079,8 +1158,18 @@ fn capturedInsideDisk(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32,
   // headroom for cancellation in the three Hamiltonian terms.
   let pp = dot(p,p);
   let kTerm = geometry.w*projection*projection;
-  let mass2 = max((E*E - pp + kTerm) + 8e-6*(E*E + pp + kTerm), 0.0);
-  return noRadialTurn(r,rp,a,E,localL,localQ + mass2*(r*r+a*a));
+  let headroom = 8e-6*(E*E + pp + kTerm);
+  let mass2 = max((E*E - pp + kTerm) + headroom, 0.0);
+  let radialQ = localQ + mass2*(r*r + a*a);
+  if (inside) { return noRadialTurn(r,rp,a,E,localL,radialQ); }
+  let angular = localL - a*E;
+  let fall = minoFallBound(r, rs, rp, a, E, localL, max(radialQ + angular*angular, 0.0));
+  if (fall < 0.0) { return false; }
+  // An off-shell state changes the polar potential by at most |2H| a^2/4.
+  let spread = 0.001*abs(localQ) + 0.02 + (abs(E*E - pp + kTerm) + headroom)*a*a;
+  let away = (dx.y*r - x.y*dr)*x.y > 0.0;
+  let polar = minoSlabBound(u, us, away, localQ + spread, localQ - spread, localL, a*a*E*E);
+  return polar > 1.25*fall + 0.001;
 }
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
@@ -1114,6 +1203,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   // projected disk edge for the curved Cinema hit (overshoot <= h|dx|/4).
   let cutoff2 = 0.94*0.94*(inner*inner + a*a) - a*a;
   let canStopInsideDisk = emission && !probeOn() && jets < 0.5;
+  let rStop = max(sqrt(max(cutoff2, 0.0)), rp + 0.008);
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
   for (var i = 0; i < 640; i++) {
     if (captured) { break; }
@@ -1163,7 +1253,8 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (crossed) { nHit = nHit + 1; }
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
-    if (canStopInsideDisk && r < 1.2*inner && capturedInsideDisk(x,p,E,a,rp,Lz,carter,cutoff2)) {
+    if (canStopInsideDisk && r < 4.0 &&
+        capturedBeforeEmission(x,p,E,a,rp,Lz,carter,cutoff2,rStop,plungeRace && fract(0.03125*accepted) == 0.0)) {
       captured = true; break;
     }
   }
@@ -4196,11 +4287,16 @@ async function createGPURenderer(canvas){
       };
     }
     const schwarzschildScene = lazyScene('scene Schwarzschild', {schwarzschildOnly: 1});
-    const kerrCinemaScene = lazyScene('scene Kerr Cinema', {kerrCinemaSingle: 1});
+    // From this spin the Kerr Cinema pipeline keeps the Mino-time plunge test
+    // (scene.wgsl, plungeRace). Below it the test stops almost no rays.
+    const PLUNGE_RACE_SPIN = 0.975;
+    const kerrCinemaScene = lazyScene('scene Kerr Cinema', {kerrCinemaSingle: 1, plungeRace: 0});
+    const kerrCinemaPlungeScene = lazyScene('scene Kerr Cinema near-extremal', {kerrCinemaSingle: 1});
     function sceneFor(state){
       if(state.compare) return generalScene;
       if(!state.kerr) return schwarzschildScene();
-      if(state.style === 'cinema' && state.lensing && !state.bundles && !state.jets && !state.probe) return kerrCinemaScene();
+      if(state.style === 'cinema' && state.lensing && !state.bundles && !state.jets && !state.probe)
+        return state.spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene() : kerrCinemaScene();
       return generalScene;
     }
 
