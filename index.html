@@ -389,6 +389,15 @@ var<private> rcDepth: f32 = 0.0;
 // Sign of the recorded kTau: negative for the Kerr Cinema slab.
 var<private> rcSign: f32 = 1.0;
 var<private> rcCount: i32 = 0;
+// Kerr Cinema material noise is prefiltered over rayFoot, the length of ray
+// along which the slab holds its density at the sample, projected onto the
+// disk plane: one sample per step otherwise aliases the fine noise along a
+// grazing ray, which shows as streaks from one pixel to the next. rayAlong is
+// the projected length per unit of slab thickness, |ray.xz|/|ray.y|; the ray
+// cache stores its mean, weighted by the light of the samples, per pixel.
+var<private> rayFoot: f32 = 0.0;
+var<private> rayAlong: f32 = 1.0;
+var<private> rcAlong: vec2f;
 var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
@@ -737,7 +746,7 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (env < 0.001) { return vec4f(0.0); }
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
-  let footprint = coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0);
+  let footprint = max(coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0), rayFoot);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
@@ -817,6 +826,7 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
     rcDepth += w*m;
     rcExt[L] += w*m;
     source = kEmit*rcSource(R, din, g);
+    rcAlong += w*vis*source*vec2f(log2(clamp(rayAlong, 1.0, 256.0)), 1.0);
   }
   rcSrc[L] += w*vis*vec3f(source, 1.0, g);
   if (L == 5) { rcLast += w*vis*source*vec4f(p.xz, hitDelay, 1.0); }
@@ -853,6 +863,12 @@ fn cinemaHeightAt(xz: vec2f) -> f32 {
 }
 fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
   return cinemaHeightAt(mix(a.xz, b.xz, 0.5));
+}
+// A quarter of the Gaussian's effective thickness sqrt(2 pi) H, times the
+// projected length per unit thickness: the widest filter that keeps the
+// filaments of an inclined view.
+fn cinemaFoot(xz: vec2f, along: f32) -> f32 {
+  return min(0.25*2.5066*cinemaHeightAt(xz)*along, 2.0);
 }
 // Approximate the integral of the unit Gaussian from zero to z, divided
 // by sqrt(pi/2). The clip at three scale heights omits 0.27% of the column.
@@ -1054,7 +1070,12 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   }
   if (total <= 0.0) { return acc; }
   let s = centre/total;
-  return kerrDiskSample(acc, a + s*(h*da) + (s*s)*bend, s, total, E, Lz, time, doppler, fade, a, b);
+  let dir = h*da + (2.0*s)*bend;
+  rayAlong = length(dir.xz)/max(abs(dir.y), 1e-4*length(dir.xz));
+  rayFoot = cinemaFoot((a + s*(h*da) + (s*s)*bend).xz, rayAlong);
+  let out = kerrDiskSample(acc, a + s*(h*da) + (s*s)*bend, s, total, E, Lz, time, doppler, fade, a, b);
+  rayFoot = 0.0;
+  return out;
 }
 fn kerrDiskSample(acc: vec4f, point: vec3f, s: f32, path: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32,
     pa: vec3f, pb: vec3f) -> vec4f {
@@ -1786,7 +1807,9 @@ fn rcWrite(col: vec3f) -> CacheOut {
     points[L] = packTimedPosition(point.xy, point.z);
     emit[L] = e;
   }
-  let emitFront = vec4f(emit[0], emit[2], emit[4], 0.0);
+  // The fourth byte holds log2(rayAlong)/8 for Kerr Cinema.
+  let along = select(0.0, rcAlong.x/max(rcAlong.y, 1e-30)/8.0, rcSign < 0.0);
+  let emitFront = vec4f(emit[0], emit[2], emit[4], clamp(along, 0.0, 1.0)*2.55);
   let emitBack = vec4f(emit[1], emit[3], emit[5], 0.0);
   let terminal = pack2x16float(vec2f(col.b, rcRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
   return CacheOut(
@@ -2111,18 +2134,22 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let emitBack = unpack4x8unorm(q3.w)*2.55;
   var acc = vec4f(0.0, 0.0, 0.0, 1.0);
   let time = u.res_time_steps.z;
+  let along = exp2(emitFront.w*(8.0/2.55));
   for (var k = 0; k < rcTraversals*2; k++) {
     let layer = unpack2x16float(layers[k]);
     if (layer.y == 0.0) { continue; }
     let packed = xz[k];
     let p = (vec2f(f32(packed & 4095u),f32((packed>>12u) & 4095u))/4095.0-0.5)*RC_XZ;
     let delay = f32(packed>>24u)*(MATERIAL_PERIOD/256.0);
+    // Negative kTau marks the Kerr Cinema slab, sampled with the prefilter.
+    rayFoot = select(0.0, cinemaFoot(p, along), layer.y < 0.0);
     let d = diskAtG(vec3f(p.x, 0.0, p.y), layer.x, time-delay);
     if (d.w >= 0.0002) {
       let emit = select(emitFront[k/2], emitBack[k/2], k % 2 == 1);
       acc = rcLayer(d, layer.y, select(1.0, emit, cinemaLook() > 0.5), acc.xyz, acc.w);
     }
   }
+  rayFoot = 0.0;
   return rcCompositeTerminal(q0, acc);
 }
 

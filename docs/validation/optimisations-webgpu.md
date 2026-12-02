@@ -107,6 +107,33 @@ Variantes écartées :
 
 Le calcul commun du poids de trajet et du centre (`cinemaPiece`) économise de 0,25 à 0,5 ms. Les délais de lumière du test GPU restent à moins de 5 × 10⁻⁴ de la référence.
 
+## Stries du cache de rayons en vue rasante
+
+En vue rasante (tangage 0,008, distance 17,5), le cache de rayons montrait des stries au bord de la bande avant, un pointillé sous elle et des étincelles dans l’ombre. Le rendu direct sur une seule image a les mêmes défauts : un seul échantillon de matière par pas représente un long segment du rayon dans la tranche, et le bruit fin y est sous-échantillonné de façon chaotique d’un pixel à l’autre. Le rendu direct cache ce crénelage en accumulant des rayons décalés d’une image à l’autre. Le cache trace un seul rayon fixe par pixel, il le laisse donc visible. Avec l’animation, l’historique ne pondère qu’environ trois images : un cache reconstruit par fractions ne convergerait pas.
+
+Le bruit de matière Kerr Cinéma est désormais préfiltré sur la longueur de rayon où la tranche gaussienne garde sa densité, projetée sur le plan du disque. Cette longueur vaut le quart de √(2π)·H·|rayon.xz|/|rayon.y|, plafonné à 2 (`cinemaFoot`). Elle dépend continûment de la direction locale du rayon et de la hauteur d’échelle. Une largeur tirée de la longueur des pas faisait revenir des marches en vue large. Un facteur 0,5 adoucissait trop les filaments. Le cache stocke par pixel le log₂ de |rayon.xz|/|rayon.y|, moyenné et pondéré par la lumière des échantillons, dans l’octet libre du quatrième canal des émissions avant. Il applique le même préfiltre à l’ombrage des couches Kerr Cinéma. Les autres couches, Schwarzschild et Physique, ne changent pas.
+
+Écart RMSE cache/direct (`npm run test:cache`, seuils inchangés) :
+
+| Vue | Bord continu | Préfiltre |
+|---|---:|---:|
+| Kerr loin | 0,375 | 0,265 |
+| Kerr équatorial | 0,390 | 0,246 |
+| Kerr haut spin | 0,768 | 0,697 |
+| Comparaison | 0,342 | 0,242 |
+
+Les vues Schwarzschild et Physique gardent leurs valeurs : 0,176, 0,090, 0,219, 1,432 et 0,133. En vue rasante à 960 × 540, l’écart moyen entre cache et direct est de 0,22 niveau sur 255.
+
+Le préfiltre retire des octaves de bruit et accélère le rendu. Temps GPU de l’image complète à 1280 × 720, qualité haute, sans cache, médianes de trois séries de 31 images :
+
+| Kerr Cinéma | `73ab87e` | Préfiltre |
+|---|---:|---:|
+| Loin, spin 0,6 | 12,39–12,41 ms | 11,21–11,59 ms |
+| Près, spin 0,6 | 10,33–10,35 ms | 9,95–9,96 ms |
+| Spin 0,998 | 23,23–23,25 ms | 21,79–21,83 ms |
+
+Le rendu direct change d’aspect : RMSE de 2,5 en vue large et de 4,8 en vues lointaines face à `73ab87e`, avec une bande vue par la tranche plus lisse.
+
 ## Autres variantes mesurées
 
 - **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.
