@@ -116,6 +116,7 @@ fn hash12(p: vec2f) -> f32 {
   return fract((p3.x+p3.y)*p3.z);
 }
 const SKY_LUMA = vec3f(0.2126, 0.7152, 0.0722);
+const SKY_BANDS = vec3f(23586.5, 26159.6, 31277.8); // hc/(lambda k_B)
 
 // Preserve the rest palette. Shift a thermal spectrum in three representative
 // bands (610, 550, 460 nm), then normalize chromaticity before applying g^4.
@@ -124,7 +125,7 @@ fn skyChroma(sample: vec4f, g: f32) -> vec3f {
   let Y = dot(sample.rgb, SKY_LUMA);
   if (Y <= 0.0 || g <= 0.0) { return vec3f(0.0); }
   let T = clamp(10000.0*sample.a/Y, 1000.0, 40000.0);
-  let x = vec3f(23586.5, 26159.6, 31277.8)/T; // hc/(lambda k_B T)
+  let x = SKY_BANDS/T;
   // Cancel the common exponential before normalization to avoid overflow on
   // the Wien tail. x.r is the smallest exponent of the three bands.
   let shifted = sample.rgb*(exp(x)-1.0)*exp((x.r-x)/g)/(1.0-exp(-x/g));
@@ -1508,7 +1509,7 @@ const STAR_SIGMA = 0.55;
 const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
 const STAR_NEAR_EXT = 1.3;
-const STAR_TIGHT_EXT = 0.5;
+const STAR_TIGHT_EXT = 0.6;
 const STAR_FLUX = 3.7649e-5;
 fn pointStarsOn() -> bool {
   return u.stars.x > 0.5;
@@ -1517,6 +1518,15 @@ fn pointStarsOn() -> bool {
 fn readStarEntry(address: u32) -> vec4u {
   let cell = vec2i(i32(address & 255u), i32((address >> 8u) & 255u));
   return textureLoad(starGrid, cell, i32(address >> 16u), 0);
+}
+fn pointStarChroma(address: u32, g: f32) -> vec3f {
+  let rest = bitcast<vec4f>(readStarEntry(address));
+  if (g == 1.0) { return rest.rgb; }
+  // The atlas stores inverse temperature, the rest numerator and luminance.
+  let thermal = bitcast<vec4f>(readStarEntry(address + 1u));
+  let x = SKY_BANDS*rest.w;
+  let shifted = thermal.rgb*exp((x.r-x)/g)/(1.0-exp(-x/g));
+  return shifted * (thermal.w/max(dot(shifted, SKY_LUMA), 1e-30));
 }
 // Resolve the deferred sky. Call only from an entry point, in
 // uniform control flow: it differentiates the escape direction across the quad.
@@ -1619,9 +1629,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     let dp = inv * (starUv - uvD);
     let r2 = dot(dp, dp);
     if (r2 <= STAR_REACH*STAR_REACH) {
-      let phot = readStarEntry(entry.z & 0x000fffffu);
-      let star = bitcast<vec4f>(phot);
-      sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
+      sum += pointStarChroma(entry.z & 0x000fffffu, gSkyShift) * exp(-k2*r2);
     }
     i++;
     if (i >= count) { break; }

@@ -152,6 +152,11 @@ async function main() {
     const ls = JSON.parse(await live.evaluate(() => window.gargantua.stats()));
     console.log(`rAF loop: ${ls.frames} frames, ${ls.fps.toFixed(1)} img/s, scene ${ls.scene.join('x')}, ${ls.adapter}`);
     assert(ls.frames > 30, 'rAF loop stalled');
+    const playback = live.getByRole('button', {name:'Mettre en pause'});
+    await playback.click();
+    assert.equal(await live.evaluate(() => JSON.parse(window.gargantua.settings()).paused), true);
+    await live.getByRole('button', {name:'Reprendre la lecture'}).press('Space');
+    assert.equal(await live.evaluate(() => JSON.parse(window.gargantua.settings()).paused), false);
     assert.deepEqual(live.testErrors, [], 'page errors (rAF)');
     assert.deepEqual(ls.gpuErrors, [], 'WebGPU validation errors (rAF)');
     console.log('web wasm: ok');

@@ -698,12 +698,12 @@ fn star_receivers(
 
 /// Converts the star grid and its overflow into the receiver-cell candidate
 /// atlas read by `skyQuadStars` / `readStarEntry` in `shaders/wgsl/scene.wgsl`.
-/// Each list holds tight candidates (within 0.5 cell), then near ones (1.3),
+/// Each list holds tight candidates (within 0.6 cell), then near ones (1.3),
 /// then the rest (2.5); the header packs the three counts.
 pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
-    // Include rounding at the shader's 1.3/0.5 cutoffs.
+    // Include rounding at the shader's 1.3/0.6 cutoffs.
     const NEAR_REACH: f64 = 1.301;
-    const TIGHT_REACH: f64 = 0.501;
+    const TIGHT_REACH: f64 = 0.601;
     let source = bake_star_grid(256, catalog);
     let n = source.n;
     let grid = &source.data;
@@ -755,7 +755,8 @@ pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
     }
 
     let mut tail = vec![0u32; cells];
-    let mut size = cells + sources.len();
+    let photometry_end = cells + 2 * sources.len();
+    let mut size = photometry_end;
     for cell in 0..cells {
         if count[cell] > 0 {
             tail[cell] = size as u32;
@@ -764,7 +765,7 @@ pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
     }
     assert!(size < (1 << 24), "Point-star atlas address exceeds 24 bits");
     assert!(
-        cells + sources.len() < (1 << 20),
+        photometry_end < (1 << 20),
         "Point-star photometry address exceeds 20 bits"
     );
     let layers = size.div_ceil(n * n);
@@ -781,12 +782,24 @@ pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
 
     // Pass 2: write photometry and candidate records.
     for (index, (cell, w)) in sources.iter().enumerate() {
-        let phot = (cells + index) as u32;
+        let phot = (cells + 2 * index) as u32;
         let p_off = (phot as usize) * 4;
-        words[p_off] = half_radiance(w[0] & 65535).to_bits();
-        words[p_off + 1] = half_radiance(w[0] >> 16).to_bits();
-        words[p_off + 2] = half_radiance(w[1] & 65535).to_bits();
-        words[p_off + 3] = w[3];
+        let r = half_radiance(w[0] & 65535);
+        let g = half_radiance(w[0] >> 16);
+        let b = half_radiance(w[1] & 65535);
+        // Keep the original RGB and precompute the observer-independent
+        // portions of the Planck shift, as in the JavaScript atlas builder.
+        let y = 0.2126 * f64::from(r) + 0.7152 * f64::from(g) + 0.0722 * f64::from(b);
+        let temperature = (10000.0 * f64::from(f32::from_bits(w[3])) / y).clamp(1000.0, 40000.0);
+        let inv_t = temperature.recip();
+        words[p_off] = r.to_bits();
+        words[p_off + 1] = g.to_bits();
+        words[p_off + 2] = b.to_bits();
+        words[p_off + 3] = (inv_t as f32).to_bits();
+        words[p_off + 4] = ((f64::from(r) * (23586.5 * inv_t).exp_m1()) as f32).to_bits();
+        words[p_off + 5] = ((f64::from(g) * (26159.6 * inv_t).exp_m1()) as f32).to_bits();
+        words[p_off + 6] = ((f64::from(b) * (31277.8 * inv_t).exp_m1()) as f32).to_bits();
+        words[p_off + 7] = (y as f32).to_bits();
         let (face, x, y) = position(*cell, w);
         star_receivers(n, face, x, y, |r, sx, sy, gap| {
             let cursor = if gap <= TIGHT_REACH {

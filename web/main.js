@@ -11,6 +11,7 @@ const status = document.getElementById('status');
 const hud = document.getElementById('hud');
 const toastEl = document.getElementById('toast');
 const ui = {
+  playback: document.getElementById('playback'),
   metric: document.getElementById('metric'),
   spin: document.getElementById('spin'),
   quality: document.getElementById('quality'),
@@ -54,6 +55,7 @@ async function boot() {
   const settings = () => JSON.parse(app.settings());
   const syncControls = () => {
     const s = settings();
+    ui.playback.textContent = s.paused ? 'Reprendre la lecture' : 'Mettre en pause';
     ui.metric.value = s.metric;
     ui.spin.value = s.spin;
     ui.spin.disabled = s.metric !== 'kerr';
@@ -61,6 +63,11 @@ async function boot() {
     ui.raycache.checked = s.ray_cache;
   };
   syncControls();
+  ui.playback.disabled = false;
+  ui.playback.onclick = () => {
+    app.set_settings(JSON.stringify({ paused: !settings().paused }));
+    syncControls();
+  };
   ui.metric.onchange = () => { app.set_settings(JSON.stringify({ metric: ui.metric.value })); syncControls(); };
   ui.spin.oninput = () => app.set_settings(JSON.stringify({ spin: Number(ui.spin.value) }));
   ui.quality.onchange = () => app.set_settings(JSON.stringify({ quality: ui.quality.value }));
@@ -78,7 +85,8 @@ async function boot() {
     app.wheel(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
   }, { passive: false });
   addEventListener('keydown', e => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
     if (e.key === 'h' && !e.repeat) { hud.hidden = !hud.hidden; return; }
     if (e.key === 'o' && !e.repeat) { ui.metric.parentElement.hidden = !ui.metric.parentElement.hidden; return; }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();

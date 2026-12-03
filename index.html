@@ -446,6 +446,7 @@ fn hash12(p: vec2f) -> f32 {
   return fract((p3.x+p3.y)*p3.z);
 }
 const SKY_LUMA = vec3f(0.2126, 0.7152, 0.0722);
+const SKY_BANDS = vec3f(23586.5, 26159.6, 31277.8); // hc/(lambda k_B)
 
 // Preserve the rest palette. Shift a thermal spectrum in three representative
 // bands (610, 550, 460 nm), then normalize chromaticity before applying g^4.
@@ -454,7 +455,7 @@ fn skyChroma(sample: vec4f, g: f32) -> vec3f {
   let Y = dot(sample.rgb, SKY_LUMA);
   if (Y <= 0.0 || g <= 0.0) { return vec3f(0.0); }
   let T = clamp(10000.0*sample.a/Y, 1000.0, 40000.0);
-  let x = vec3f(23586.5, 26159.6, 31277.8)/T; // hc/(lambda k_B T)
+  let x = SKY_BANDS/T;
   // Cancel the common exponential before normalization to avoid overflow on
   // the Wien tail. x.r is the smallest exponent of the three bands.
   let shifted = sample.rgb*(exp(x)-1.0)*exp((x.r-x)/g)/(1.0-exp(-x/g));
@@ -1838,7 +1839,7 @@ const STAR_SIGMA = 0.55;
 const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
 const STAR_NEAR_EXT = 1.3;
-const STAR_TIGHT_EXT = 0.5;
+const STAR_TIGHT_EXT = 0.6;
 const STAR_FLUX = 3.7649e-5;
 fn pointStarsOn() -> bool {
   return u.stars.x > 0.5;
@@ -1847,6 +1848,15 @@ fn pointStarsOn() -> bool {
 fn readStarEntry(address: u32) -> vec4u {
   let cell = vec2i(i32(address & 255u), i32((address >> 8u) & 255u));
   return textureLoad(starGrid, cell, i32(address >> 16u), 0);
+}
+fn pointStarChroma(address: u32, g: f32) -> vec3f {
+  let rest = bitcast<vec4f>(readStarEntry(address));
+  if (g == 1.0) { return rest.rgb; }
+  // The atlas stores inverse temperature, the rest numerator and luminance.
+  let thermal = bitcast<vec4f>(readStarEntry(address + 1u));
+  let x = SKY_BANDS*rest.w;
+  let shifted = thermal.rgb*exp((x.r-x)/g)/(1.0-exp(-x/g));
+  return shifted * (thermal.w/max(dot(shifted, SKY_LUMA), 1e-30));
 }
 // Resolve the deferred sky. Call only from an entry point, in
 // uniform control flow: it differentiates the escape direction across the quad.
@@ -1949,9 +1959,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     let dp = inv * (starUv - uvD);
     let r2 = dot(dp, dp);
     if (r2 <= STAR_REACH*STAR_REACH) {
-      let phot = readStarEntry(entry.z & 0x000fffffu);
-      let star = bitcast<vec4f>(phot);
-      sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
+      sum += pointStarChroma(entry.z & 0x000fffffu, gSkyShift) * exp(-k2*r2);
     }
     i++;
     if (i >= count) { break; }
@@ -2864,12 +2872,12 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
   return {n, data, extra: Uint32Array.from(extra), stats};
 }
 // Convert the cached star grid and its overflow to receiver-cell candidate lists during the asset bake.
-// The first six layers are headers. Photometry is stored once per occupied source
-// cell, followed by contiguous overflow records. Addresses count rgba32uint texels.
+// The first six layers are headers. Each source stores two photometry records,
+// followed by the candidate lists' overflow records. Addresses count rgba32uint texels.
 function buildStarAtlas({n, data: grid, extra = new Uint32Array(0)}, faces = STAR_FACES){
   const cells = 6*n*n, count = new Uint8Array(cells), near = new Uint8Array(cells), tight = new Uint8Array(cells);
-  // Include rounding at the shader's 2.5/1.3/0.5 cutoffs.
-  const reach = 2.501, nearReach = 1.301, tightReach = 0.501;
+  // Include rounding at the shader's 2.5/1.3/0.6 cutoffs.
+  const reach = 2.501, nearReach = 1.301, tightReach = 0.601;
   const tail = new Uint32Array(cells);
   let words, floats;
 
@@ -2888,10 +2896,24 @@ function buildStarAtlas({n, data: grid, extra = new Uint32Array(0)}, faces = STA
       const source = fromGrid ? item : extra[k-1];
       if(!(src[k] || src[k+1])) continue;
       if(write){
-        floats[phot*4] = radiance(src[k]&65535);
-        floats[phot*4+1] = radiance(src[k]>>>16);
-        floats[phot*4+2] = radiance(src[k+1]&65535);
-        words[phot*4+3] = src[k+3]; // The temperature moment is already binary32.
+        const r = radiance(src[k]&65535);
+        const g = radiance(src[k]>>>16);
+        const b = radiance(src[k+1]&65535);
+        const offset = phot*4;
+        // Decode the source moment, then store the portions of skyChroma
+        // that are independent of the observer's frequency shift.
+        words[offset+3] = src[k+3];
+        const y = 0.2126*r + 0.7152*g + 0.0722*b;
+        const temperature = Math.min(40000, Math.max(1000, 10000*floats[offset+3]/y));
+        const invT = 1/temperature;
+        floats[offset] = r;
+        floats[offset+1] = g;
+        floats[offset+2] = b;
+        floats[offset+3] = invT;
+        floats[offset+4] = r*Math.expm1(23586.5*invT);
+        floats[offset+5] = g*Math.expm1(26159.6*invT);
+        floats[offset+6] = b*Math.expm1(31277.8*invT);
+        floats[offset+7] = y;
       }
       const face = Math.floor(source/(n*n));
       const x = source%n + (src[k+2]&65535)/65535;
@@ -2932,13 +2954,13 @@ function buildStarAtlas({n, data: grid, extra = new Uint32Array(0)}, faces = STA
           }
         }
       }
-      phot++;
+      phot+=2;
     }
     return phot-cells;
   }
 
-  const stars = visit(false);
-  let size = cells+stars;
+  const photometryRecords = visit(false);
+  let size = cells+photometryRecords;
   for(let cell = 0; cell < cells; cell++){
     if(count[cell]){
       tail[cell] = size;
@@ -2946,7 +2968,7 @@ function buildStarAtlas({n, data: grid, extra = new Uint32Array(0)}, faces = STA
     }
   }
   if(size >= 2**24) throw new RangeError('Point-star atlas address exceeds 24 bits');
-  if(cells+stars >= 2**20) throw new RangeError('Point-star photometry address exceeds 20 bits');
+  if(cells+photometryRecords >= 2**20) throw new RangeError('Point-star photometry address exceeds 20 bits');
   const layers = Math.ceil(size/(n*n));
   words = new Uint32Array(layers*n*n*4);
   floats = new Float32Array(words.buffer);
