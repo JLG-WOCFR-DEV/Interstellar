@@ -447,8 +447,8 @@ fn bake_sky_with_mw(
     for i in 0..catalog.count {
         let o = i * 6;
         let mag = (catalog.bytes[o + 4] as f64 / 255.0) * 11.0 - 2.0;
-        if faint_only && mag <= 6.2 {
-            continue;
+        if faint_only {
+            break; // Every catalogue star is a point source.
         }
         let lon_raw = ((catalog.bytes[o] as u16) << 8) | (catalog.bytes[o + 1] as u16);
         let lat_raw = ((catalog.bytes[o + 2] as u16) << 8) | (catalog.bytes[o + 3] as u16);
@@ -537,24 +537,31 @@ fn dot3(a: [f64; 3], b: [f64; 3]) -> f64 {
 
 struct StarGridSource {
     n: usize,
+    /// One star per cell: flux RG/B (binary16), sub-cell position, moment.
     data: Vec<u32>,
+    /// Distinct stars that share an occupied cell: (cell, the same 4 words).
+    extra: Vec<(usize, [u32; 4])>,
     stars: usize,
     merged: usize,
 }
 
+/// Stars closer than this (in cells, ~0.6 px at default zoom) share one PSF.
+const STAR_MERGE_CELLS: f64 = 1.0 / 16.0;
+
+/// Every catalogue star becomes a point source. Coincident stars merge;
+/// a distinct star in an occupied cell goes to the overflow list.
 fn bake_star_grid(n: usize, catalog: &StarCatalog) -> StarGridSource {
     let mut data = vec![0u32; n * n * 6 * 4];
     let mut moments = vec![0.0_f32; n * n * 6];
     let mut flux = vec![0.0_f32; n * n * 6 * 4];
+    let mut pos = vec![0.0_f64; n * n * 6 * 2];
+    let mut extra = Vec::new();
     let mut stars = 0usize;
     let mut merged = 0usize;
 
     for i in 0..catalog.count {
         let o = i * 6;
         let mag = (catalog.bytes[o + 4] as f64 / 255.0) * 11.0 - 2.0;
-        if mag > 6.2 {
-            continue;
-        }
         let lon_raw = ((catalog.bytes[o] as u16) << 8) | (catalog.bytes[o + 1] as u16);
         let lat_raw = ((catalog.bytes[o + 2] as u16) << 8) | (catalog.bytes[o + 3] as u16);
         let lon = (lon_raw as f64 / 65536.0) * std::f64::consts::TAU;
@@ -578,11 +585,27 @@ fn bake_star_grid(n: usize, catalog: &StarCatalog) -> StarGridSource {
         let cell = (face * n + cv) * n + cu;
         let c = cell * 4;
         let lum = (vis * (col[0] + col[1] + col[2])) as f32;
-        moments[cell] += (vis
-            * (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2])
-            * temperature
+        let moment = (vis * (0.2126 * col[0] + 0.7152 * col[1] + 0.0722 * col[2]) * temperature
             / 10000.0) as f32;
+        let su = ((fu - cu as f64) * 65535.0).round().clamp(0.0, 65535.0) as u32;
+        let sv = ((fv - cv as f64) * 65535.0).round().clamp(0.0, 65535.0) as u32;
         stars += 1;
+        if flux[c + 3] > 0.0
+            && (fu - pos[cell * 2]).hypot(fv - pos[cell * 2 + 1]) >= STAR_MERGE_CELLS
+        {
+            extra.push((
+                cell,
+                [
+                    (to_half((vis * col[0]) as f32) as u32)
+                        | ((to_half((vis * col[1]) as f32) as u32) << 16),
+                    to_half((vis * col[2]) as f32) as u32,
+                    su | (sv << 16),
+                    moment.to_bits(),
+                ],
+            ));
+            continue;
+        }
+        moments[cell] += moment;
         if flux[c + 3] > 0.0 {
             merged += 1;
             flux[c] += (vis * col[0]) as f32;
@@ -597,8 +620,8 @@ fn bake_star_grid(n: usize, catalog: &StarCatalog) -> StarGridSource {
             flux[c + 2] = (vis * col[2]) as f32;
         }
         flux[c + 3] = lum;
-        let su = ((fu - cu as f64) * 65535.0).round().clamp(0.0, 65535.0) as u32;
-        let sv = ((fv - cv as f64) * 65535.0).round().clamp(0.0, 65535.0) as u32;
+        pos[cell * 2] = fu;
+        pos[cell * 2 + 1] = fv;
         data[c + 2] = su | (sv << 16);
     }
 
@@ -615,86 +638,124 @@ fn bake_star_grid(n: usize, catalog: &StarCatalog) -> StarGridSource {
     StarGridSource {
         n,
         data,
+        extra,
         stars,
         merged,
     }
 }
 
-/// Converts the one-star-per-cell grid into the receiver-cell candidate atlas
-/// read by `skyQuadStars` / `readStarEntry` in `shaders/wgsl/scene.wgsl`.
+/// Calls `visit(cell, sx, sy, gap)` for every receiver cell within `reach`
+/// (L-infinity, in cells) of a star at sub-cell position (x, y) on `face`,
+/// including the neighbouring faces it projects onto.
+fn star_receivers(
+    n: usize,
+    face: usize,
+    x: f64,
+    y: f64,
+    mut visit: impl FnMut(usize, f64, f64, f64),
+) {
+    const REACH: f64 = 2.501;
+    let u = x * 2.0 / n as f64 - 1.0;
+    let v = y * 2.0 / n as f64 - 1.0;
+    let [normal, axis_u, axis_v] = STAR_FACES[face];
+    let d = [
+        normal[0] + u * axis_u[0] + v * axis_v[0],
+        normal[1] + u * axis_u[1] + v * axis_v[1],
+        normal[2] + u * axis_u[2] + v * axis_v[2],
+    ];
+    for f in 0..6 {
+        let (sx, sy) = if f == face {
+            (x, y)
+        } else {
+            let [fn_v, fu_v, fv_v] = STAR_FACES[f];
+            let den = dot3(d, fn_v);
+            if den <= 0.0 {
+                continue;
+            }
+            (
+                (dot3(d, fu_v) / den + 1.0) * (n as f64) * 0.5,
+                (dot3(d, fv_v) / den + 1.0) * (n as f64) * 0.5,
+            )
+        };
+        let x0 = ((sx - REACH).floor() as isize).max(0) as usize;
+        let x1 = ((sx + REACH).floor() as isize).min(n as isize - 1);
+        let y0 = ((sy - REACH).floor() as isize).max(0) as usize;
+        let y1 = ((sy + REACH).floor() as isize).min(n as isize - 1);
+        if x1 < x0 as isize || y1 < y0 as isize {
+            continue;
+        }
+        for cy in y0..=(y1 as usize) {
+            for cx in x0..=(x1 as usize) {
+                let gap = (cx as f64 - sx)
+                    .max(sx - cx as f64 - 1.0)
+                    .max(cy as f64 - sy)
+                    .max(sy - cy as f64 - 1.0);
+                visit((f * n + cy) * n + cx, sx, sy, gap);
+            }
+        }
+    }
+}
+
+/// Converts the star grid and its overflow into the receiver-cell candidate
+/// atlas read by `skyQuadStars` / `readStarEntry` in `shaders/wgsl/scene.wgsl`.
+/// Each list holds tight candidates (within 0.5 cell), then near ones (1.3),
+/// then the rest (2.5); the header packs the three counts.
 pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
+    // Include rounding at the shader's 1.3/0.5 cutoffs.
+    const NEAR_REACH: f64 = 1.301;
+    const TIGHT_REACH: f64 = 0.501;
     let source = bake_star_grid(256, catalog);
     let n = source.n;
     let grid = &source.data;
     let cells = 6 * n * n;
+
+    // Grid stars first, then overflow: (source cell, photometry words).
+    let mut sources: Vec<(usize, [u32; 4])> = (0..cells)
+        .filter(|&c| grid[c * 4] != 0 || grid[c * 4 + 1] != 0)
+        .map(|c| {
+            (
+                c,
+                [
+                    grid[c * 4],
+                    grid[c * 4 + 1],
+                    grid[c * 4 + 2],
+                    grid[c * 4 + 3],
+                ],
+            )
+        })
+        .collect();
+    sources.extend(source.extra.iter().copied());
+    let position = |cell: usize, w: &[u32; 4]| {
+        (
+            cell / (n * n),
+            (cell % n) as f64 + (w[2] & 65535) as f64 / 65535.0,
+            ((cell / n) % n) as f64 + (w[2] >> 16) as f64 / 65535.0,
+        )
+    };
+
+    // Pass 1: candidate list lengths per receiver cell.
     let mut count = vec![0u8; cells];
     let mut near = vec![0u8; cells];
-    let mut tail = vec![0u32; cells];
-    let reach = 2.501_f64;
-    let near_reach = 1.301_f64;
-
-    // Pass 1: count occupied stars and candidate lists per receiver cell.
-    let mut star_entries = 0usize;
-    for src in 0..cells {
-        let k = src * 4;
-        if grid[k] == 0 && grid[k + 1] == 0 {
-            continue;
-        }
-        let face = src / (n * n);
-        let x = (src % n) as f64 + (grid[k + 2] & 65535) as f64 / 65535.0;
-        let y = ((src / n) % n) as f64 + (grid[k + 2] >> 16) as f64 / 65535.0;
-        let u = x * 2.0 / n as f64 - 1.0;
-        let v = y * 2.0 / n as f64 - 1.0;
-        let [normal, axis_u, axis_v] = STAR_FACES[face];
-        let d = [
-            normal[0] + u * axis_u[0] + v * axis_v[0],
-            normal[1] + u * axis_u[1] + v * axis_v[1],
-            normal[2] + u * axis_u[2] + v * axis_v[2],
-        ];
-        for f in 0..6 {
-            let (sx, sy) = if f == face {
-                (x, y)
-            } else {
-                let [fn_v, fu_v, fv_v] = STAR_FACES[f];
-                let den = dot3(d, fn_v);
-                if den <= 0.0 {
-                    continue;
-                }
-                (
-                    (dot3(d, fu_v) / den + 1.0) * (n as f64) * 0.5,
-                    (dot3(d, fv_v) / den + 1.0) * (n as f64) * 0.5,
-                )
-            };
-            let x0 = ((sx - reach).floor() as isize).max(0) as usize;
-            let x1 = ((sx + reach).floor() as isize).min(n as isize - 1);
-            let y0 = ((sy - reach).floor() as isize).max(0) as usize;
-            let y1 = ((sy + reach).floor() as isize).min(n as isize - 1);
-            if x1 < x0 as isize || y1 < y0 as isize {
-                continue;
+    let mut tight = vec![0u8; cells];
+    for (cell, w) in &sources {
+        let (face, x, y) = position(*cell, w);
+        star_receivers(n, face, x, y, |r, _, _, gap| {
+            assert!(
+                count[r] < 255,
+                "Point-star atlas candidate count exceeds 8 bits"
+            );
+            count[r] += 1;
+            if gap <= NEAR_REACH {
+                near[r] += 1;
             }
-            for cy in y0..=(y1 as usize) {
-                for cx in x0..=(x1 as usize) {
-                    let cell = (f * n + cy) * n + cx;
-                    let close = (cx as f64 - sx)
-                        .max(sx - cx as f64 - 1.0)
-                        .max(cy as f64 - sy)
-                        .max(sy - cy as f64 - 1.0)
-                        <= near_reach;
-                    assert!(
-                        count[cell] < 255,
-                        "Point-star atlas candidate count exceeds 8 bits"
-                    );
-                    count[cell] += 1;
-                    if close {
-                        near[cell] += 1;
-                    }
-                }
+            if gap <= TIGHT_REACH {
+                tight[r] += 1;
             }
-        }
-        star_entries += 1;
+        });
     }
 
-    let mut size = cells + star_entries;
+    let mut tail = vec![0u32; cells];
+    let mut size = cells + sources.len();
     for cell in 0..cells {
         if count[cell] > 0 {
             tail[cell] = size as u32;
@@ -702,89 +763,50 @@ pub fn build_star_atlas(catalog: &StarCatalog) -> StarAtlas {
         }
     }
     assert!(size < (1 << 24), "Point-star atlas address exceeds 24 bits");
+    assert!(
+        cells + sources.len() < (1 << 20),
+        "Point-star photometry address exceeds 20 bits"
+    );
     let layers = size.div_ceil(n * n);
     let mut words = vec![0u32; layers * n * n * 4];
     for cell in 0..cells {
-        words[cell * 4 + 2] = (near[cell] as u32) << 24;
+        // Bits 20-23 hold the tight count; 15 sends the shader to the near list.
+        words[cell * 4 + 2] = ((near[cell] as u32) << 24) | ((tight[cell].min(15) as u32) << 20);
         words[cell * 4 + 3] = tail[cell] | ((count[cell] as u32) << 24);
+        // Independent write cursors: tight, then near, then the rest.
         count[cell] = near[cell];
-        near[cell] = 0;
+        near[cell] = tight[cell];
+        tight[cell] = 0;
     }
 
     // Pass 2: write photometry and candidate records.
-    let mut phot = cells as u32;
-    for src in 0..cells {
-        let k = src * 4;
-        if grid[k] == 0 && grid[k + 1] == 0 {
-            continue;
-        }
+    for (index, (cell, w)) in sources.iter().enumerate() {
+        let phot = (cells + index) as u32;
         let p_off = (phot as usize) * 4;
-        words[p_off] = half_radiance(grid[k] & 65535).to_bits();
-        words[p_off + 1] = half_radiance(grid[k] >> 16).to_bits();
-        words[p_off + 2] = half_radiance(grid[k + 1] & 65535).to_bits();
-        words[p_off + 3] = grid[k + 3];
-
-        let face = src / (n * n);
-        let x = (src % n) as f64 + (grid[k + 2] & 65535) as f64 / 65535.0;
-        let y = ((src / n) % n) as f64 + (grid[k + 2] >> 16) as f64 / 65535.0;
-        let u = x * 2.0 / n as f64 - 1.0;
-        let v = y * 2.0 / n as f64 - 1.0;
-        let [normal, axis_u, axis_v] = STAR_FACES[face];
-        let d = [
-            normal[0] + u * axis_u[0] + v * axis_v[0],
-            normal[1] + u * axis_u[1] + v * axis_v[1],
-            normal[2] + u * axis_u[2] + v * axis_v[2],
-        ];
-        for f in 0..6 {
-            let (sx, sy) = if f == face {
-                (x, y)
+        words[p_off] = half_radiance(w[0] & 65535).to_bits();
+        words[p_off + 1] = half_radiance(w[0] >> 16).to_bits();
+        words[p_off + 2] = half_radiance(w[1] & 65535).to_bits();
+        words[p_off + 3] = w[3];
+        let (face, x, y) = position(*cell, w);
+        star_receivers(n, face, x, y, |r, sx, sy, gap| {
+            let cursor = if gap <= TIGHT_REACH {
+                &mut tight[r]
+            } else if gap <= NEAR_REACH {
+                &mut near[r]
             } else {
-                let [fn_v, fu_v, fv_v] = STAR_FACES[f];
-                let den = dot3(d, fn_v);
-                if den <= 0.0 {
-                    continue;
-                }
-                (
-                    (dot3(d, fu_v) / den + 1.0) * (n as f64) * 0.5,
-                    (dot3(d, fv_v) / den + 1.0) * (n as f64) * 0.5,
-                )
+                &mut count[r]
             };
-            let x0 = ((sx - reach).floor() as isize).max(0) as usize;
-            let x1 = ((sx + reach).floor() as isize).min(n as isize - 1);
-            let y0 = ((sy - reach).floor() as isize).max(0) as usize;
-            let y1 = ((sy + reach).floor() as isize).min(n as isize - 1);
-            if x1 < x0 as isize || y1 < y0 as isize {
-                continue;
-            }
-            for cy in y0..=(y1 as usize) {
-                for cx in x0..=(x1 as usize) {
-                    let cell = (f * n + cy) * n + cx;
-                    let close = (cx as f64 - sx)
-                        .max(sx - cx as f64 - 1.0)
-                        .max(cy as f64 - sy)
-                        .max(sy - cy as f64 - 1.0)
-                        <= near_reach;
-                    let slot = if close {
-                        let s = near[cell];
-                        near[cell] += 1;
-                        s as usize
-                    } else {
-                        let s = count[cell];
-                        count[cell] += 1;
-                        s as usize
-                    };
-                    let dst = 4 * if slot == 0 {
-                        cell
-                    } else {
-                        tail[cell] as usize + slot - 1
-                    };
-                    words[dst] = ((sx * 2.0 / n as f64 - 1.0) as f32).to_bits();
-                    words[dst + 1] = ((sy * 2.0 / n as f64 - 1.0) as f32).to_bits();
-                    words[dst + 2] |= phot;
-                }
-            }
-        }
-        phot += 1;
+            let slot = *cursor as usize;
+            *cursor += 1;
+            let dst = 4 * if slot == 0 {
+                r
+            } else {
+                tail[r] as usize + slot - 1
+            };
+            words[dst] = ((sx * 2.0 / n as f64 - 1.0) as f32).to_bits();
+            words[dst + 1] = ((sy * 2.0 / n as f64 - 1.0) as f32).to_bits();
+            words[dst + 2] |= phot;
+        });
     }
 
     StarAtlas {
@@ -805,7 +827,7 @@ pub fn bake_point_sky(sky_res: u32, catalog: &StarCatalog) -> PointSky {
     }
 }
 
-/// Bakes full sky cubemap, faint diffuse cubemap, and point-star atlas while
+/// Bakes full sky cubemap, Milky Way diffuse cubemap, and point-star atlas while
 /// computing the procedural Milky Way only once.
 pub fn bake_all_sky_assets(sky_res: u32, catalog: &StarCatalog) -> BakedAssets {
     let mw_w = sky_res.min(512) as usize;

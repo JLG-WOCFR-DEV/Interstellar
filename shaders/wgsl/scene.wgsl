@@ -18,7 +18,7 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
-// Point stars (E1): diffuse sky with faint stars and a cube grid of bright stars.
+// Point stars (E1): a Milky Way diffuse sky and a cube grid of every catalogue star.
 @group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
@@ -943,6 +943,16 @@ fn capturedBeforeEmission(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32, seedL: f3
   return polar > 1.25*fall + 0.001;
 }
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
+// Bend an outgoing ray at x (r >= 80) to its direction at infinity. Kerr
+// rays stop after the step that crosses r = 80, anywhere up to r ~ 97, and the
+// weak-field bending still ahead of them, 2M/b (1 - s/r) with 2M = 1, jumps
+// by a pixel or more between neighbours that stop one step apart.
+// 1 - s/r = b^2/(r(r+s)) avoids cancellation; the bend points to the hole.
+fn escapeDir(x: vec3f, v: vec3f) -> vec3f {
+  let r = length(x);
+  let s = dot(x, v);
+  return normalize(v - (x - s*v)/max(r*(r + s), 1e-6));
+}
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
@@ -1059,7 +1069,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     col += paintPhotonRing(pr * 1.12 * limbT, diskT);
   }
   if (escaped && Tr > 0.008) {
-    let D = normalize(vel);
+    let D = escapeDir(x, vel);
     let foot = skyFoot(D, rMin);
     col += backgroundFoot(D, u.rot0_sky.w, rMin, foot, Tr, E);
   }
@@ -1498,6 +1508,7 @@ const STAR_SIGMA = 0.55;
 const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
 const STAR_NEAR_EXT = 1.3;
+const STAR_TIGHT_EXT = 0.5;
 const STAR_FLUX = 3.7649e-5;
 fn pointStarsOn() -> bool {
   return u.stars.x > 0.5;
@@ -1579,7 +1590,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let diff = textureSampleLevel(skyDiff, skySamp, D, lod);
   let gain = keep*gSkyW;
   let sky = baked*(1.0-keep)+skyChroma(diff, gSkyShift)*gain;
-  // ?pstars=2 shows the diffuse background without adding bright points.
+  // ?pstars=2 shows the diffuse background without adding the points.
   if (u.stars.z > 0.5) { return sky; }
   let area = cross(dDx, dDy);
   let minArea = u.stars.w;
@@ -1587,10 +1598,17 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
   let cell = clamp(vec2i((uvD*0.5 + 0.5)*n), vec2i(0), vec2i(i32(n) - 1));
   var entry = textureLoad(starGrid, cell, f, 0);
-  // The header stores the first candidate and both list lengths. The near
-  // candidates are a prefix, so either footprint uses the same tail address.
+  // The header stores the first candidate and three list lengths. Tight
+  // candidates prefix the near ones, which prefix the rest, so every
+  // footprint uses the same tail address. A tight count of 15 means "use near".
   let addressMask = 0x00ffffffu;
-  let count = select(entry.w >> 24u, entry.z >> 24u, extentCells <= STAR_NEAR_EXT);
+  let tightCount = (entry.z >> 20u) & 15u;
+  // Lists need the bounding box of the reach ellipse, whose half-widths are
+  // the row norms of the Jacobian; extentCells (L1 rows) can be sqrt(2) wider.
+  let box = sqrt(vec2f(jx.x*jx.x + jy.x*jy.x, jx.y*jx.y + jy.y*jy.y));
+  let listCells = max(box.x, box.y)*(0.5*n*STAR_REACH);
+  var count = select(entry.w >> 24u, entry.z >> 24u, listCells <= STAR_NEAR_EXT);
+  if (listCells <= STAR_TIGHT_EXT && tightCount < 15u) { count = tightCount; }
   if (count == 0u) { return sky; }
   var tail = entry.w & addressMask;
   let k2 = 0.5/(STAR_SIGMA*STAR_SIGMA);
@@ -1601,7 +1619,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     let dp = inv * (starUv - uvD);
     let r2 = dot(dp, dp);
     if (r2 <= STAR_REACH*STAR_REACH) {
-      let phot = readStarEntry(entry.z & addressMask);
+      let phot = readStarEntry(entry.z & 0x000fffffu);
       let star = bitcast<vec4f>(phot);
       sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }

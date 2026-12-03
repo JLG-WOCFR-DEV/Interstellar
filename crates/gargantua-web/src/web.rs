@@ -29,7 +29,7 @@ fn init_module() {
 ///
 /// `kind` is `tables`, `tables:<part>/<parts>` (one interleaved share of the
 /// tables, see `build_schwarzschild_tables_part`), `sky` (full star cubemap),
-/// `diffuse` (faint-star cubemap) or `atlas` (point-star atlas). Meant to run
+/// `diffuse` (Milky Way cubemap) or `atlas` (point-star atlas). Meant to run
 /// inside a Web Worker; the page falls back to calling it on the main thread.
 #[wasm_bindgen]
 pub fn bake_asset(kind: &str, sky_res: u32) -> Result<Vec<u8>, JsValue> {
@@ -214,7 +214,7 @@ pub struct App {
     used_cache: bool,
     last_state: Option<RenderState>,
     pointer: Option<(f64, f64)>,
-    /// The faint-star cubemap waits for the atlas: both upload as one point sky.
+    /// The diffuse cubemap waits for the atlas: both upload as one point sky.
     pending_diffuse: Option<Vec<gargantua_core::CubeMipLevel>>,
     /// Table shares merged so far, with the parts already received.
     pending_tables: Option<(SchwarzschildTables, Vec<bool>)>,

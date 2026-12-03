@@ -348,7 +348,7 @@ struct U {
 @group(0) @binding(3) var deflTex: texture_2d<f32>;
 @group(0) @binding(4) var apsisTex: texture_2d<f32>;
 @group(0) @binding(5) var invTex: texture_2d<f32>;
-// Point stars (E1): diffuse sky with faint stars and a cube grid of bright stars.
+// Point stars (E1): a Milky Way diffuse sky and a cube grid of every catalogue star.
 @group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
@@ -1273,6 +1273,16 @@ fn capturedBeforeEmission(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32, seedL: f3
   return polar > 1.25*fall + 0.001;
 }
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
+// Bend an outgoing ray at x (r >= 80) to its direction at infinity. Kerr
+// rays stop after the step that crosses r = 80, anywhere up to r ~ 97, and the
+// weak-field bending still ahead of them, 2M/b (1 - s/r) with 2M = 1, jumps
+// by a pixel or more between neighbours that stop one step apart.
+// 1 - s/r = b^2/(r(r+s)) avoids cancellation; the bend points to the hole.
+fn escapeDir(x: vec3f, v: vec3f) -> vec3f {
+  let r = length(x);
+  let s = dot(x, v);
+  return normalize(v - (x - s*v)/max(r*(r + s), 1e-6));
+}
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
@@ -1389,7 +1399,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     col += paintPhotonRing(pr * 1.12 * limbT, diskT);
   }
   if (escaped && Tr > 0.008) {
-    let D = normalize(vel);
+    let D = escapeDir(x, vel);
     let foot = skyFoot(D, rMin);
     col += backgroundFoot(D, u.rot0_sky.w, rMin, foot, Tr, E);
   }
@@ -1828,6 +1838,7 @@ const STAR_SIGMA = 0.55;
 const STAR_REACH = 2.2;
 const STAR_MAX_EXT = 2.5;
 const STAR_NEAR_EXT = 1.3;
+const STAR_TIGHT_EXT = 0.5;
 const STAR_FLUX = 3.7649e-5;
 fn pointStarsOn() -> bool {
   return u.stars.x > 0.5;
@@ -1909,7 +1920,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let diff = textureSampleLevel(skyDiff, skySamp, D, lod);
   let gain = keep*gSkyW;
   let sky = baked*(1.0-keep)+skyChroma(diff, gSkyShift)*gain;
-  // ?pstars=2 shows the diffuse background without adding bright points.
+  // ?pstars=2 shows the diffuse background without adding the points.
   if (u.stars.z > 0.5) { return sky; }
   let area = cross(dDx, dDy);
   let minArea = u.stars.w;
@@ -1917,10 +1928,17 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let inv = mat2x2f(vec2f(jy.y, -jx.y), vec2f(-jy.x, jx.x)) * (1.0/det);
   let cell = clamp(vec2i((uvD*0.5 + 0.5)*n), vec2i(0), vec2i(i32(n) - 1));
   var entry = textureLoad(starGrid, cell, f, 0);
-  // The header stores the first candidate and both list lengths. The near
-  // candidates are a prefix, so either footprint uses the same tail address.
+  // The header stores the first candidate and three list lengths. Tight
+  // candidates prefix the near ones, which prefix the rest, so every
+  // footprint uses the same tail address. A tight count of 15 means "use near".
   let addressMask = 0x00ffffffu;
-  let count = select(entry.w >> 24u, entry.z >> 24u, extentCells <= STAR_NEAR_EXT);
+  let tightCount = (entry.z >> 20u) & 15u;
+  // Lists need the bounding box of the reach ellipse, whose half-widths are
+  // the row norms of the Jacobian; extentCells (L1 rows) can be sqrt(2) wider.
+  let box = sqrt(vec2f(jx.x*jx.x + jy.x*jy.x, jx.y*jx.y + jy.y*jy.y));
+  let listCells = max(box.x, box.y)*(0.5*n*STAR_REACH);
+  var count = select(entry.w >> 24u, entry.z >> 24u, listCells <= STAR_NEAR_EXT);
+  if (listCells <= STAR_TIGHT_EXT && tightCount < 15u) { count = tightCount; }
   if (count == 0u) { return sky; }
   var tail = entry.w & addressMask;
   let k2 = 0.5/(STAR_SIGMA*STAR_SIGMA);
@@ -1931,7 +1949,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     let dp = inv * (starUv - uvD);
     let r2 = dot(dp, dp);
     if (r2 <= STAR_REACH*STAR_REACH) {
-      let phot = readStarEntry(entry.z & addressMask);
+      let phot = readStarEntry(entry.z & 0x000fffffu);
       let star = bitcast<vec4f>(phot);
       sum += skyChroma(star, gSkyShift) * exp(-k2*r2);
     }
@@ -2272,9 +2290,41 @@ const WGSL_BLUR = `
 const WGSL_BLOOM_DOWN = `@group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: vec4f;
+// Gaussian of standard deviation sigma (source texels). Bilinear taps on texel
+// corners, two texels apart, each average a 2x2 block: the grid leaves no gap
+// at any radius, unlike sparse taps once the offset exceeds a texel.
+fn denseGaussian(uv: vec2f, sigma: f32) -> vec3f {
+  let size = vec2f(textureDimensions(tex));
+  let p = uv*size;
+  let corner = round(p);
+  let s2 = max(sigma*sigma - 1.0/3.0, 0.25); // the 2x2 box adds 1/3 texel^2
+  // Taps reach +/- 2 sigma; the normalisation absorbs the truncated tails.
+  let reach = min(i32(ceil(sqrt(s2))), 3);
+  let k = -0.5/s2;
+  let d0 = corner - p;
+  var c = vec3f(0.0);
+  var total = 0.0;
+  for (var j = -reach; j <= reach; j++) {
+    let dy = d0.y + 2.0*f32(j);
+    let wy = exp(k*dy*dy);
+    let y = (corner.y + 2.0*f32(j))/size.y;
+    for (var i = -reach; i <= reach; i++) {
+      let dx = d0.x + 2.0*f32(i);
+      let w = wy*exp(k*dx*dx);
+      c += textureSampleLevel(tex, samp, vec2f((corner.x + 2.0*f32(i))/size.x, y), 0.0).rgb*w;
+      total += w;
+    }
+  }
+  return c/total;
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   // Dual Kawase: normalized, energy-preserving five-tap reduction.
   let offset = u.xy;
+  // Offsets are optical radii. Past one source texel the diagonal taps sample
+  // isolated points and replicate each bright star; use the same variance
+  // (0.5 offset^2) on a dense grid instead.
+  let texels = offset.y*f32(textureDimensions(tex).y);
+  if (texels > 1.0) { return vec4f(denseGaussian(uv, 0.70710678*texels), 1.0); }
   var c = textureSample(tex, samp, uv).rgb * 4.0;
   c += textureSample(tex, samp, uv + offset*vec2f(-1.0,-1.0)).rgb;
   c += textureSample(tex, samp, uv + offset*vec2f( 1.0,-1.0)).rgb;
@@ -2287,9 +2337,44 @@ const WGSL_BLOOM_UP = `@group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: vec4f;
 @group(0) @binding(3) var fine: texture_2d<f32>;
+// Gaussian of standard deviation sigma (source texels). Bilinear taps on texel
+// corners, two texels apart, each average a 2x2 block: the grid leaves no gap
+// at any radius, unlike sparse taps once the offset exceeds a texel.
+fn denseGaussian(uv: vec2f, sigma: f32) -> vec3f {
+  let size = vec2f(textureDimensions(tex));
+  let p = uv*size;
+  let corner = round(p);
+  let s2 = max(sigma*sigma - 1.0/3.0, 0.25); // the 2x2 box adds 1/3 texel^2
+  // Taps reach +/- 2 sigma; the normalisation absorbs the truncated tails.
+  let reach = min(i32(ceil(sqrt(s2))), 3);
+  let k = -0.5/s2;
+  let d0 = corner - p;
+  var c = vec3f(0.0);
+  var total = 0.0;
+  for (var j = -reach; j <= reach; j++) {
+    let dy = d0.y + 2.0*f32(j);
+    let wy = exp(k*dy*dy);
+    let y = (corner.y + 2.0*f32(j))/size.y;
+    for (var i = -reach; i <= reach; i++) {
+      let dx = d0.x + 2.0*f32(i);
+      let w = wy*exp(k*dx*dx);
+      c += textureSampleLevel(tex, samp, vec2f((corner.x + 2.0*f32(i))/size.x, y), 0.0).rgb*w;
+      total += w;
+    }
+  }
+  return c/total;
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   // Eight-tap tent reconstruction; the fine level limits undersampling blur.
   let offset = u.xy;
+  // Offsets are optical radii. Past half a source texel the tent has no centre
+  // tap and turns a sharp source into a ring of eight dots; use the same
+  // variance (4/3 offset^2) on a dense grid instead.
+  let texels = offset.y*f32(textureDimensions(tex).y);
+  if (texels > 0.5) {
+    let g = denseGaussian(uv, 1.1547005*texels);
+    return vec4f(mix(textureSampleLevel(fine, samp, uv, 0.0).rgb, g, u.z), 1.0);
+  }
   var c = textureSample(tex, samp, uv + offset*vec2f(-2.0, 0.0)).rgb;
   c += textureSample(tex, samp, uv + offset*vec2f( 0.0,-2.0)).rgb;
   c += textureSample(tex, samp, uv + offset*vec2f( 2.0, 0.0)).rgb;
@@ -2637,7 +2722,7 @@ function bakeSky(skyRes, starsB64 = globalThis.STARS_B64, starCount = globalThis
     }
   };
   const drawStarF = (lonDeg, latDeg, mag, bv) => {
-    if(faintOnly && mag <= 6.2) return;
+    if(faintOnly) return; // Every catalogue star is a point source.
     const flux = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, flux / (1.0 + 0.62*flux));
     const lon = lonDeg*Math.PI/180, lat = latDeg*Math.PI/180;
@@ -2695,7 +2780,8 @@ function skyMilkyWay(mwW, mwH){
   }
   return mw;
 }
-/* One star per cube cell, packed for a rgba32uint array texture.
+/* One star per cube cell, packed for a rgba32uint array texture, plus an
+   overflow list for stars that share a cell with a distinct neighbour.
    Faces and axes match faceN/faceU/faceV in scene.wgsl. */
 const STAR_FACES = [
   [[1,0,0],[0,0,-1],[0,1,0]], [[-1,0,0],[0,0,1],[0,1,0]],
@@ -2709,20 +2795,30 @@ function starCubeFace(d){
   return d[2] > 0 ? 4 : 5;
 }
 function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis.STAR_COUNT, inputs){
+  // Stars closer than this (in cells, ~0.6 px at default zoom) share one PSF.
+  const STAR_MERGE_CELLS = 1/16;
   const data = new Uint32Array(n*n*6*4);
   const moments = new Float32Array(data.buffer); // fourth word, read as f32 in WGSL
   const flux = new Float32Array(n*n*6*4);
-  const stats = {stars: 0, merged: 0};
-  if(typeof starsB64 !== 'string' || !(starCount > 0)) return {n, data, stats};
+  const pos = new Float64Array(n*n*6*2);
+  // Overflow records: [cell, rg, b, su|sv, moment] per star, as in data.
+  const extra = [];
+  const stats = {stars: 0, merged: 0, overflow: 0};
+  if(typeof starsB64 !== 'string' || !(starCount > 0)) return {n, data, extra: new Uint32Array(0), stats};
   const bin = inputs?.catalog ?? atob(starsB64);
   const dot = (a, b) => a[0]*b[0] + a[1]*b[1] + a[2]*b[2];
+  const pack = (fu, fv, cu, cv) => {
+    const su = Math.min(65535, Math.round((fu - cu)*65535));
+    const sv = Math.min(65535, Math.round((fv - cv)*65535));
+    return (su | (sv << 16)) >>> 0;
+  };
+  const extraFlux = new Float32Array(1);
   for(let i=0;i<starCount;i++){
     const o = i*6;
     const lon = (((bin.charCodeAt(o)<<8)|bin.charCodeAt(o+1))/65536)*2*Math.PI;
     const lat = ((((bin.charCodeAt(o+2)<<8)|bin.charCodeAt(o+3))/65536)-0.5)*Math.PI;
     const mag = ((bin.charCodeAt(o+4))/255)*11 - 2;
     const bv = ((bin.charCodeAt(o+5))/255)*2.5 - 0.5;
-    if(mag > 6.2) continue;
     // Same flux compression as bakeSky, so both modes carry the same energy.
     const f = Math.pow(10, -0.4*(Math.max(mag, -1.4) - 4.6));
     const vis = Math.min(6.2, f / (1.0 + 0.62*f)) * 0.95;
@@ -2732,12 +2828,24 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
     const w = dot(d, N);
     const fu = (dot(d, U)/w*0.5 + 0.5)*n, fv = (dot(d, V)/w*0.5 + 0.5)*n;
     const cu = Math.min(n-1, Math.max(0, Math.floor(fu))), cv = Math.min(n-1, Math.max(0, Math.floor(fv)));
-    const c = ((face*n + cv)*n + cu)*4;
+    const cell = (face*n + cv)*n + cu, c = cell*4;
     const lum = vis*(col[0]+col[1]+col[2]);
-    moments[c+3] += vis*(0.2126*col[0] + 0.7152*col[1] + 0.0722*col[2])*temperature/10000;
+    const moment = vis*(0.2126*col[0] + 0.7152*col[1] + 0.0722*col[2])*temperature/10000;
     stats.stars++;
+    if(flux[c+3] > 0 && Math.hypot(fu - pos[cell*2], fv - pos[cell*2+1]) >= STAR_MERGE_CELLS){
+      // A distinct star in an occupied cell keeps its own position and PSF.
+      stats.overflow++;
+      extraFlux[0] = moment;
+      extra.push(cell,
+        (toHalf(vis*col[0]) | (toHalf(vis*col[1]) << 16)) >>> 0,
+        toHalf(vis*col[2]) >>> 0,
+        pack(fu, fv, cu, cv),
+        new Uint32Array(extraFlux.buffer)[0]);
+      continue;
+    }
+    moments[c+3] += moment;
     if(flux[c+3] > 0){
-      // Collision: merge the flux into the cell, keep the brighter position.
+      // Coincident stars: merge the flux into the cell, keep the brighter position.
       stats.merged++;
       flux[c] += vis*col[0]; flux[c+1] += vis*col[1]; flux[c+2] += vis*col[2];
       if(lum <= flux[c+3]) continue;
@@ -2745,23 +2853,23 @@ function bakeStarGrid(n, starsB64 = globalThis.STARS_B64, starCount = globalThis
       flux[c] = vis*col[0]; flux[c+1] = vis*col[1]; flux[c+2] = vis*col[2];
     }
     flux[c+3] = lum;
-    const su = Math.min(65535, Math.round((fu - cu)*65535));
-    const sv = Math.min(65535, Math.round((fv - cv)*65535));
-    data[c+2] = (su | (sv << 16)) >>> 0;
+    pos[cell*2] = fu; pos[cell*2+1] = fv;
+    data[c+2] = pack(fu, fv, cu, cv);
   }
   for(let c=0;c<data.length;c+=4){
     if(!(flux[c+3] > 0)) continue;
     data[c] = (toHalf(flux[c]) | (toHalf(flux[c+1]) << 16)) >>> 0;
     data[c+1] = toHalf(flux[c+2]) >>> 0;
   }
-  return {n, data, stats};
+  return {n, data, extra: Uint32Array.from(extra), stats};
 }
-// Convert the cached one-star-per-cell grid to receiver-cell candidate lists during the asset bake.
+// Convert the cached star grid and its overflow to receiver-cell candidate lists during the asset bake.
 // The first six layers are headers. Photometry is stored once per occupied source
 // cell, followed by contiguous overflow records. Addresses count rgba32uint texels.
-function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
-  const cells = 6*n*n, count = new Uint8Array(cells), near = new Uint8Array(cells);
-  const reach = 2.501, nearReach = 1.301; // Include rounding at the shader's 2.5/1.3 cutoffs.
+function buildStarAtlas({n, data: grid, extra = new Uint32Array(0)}, faces = STAR_FACES){
+  const cells = 6*n*n, count = new Uint8Array(cells), near = new Uint8Array(cells), tight = new Uint8Array(cells);
+  // Include rounding at the shader's 2.5/1.3/0.5 cutoffs.
+  const reach = 2.501, nearReach = 1.301, tightReach = 0.501;
   const tail = new Uint32Array(cells);
   let words, floats;
 
@@ -2773,18 +2881,21 @@ function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
 
   function visit(write){
     let phot = cells;
-    for(let source = 0; source < cells; source++){
-      const k = source*4;
-      if(!(grid[k] || grid[k+1])) continue;
+    // Grid stars first, then the overflow records (cell + the same four words).
+    for(let item = 0, items = cells + extra.length/5; item < items; item++){
+      const fromGrid = item < cells, src = fromGrid ? grid : extra;
+      const k = fromGrid ? item*4 : (item-cells)*5+1;
+      const source = fromGrid ? item : extra[k-1];
+      if(!(src[k] || src[k+1])) continue;
       if(write){
-        floats[phot*4] = radiance(grid[k]&65535);
-        floats[phot*4+1] = radiance(grid[k]>>>16);
-        floats[phot*4+2] = radiance(grid[k+1]&65535);
-        words[phot*4+3] = grid[k+3]; // The temperature moment is already binary32.
+        floats[phot*4] = radiance(src[k]&65535);
+        floats[phot*4+1] = radiance(src[k]>>>16);
+        floats[phot*4+2] = radiance(src[k+1]&65535);
+        words[phot*4+3] = src[k+3]; // The temperature moment is already binary32.
       }
       const face = Math.floor(source/(n*n));
-      const x = source%n + (grid[k+2]&65535)/65535;
-      const y = Math.floor(source/n)%n + (grid[k+2]>>>16)/65535;
+      const x = source%n + (src[k+2]&65535)/65535;
+      const y = Math.floor(source/n)%n + (src[k+2]>>>16)/65535;
       const u = x*2/n-1, v = y*2/n-1;
       const [normal, axisU, axisV] = faces[face];
       const dx = normal[0]+u*axisU[0]+v*axisV[0];
@@ -2803,10 +2914,12 @@ function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
         const y0 = Math.max(0, Math.floor(sy-reach)), y1 = Math.min(n-1, Math.floor(sy+reach));
         for(let cy = y0; cy <= y1; cy++) for(let cx = x0; cx <= x1; cx++){
           const cell = (f*n+cy)*n+cx;
-          const close = Math.max(cx-sx, sx-cx-1, cy-sy, sy-cy-1) <= nearReach;
+          const gap = Math.max(cx-sx, sx-cx-1, cy-sy, sy-cy-1);
+          const close = gap <= nearReach, closest = gap <= tightReach;
           if(write){
-            // After prefix allocation near[] and count[] are independent write cursors.
-            const slot = close ? near[cell]++ : count[cell]++;
+            // After prefix allocation tight[], near[] and count[] are independent
+            // write cursors: tight candidates, then near ones, then the rest.
+            const slot = closest ? tight[cell]++ : close ? near[cell]++ : count[cell]++;
             const dst = 4*(slot === 0 ? cell : tail[cell]+slot-1);
             floats[dst] = sx*2/n-1;
             floats[dst+1] = sy*2/n-1;
@@ -2815,6 +2928,7 @@ function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
             if(count[cell] === 255) throw new RangeError('Point-star atlas candidate count exceeds 8 bits');
             count[cell]++;
             if(close) near[cell]++;
+            if(closest) tight[cell]++;
           }
         }
       }
@@ -2832,22 +2946,25 @@ function buildStarAtlas({n, data: grid}, faces = STAR_FACES){
     }
   }
   if(size >= 2**24) throw new RangeError('Point-star atlas address exceeds 24 bits');
+  if(cells+stars >= 2**20) throw new RangeError('Point-star photometry address exceeds 20 bits');
   const layers = Math.ceil(size/(n*n));
   words = new Uint32Array(layers*n*n*4);
   floats = new Float32Array(words.buffer);
   for(let cell = 0; cell < cells; cell++){
-    words[cell*4+2] = near[cell]<<24;
-    words[cell*4+3] = tail[cell] | (count[cell]<<24);
+    // Bits 20-23 hold the tight count; 15 sends the shader to the near list.
+    words[cell*4+2] = ((near[cell]<<24) | (Math.min(tight[cell], 15)<<20)) >>> 0;
+    words[cell*4+3] = (tail[cell] | (count[cell]<<24)) >>> 0;
     count[cell] = near[cell];
-    near[cell] = 0;
+    near[cell] = tight[cell];
+    tight[cell] = 0;
   }
   visit(true);
   return {n, data: words, layers};
 }
 
 function bakePointSky(skyRes, starsB64, starCount, inputs){
-  // Keep the faint population in a mipmapped cube. Only the bright stars
-  // need a per-pixel grid search and a lens-amplified point spread function.
+  // Every catalogue star gets a per-pixel search and a lens-amplified point
+  // spread function. The mipmapped cube under them holds the Milky Way only.
   const source = bakeStarGrid(256, starsB64, starCount, inputs);
   const grid = buildStarAtlas(source);
   grid.stats = source.stats;
@@ -3411,7 +3528,7 @@ function historyWeight(count, dt, speed){
 
 // Obsolete API selectors never choose a renderer; keep shared links canonical.
 const _qs = new URLSearchParams(location.search);
-// 0 uses the full baked sky, 2 isolates the faint background.
+// 0 uses the full baked sky, 2 isolates the Milky Way background.
 const POINT_STARS = _qs.get('pstars') === '0' ? 0 : _qs.get('pstars') === '2' ? 2 : 1;
 if(_qs.has('api')){
   _qs.delete('api');

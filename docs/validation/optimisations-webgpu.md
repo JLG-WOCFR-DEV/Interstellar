@@ -134,6 +134,27 @@ Le préfiltre retire des octaves de bruit et accélère le rendu. Temps GPU de l
 
 Le rendu direct change d’aspect : RMSE de 2,5 en vue large et de 4,8 en vues lointaines face à `73ab87e`, avec une bande vue par la tranche plus lisse.
 
+## Étoiles faibles ponctuelles et bloom sans pointillés
+
+Deux défauts rendaient le ciel pixellisé, surtout en HYG. Les étoiles de magnitude supérieure à 6,2, environ 77 000 sur 83 479, étaient cuites dans la cubemap diffuse de 320² texels par face. Un texel y couvre 4,9 mrad, soit huit pixels à 46° de champ sur 1 288 lignes. Chaque étoile faible devenait donc une tache floue d’une dizaine de pixels. Le filtrage par le jacobien et les petites erreurs de direction d’échappement l’étiraient en ellipse tangentielle, avec des anneaux concentriques. Le bloom, lui, espace ses prises selon un rayon optique fixé pour 540 lignes. À 900 lignes de scène, l’étage montant prend ses huit prises à 1,2 texel, sans prise centrale : chaque étoile brillante devenait un réseau de points.
+
+- **Toutes les étoiles sont ponctuelles.** `bakeStarGrid` (JS) et `bake_star_grid` (Rust) gardent tout le catalogue. La cubemap diffuse ne contient plus que la Voie lactée. Deux étoiles à moins de 1/16 de cellule fusionnent, ce qui arrive 518 fois. Une étoile distincte dans une cellule déjà occupée part dans une liste de débordement et garde sa position, ce qui arrive 8 533 fois. L’atlas passe de 8 à 47 couches de 256² (49 Mo) et se construit en 0,1 s environ. Les ateliers JS et Rust produisent le même atlas, sauf 128 fiches où deux étoiles quasi confondues, à 0,025 cellule l’une de l’autre, départagent différemment leur position (comparaison flottante f64/f32).
+- **Troisième niveau de liste.** Chaque cellule commence par les candidates à moins de 0,5 cellule, puis celles à 1,3 cellule, puis le reste. Le compte du premier niveau occupe les bits 20 à 23 de l’en-tête, et la valeur 15 renvoie à la liste proche. L’adresse photométrique passe ainsi à 20 bits. Le choix de liste utilise la boîte englobante exacte de l’ellipse de portée, c’est-à-dire la norme des lignes du jacobien. Le fondu vers le ciel cuit garde sa mesure.
+- **Direction à l’infini.** Les rayons Kerr s’arrêtent après le pas qui franchit r = 80, jusqu’à r ≈ 97. `escapeDir` ajoute la déviation de champ faible restante, 2M/b·(1 − s/r), écrite b²/(r(r+s)) pour éviter les annulations.
+- **Bloom dense.** Quand le décalage dépasse un texel source à la descente, ou un demi-texel à la remontée, `denseGaussian` applique la même variance (0,5·o² ou 4/3·o²). Elle utilise des prises bilinéaires sur les coins de texels, deux texels apart, avec des poids séparables et une portée de ±2σ. Sous ces seuils, le chemin d’origine est inchangé, y compris aux tailles de `test:bloom`.
+
+Temps GPU à 1280 × 720 sur GTX 1070, qualité haute, sans cache. Trois séries de 31 paires alternent les points actifs et le ciel cuit :
+
+| Vue | Points / ciel cuit | Surcoût des points |
+|---|---:|---:|
+| Schwarzschild loin | 1,500–1,503 / 1,150–1,153 ms | +29,9 à +30,4 % (≈ +14,5 % avant) |
+| Schwarzschild proche | 0,958–0,962 / 0,911–0,914 ms | +4,8 à +5,5 % |
+| Kerr loin | 11,454–11,456 / 11,017–11,024 ms | +3,9 à +4,0 % |
+
+Au loin en Schwarzschild, la vue la moins chère, le seuil de 15 % n’est plus tenu : on paie environ 0,35 ms pour treize fois plus d’étoiles nettes. Limiter la boucle à une candidate ramène le surcoût à 14 %. La boucle de candidates est donc bien le coût. Le chargement anticipé de la candidate suivante n’a rien changé. Le bloom dense coûte 0,08 ms de plus à 720p (0,15 → 0,23 ms, mesure alternée bloom actif/coupé dans la même page).
+
+`npm run verify`, les huit suites de `npm run verify:gpu`, `test:bloom`, `cargo test` (cœur et wgpu) et `test:web` passent. Dans `test-sky.js`, l’assertion « seules les sources brillantes entrent dans la recherche » devient « toutes les sources ». Le niveau diffus est désormais vérifié sans étoile du catalogue, et la liste de débordement est testée.
+
 ## Autres variantes mesurées
 
 - **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.
