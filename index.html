@@ -36,7 +36,7 @@
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
   #ui {
-    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%);
     color: var(--fg-soft); font-family: var(--font-ui); font-size: 11.5px;
     letter-spacing: 0.06em; opacity: .72;
     width: max-content; text-align: center;
@@ -50,22 +50,23 @@
   #ui.dismissed { opacity: 0; }
   .touchHint { display: none; }
   #gear, #pause {
-    position: fixed; top: 14px; z-index: 11; min-height: 38px;
+    position: fixed; z-index: 11; min-height: 38px;
     background: var(--glass-bg); color: var(--fg);
     border: 1px solid var(--glass-border); border-radius: 999px;
     box-shadow: var(--glass-shadow);
     font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
-    letter-spacing: 0.02em; padding: 0 16px; cursor: pointer;
+    letter-spacing: 0.02em; padding: 0 18px; cursor: pointer;
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
     transition: background 180ms var(--ease), border-color 180ms var(--ease), transform 140ms var(--ease), color 180ms var(--ease);
   }
-  #gear { right: 14px; }
-  #pause { left: 14px; }
+  #gear { top: 14px; right: 14px; }
+  #pause { bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); min-height: 42px; padding: 0 22px; }
   #gear:hover, #pause:hover {
     border-color: rgba(255, 255, 255, 0.30);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(22, 24, 32, 0.66) 100%);
   }
-  #gear:active, #pause:active { transform: scale(0.97); }
+  #gear:active { transform: scale(0.97); }
+  #pause:active { transform: translateX(-50%) scale(0.97); }
   #pause[aria-pressed="true"], #gear[aria-expanded="true"] {
     background: var(--accent-soft);
     border-color: var(--accent-border);
@@ -185,7 +186,7 @@
   #bars i:first-child { top: 0; }
   #bars i:last-child { bottom: 0; }
   #toast {
-    position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
     z-index: 12; color: #fff2da; font-family: var(--font-ui); font-size: 12.5px;
     letter-spacing: 0.02em; background: var(--glass-bg-strong); padding: 8px 16px;
     border: 1px solid var(--accent-border); border-radius: 999px;
@@ -2329,8 +2330,14 @@ const WGSL_ACCUM = `
 @group(0) @binding(1) var curT: texture_2d<f32>;
 @group(0) @binding(2) var samp: sampler;
 @group(0) @binding(3) var<uniform> w: vec4f;
+fn sanitizeHdr(v: vec3f) -> vec3f {
+  let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
+  return select(vec3f(0.0), v, finite);
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
-  let c = textureSample(prevT, samp, uv).rgb*w.x + textureSample(curT, samp, uv).rgb*(1.0-w.x);
+  let prev = sanitizeHdr(textureSample(prevT, samp, uv).rgb);
+  let cur = sanitizeHdr(textureSample(curT, samp, uv).rgb);
+  let c = prev*w.x + cur*(1.0-w.x);
   return vec4f(c, 1.0);
 }
 `;
@@ -2339,21 +2346,25 @@ const WGSL_BRIGHT = `
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
 @group(0) @binding(2) var<uniform> u: vec4f;
+fn sanitizeHdr(v: vec3f) -> vec3f {
+  let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
+  return select(vec3f(0.0), v, finite);
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let t = u.xy;
-  let a = textureSample(tex, samp, uv+t*vec2f(-2.0,-2.0)).rgb;
-  let b = textureSample(tex, samp, uv+t*vec2f( 0.0,-2.0)).rgb;
-  let c = textureSample(tex, samp, uv+t*vec2f( 2.0,-2.0)).rgb;
-  let d = textureSample(tex, samp, uv+t*vec2f(-1.0,-1.0)).rgb;
-  let e = textureSample(tex, samp, uv+t*vec2f( 1.0,-1.0)).rgb;
-  let f = textureSample(tex, samp, uv+t*vec2f(-2.0, 0.0)).rgb;
-  let g = textureSample(tex, samp, uv).rgb;
-  let h = textureSample(tex, samp, uv+t*vec2f( 2.0, 0.0)).rgb;
-  let i = textureSample(tex, samp, uv+t*vec2f(-1.0, 1.0)).rgb;
-  let j = textureSample(tex, samp, uv+t*vec2f( 1.0, 1.0)).rgb;
-  let k = textureSample(tex, samp, uv+t*vec2f(-2.0, 2.0)).rgb;
-  let l = textureSample(tex, samp, uv+t*vec2f( 0.0, 2.0)).rgb;
-  let m = textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb;
+  let a = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f(-2.0,-2.0)).rgb);
+  let b = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 0.0,-2.0)).rgb);
+  let c = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 2.0,-2.0)).rgb);
+  let d = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f(-1.0,-1.0)).rgb);
+  let e = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 1.0,-1.0)).rgb);
+  let f = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f(-2.0, 0.0)).rgb);
+  let g = sanitizeHdr(textureSample(tex, samp, uv).rgb);
+  let h = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 2.0, 0.0)).rgb);
+  let i = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f(-1.0, 1.0)).rgb);
+  let j = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 1.0, 1.0)).rgb);
+  let k = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f(-2.0, 2.0)).rgb);
+  let l = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 0.0, 2.0)).rgb);
+  let m = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb);
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
   let lum = max(col.r, max(col.g, col.b));
   let th = 6.8;
@@ -2361,7 +2372,7 @@ const WGSL_BRIGHT = `
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
-  return vec4f(col, 1.0);
+  return vec4f(sanitizeHdr(col), 1.0);
 }
 `;
 
@@ -2568,19 +2579,25 @@ fn ehtFalseColor(xIn: vec3f) -> vec3f {
   col = mix(col, c4, smoothstep(0.80, 1.00, v));
   return col;
 }
+fn sanitizeHdr(v: vec3f) -> vec3f {
+  let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
+  return select(vec3f(0.0), v, finite);
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
-  var col = textureSample(sceneT, samp, uv).rgb;
+  var col = sanitizeHdr(textureSample(sceneT, samp, uv).rgb);
   if (fx.z != 0.0) {
     let off = cc*r2*0.015*fx.z;
-    col.r = textureSampleLevel(sceneT, samp, uv-off, 0.0).r;
-    col.b = textureSampleLevel(sceneT, samp, uv+off, 0.0).b;
+    col.r = sanitizeHdr(textureSampleLevel(sceneT, samp, uv-off, 0.0).rgb).r;
+    col.b = sanitizeHdr(textureSampleLevel(sceneT, samp, uv+off, 0.0).rgb).b;
   }
   if (u.y != 0.0) {
-    col += (textureSampleLevel(bloomT, samp, uv, 0.0).rgb*0.38 + textureSampleLevel(wideT, samp, uv, 0.0).rgb*0.16)*u.y;
+    let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
+    let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
+    col += (b0*0.38 + b1*0.16)*u.y;
     if (fx.x != 0.0) {
-      col += textureSampleLevel(anaT, samp, uv, 0.0).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+      col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
     }
   }
   var ghosts = vec3f(0.0);
@@ -4842,6 +4859,7 @@ function togglePause(){
 $('pause').addEventListener('click', togglePause);
 $('oPause').addEventListener('click', togglePause);
 addEventListener('pagehide', e => { if(!e.persisted) renderer?.destroy(); });
+document.addEventListener('visibilitychange', () => { if(!document.hidden) lastPostKey = ''; });
 
 
 function syncExposure(){

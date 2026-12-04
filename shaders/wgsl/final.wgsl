@@ -89,19 +89,25 @@ fn ehtFalseColor(xIn: vec3f) -> vec3f {
   col = mix(col, c4, smoothstep(0.80, 1.00, v));
   return col;
 }
+fn sanitizeHdr(v: vec3f) -> vec3f {
+  let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
+  return select(vec3f(0.0), v, finite);
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
-  var col = textureSample(sceneT, samp, uv).rgb;
+  var col = sanitizeHdr(textureSample(sceneT, samp, uv).rgb);
   if (fx.z != 0.0) {
     let off = cc*r2*0.015*fx.z;
-    col.r = textureSampleLevel(sceneT, samp, uv-off, 0.0).r;
-    col.b = textureSampleLevel(sceneT, samp, uv+off, 0.0).b;
+    col.r = sanitizeHdr(textureSampleLevel(sceneT, samp, uv-off, 0.0).rgb).r;
+    col.b = sanitizeHdr(textureSampleLevel(sceneT, samp, uv+off, 0.0).rgb).b;
   }
   if (u.y != 0.0) {
-    col += (textureSampleLevel(bloomT, samp, uv, 0.0).rgb*0.38 + textureSampleLevel(wideT, samp, uv, 0.0).rgb*0.16)*u.y;
+    let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
+    let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
+    col += (b0*0.38 + b1*0.16)*u.y;
     if (fx.x != 0.0) {
-      col += textureSampleLevel(anaT, samp, uv, 0.0).rgb*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+      col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
     }
   }
   var ghosts = vec3f(0.0);
