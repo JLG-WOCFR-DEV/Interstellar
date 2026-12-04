@@ -133,6 +133,7 @@ impl GargantuaApp {
                     cx,
                 );
             }
+            "0" => self.apply_preset(BlackHolePreset::LowPower, cx),
             "i" | "1" => self.apply_preset(BlackHolePreset::Interstellar, cx),
             "2" => self.apply_preset(BlackHolePreset::M87, cx),
             "3" => self.apply_preset(BlackHolePreset::SgrA, cx),

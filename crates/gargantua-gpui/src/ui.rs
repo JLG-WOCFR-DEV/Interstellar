@@ -601,12 +601,13 @@ fn render_options_panel(
             this
                 // Préréglages astrophysiques
                 .child(glass_group(p).child(section_row(
-                    "Préréglages astrophysiques",
+                    "Préréglages",
                     p.muted,
                     div()
                         .flex()
                         .flex_wrap()
                         .gap(px(4.0))
+                        .child(preset_btn(BlackHolePreset::LowPower, cx))
                         .child(preset_btn(BlackHolePreset::Interstellar, cx))
                         .child(preset_btn(BlackHolePreset::M87, cx))
                         .child(preset_btn(BlackHolePreset::SgrA, cx))

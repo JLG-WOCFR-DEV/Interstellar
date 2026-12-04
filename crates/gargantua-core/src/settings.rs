@@ -64,6 +64,7 @@ impl ToneMap {
 #[serde(rename_all = "lowercase")]
 pub enum BlackHolePreset {
     Interstellar,
+    LowPower,
     M87,
     SgrA,
     KerrExtreme,
@@ -74,6 +75,7 @@ impl BlackHolePreset {
     pub fn label(self) -> &'static str {
         match self {
             Self::Interstellar => "Interstellar",
+            Self::LowPower => "PC léger (Low)",
             Self::M87 => "M87* (EHT)",
             Self::SgrA => "Sgr A*",
             Self::KerrExtreme => "Kerr extrême",
@@ -84,6 +86,7 @@ impl BlackHolePreset {
     pub fn from_name(name: &str) -> Option<Self> {
         match name.to_ascii_lowercase().as_str() {
             "interstellar" | "gargantua" => Some(Self::Interstellar),
+            "low" | "lowpower" | "low_power" | "eco" | "performance" => Some(Self::LowPower),
             "m87" | "m87*" => Some(Self::M87),
             "sgra" | "sgr_a" | "sgr-a" | "sgra*" => Some(Self::SgrA),
             "kerrextreme" | "kerr_extreme" | "kerr-extreme" | "extreme" => Some(Self::KerrExtreme),
@@ -118,19 +121,27 @@ impl QualityPreset {
     pub fn params(self) -> Option<(f32, f32, f32)> {
         // (scale, steps, dpr_cap)
         match self {
-            Self::Low => Some((0.45, 80.0, 1.0)),
-            Self::Medium => Some((0.70, 130.0, 1.2)),
-            Self::High => Some((1.00, 150.0, 1.25)),
-            Self::Ultra => Some((1.00, 190.0, 1.5)),
+            Self::Low => Some((0.35, 56.0, 1.0)),
+            Self::Medium => Some((0.60, 100.0, 1.0)),
+            Self::High => Some((0.85, 140.0, 1.25)),
+            Self::Ultra => Some((1.00, 185.0, 1.5)),
             Self::Extreme => Some((1.00, 220.0, 2.0)),
             Self::Auto | Self::Custom => None,
+        }
+    }
+
+    pub fn motion_scale_cap(self) -> f32 {
+        match self {
+            Self::Low => 0.30,
+            Self::Medium => 0.45,
+            _ => DEFAULT_MOTION_SCALE,
         }
     }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Auto => "Auto",
-            Self::Low => "Basse",
+            Self::Low => "Basse (PC léger)",
             Self::Medium => "Moyenne",
             Self::High => "Haute",
             Self::Ultra => "Ultra",
@@ -252,6 +263,28 @@ impl Settings {
                 self.fov = 46.0;
                 self.cam = CameraMode::Orbit;
             }
+            BlackHolePreset::LowPower => {
+                self.quality = QualityPreset::Low;
+                self.metric = Metric::Schwarzschild;
+                self.spin = 0.0;
+                self.style = ImageStyle::Cinema;
+                self.tonemap = ToneMap::Agx;
+                self.doppler = false;
+                self.expo = 0.0625;
+                self.speed = 1.0;
+                self.bloom_on = false;
+                self.point_stars = 0;
+                self.ray_cache = true;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = false;
+                self.probe = false;
+                self.bundles = false;
+                self.fov = 46.0;
+                self.cam = CameraMode::Orbit;
+            }
             BlackHolePreset::M87 => {
                 self.metric = Metric::Kerr;
                 self.spin = 0.90;
@@ -332,7 +365,7 @@ impl Settings {
     }
 
     pub fn clamp_all(&mut self) {
-        self.scale = self.scale.clamp(0.35, 1.0);
+        self.scale = self.scale.clamp(0.25, 1.0);
         self.steps = self.steps.clamp(48.0, 220.0);
         self.fov = self.fov.clamp(35.0, 80.0);
         self.expo = self.expo.clamp(1.0 / 256.0, 2.0);

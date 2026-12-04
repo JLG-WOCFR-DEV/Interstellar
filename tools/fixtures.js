@@ -1,7 +1,7 @@
 'use strict';
 // Development fixtures only. Coordinates: y is the spin axis; distances in Rs.
 const assert = require('node:assert/strict');
-const qualities = { low:{scale:.45,steps:80}, medium:{scale:.7,steps:130}, high:{scale:1,steps:150}, ultra:{scale:1,steps:190}, extreme:{scale:1,steps:220} };
+const qualities = { low:{scale:.35,steps:56}, medium:{scale:.6,steps:100}, high:{scale:.85,steps:140}, ultra:{scale:1,steps:185}, extreme:{scale:1,steps:220} };
 const catalog = [
   ['schwarzschild-far','schwarzschild',17.5,.068,0],
   ['schwarzschild-near','schwarzschild',4,.6,0],

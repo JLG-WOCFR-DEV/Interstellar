@@ -401,6 +401,11 @@ impl GpuViewport {
         let now_ms = self.now_ms();
 
         let (sw, sh) = self.scene_size();
+        let eff_motion_scale = if settings.quality == QualityPreset::Auto {
+            pilot.motion_scale
+        } else {
+            pilot.motion_scale.min(settings.quality.motion_scale_cap())
+        };
         let state = camera.step(
             settings,
             now_ms,
@@ -408,7 +413,7 @@ impl GpuViewport {
             sw,
             sh,
             base_steps,
-            pilot.motion_scale,
+            eff_motion_scale,
         );
 
         let frame_start = Instant::now();

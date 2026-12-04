@@ -271,7 +271,7 @@
     <div class="row"><label for="oQuality">Qualité</label>
       <select id="oQuality">
         <option value="auto">Auto</option>
-        <option value="low">Basse</option>
+        <option value="low">Basse (PC léger)</option>
         <option value="medium">Moyenne</option>
         <option value="high">Haute</option>
         <option value="ultra">Ultra</option>
@@ -319,7 +319,7 @@
         <option value="physics">Physique</option>
       </select></div>
     <h3>Graphismes</h3>
-    <div class="row"><label for="oScale">Échelle de rendu</label><input type="range" id="oScale" min="0.35" max="1" step="0.05" value="0.70"></div>
+    <div class="row"><label for="oScale">Échelle de rendu</label><input type="range" id="oScale" min="0.25" max="1" step="0.05" value="0.70"></div>
     <div class="row"><label for="oSteps">Pas géodésiques</label><input type="range" id="oSteps" min="48" max="220" step="2" value="130"></div>
     <div class="row"><label for="oFov">Champ de vision</label><input type="range" id="oFov" min="35" max="80" step="1" value="46"></div>
     <div class="row"><label for="oSkyRes">Taille du ciel</label>
@@ -3643,8 +3643,8 @@ function saveSettings(){
 
 const RENDER_VER = 'v2.1.0';
 const PRESETS = {
-  low:{q:0.45,steps:80,dpr:1.0}, medium:{q:0.7,steps:130,dpr:1.2},
-  high:{q:1.0,steps:150,dpr:1.25}, ultra:{q:1.0,steps:190,dpr:1.5},
+  low:{q:0.35,steps:56,dpr:1.0}, medium:{q:0.60,steps:100,dpr:1.0},
+  high:{q:0.85,steps:140,dpr:1.25}, ultra:{q:1.0,steps:185,dpr:1.5},
   extreme:{q:1.0,steps:220,dpr:2.0}
 };
 
@@ -4852,7 +4852,7 @@ function syncExposure(){
 }
 function applySettings(){
   const p = PRESETS[settings.quality];
-  _motionScale = DEFAULT_MOTION_SCALE;
+  _motionScale = p ? Math.min(DEFAULT_MOTION_SCALE, p.q) : DEFAULT_MOTION_SCALE;
   if(p){
     _q = p.q; _steps = p.steps; _dprCap = p.dpr;
     autoQuality = false;
@@ -5023,7 +5023,28 @@ function wireMenu(){
   $('oReset').addEventListener('click', resetCamera);
   $('oGargantua').addEventListener('click', () => applyGargantuaPreset());
   $('oPhysics').addEventListener('click', () => setImageStyle('physics'));
-  $('oPerformance').addEventListener('click', () => setQuality('low'));
+  $('oPerformance').addEventListener('click', () => {
+    settings.metric = 'schwarzschild';
+    settings.bloomOn = false;
+    settings.ana = false;
+    settings.ghost = false;
+    settings.ca = false;
+    settings.jets = false;
+    settings.bundles = false;
+    settings.pointStars = 0;
+    $('oMetric').value = 'schwarzschild';
+    $('oBloomOn').checked = false;
+    $('oAna').checked = false;
+    $('oGhost').checked = false;
+    $('oCA').checked = false;
+    $('oJets').checked = false;
+    $('oBundles').checked = false;
+    syncKerrRows();
+    clampOrbitDist();
+    setQuality('low');
+    syncViewUrl();
+    toast('Mode PC léger (Basse · Schwarzschild)');
+  });
   $('oShot').addEventListener('click', () => armScreenshot());
   $('oLink').addEventListener('click', () => copyViewLink());
 }
@@ -5398,8 +5419,8 @@ function createQualityPilot(info={}){
     let saved;
     try { saved = JSON.parse(localStorage.getItem(key)); } catch(e){}
     calibrated = !!saved;
-    _q = clampNum(saved?.scale, 0.35, 1, info.isFallbackAdapter ? 0.4 : 0.7);
-    _motionScale = clampNum(saved?.motionScale, 0.35, 1, DEFAULT_MOTION_SCALE);
+    _q = clampNum(saved?.scale, 0.25, 1, info.isFallbackAdapter ? 0.35 : 0.7);
+    _motionScale = clampNum(saved?.motionScale, 0.25, 1, DEFAULT_MOTION_SCALE);
     _steps = clampNum(saved?.steps, 48, 260, info.isFallbackAdapter ? 48 : 120);
     _dprCap = 1.25;
     mode = null;
@@ -5420,17 +5441,21 @@ function createQualityPilot(info={}){
     const middle = Math.floor(values.length/2);
     ms = (values[middle] + values[Math.floor((values.length-1)/2)])/2;
     source = frame.source;
+    const severeSlow = ms > 45;
     const calibrating = !calibrated && frame.moving && (frame.intro || samples.length === 30);
-    if(!autoQuality || samples.length < (calibrating ? 20 : 30) ||
-        frame.now-changedAt < 2000 || (!frame.moving && tunedAtRest)) return;
+    const minSamples = severeSlow ? 10 : (calibrating ? 20 : 30);
+    const cooldown = severeSlow ? 800 : 2000;
+    if(!autoQuality || samples.length < minSamples ||
+        frame.now-changedAt < cooldown || (!frame.moving && tunedAtRest)) return;
     const budget = frame.moving ? 28 : 14;
     const ratio = budget/ms;
     const scale = frame.moving ? _motionScale : _q;
     let next = scale, steps = _steps;
     if(Math.abs(ms-budget)>budget*0.1){
-      const factor = Math.max(0.85, Math.min(1.1, Math.sqrt(ratio)));
-      next = Math.max(0.35, Math.min(1, scale*factor));
-      if(next === 0.35 && scale === 0.35 && ratio < 1) steps = Math.max(48, _steps-15);
+      const minFactor = severeSlow ? 0.70 : 0.85;
+      const factor = Math.max(minFactor, Math.min(1.1, Math.sqrt(ratio)));
+      next = Math.max(0.25, Math.min(1, scale*factor));
+      if(next === 0.25 && scale === 0.25 && ratio < 1) steps = Math.max(48, _steps-15);
       if(frame.moving && next === 1 && scale === 1 && ratio > 1) steps = Math.min(kerrVisual()?260:200, _steps+15);
     }
     const scaleChanged = Math.abs(next-scale) > 0.005;

@@ -70,11 +70,19 @@ impl QualityPilot {
         self.median_ms = Some(med);
         self.source_gpu = from_gpu;
 
+        let severe_slow = med > 45.0;
         let calibrating = !self.calibrated && moving && self.samples.len() == 30;
-        let min_samples = if calibrating { 20 } else { 30 };
+        let min_samples = if severe_slow {
+            10
+        } else if calibrating {
+            20
+        } else {
+            30
+        };
+        let cooldown_ms = if severe_slow { 800.0 } else { 2000.0 };
         if !auto_quality
             || self.samples.len() < min_samples
-            || (now_ms - self.changed_at_ms) < 2000.0
+            || (now_ms - self.changed_at_ms) < cooldown_ms
             || (!moving && self.tuned_at_rest)
         {
             return (false, false);
@@ -87,9 +95,10 @@ impl QualityPilot {
         let mut next_steps = self.steps;
 
         if (med - budget).abs() > budget * 0.1 {
-            let factor = ratio.sqrt().clamp(0.85, 1.10);
-            next_scale = (cur_scale * factor).clamp(0.35, 1.0);
-            if next_scale == 0.35 && cur_scale == 0.35 && ratio < 1.0 {
+            let min_factor = if severe_slow { 0.70 } else { 0.85 };
+            let factor = ratio.sqrt().clamp(min_factor, 1.10);
+            next_scale = (cur_scale * factor).clamp(0.25, 1.0);
+            if next_scale == 0.25 && cur_scale == 0.25 && ratio < 1.0 {
                 next_steps = (self.steps - 15.0).max(48.0);
             }
             if moving && next_scale == 1.0 && cur_scale == 1.0 && ratio > 1.0 {

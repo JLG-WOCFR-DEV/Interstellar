@@ -256,6 +256,13 @@ impl App {
         let sh = ((out_h as f32 * scale).round() as u32).max(2);
         self.renderer.resize(sw, sh);
 
+        let eff_motion_scale = if self.settings.quality == QualityPreset::Auto {
+            self.pilot.motion_scale
+        } else {
+            self.pilot
+                .motion_scale
+                .min(self.settings.quality.motion_scale_cap())
+        };
         let state = self.camera.step(
             &self.settings,
             now_ms,
@@ -263,7 +270,7 @@ impl App {
             sw,
             sh,
             base_steps,
-            self.pilot.motion_scale,
+            eff_motion_scale,
         );
 
         let frame = match self.surface.get_current_texture() {
@@ -512,6 +519,7 @@ impl App {
                     "Métrique : Schwarzschild".into()
                 })
             }
+            "0" => self.apply_preset("low"),
             "i" | "1" => self.apply_preset("interstellar"),
             "2" => self.apply_preset("m87"),
             "3" => self.apply_preset("sgra"),

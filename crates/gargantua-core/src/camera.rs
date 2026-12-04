@@ -183,7 +183,7 @@ impl CameraController {
         self.look_yaw = 0.0;
         self.look_pitch = 0.0;
         match preset {
-            BlackHolePreset::Interstellar => {
+            BlackHolePreset::Interstellar | BlackHolePreset::LowPower => {
                 self.yaw = INTERSTELLAR_YAW;
                 self.pitch = INTERSTELLAR_PITCH;
                 self.dist = INTERSTELLAR_DIST;
