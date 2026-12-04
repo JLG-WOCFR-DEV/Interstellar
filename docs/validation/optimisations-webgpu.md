@@ -155,6 +155,12 @@ Au loin en Schwarzschild, la vue la moins chère, le seuil de 15 % n’est plus 
 
 `npm run verify`, les huit suites de `npm run verify:gpu`, `test:bloom`, `cargo test` (cœur et wgpu) et `test:web` passent. Dans `test-sky.js`, l’assertion « seules les sources brillantes entrent dans la recherche » devient « toutes les sources ». Le niveau diffus est désormais vérifié sans étoile du catalogue, et la liste de débordement est testée.
 
+### Spécialisation Schwarzschild Cinéma avec tables
+
+Le pipeline direct se spécialise à la première vue Schwarzschild Cinéma avec lentille, tables chargées et sonde désactivée. Le shader peut ainsi éliminer les branches du solveur numérique, du rendu sans lentille et de la sonde.
+
+Sur GTX 1070 à 720p, trois séries de 31 paires alternent dans la même page le pipeline général Schwarzschild et la spécialisation, avec puis sans étoiles ponctuelles. Le surcoût passe de **+27,7–28,1 % à +22,1–22,5 %** en vue lointaine. Les deux premières séries, à fréquence GPU comparable, donnent un gain de **0,24 ms par image** avec les étoiles. Le seuil de 15 % reste à atteindre. Sur six vues comparées, l’écart maximal est d’un niveau RGB sur 255. Les variantes par paires et par masques d’occupation ont ralenti le rendu sur cet adaptateur.
+
 ## Autres variantes mesurées
 
 - **Étoiles sans fusion.** La grille 64 × 64 par face et ses fiches occupent 195,7 Kio contre 6 Mio. Elle distingue 6 383 étoiles brillantes et restitue 146 entrées auparavant fusionnées. En Schwarzschild loin, les trois médianes de 31 images donnent environ 1,281 ms avec les points et 0,958 ms sans eux, soit **+33,7 %**. La grille de référence donne 1,295 et 0,957 ms (+35 %). En Schwarzschild proche, la variante atteint +8,6 %. En Kerr loin, le temps avec les points reste autour de 16,66 ms. La grille dense et le rendu diffus actuel sont conservés.

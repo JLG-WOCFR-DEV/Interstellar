@@ -1,4 +1,6 @@
-use crate::settings::Metric;
+use serde::Serialize;
+
+use crate::settings::{Metric, Settings};
 
 pub const GEO_M: f64 = 0.5;
 
@@ -437,5 +439,126 @@ impl GeodesicState {
             (dot3(vel, e_th) / (sqrt_f * ut)) as f32,
             (dot3(vel, e_ph) / (sqrt_f * ut)) as f32,
         ]
+    }
+}
+
+/// Equatorial prograde and retrograde photon-sphere radii in `Rs = 2M` units
+/// (Bardeen, Press & Teukolsky 1972).
+pub fn kerr_photon_spheres(astar: f64) -> (f64, f64) {
+    let a = astar.clamp(0.0, 0.998);
+    let r_pro = 2.0 * GEO_M * (1.0 + ((2.0 / 3.0) * (-a).acos()).cos());
+    let r_retro = 2.0 * GEO_M * (1.0 + ((2.0 / 3.0) * a.acos()).cos());
+    (r_pro, r_retro)
+}
+
+/// Real-time relativistic telemetry at the observer's current position.
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct RelativisticTelemetry {
+    pub kerr: bool,
+    pub spin: f64,
+    pub r_cam: f64,
+    pub r_horizon: f64,
+    pub r_isco: f64,
+    pub r_ph_pro: f64,
+    pub r_ph_retro: f64,
+    pub r_ergo_eq: f64,
+    pub dtau_dt: f64,
+    pub kepler_beta: f64,
+}
+
+impl RelativisticTelemetry {
+    pub fn compute(settings: &Settings, cam_pos: [f64; 3], beta: [f32; 3]) -> Self {
+        let kerr = settings.metric == Metric::Kerr;
+        let spin = if kerr { (settings.spin as f64).clamp(0.0, 0.998) } else { 0.0 };
+        let a = spin * GEO_M;
+        let r_horizon = if kerr { kerr_horizon_r(spin) } else { 1.0 };
+        let r_isco = if kerr { kerr_isco_r(spin) } else { 3.0 };
+        let (r_ph_pro, r_ph_retro) = if kerr { kerr_photon_spheres(spin) } else { (1.5, 1.5) };
+        let r_cam = if kerr {
+            kerr_blr(cam_pos, a)
+        } else {
+            (cam_pos[0] * cam_pos[0] + cam_pos[1] * cam_pos[1] + cam_pos[2] * cam_pos[2]).sqrt()
+        }
+        .max(r_horizon + 1e-4);
+
+        let cos_th = (cam_pos[1] / r_cam).clamp(-1.0, 1.0);
+        let sigma = r_cam * r_cam + a * a * cos_th * cos_th;
+        // Static gravitational lapse g_tt = -(1 - 2Mr/Sigma) = -(1 - r/Sigma) in Rs=2M units.
+        let lapse2 = (1.0 - r_cam / sigma).max(0.0);
+        let b2 = (beta[0] as f64).powi(2) + (beta[1] as f64).powi(2) + (beta[2] as f64).powi(2);
+        let dtau_dt = (lapse2 * (1.0 - b2.min(0.9999))).max(0.0).sqrt();
+
+        // Local prograde circular Keplerian orbital speed v/c at r_eval = max(r_cam, r_isco).
+        let r_eval = r_cam.max(r_isco);
+        let sqrt_m = GEO_M.sqrt();
+        let omega = sqrt_m / (r_eval.powf(1.5) + a * sqrt_m);
+        let kepler_beta = (omega * (r_eval * r_eval + a * a).sqrt()).clamp(0.0, 0.999);
+
+        Self {
+            kerr,
+            spin,
+            r_cam,
+            r_horizon,
+            r_isco,
+            r_ph_pro,
+            r_ph_retro,
+            r_ergo_eq: 1.0,
+            dtau_dt,
+            kepler_beta,
+        }
+    }
+
+    pub fn format_hud(&self) -> String {
+        let metric = if self.kerr {
+            format!("Kerr (a★ = {:.3})", self.spin)
+        } else {
+            "Schwarzschild (a★ = 0)".to_string()
+        };
+        format!(
+            "Métrique     {metric}\n\
+             Position     r = {:.2} Rs   dτ/dt = {:.4}\n\
+             Horizon r+   {:.3} Rs   Ergosphère {:.2} Rs\n\
+             ISCO         {:.3} Rs   v_K = {:.2}% c\n\
+             Photons r_ph {:.3} / {:.3} Rs (pro / rétro)",
+            self.r_cam,
+            self.dtau_dt,
+            self.r_horizon,
+            self.r_ergo_eq,
+            self.r_isco,
+            self.kepler_beta * 100.0,
+            self.r_ph_pro,
+            self.r_ph_retro,
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn schwarzschild_and_kerr_characteristic_radii_match_gr() {
+        // Schwarzschild: r+ = 1 Rs, r_ph = 1.5 Rs, r_ISCO = 3 Rs
+        let (ph_pro, ph_retro) = kerr_photon_spheres(0.0);
+        assert!((ph_pro - 1.5).abs() < 1e-9);
+        assert!((ph_retro - 1.5).abs() < 1e-9);
+        assert!((kerr_horizon_r(0.0) - 1.0).abs() < 1e-9);
+        assert!((kerr_isco_r(0.0) - 3.0).abs() < 1e-9);
+
+        // Near-extremal Kerr (a* = 0.998): r+ -> 0.53 Rs, r_ph_pro -> 0.54 Rs, r_ph_retro -> 2.0 Rs
+        let (k_pro, k_retro) = kerr_photon_spheres(0.998);
+        assert!(k_pro < 0.60 && k_pro > kerr_horizon_r(0.998));
+        assert!(k_retro > 1.95 && k_retro <= 2.0);
+        assert!(kerr_isco_r(0.998) < 0.70);
+    }
+
+    #[test]
+    fn telemetry_lapse_decreases_near_horizon() {
+        let s = Settings::interstellar();
+        let far = RelativisticTelemetry::compute(&s, [0.0, 0.0, 20.0], [0.0; 3]);
+        let close = RelativisticTelemetry::compute(&s, [0.0, 0.0, 2.0], [0.0; 3]);
+        assert!(far.dtau_dt > close.dtau_dt);
+        assert!(far.dtau_dt > 0.95 && close.dtau_dt < 0.75);
+        assert!(far.format_hud().contains("Kerr"));
     }
 }

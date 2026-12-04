@@ -10,11 +10,15 @@ pub mod sky;
 pub mod tables;
 
 pub use camera::{CameraController, CameraFrame, FreeKeys, RenderState};
-pub use physics::{GEO_M, GeodesicState, disk_spin_constants, kerr_blr, kerr_horizon_r, kerr_isco_r};
+pub use physics::{
+    GEO_M, GeodesicState, RelativisticTelemetry, disk_spin_constants, kerr_blr, kerr_horizon_r,
+    kerr_isco_r, kerr_photon_spheres,
+};
 pub use quality::QualityPilot;
 pub use settings::{
-    BLOOM_RADII, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric, PLUNGE_RACE_SPIN,
-    QualityPreset, RENDER_VER, Settings, bloom_filter_mix, history_weight,
+    BLOOM_RADII, BlackHolePreset, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric,
+    PLUNGE_RACE_SPIN, QualityPreset, RENDER_VER, Settings, ToneMap, bloom_filter_mix,
+    history_weight,
 };
 pub use sky::{
     BakedAssets, CubeMipLevel, PointSky, StarAtlas, StarCatalog, bake_all_sky_assets,

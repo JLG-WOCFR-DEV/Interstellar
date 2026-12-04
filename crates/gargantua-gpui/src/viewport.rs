@@ -1,18 +1,23 @@
 use std::{
+    fs,
+    path::PathBuf,
     sync::{Arc, mpsc},
-    time::Instant,
+    time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 use gargantua_core::{
-    BakedAssets, CameraController, QualityPilot, QualityPreset, SchwarzschildTables, Settings,
-    StarCatalog, bake_all_sky_assets, build_schwarzschild_tables,
+    BakedAssets, CameraController, PointSky, QualityPilot, QualityPreset, RenderState,
+    SchwarzschildTables, Settings, StarCatalog, Table2D, bake_sky,
+    build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
 };
 use gargantua_wgpu::GargantuaRenderer;
 use gpui_kit::*;
 use gpui_wgpu::{WgpuContext, WgpuDynamicTexture, wgpu_context};
 
+const TABLE_CACHE_MAGIC: &[u8; 8] = b"GARGTBL1";
+
 pub enum AssetMessage {
-    Tables(SchwarzschildTables, f64),
+    Tables(SchwarzschildTables, f64, bool),
     Sky(BakedAssets, f64),
 }
 
@@ -24,8 +29,10 @@ pub struct GpuViewport {
     dynamic_size: (u32, u32),
     renderer: Option<GargantuaRenderer>,
     asset_rx: mpsc::Receiver<AssetMessage>,
+    last_state: Option<RenderState>,
     pub sky_bake_ms: Option<f64>,
     pub tables_bake_ms: Option<f64>,
+    pub tables_from_cache: bool,
     pub last_frame_ms: f32,
     pub fps: f32,
     fps_frames: u32,
@@ -37,20 +44,62 @@ pub struct GpuViewport {
 impl GpuViewport {
     pub fn new(sky_res: u32) -> Self {
         let (tx, rx) = mpsc::channel();
-        // Bake Schwarzschild tables and HYG 83k-star cubemaps off the UI thread.
+        // Bake Schwarzschild tables (disk-cached + multi-threaded) and HYG 83k-star
+        // cubemaps + point-star atlas in parallel off the UI thread.
         std::thread::Builder::new()
             .name("gargantua-assets".into())
             .spawn(move || {
-                let t0 = Instant::now();
-                let tables = build_schwarzschild_tables();
-                let tables_ms = t0.elapsed().as_secs_f64() * 1000.0;
-                let _ = tx.send(AssetMessage::Tables(tables, tables_ms));
+                std::thread::scope(|s| {
+                    let tx_tables = tx.clone();
+                    s.spawn(move || {
+                        let t0 = Instant::now();
+                        if let Some(cached) = load_cached_tables() {
+                            let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                            let _ = tx_tables.send(AssetMessage::Tables(cached, ms, true));
+                            return;
+                        }
+                        let parts = std::thread::available_parallelism()
+                            .map(|n| n.get().clamp(2, 6))
+                            .unwrap_or(4);
+                        let tables = std::thread::scope(|ts| {
+                            let handles: Vec<_> = (0..parts)
+                                .map(|part| {
+                                    ts.spawn(move || build_schwarzschild_tables_part(part, parts))
+                                })
+                                .collect();
+                            let mut shares = handles.into_iter().map(|h| h.join().unwrap());
+                            let mut merged = shares.next().unwrap();
+                            for (idx, share) in shares.enumerate() {
+                                merge_schwarzschild_tables_part(&mut merged, &share, idx + 1, parts);
+                            }
+                            merged
+                        });
+                        let ms = t0.elapsed().as_secs_f64() * 1000.0;
+                        let _ = save_cached_tables(&tables);
+                        let _ = tx_tables.send(AssetMessage::Tables(tables, ms, false));
+                    });
 
-                let t1 = Instant::now();
-                let catalog = StarCatalog::embedded_hyg();
-                let sky = bake_all_sky_assets(sky_res, &catalog);
-                let sky_ms = t1.elapsed().as_secs_f64() * 1000.0;
-                let _ = tx.send(AssetMessage::Sky(sky, sky_ms));
+                    s.spawn(move || {
+                        let t1 = Instant::now();
+                        let catalog = StarCatalog::embedded_hyg();
+                        let (sky_full, diffuse, atlas) = std::thread::scope(|ss| {
+                            let h_full = ss.spawn(|| bake_sky(sky_res, &catalog, false));
+                            let h_diff = ss.spawn(|| bake_sky(sky_res, &catalog, true));
+                            let h_atlas = ss.spawn(|| build_star_atlas(&catalog));
+                            (
+                                h_full.join().unwrap(),
+                                h_diff.join().unwrap(),
+                                h_atlas.join().unwrap(),
+                            )
+                        });
+                        let assets = BakedAssets {
+                            sky: sky_full,
+                            point: PointSky { diffuse, atlas },
+                        };
+                        let ms = t1.elapsed().as_secs_f64() * 1000.0;
+                        let _ = tx.send(AssetMessage::Sky(assets, ms));
+                    });
+                });
             })
             .expect("spawn asset baker thread");
 
@@ -63,8 +112,10 @@ impl GpuViewport {
             dynamic_size: (0, 0),
             renderer: None,
             asset_rx: rx,
+            last_state: None,
             sky_bake_ms: None,
             tables_bake_ms: None,
+            tables_from_cache: false,
             last_frame_ms: 0.0,
             fps: 0.0,
             fps_frames: 0,
@@ -122,6 +173,124 @@ impl GpuViewport {
         }
     }
 
+    /// Re-presents the latest rendered frame into an offscreen RGBA8 texture and
+    /// writes a clean PNG screenshot (without UI) to disk.
+    pub fn save_screenshot_png(&mut self) -> anyhow::Result<PathBuf> {
+        let ctx = self
+            .context
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("GPU non initialisé"))?;
+        let renderer = self
+            .renderer
+            .as_mut()
+            .ok_or_else(|| anyhow::anyhow!("Moteur de rendu non prêt"))?;
+        let mut state = self
+            .last_state
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Aucune image rendue"))?;
+        state.reuse_scene = true;
+
+        let (w, h) = self.dynamic_size;
+        if w < 2 || h < 2 {
+            anyhow::bail!("Dimensions invalides ({w}×{h})");
+        }
+        let format = ctx.color_texture_format();
+        let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("gargantua_png_shot"),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let bpr = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        let buf = ctx.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("gargantua_png_read"),
+            size: bpr as u64 * h as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+
+        let mut enc = ctx
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("gargantua_png_enc"),
+            });
+        renderer.encode_frame(&mut enc, &view, w, h, &state);
+        enc.copy_texture_to_buffer(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buf,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bpr),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+        );
+        ctx.queue.submit(std::iter::once(enc.finish()));
+
+        let slice = buf.slice(..);
+        let (tx, rx) = mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        let _ = ctx.device.poll(wgpu::PollType::wait_indefinitely());
+        rx.recv()??;
+
+        let mapped = slice.get_mapped_range()?;
+        let bgra = matches!(
+            format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        );
+        let mut rgba = vec![0u8; (w * h * 4) as usize];
+        for y in 0..h as usize {
+            let src = &mapped[y * bpr as usize..y * bpr as usize + (w * 4) as usize];
+            let dst = &mut rgba[y * (w * 4) as usize..(y + 1) * (w * 4) as usize];
+            if bgra {
+                for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+                    d[0] = s[2];
+                    d[1] = s[1];
+                    d[2] = s[0];
+                    d[3] = 255;
+                }
+            } else {
+                dst.copy_from_slice(src);
+                for px in dst.chunks_exact_mut(4) {
+                    px[3] = 255;
+                }
+            }
+        }
+        drop(mapped);
+        buf.unmap();
+
+        let ts = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let path = PathBuf::from(format!("gargantua-{ts}.png"));
+        let png_bytes = encode_png_rgba8(w, h, &rgba);
+        fs::write(&path, png_bytes)?;
+        Ok(path)
+    }
+
     fn ensure_gpu(
         &mut self,
         out_w: u32,
@@ -173,9 +342,10 @@ impl GpuViewport {
         while let Ok(msg) = self.asset_rx.try_recv() {
             if let Some(r) = self.renderer.as_mut() {
                 match msg {
-                    AssetMessage::Tables(tables, ms) => {
+                    AssetMessage::Tables(tables, ms, from_cache) => {
                         r.upload_tables(&tables);
                         self.tables_bake_ms = Some(ms);
+                        self.tables_from_cache = from_cache;
                     }
                     AssetMessage::Sky(assets, ms) => {
                         r.upload_sky_assets(&assets);
@@ -256,6 +426,7 @@ impl GpuViewport {
                 }
             }
         }
+        self.last_state = Some(state.clone());
         let cpu_encode_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.last_frame_ms = delta_ms as f32;
 
@@ -283,4 +454,154 @@ impl GpuViewport {
         }
         let _ = cpu_encode_ms;
     }
+}
+
+fn cache_file_path() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))?;
+    Some(base.join("gargantua").join("schwarzschild-tables-v1.bin"))
+}
+
+fn write_table(out: &mut Vec<u8>, t: &Table2D) {
+    out.extend_from_slice(&t.width.to_le_bytes());
+    out.extend_from_slice(&t.height.to_le_bytes());
+    out.extend_from_slice(&t.channels.to_le_bytes());
+    out.extend_from_slice(&(t.data.len() as u32).to_le_bytes());
+    for &v in &t.data {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+}
+
+fn read_table(bytes: &[u8], off: &mut usize) -> Option<Table2D> {
+    if *off + 16 > bytes.len() {
+        return None;
+    }
+    let width = u32::from_le_bytes(bytes[*off..*off + 4].try_into().ok()?);
+    let height = u32::from_le_bytes(bytes[*off + 4..*off + 8].try_into().ok()?);
+    let channels = u32::from_le_bytes(bytes[*off + 8..*off + 12].try_into().ok()?);
+    let len = u32::from_le_bytes(bytes[*off + 12..*off + 16].try_into().ok()?) as usize;
+    *off += 16;
+    let byte_len = len.checked_mul(4)?;
+    if *off + byte_len > bytes.len() {
+        return None;
+    }
+    let mut data = Vec::with_capacity(len);
+    for chunk in bytes[*off..*off + byte_len].chunks_exact(4) {
+        data.push(f32::from_le_bytes(chunk.try_into().ok()?));
+    }
+    *off += byte_len;
+    Some(Table2D {
+        width,
+        height,
+        channels,
+        data,
+    })
+}
+
+fn save_cached_tables(tables: &SchwarzschildTables) -> std::io::Result<()> {
+    let Some(path) = cache_file_path() else {
+        return Ok(());
+    };
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let mut buf = Vec::with_capacity(512 * 1024);
+    buf.extend_from_slice(TABLE_CACHE_MAGIC);
+    write_table(&mut buf, &tables.defl);
+    write_table(&mut buf, &tables.inv);
+    write_table(&mut buf, &tables.apsis);
+    let tmp = path.with_extension("bin.tmp");
+    fs::write(&tmp, &buf)?;
+    fs::rename(tmp, path)?;
+    Ok(())
+}
+
+fn load_cached_tables() -> Option<SchwarzschildTables> {
+    let path = cache_file_path()?;
+    let bytes = fs::read(path).ok()?;
+    if bytes.len() < TABLE_CACHE_MAGIC.len() || &bytes[..8] != TABLE_CACHE_MAGIC {
+        return None;
+    }
+    let mut off = 8;
+    let defl = read_table(&bytes, &mut off)?;
+    let inv = read_table(&bytes, &mut off)?;
+    let apsis = read_table(&bytes, &mut off)?;
+    if off != bytes.len() {
+        return None;
+    }
+    Some(SchwarzschildTables { defl, inv, apsis })
+}
+
+/// Minimal dependency-free RGBA8 PNG encoder (uncompressed zlib stored blocks).
+fn encode_png_rgba8(width: u32, height: u32, rgba: &[u8]) -> Vec<u8> {
+    let row_bytes = (width as usize) * 4;
+    let mut raw = Vec::with_capacity((row_bytes + 1) * (height as usize));
+    for y in 0..height as usize {
+        raw.push(0); // Filter type 0 (None)
+        raw.extend_from_slice(&rgba[y * row_bytes..(y + 1) * row_bytes]);
+    }
+
+    // Zlib stream with stored (non-compressed) DEFLATE blocks (max 65535 bytes each).
+    let mut zlib = Vec::with_capacity(raw.len() + (raw.len() / 65535 + 1) * 5 + 6);
+    zlib.push(0x78);
+    zlib.push(0x01);
+    let mut pos = 0;
+    while pos < raw.len() {
+        let len = (raw.len() - pos).min(65535);
+        let is_final = if pos + len >= raw.len() { 1u8 } else { 0u8 };
+        zlib.push(is_final);
+        let len16 = len as u16;
+        zlib.extend_from_slice(&len16.to_le_bytes());
+        zlib.extend_from_slice(&(!len16).to_le_bytes());
+        zlib.extend_from_slice(&raw[pos..pos + len]);
+        pos += len;
+    }
+    zlib.extend_from_slice(&adler32(&raw).to_be_bytes());
+
+    let mut out = Vec::with_capacity(zlib.len() + 64);
+    out.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+
+    let mut ihdr = [0u8; 13];
+    ihdr[0..4].copy_from_slice(&width.to_be_bytes());
+    ihdr[4..8].copy_from_slice(&height.to_be_bytes());
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 6; // RGBA
+    write_png_chunk(&mut out, b"IHDR", &ihdr);
+    write_png_chunk(&mut out, b"IDAT", &zlib);
+    write_png_chunk(&mut out, b"IEND", &[]);
+    out
+}
+
+fn write_png_chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+    out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+    out.extend_from_slice(kind);
+    out.extend_from_slice(data);
+    let crc = crc32_png(kind, data);
+    out.extend_from_slice(&crc.to_be_bytes());
+}
+
+fn adler32(data: &[u8]) -> u32 {
+    let mut s1: u32 = 1;
+    let mut s2: u32 = 0;
+    for &b in data {
+        s1 = (s1 + b as u32) % 65521;
+        s2 = (s2 + s1) % 65521;
+    }
+    (s2 << 16) | s1
+}
+
+fn crc32_png(kind: &[u8; 4], data: &[u8]) -> u32 {
+    let mut c: u32 = 0xffff_ffff;
+    for &b in kind.iter().chain(data.iter()) {
+        c ^= b as u32;
+        for _ in 0..8 {
+            c = if (c & 1) != 0 {
+                (c >> 1) ^ 0xedb8_8320
+            } else {
+                c >> 1
+            };
+        }
+    }
+    !c
 }

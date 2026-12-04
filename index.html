@@ -7,154 +7,232 @@
 <meta http-equiv="Pragma" content="no-cache"/>
 <title>Gargantua — Interstellar</title>
 <style>
-  html, body { margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%; }
+  :root {
+    color-scheme: dark;
+    --fg: #f4f1ea;
+    --fg-soft: rgba(244, 241, 234, 0.80);
+    --dim: rgba(235, 230, 220, 0.56);
+    --accent: #f5b963;
+    --accent-soft: rgba(245, 185, 99, 0.18);
+    --accent-border: rgba(245, 185, 99, 0.48);
+    --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(16, 17, 23, 0.58) 100%);
+    --glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(13, 14, 20, 0.80) 100%);
+    --glass-btn: rgba(255, 255, 255, 0.08);
+    --glass-btn-hover: rgba(255, 255, 255, 0.15);
+    --glass-border: rgba(255, 255, 255, 0.16);
+    --glass-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.24),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.05),
+      0 14px 36px rgba(0, 0, 0, 0.48);
+    --blur: blur(22px) saturate(170%);
+    --font-ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", "JetBrains Mono", monospace;
+    --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  html, body {
+    margin: 0; padding: 0; overflow: hidden; background: #000; height: 100%;
+    font-family: var(--font-ui); -webkit-font-smoothing: antialiased;
+  }
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
   #ui {
     position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
-    color: #cfc8b8; font-family: Georgia, serif; font-size: 12px;
-    letter-spacing: 3px; text-transform: uppercase; opacity: .4;
+    color: var(--fg-soft); font-family: var(--font-ui); font-size: 11.5px;
+    letter-spacing: 0.06em; opacity: .72;
     width: max-content; text-align: center;
-    user-select: none; pointer-events: none; text-shadow: 0 0 8px #000;
-    transition: opacity 1s;
+    padding: 7px 16px; border-radius: 999px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    user-select: none; pointer-events: none;
+    transition: opacity .8s var(--ease);
   }
   #ui.dismissed { opacity: 0; }
   .touchHint { display: none; }
   #gear, #pause {
-    position: fixed; top: 14px; z-index: 11; min-height: 32px;
-    background: rgba(10,10,12,.55); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
-    font-family: Georgia, serif; font-size: 11px; letter-spacing: 2px;
-    text-transform: uppercase; padding: 7px 12px; cursor: pointer;
-    backdrop-filter: blur(6px);
+    position: fixed; top: 14px; z-index: 11; min-height: 38px;
+    background: var(--glass-bg); color: var(--fg);
+    border: 1px solid var(--glass-border); border-radius: 999px;
+    box-shadow: var(--glass-shadow);
+    font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
+    letter-spacing: 0.02em; padding: 0 16px; cursor: pointer;
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    transition: background 180ms var(--ease), border-color 180ms var(--ease), transform 140ms var(--ease), color 180ms var(--ease);
   }
   #gear { right: 14px; }
   #pause { left: 14px; }
-  #gear:hover, #pause:hover { border-color: rgba(207,200,184,.6); }
+  #gear:hover, #pause:hover {
+    border-color: rgba(255, 255, 255, 0.30);
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(22, 24, 32, 0.66) 100%);
+  }
+  #gear:active, #pause:active { transform: scale(0.97); }
+  #pause[aria-pressed="true"], #gear[aria-expanded="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: #ffe2b3;
+  }
   #menu {
-    position: fixed; top: 52px; right: 14px; z-index: 10;
-    box-sizing: border-box; width: min(304px, calc(100vw - 28px));
-    max-height: calc(100dvh - 70px); overflow-y: auto;
-    background: rgba(8,8,10,.96); border: 1px solid rgba(207,200,184,.22);
-    border-radius: 6px; padding: 14px 16px; color: #cfc8b8;
-    font-family: Georgia, serif; font-size: 12px;
-    backdrop-filter: blur(10px); display: none;
+    position: fixed; top: 60px; right: 14px; z-index: 10;
+    box-sizing: border-box; width: min(312px, calc(100vw - 28px));
+    max-height: calc(100dvh - 76px); overflow-y: auto;
+    background: var(--glass-bg-strong); border: 1px solid var(--glass-border);
+    border-radius: 22px; padding: 16px 18px; color: var(--fg);
+    box-shadow: var(--glass-shadow);
+    font-family: var(--font-ui); font-size: 12.5px;
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    display: none;
   }
   #menu.open { display: block; }
   #menu h3 {
-    margin: 12px 0 10px; font-size: 11px; font-weight: normal;
-    letter-spacing: 3px; text-transform: uppercase; opacity: .7;
-    border-bottom: 1px solid rgba(207,200,184,.15); padding-bottom: 8px;
+    margin: 14px 0 10px; font-size: 11px; font-weight: 600;
+    letter-spacing: 0.09em; text-transform: uppercase; color: var(--dim);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.10); padding-bottom: 7px;
   }
   #menu h3:first-child { margin-top: 0; }
   #menu .row { display: flex; justify-content: space-between; align-items: center; margin: 9px 0; gap: 10px; }
   #menu .presets { flex-wrap: wrap; gap: 6px; }
   #menu .presets button { flex: 1; }
-  #advanced { border-top: 1px solid rgba(207,200,184,.22); }
-  #advanced summary { padding: 8px 0; cursor: pointer; }
+  #menu output { font-variant-numeric: tabular-nums; color: var(--accent); margin-left: 4px; }
+  #advanced { border-top: 1px solid rgba(255, 255, 255, 0.12); margin-top: 10px; }
+  #advanced summary {
+    padding: 10px 0 6px; cursor: pointer; font-weight: 600;
+    font-size: 11.5px; letter-spacing: 0.07em; text-transform: uppercase;
+    color: var(--fg-soft);
+  }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
   #menu #spinRow.open, #menu #jetRow.open, #menu #bundleRow.open { display: flex; }
   #menu select, #menu button {
-    background: rgba(30,30,34,.9); color: #cfc8b8;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 3px;
-    font-family: Georgia, serif; font-size: 12px; padding: 3px 6px;
+    background: var(--glass-btn); color: var(--fg);
+    border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 999px;
+    font-family: var(--font-ui); font-size: 12px; font-weight: 500;
+    padding: 6px 12px; cursor: pointer;
+    transition: background 160ms var(--ease), border-color 160ms var(--ease);
   }
-  #menu input[type=range] { width: 110px; accent-color: #c8a05a; }
+  #menu select:hover, #menu button:hover {
+    background: var(--glass-btn-hover);
+    border-color: rgba(255, 255, 255, 0.26);
+  }
+  #menu button[aria-pressed="true"] {
+    background: var(--accent-soft);
+    border-color: var(--accent-border);
+    color: #ffe2b3;
+  }
+  #menu select option { background: #121319; color: var(--fg); }
+  #menu input[type=range] {
+    width: 112px; accent-color: var(--accent); cursor: pointer;
+  }
   #menu .tgl { cursor: pointer; }
-  #menu .tgl label { display: flex; align-items: center; flex: 1; cursor: pointer; }
-  #menu .tgl input { accent-color: #c8a05a; margin-right: 6px; }
-  #menu .api { opacity: .65; letter-spacing: 1px; font-size: 11px; }
+  #menu .tgl label { display: flex; align-items: center; flex: 1; cursor: pointer; color: var(--fg-soft); gap: 4px; }
+  #menu .tgl input { accent-color: var(--accent); margin-right: 4px; cursor: pointer; }
+  #menu .api { color: var(--dim); font-family: var(--font-mono); font-size: 11px; }
   #menu .help {
-    margin: 12px 0 0; opacity: .85; font-size: 10px; line-height: 1.5;
-    letter-spacing: 0.4px; text-transform: none;
+    margin: 12px 0 0; color: var(--dim); font-size: 11px; line-height: 1.5;
+    letter-spacing: 0.01em; text-transform: none;
   }
   #shortcuts {
     box-sizing: border-box; width: min(440px, calc(100vw - 28px));
     max-height: calc(100dvh - 28px); overflow: auto;
-    background: #101014; color: #e3dfd5; border: 1px solid #797267;
-    border-radius: 6px; padding: 16px; font: 14px/1.4 Georgia, serif;
+    background: rgba(14, 15, 22, 0.88); color: var(--fg);
+    border: 1px solid var(--glass-border); border-radius: 22px;
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    padding: 20px; font: 13.5px/1.5 var(--font-ui);
   }
-  #shortcuts::backdrop { background: rgba(0,0,0,.6); }
+  #shortcuts::backdrop { background: rgba(0, 0, 0, .58); backdrop-filter: blur(6px); }
   #shortcuts header { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
-  #shortcuts h2 { font-size: 16px; margin: 0; }
-  #shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; margin: 16px 0 0; }
-  #shortcuts dd { margin: 0; }
-  #shortcuts button {
-    color: inherit; background: #252529; border: 1px solid #797267;
-    border-radius: 4px; padding: 6px 10px; font: inherit; cursor: pointer;
+  #shortcuts h2 { font-size: 15px; font-weight: 600; margin: 0; }
+  #shortcuts dl { display: grid; grid-template-columns: max-content 1fr; gap: 8px 14px; margin: 16px 0 0; align-items: center; }
+  #shortcuts dd { margin: 0; color: var(--fg-soft); }
+  #shortcuts kbd {
+    display: inline-block; padding: 2px 7px; border-radius: 7px;
+    background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.16);
+    font-family: var(--font-mono); font-size: 11.5px; color: #ffe2b3;
   }
+  #shortcuts button {
+    color: var(--fg); background: var(--glass-btn); border: 1px solid var(--glass-border);
+    border-radius: 999px; padding: 6px 14px; font: inherit; font-size: 12.5px; cursor: pointer;
+  }
+  #shortcuts button:hover { background: var(--glass-btn-hover); }
   #comparisonWarning {
     box-sizing: border-box; width: min(440px, calc(100vw - 28px));
     max-height: calc(100dvh - 28px); overflow: auto;
-    background: #101014; color: #e3dfd5; border: 1px solid #c8a05a;
-    border-radius: 6px; padding: 20px; font: 14px/1.5 Georgia, serif;
+    background: rgba(14, 15, 22, 0.90); color: var(--fg);
+    border: 1px solid var(--accent-border); border-radius: 22px;
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    padding: 20px; font: 13.5px/1.55 var(--font-ui);
   }
-  #comparisonWarning::backdrop { background: rgba(0,0,0,.7); }
-  #comparisonWarning h2 { margin: 0; color: #edc879; font-size: 17px; }
+  #comparisonWarning::backdrop { background: rgba(0, 0, 0, .65); backdrop-filter: blur(6px); }
+  #comparisonWarning h2 { margin: 0; color: var(--accent); font-size: 16px; font-weight: 600; }
   #comparisonWarning form { display: flex; flex-wrap: wrap; gap: 8px; }
   #comparisonWarning button {
-    color: inherit; background: #252529; border: 1px solid #797267;
-    border-radius: 4px; padding: 8px 12px; min-height: 44px; font: inherit; cursor: pointer;
+    color: var(--fg); background: var(--glass-btn); border: 1px solid var(--glass-border);
+    border-radius: 999px; padding: 8px 16px; min-height: 44px; font: inherit; cursor: pointer;
   }
+  #comparisonWarning button:hover { background: var(--glass-btn-hover); }
   #boot {
     position: fixed; inset: 0; z-index: 20; background: #000;
-    color: #cfc8b8; display: flex; align-items: center; justify-content: center;
-    font-family: Georgia, serif; letter-spacing: 4px; text-transform: uppercase;
-    font-size: 13px; pointer-events: none;
+    color: var(--fg-soft); display: flex; align-items: center; justify-content: center;
+    font-family: var(--font-ui); letter-spacing: 0.18em; text-transform: uppercase;
+    font-size: 12px; font-weight: 500; pointer-events: none;
   }
-  #boot.hide { opacity: 0; transition: opacity .6s; }
+  #boot.hide { opacity: 0; transition: opacity .6s var(--ease); }
   #bars { position: fixed; inset: 0; z-index: 5; pointer-events: none; display: none; }
   #bars.on { display: block; }
   #bars i { position: absolute; left: 0; right: 0; background: #000; display: block; height: 0; }
   #bars i:first-child { top: 0; }
   #bars i:last-child { bottom: 0; }
   #toast {
-    position: fixed; bottom: 48px; left: 50%; transform: translateX(-50%);
-    z-index: 12; color: #cfc8b8; font-family: Georgia, serif; font-size: 12px;
-    letter-spacing: 1px; background: rgba(8,8,10,.75); padding: 8px 14px;
-    border: 1px solid rgba(207,200,184,.25); border-radius: 4px;
-    opacity: 0; pointer-events: none; transition: opacity .25s;
+    position: fixed; bottom: 56px; left: 50%; transform: translateX(-50%);
+    z-index: 12; color: #fff2da; font-family: var(--font-ui); font-size: 12.5px;
+    letter-spacing: 0.02em; background: var(--glass-bg-strong); padding: 8px 16px;
+    border: 1px solid var(--accent-border); border-radius: 999px;
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    opacity: 0; pointer-events: none; transition: opacity .25s var(--ease);
   }
   #toast.show { opacity: 1; }
   #hud, #performanceHud {
     position: fixed; top: 14px; left: 14px; z-index: 10; display: none;
-    font-family: 'Courier New', monospace; font-size: 11px; line-height: 1.5;
-    color: #9fd49f; background: rgba(0,0,0,.5); padding: 8px 10px;
-    border: 1px solid rgba(159,212,159,.25); border-radius: 4px;
-    white-space: pre; pointer-events: none; text-shadow: 0 0 4px #000;
+    font-family: var(--font-mono); font-size: 11.5px; line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    color: #d9f3df; background: var(--glass-bg); padding: 10px 13px;
+    border: 1px solid var(--glass-border); border-radius: 16px;
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    white-space: pre; pointer-events: none;
   }
   #performanceHud { top: auto; bottom: 14px; display: block; }
   #performanceHud[hidden] { display: none; }
   #splitLab {
-    position: fixed; top: 16px; left: 0; right: 0; z-index: 6;
+    position: fixed; top: 60px; left: 0; right: 0; z-index: 6;
     display: none; pointer-events: none; justify-content: space-between;
-    padding: 0 108px 0 16px; color: #cfc8b8; font-family: Georgia, serif;
-    font-size: 11px; letter-spacing: 3px; text-transform: uppercase;
-    text-shadow: 0 0 8px #000;
+    padding: 0 16px; color: var(--fg); font-family: var(--font-ui);
+    font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase;
+    text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
   }
   #splitLab.on { display: flex; }
   #splitLine {
     position: fixed; top: 0; bottom: 0; left: 50%; width: 1px; z-index: 6;
-    background: rgba(207,200,184,.32); display: none; pointer-events: none;
+    background: rgba(255, 255, 255, 0.28); display: none; pointer-events: none;
   }
   #splitLine.on { display: block; }
-  :focus-visible { outline: 2px solid #edc879; outline-offset: 3px; }
-  #hud { top: 54px; max-width: calc(100vw - 48px); overflow: hidden; }
-  #splitLab { top: 55px; padding: 0 16px; letter-spacing: 1px; font-size: 10px; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+  #hud { top: 60px; max-width: calc(100vw - 48px); overflow: hidden; }
   #recovery { position: fixed; inset: 0; z-index: 30; background: #08080b;
-    color: #e3dfd5; padding: 24px; font: 16px/1.6 system-ui; }
+    color: var(--fg); padding: 24px; font: 16px/1.6 var(--font-ui); }
   #recovery[hidden] { display: none; }
-  #recovery a { color: #edc879; display: inline-block; padding: 12px; }
+  #recovery a { color: var(--accent); display: inline-block; padding: 12px; }
   #recovery p { max-width: 40rem; }
   #toast, #ui { box-sizing: border-box; max-width: calc(100vw - 24px); }
   @media (pointer: coarse) {
     #menu button, #menu select, #menu .tgl, #menu input[type=range], #advanced summary { min-height: 44px; }
-    #advanced summary { box-sizing: border-box; padding-block: 13px; }
+    #advanced summary { box-sizing: border-box; padding-block: 11px; }
     #gear, #pause, #shortcuts button { min-height: 44px; }
     #menu { top: 64px; max-height: calc(100dvh - 78px); }
-    #ui { letter-spacing: 1px; }
+    #ui { letter-spacing: 0.03em; }
     .mouseHint { display: none; }
     .touchHint { display: inline; }
   }
@@ -162,10 +240,12 @@
     body:has(#performanceHud:not([hidden])) #menu { max-height: calc(100dvh - 162px); }
   }
   @media (pointer: coarse) and (min-width: 600px) and (max-height: 480px) {
-    #menu { width: 414px; }
+    #menu { top: 62px; width: 432px; padding: 12px 16px; max-height: calc(100dvh - 70px); }
+    #menu h3 { margin: 0 0 6px; padding-bottom: 5px; }
+    #advanced { margin-top: 4px; }
     #essential { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
     #essential h3, #essential .presets, #essential .actions { grid-column: 1 / -1; }
-    #essential .row { margin: 5px 0; }
+    #essential .row { margin: 4px 0; }
     #oExpoValue { display: block; }
   }
   @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
@@ -360,6 +440,8 @@ struct U {
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
+// Enabled only for a lensed Schwarzschild Cinema view with tables and no probe.
+override schwarzschildCinemaTable: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
 // Cinema pipeline compiles it out below that (see sceneFor).
 override plungeRace: bool = true;
@@ -421,7 +503,7 @@ const SQRT_2_3 = 0.816496580927726;
 const SQRT_1_3 = 0.5773502691896257;
 
 fn cinemaLook() -> f32 {
-  if (kerrCinemaSingle) { return 1.0; }
+  if (kerrCinemaSingle || schwarzschildCinemaTable) { return 1.0; }
   return u.flags.z;
 }
 fn photonRingLight(strength: f32, T: f32) -> vec3f {
@@ -438,7 +520,7 @@ fn paintPhotonRing(strength: f32, T: f32) -> vec3f {
   return photonRingLight(strength, T);
 }
 fn tableOn() -> f32 {
-  return u.flags.w;
+  return select(u.flags.w, 1.0, schwarzschildCinemaTable);
 }
 fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
@@ -594,7 +676,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
 const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
 const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
-  return !kerrCinemaSingle && u.probe.x > 0.5;
+  return !kerrCinemaSingle && !schwarzschildCinemaTable && u.probe.x > 0.5;
 }
 fn probeInclination() -> f32 {
   return select(u.probe.z, 0.0, kerrOn() > 0.5);
@@ -1978,7 +2060,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let focal = u.camPos_focal.w;
   let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
-  let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle);
+  let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle || schwarzschildCinemaTable);
   let doppler = u.rot2_physy.w;
   let jitter = u.jitter_pad.xy;
   let beta = u.beta_pad.xyz;
@@ -2462,6 +2544,30 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = mix(color, vec3f(luma), t * 0.55);
   return color;
 }
+fn acesFilmic(xIn: vec3f) -> vec3f {
+  let x = max(xIn, vec3f(0.0));
+  let mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  return pow(mapped, vec3f(1.0 / 2.2));
+}
+fn reinhardTone(xIn: vec3f) -> vec3f {
+  let x = max(xIn, vec3f(0.0));
+  let mapped = x / (vec3f(1.0) + x);
+  return pow(clamp(mapped, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+}
+fn ehtFalseColor(xIn: vec3f) -> vec3f {
+  let lum = max(dot(max(xIn, vec3f(0.0)), vec3f(0.2126, 0.7152, 0.0722)), 1e-6);
+  let v = clamp((log2(lum) + 10.0) / 13.0, 0.0, 1.0);
+  let c0 = vec3f(0.01, 0.005, 0.02);
+  let c1 = vec3f(0.42, 0.05, 0.16);
+  let c2 = vec3f(0.86, 0.28, 0.06);
+  let c3 = vec3f(0.99, 0.68, 0.18);
+  let c4 = vec3f(1.00, 0.98, 0.88);
+  var col = mix(c0, c1, smoothstep(0.0, 0.25, v));
+  col = mix(col, c2, smoothstep(0.25, 0.52, v));
+  col = mix(col, c3, smoothstep(0.52, 0.80, v));
+  col = mix(col, c4, smoothstep(0.80, 1.00, v));
+  return col;
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
@@ -2500,14 +2606,24 @@ fn agx(colorIn: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  col = agx(col*u.x);
-  if (u.w > 1.5) {
+  let tm = floor((u.w + 0.5) / 4.0);
+  let hdr = u.w - tm * 4.0;
+  if (tm < 0.5) {
+    col = agx(col*u.x);
+  } else if (tm < 1.5) {
+    col = acesFilmic(col*u.x);
+  } else if (tm < 2.5) {
+    col = reinhardTone(col*u.x);
+  } else {
+    col = ehtFalseColor(col*u.x);
+  }
+  if (hdr > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     col = mix(vec3f(luma0), col, 1.18);
     let Y = pow(clamp(col*220.0/10000.0, vec3f(0.0), vec3f(1.0)), vec3f(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3f(78.84375));
-  } else if (u.w > 0.5) {
+  } else if (hdr > 0.5) {
     col = max(col, vec3f(0.0));
     let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     col = mix(vec3f(luma), col, 1.18);
@@ -4583,6 +4699,8 @@ async function createGPURenderer(canvas){
       };
     }
     const schwarzschildScene = lazyScene('scene Schwarzschild', {schwarzschildOnly: 1});
+    const schwarzschildCinemaScene = lazyScene('scene Schwarzschild Cinema',
+      {schwarzschildOnly: 1, schwarzschildCinemaTable: 1});
     // From this spin the Kerr Cinema pipeline keeps the Mino-time plunge test
     // (scene.wgsl, plungeRace). Below it the test stops almost no rays.
     const PLUNGE_RACE_SPIN = 0.975;
@@ -4590,7 +4708,11 @@ async function createGPURenderer(canvas){
     const kerrCinemaPlungeScene = lazyScene('scene Kerr Cinema near-extremal', {kerrCinemaSingle: 1});
     function sceneFor(state){
       if(state.compare) return generalScene;
-      if(!state.kerr) return schwarzschildScene();
+      if(!state.kerr){
+        if(state.style === 'cinema' && state.lensing && !state.probe && assets.tableReady)
+          return schwarzschildCinemaScene();
+        return schwarzschildScene();
+      }
       if(state.style === 'cinema' && state.lensing && !state.bundles && !state.jets && !state.probe)
         return state.spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene() : kerrCinemaScene();
       return generalScene;

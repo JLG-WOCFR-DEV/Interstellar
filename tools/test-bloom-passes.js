@@ -119,6 +119,16 @@ function state(extra={}){
     assert.equal(draw({kerr:true}), 'scene');
     assert.equal(draw({compare:true}), 'scene');
     assert.equal(draw({stars:true}), 'scene Schwarzschild');
+    const schwarzschildCinema = {style:'cinema', lensing:true};
+    assert.equal(draw(schwarzschildCinema), 'scene Schwarzschild', 'use the numerical path until tables arrive');
+    const table = {width:2, height:2, data:new Float32Array(16)};
+    renderer.setTables({defl:table, apsis:table, inv:table});
+    draw(schwarzschildCinema);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(draw(schwarzschildCinema), 'scene Schwarzschild Cinema');
+    for(const flags of [{probe:true}, {style:'physics'}, {lensing:false}]){
+      assert.equal(draw({...schwarzschildCinema, ...flags}), 'scene Schwarzschild');
+    }
     const cinema = {kerr:true, style:'cinema', lensing:true};
     assert.equal(draw(cinema), 'scene');
     await new Promise(resolve => setImmediate(resolve));

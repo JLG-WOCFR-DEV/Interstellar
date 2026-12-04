@@ -1,4 +1,6 @@
-use gargantua_core::{CameraMode, ImageStyle, Metric, QualityPreset, RENDER_VER};
+use gargantua_core::{
+    BlackHolePreset, CameraMode, ImageStyle, Metric, QualityPreset, RENDER_VER, ToneMap,
+};
 use gpui_kit::{
     component::{Sizable, button::*, switch::Switch},
     prelude::FluentBuilder,
@@ -6,6 +8,42 @@ use gpui_kit::{
 };
 
 use crate::{GargantuaApp, OptionsTab};
+
+struct GlassPalette {
+    bg: Hsla,
+    bg_strong: Hsla,
+    chip: Hsla,
+    border: Hsla,
+    divider: Hsla,
+    fg: Rgba,
+    fg_soft: Hsla,
+    muted: Hsla,
+    accent: Hsla,
+    accent_border: Hsla,
+}
+
+impl GlassPalette {
+    fn liquid() -> Self {
+        Self {
+            bg: hsla(0.62, 0.16, 0.07, 0.68),
+            bg_strong: hsla(0.62, 0.18, 0.06, 0.84),
+            chip: hsla(0.0, 0.0, 1.0, 0.05),
+            border: hsla(0.0, 0.0, 1.0, 0.18),
+            divider: hsla(0.0, 0.0, 1.0, 0.11),
+            fg: rgb(0xf4f1ea),
+            fg_soft: hsla(0.11, 0.18, 0.94, 0.80),
+            muted: hsla(0.11, 0.14, 0.88, 0.56),
+            accent: hsla(0.095, 0.88, 0.67, 1.0),
+            accent_border: hsla(0.095, 0.85, 0.65, 0.52),
+        }
+    }
+}
+
+/// Blocks pointer-down & scroll from bubbling down to the camera layer.
+fn block_canvas_input(el: Div) -> Div {
+    el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+}
 
 pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> impl IntoElement {
     let s = &app.settings;
@@ -18,12 +56,10 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
     let cache_status = vp.cache_status(s);
     let sky_ms = vp.sky_bake_ms;
     let tables_ms = vp.tables_bake_ms;
+    let tables_cached = vp.tables_from_cache;
     drop(vp);
 
-    let bg_panel = hsla(0.0, 0.0, 0.05, 0.84);
-    let border_col = hsla(0.0, 0.0, 1.0, 0.14);
-    let muted = hsla(0.0, 0.0, 0.72, 1.0);
-    let accent = hsla(0.09, 0.85, 0.62, 1.0);
+    let p = GlassPalette::liquid();
 
     div()
         .absolute()
@@ -52,7 +88,7 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                     .bg(rgb(0x000000)),
             )
         })
-        // Comparison vertical split line & labels
+        // Comparison vertical split line & floating glass labels
         .when(s.compare, |this| {
             this.child(
                 div()
@@ -61,108 +97,128 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                     .bottom_0()
                     .left(relative(0.5))
                     .w(px(1.0))
-                    .bg(hsla(0.0, 0.0, 1.0, 0.35)),
+                    .bg(hsla(0.0, 0.0, 1.0, 0.30)),
             )
             .child(
                 div()
                     .absolute()
-                    .top(px(58.0))
+                    .top(px(64.0))
                     .left_0()
                     .right_0()
                     .flex()
                     .justify_around()
                     .child(
                         div()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
-                            .bg(bg_panel)
+                            .px(px(12.0))
+                            .py(px(5.0))
+                            .rounded(px(999.0))
+                            .bg(p.bg)
                             .border_1()
-                            .border_color(border_col)
+                            .border_color(p.border)
                             .text_xs()
-                            .text_color(rgb(0xf4f4f5))
+                            .text_color(p.fg)
                             .child("Schwarzschild (a★ = 0)"),
                     )
                     .child(
                         div()
-                            .px(px(10.0))
-                            .py(px(4.0))
-                            .rounded(px(6.0))
-                            .bg(bg_panel)
+                            .px(px(12.0))
+                            .py(px(5.0))
+                            .rounded(px(999.0))
+                            .bg(p.bg)
                             .border_1()
-                            .border_color(border_col)
+                            .border_color(p.accent_border)
                             .text_xs()
-                            .text_color(accent)
+                            .text_color(p.accent)
                             .child(format!("Kerr (a★ = {:.3})", s.spin)),
                     ),
             )
         })
-        // Top bar
+        // Floating top bar (Fluid Simulation spatial emplacement)
         .child(
             div()
                 .w_full()
-                .px(px(14.0))
-                .py(px(12.0))
+                .px(px(16.0))
+                .py(px(14.0))
                 .flex()
                 .items_center()
                 .justify_between()
-                .child(
+                // Top-left Liquid Glass brand pill
+                .child(block_canvas_input(
                     div()
-                        .px(px(12.0))
-                        .py(px(6.0))
-                        .rounded(px(10.0))
-                        .bg(bg_panel)
+                        .px(px(14.0))
+                        .py(px(7.0))
+                        .rounded(px(999.0))
+                        .bg(p.bg)
                         .border_1()
-                        .border_color(border_col)
+                        .border_color(p.border)
+                        .shadow_lg()
                         .flex()
                         .items_center()
-                        .gap(px(10.0))
+                        .gap(px(9.0))
+                        .child(
+                            div()
+                                .w(px(8.0))
+                                .h(px(8.0))
+                                .rounded(px(999.0))
+                                .bg(p.accent),
+                        )
                         .child(
                             div()
                                 .text_sm()
                                 .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(rgb(0xfafafa))
+                                .text_color(p.fg)
                                 .child("Gargantua"),
                         )
                         .child(
                             div()
                                 .text_xs()
-                                .text_color(muted)
-                                .child(format!("Rust · GPUI Fast · WebGPU · {RENDER_VER}")),
+                                .text_color(p.muted)
+                                .child(format!("Rust · GPUI Fast · {RENDER_VER}")),
                         )
                         .when(!assets_ready, |this| {
                             this.child(
                                 div()
                                     .text_xs()
-                                    .text_color(accent)
-                                    .child("Cuisson ciel HYG & tables…"),
+                                    .text_color(p.accent)
+                                    .child("· Cuisson ciel HYG…"),
                             )
                         }),
-                )
-                .child(
+                ))
+                // Top-right Liquid Glass utility pill capsule
+                .child(block_canvas_input(
                     div()
+                        .px(px(6.0))
+                        .py(px(4.0))
+                        .rounded(px(999.0))
+                        .bg(p.bg)
+                        .border_1()
+                        .border_color(p.border)
+                        .shadow_lg()
                         .flex()
                         .items_center()
-                        .gap(px(8.0))
+                        .gap(px(5.0))
                         .child(
-                            Button::new("btn-interstellar")
+                            Button::new("btn-shot")
                                 .small()
-                                .label("Interstellar")
+                                .label("PNG (S)")
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.apply_interstellar(cx);
+                                    this.capture_png(cx);
                                 })),
                         )
                         .child(
-                            Button::new("btn-pause")
+                            Button::new("btn-sci")
                                 .small()
-                                .label(if s.paused { "Lecture" } else { "Pause" })
+                                .when(app.show_sci_hud, |b| b.primary())
+                                .label("Science (T)")
                                 .on_click(cx.listener(|this, _, _, cx| {
-                                    this.toggle_pause(cx);
+                                    this.show_sci_hud = !this.show_sci_hud;
+                                    cx.notify();
                                 })),
                         )
                         .child(
                             Button::new("btn-hud")
                                 .small()
+                                .when(app.show_perf_hud, |b| b.primary())
                                 .label("HUD (H)")
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.show_perf_hud = !this.show_perf_hud;
@@ -170,25 +226,35 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                 })),
                         )
                         .child(
+                            Button::new("btn-help")
+                                .small()
+                                .when(app.show_shortcuts, |b| b.primary())
+                                .label("?")
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.show_shortcuts = !this.show_shortcuts;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
                             Button::new("btn-options")
                                 .small()
-                                .primary()
+                                .when(app.menu_open, |b| b.primary())
                                 .label(if app.menu_open { "Fermer" } else { "Options (O)" })
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.menu_open = !this.menu_open;
                                     cx.notify();
                                 })),
                         ),
-                ),
+                )),
         )
         // Error banner if GPU init failed
         .when_some(init_error, |this, err| {
             this.child(
                 div()
                     .mx_auto()
-                    .px(px(16.0))
+                    .px(px(18.0))
                     .py(px(10.0))
-                    .rounded(px(10.0))
+                    .rounded(px(16.0))
                     .bg(hsla(0.0, 0.72, 0.35, 0.92))
                     .border_1()
                     .border_color(hsla(0.0, 0.8, 0.6, 0.6))
@@ -197,30 +263,51 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                     .child(err),
             )
         })
-        // Options drawer (right side)
+        // Floating right-side Liquid Glass Options drawer
         .when(app.menu_open, |this| {
-            this.child(render_options_panel(app, cx, bg_panel, border_col, muted, accent, is_kerr))
+            this.child(render_options_panel(app, cx, &p, is_kerr))
         })
-        // Bottom HUDs (perf HUD + camera HUD + toast)
+        // Bottom region: HUD cards (left) + Centered Floating Liquid Glass Dock + subtle hint (right)
         .child(
             div()
                 .w_full()
-                .px(px(14.0))
-                .py(px(12.0))
+                .px(px(16.0))
+                .pb(px(16.0))
                 .flex()
                 .items_end()
                 .justify_between()
+                .gap(px(12.0))
+                // Bottom-left HUD stack
                 .child(
                     div()
                         .flex()
                         .flex_col()
                         .gap(px(8.0))
+                        .when(app.show_sci_hud, |this| {
+                            let tel = app.camera.telemetry(s).format_hud();
+                            this.child(
+                                div()
+                                    .px(px(13.0))
+                                    .py(px(9.0))
+                                    .rounded(px(16.0))
+                                    .bg(p.bg)
+                                    .border_1()
+                                    .border_color(p.accent_border)
+                                    .shadow_lg()
+                                    .text_xs()
+                                    .text_color(p.fg)
+                                    .child(tel),
+                            )
+                        })
                         .when(app.show_perf_hud, |this| {
+                            let tbl_tag = if tables_cached { " (cache)" } else { "" };
                             let bake_str = match (tables_ms, sky_ms) {
                                 (Some(tm), Some(sm)) => {
-                                    format!("Tables {:.0} ms · Ciel HYG {:.0} ms", tm, sm)
+                                    format!("Tables {:.0} ms{tbl_tag} · Ciel HYG {:.0} ms", tm, sm)
                                 }
-                                (Some(tm), None) => format!("Tables {:.0} ms · Ciel en cours…", tm),
+                                (Some(tm), None) => {
+                                    format!("Tables {:.0} ms{tbl_tag} · Ciel en cours…", tm)
+                                }
                                 _ => "Préparation…".into(),
                             };
                             let med_str = app
@@ -230,17 +317,19 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                 .unwrap_or_else(|| "—".into());
                             this.child(
                                 div()
-                                    .px(px(12.0))
-                                    .py(px(8.0))
-                                    .rounded(px(10.0))
-                                    .bg(bg_panel)
+                                    .px(px(13.0))
+                                    .py(px(9.0))
+                                    .rounded(px(16.0))
+                                    .bg(p.bg)
                                     .border_1()
-                                    .border_color(border_col)
+                                    .border_color(p.border)
+                                    .shadow_lg()
                                     .text_xs()
-                                    .text_color(rgb(0xe4e4e7))
+                                    .text_color(p.fg_soft)
                                     .child(format!(
-                                        "FPS         {fps:.1}\nScène       {sw} × {sh} ({:.2}×)\nIntervalle  {med_str}\nCache       {cache_status}\nCuisson     {bake_str}",
-                                        app.pilot.scale
+                                        "FPS         {fps:.1}\nScène       {sw} × {sh} ({:.2}×)\nIntervalle  {med_str}\nÉchant.     {}\nCache       {cache_status}\nCuisson     {bake_str}",
+                                        app.pilot.scale,
+                                        app.camera.sample_count
                                     )),
                             )
                         })
@@ -252,76 +341,151 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                             };
                             this.child(
                                 div()
-                                    .px(px(12.0))
-                                    .py(px(8.0))
-                                    .rounded(px(10.0))
-                                    .bg(bg_panel)
+                                    .px(px(13.0))
+                                    .py(px(9.0))
+                                    .rounded(px(16.0))
+                                    .bg(p.bg)
                                     .border_1()
-                                    .border_color(border_col)
+                                    .border_color(p.border)
+                                    .shadow_lg()
                                     .text_xs()
-                                    .text_color(rgb(0xe4e4e7))
+                                    .text_color(p.fg_soft)
                                     .child(hud_text),
                             )
                         }),
                 )
-                .when_some(app.toast_text.clone(), |this, msg| {
-                    this.child(
-                        div()
-                            .px(px(14.0))
-                            .py(px(7.0))
-                            .rounded(px(999.0))
-                            .bg(bg_panel)
-                            .border_1()
-                            .border_color(accent)
-                            .text_xs()
-                            .text_color(rgb(0xfafafa))
-                            .child(msg),
-                    )
-                })
+                // Center: Toast pill + Floating Liquid Glass Dock
                 .child(
                     div()
-                        .px(px(10.0))
-                        .py(px(5.0))
-                        .rounded(px(8.0))
-                        .bg(bg_panel)
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .gap(px(8.0))
+                        .when_some(app.toast_text.clone(), |this, msg| {
+                            this.child(
+                                div()
+                                    .px(px(15.0))
+                                    .py(px(6.0))
+                                    .rounded(px(999.0))
+                                    .bg(p.bg_strong)
+                                    .border_1()
+                                    .border_color(p.accent_border)
+                                    .shadow_lg()
+                                    .text_xs()
+                                    .text_color(p.fg)
+                                    .child(msg),
+                            )
+                        })
+                        .child(block_canvas_input(
+                            div()
+                                .px(px(10.0))
+                                .py(px(6.0))
+                                .rounded(px(999.0))
+                                .bg(p.bg)
+                                .border_1()
+                                .border_color(p.border)
+                                .shadow_lg()
+                                .flex()
+                                .items_center()
+                                .gap(px(7.0))
+                                .child(
+                                    Button::new("btn-pause")
+                                        .small()
+                                        .when(s.paused, |b| b.primary())
+                                        .label(if s.paused { "▶ Lecture" } else { "⏸ Pause" })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_pause(cx);
+                                        })),
+                                )
+                                .child(dock_divider(p.divider))
+                                .child(
+                                    Button::new("btn-interstellar")
+                                        .small()
+                                        .label("Interstellar")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.apply_interstellar(cx);
+                                        })),
+                                )
+                                .child(dock_divider(p.divider))
+                                .child(
+                                    Button::new("dock-sch")
+                                        .small()
+                                        .label("Schwarzschild")
+                                        .when(s.metric == Metric::Schwarzschild, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_metric(Metric::Schwarzschild, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("dock-kerr")
+                                        .small()
+                                        .label("Kerr")
+                                        .when(s.metric == Metric::Kerr, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_metric(Metric::Kerr, cx);
+                                        })),
+                                )
+                                .child(dock_divider(p.divider))
+                                .child(
+                                    Button::new("dock-reset")
+                                        .small()
+                                        .label("Recentrer")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.camera.reset_interstellar();
+                                            this.toast("Caméra réinitialisée", cx);
+                                        })),
+                                ),
+                        )),
+                )
+                // Bottom-right subtle interaction pill
+                .child(
+                    div()
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .rounded(px(999.0))
+                        .bg(p.bg)
                         .border_1()
-                        .border_color(border_col)
+                        .border_color(p.divider)
                         .text_xs()
-                        .text_color(muted)
-                        .child("Glisser: orbiter · Molette: zoom · K: métrique · I: Interstellar · ?: aide"),
+                        .text_color(p.muted)
+                        .child("Glisser : orbiter · Molette : zoom · 1-5 : presets · ? : aide"),
                 ),
         )
-        // Shortcuts modal
+        // Shortcuts modal (Liquid Glass dialog)
         .when(app.show_shortcuts, |this| {
-            this.child(
+            this.child(block_canvas_input(
                 div()
                     .absolute()
                     .inset_0()
                     .flex()
                     .items_center()
                     .justify_center()
-                    .bg(hsla(0.0, 0.0, 0.0, 0.55))
+                    .bg(hsla(0.0, 0.0, 0.0, 0.56))
                     .child(
                         div()
-                            .w(px(380.0))
-                            .p(px(18.0))
-                            .rounded(px(12.0))
-                            .bg(rgb(0x111114))
+                            .w(px(410.0))
+                            .p(px(20.0))
+                            .rounded(px(22.0))
+                            .bg(p.bg_strong)
                             .border_1()
-                            .border_color(border_col)
+                            .border_color(p.border)
+                            .shadow_lg()
                             .flex()
                             .flex_col()
-                            .gap(px(8.0))
+                            .gap(px(12.0))
                             .child(
                                 div()
                                     .flex()
                                     .justify_between()
                                     .items_center()
+                                    .pb(px(8.0))
+                                    .border_b_1()
+                                    .border_color(p.divider)
                                     .child(
                                         div()
                                             .text_sm()
                                             .font_weight(FontWeight::SEMIBOLD)
-                                            .text_color(rgb(0xfafafa))
+                                            .text_color(p.fg)
                                             .child("Raccourcis clavier"),
                                     )
                                     .child(Button::new("btn-close-help").xsmall().label("✕").on_click(
@@ -334,322 +498,469 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(rgb(0xd4d4d8))
+                                    .text_color(p.fg_soft)
                                     .child(
-                                        "K          Basculer Schwarzschild / Kerr\n\
+                                        "1–5        Presets (Interstellar, M87*, Sgr A*, Kerr extrême, Plongée)\n\
+                                         K          Basculer Schwarzschild / Kerr\n\
                                          B          Comparaison côte à côte\n\
-                                         I          Preset Interstellar\n\
+                                         S          Capture PNG sans interface\n\
+                                         T          Télémétrie relativiste (HUD scientifique)\n\
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
                                          P / C      Lecture géodésique / Circulariser\n\
-                                         O          Ouvrir/fermer Options\n\
-                                         H          Afficher/masquer le HUD perf\n\
+                                         O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
                                          Échap      Fermer les panneaux",
                                     ),
                             ),
                     ),
-            )
+            ))
         })
+}
+
+fn dock_divider(color: Hsla) -> Div {
+    div().w(px(1.0)).h(px(18.0)).bg(color)
 }
 
 fn render_options_panel(
     app: &GargantuaApp,
     cx: &mut Context<GargantuaApp>,
-    bg_panel: Hsla,
-    border_col: Hsla,
-    muted: Hsla,
-    accent: Hsla,
+    p: &GlassPalette,
     is_kerr: bool,
 ) -> impl IntoElement {
     let s = &app.settings;
     let tab = app.options_tab;
 
     div()
+        .id("options-drawer")
         .absolute()
-        .top(px(56.0))
-        .right(px(14.0))
-        .w(px(310.0))
-        .p(px(14.0))
-        .rounded(px(12.0))
-        .bg(bg_panel)
+        .top(px(64.0))
+        .right(px(16.0))
+        .w(px(330.0))
+        .max_h(px(570.0))
+        .overflow_y_scroll()
+        .p(px(16.0))
+        .rounded(px(22.0))
+        .bg(p.bg_strong)
         .border_1()
-        .border_color(border_col)
+        .border_color(p.border)
+        .shadow_lg()
         .flex()
         .flex_col()
         .gap(px(10.0))
-        // Tabs Essentiel / Avancé
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .on_scroll(|_, _, cx| cx.stop_propagation())
+        // Drawer header + pill segmented tabs
         .child(
             div()
                 .flex()
-                .gap(px(6.0))
+                .items_center()
+                .justify_between()
+                .pb(px(8.0))
+                .border_b_1()
+                .border_color(p.divider)
                 .child(
-                    Button::new("tab-essentiel")
-                        .xsmall()
-                        .label("Essentiel")
-                        .when(tab == OptionsTab::Essential, |b| b.primary())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.options_tab = OptionsTab::Essential;
-                            cx.notify();
-                        })),
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(p.fg)
+                        .child("PARAMÈTRES"),
                 )
                 .child(
-                    Button::new("tab-avance")
-                        .xsmall()
-                        .label("Avancé")
-                        .when(tab == OptionsTab::Advanced, |b| b.primary())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.options_tab = OptionsTab::Advanced;
-                            cx.notify();
-                        })),
+                    div()
+                        .p(px(3.0))
+                        .rounded(px(999.0))
+                        .bg(p.chip)
+                        .border_1()
+                        .border_color(p.divider)
+                        .flex()
+                        .gap(px(4.0))
+                        .child(
+                            Button::new("tab-essentiel")
+                                .xsmall()
+                                .label("Essentiel")
+                                .when(tab == OptionsTab::Essential, |b| b.primary())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.options_tab = OptionsTab::Essential;
+                                    cx.notify();
+                                })),
+                        )
+                        .child(
+                            Button::new("tab-avance")
+                                .xsmall()
+                                .label("Avancé")
+                                .when(tab == OptionsTab::Advanced, |b| b.primary())
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.options_tab = OptionsTab::Advanced;
+                                    cx.notify();
+                                })),
+                        ),
                 ),
         )
         .when(tab == OptionsTab::Essential, |this| {
             this
-                // Métrique
-                .child(section_row(
-                    "Métrique",
-                    muted,
-                    div()
-                        .flex()
-                        .gap(px(4.0))
-                        .child(
-                            Button::new("m-sch")
-                                .xsmall()
-                                .label("Schwarzschild")
-                                .when(s.metric == Metric::Schwarzschild, |b| b.primary())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_metric(Metric::Schwarzschild, cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("m-kerr")
-                                .xsmall()
-                                .label("Kerr")
-                                .when(s.metric == Metric::Kerr, |b| b.primary())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.set_metric(Metric::Kerr, cx);
-                                })),
-                        ),
-                ))
-                // Spin a*
-                .when(is_kerr, |this| {
-                    this.child(stepper_row(
-                        &format!("Spin a★ ({:.3})", s.spin),
-                        "spin",
-                        muted,
-                        accent,
-                        cx.listener(|this, _, _, cx| {
-                            this.settings.spin = (this.settings.spin - 0.05).clamp(0.0, 0.998);
-                            this.camera.reset_accum();
-                            cx.notify();
-                        }),
-                        cx.listener(|this, _, _, cx| {
-                            this.settings.spin = (this.settings.spin + 0.05).clamp(0.0, 0.998);
-                            this.camera.reset_accum();
-                            cx.notify();
-                        }),
-                        Some(
-                            Button::new("spin-max")
-                                .xsmall()
-                                .label("0.998")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.spin = 0.998;
-                                    this.camera.reset_accum();
-                                    cx.notify();
-                                })),
-                        ),
-                    ))
-                })
-                // Style
-                .child(section_row(
-                    "Style",
-                    muted,
-                    div()
-                        .flex()
-                        .gap(px(4.0))
-                        .child(
-                            Button::new("st-cinema")
-                                .xsmall()
-                                .label("Cinéma")
-                                .when(s.style == ImageStyle::Cinema, |b| b.primary())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.style = ImageStyle::Cinema;
-                                    this.camera.reset_accum();
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("st-physics")
-                                .xsmall()
-                                .label("Physique")
-                                .when(s.style == ImageStyle::Physics, |b| b.primary())
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.settings.style = ImageStyle::Physics;
-                                    this.camera.reset_accum();
-                                    cx.notify();
-                                })),
-                        ),
-                ))
-                // Caméra
-                .child(section_row(
-                    "Caméra",
-                    muted,
+                // Préréglages astrophysiques
+                .child(glass_group(p).child(section_row(
+                    "Préréglages astrophysiques",
+                    p.muted,
                     div()
                         .flex()
                         .flex_wrap()
                         .gap(px(4.0))
-                        .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
-                        .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
-                        .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
-                        .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx)),
-                ))
-                // Qualité
-                .child(section_row(
-                    "Qualité",
-                    muted,
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .gap(px(4.0))
-                        .child(qual_btn(QualityPreset::Auto, s.quality, cx))
-                        .child(qual_btn(QualityPreset::Low, s.quality, cx))
-                        .child(qual_btn(QualityPreset::Medium, s.quality, cx))
-                        .child(qual_btn(QualityPreset::High, s.quality, cx))
-                        .child(qual_btn(QualityPreset::Ultra, s.quality, cx)),
-                ))
-                // Exposition EV
-                .child(stepper_row(
-                    &format!("Exposition ({:+.1} EV)", s.expo_ev()),
-                    "expo",
-                    muted,
-                    accent,
-                    cx.listener(|this, _, _, cx| {
-                        let ev = this.settings.expo_ev() - 0.5;
-                        this.settings.set_expo_ev(ev);
-                        cx.notify();
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        let ev = this.settings.expo_ev() + 0.5;
-                        this.settings.set_expo_ev(ev);
-                        cx.notify();
-                    }),
-                    None,
-                ))
-                // Vitesse disque
-                .child(stepper_row(
-                    &format!("Vitesse ({:.1}×)", s.speed),
-                    "speed",
-                    muted,
-                    accent,
-                    cx.listener(|this, _, _, cx| {
-                        this.settings.speed = (this.settings.speed - 0.25).clamp(0.0, 3.0);
-                        cx.notify();
-                    }),
-                    cx.listener(|this, _, _, cx| {
-                        this.settings.speed = (this.settings.speed + 0.25).clamp(0.0, 3.0);
-                        cx.notify();
-                    }),
-                    None,
-                ))
-                // Toggles essentiels
-                .child(toggle_row("Effet Doppler / Beaming", "sw-doppler", s.doppler, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.doppler = *v;
-                    this.camera.reset_accum();
-                    cx.notify();
-                })))
-                .child(toggle_row("Bloom HDR", "sw-bloom", s.bloom_on, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.bloom_on = *v;
-                    cx.notify();
-                })))
-                .child(toggle_row("Étoiles", "sw-stars", s.stars, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.stars = *v;
-                    this.camera.reset_accum();
-                    cx.notify();
-                })))
-                .child(toggle_row("Comparaison côte à côte", "sw-compare", s.compare, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.compare = *v;
-                    this.camera.reset_accum();
-                    cx.notify();
-                })))
+                        .child(preset_btn(BlackHolePreset::Interstellar, cx))
+                        .child(preset_btn(BlackHolePreset::M87, cx))
+                        .child(preset_btn(BlackHolePreset::SgrA, cx))
+                        .child(preset_btn(BlackHolePreset::KerrExtreme, cx))
+                        .child(preset_btn(BlackHolePreset::Plunge, cx)),
+                )))
+                // Métrique & Spin card
+                .child(
+                    glass_group(p)
+                        .child(section_row(
+                            "Métrique",
+                            p.muted,
+                            div()
+                                .flex()
+                                .gap(px(5.0))
+                                .child(
+                                    Button::new("m-sch")
+                                        .xsmall()
+                                        .label("Schwarzschild")
+                                        .when(s.metric == Metric::Schwarzschild, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_metric(Metric::Schwarzschild, cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("m-kerr")
+                                        .xsmall()
+                                        .label("Kerr")
+                                        .when(s.metric == Metric::Kerr, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.set_metric(Metric::Kerr, cx);
+                                        })),
+                                ),
+                        ))
+                        .when(is_kerr, |this| {
+                            this.child(stepper_row(
+                                &format!("Spin a★ ({:.3})", s.spin),
+                                "spin",
+                                p.fg_soft,
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings.spin = (this.settings.spin - 0.05).clamp(0.0, 0.998);
+                                    this.camera.reset_accum();
+                                    cx.notify();
+                                }),
+                                cx.listener(|this, _, _, cx| {
+                                    this.settings.spin = (this.settings.spin + 0.05).clamp(0.0, 0.998);
+                                    this.camera.reset_accum();
+                                    cx.notify();
+                                }),
+                                Some(
+                                    Button::new("spin-max")
+                                        .xsmall()
+                                        .label("0.998")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.settings.spin = 0.998;
+                                            this.camera.reset_accum();
+                                            cx.notify();
+                                        })),
+                                ),
+                            ))
+                        }),
+                )
+                // Style, Tone mapping, Caméra, Qualité card
+                .child(
+                    glass_group(p)
+                        .child(section_row(
+                            "Style & Tone mapping",
+                            p.muted,
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.0))
+                                .child(
+                                    Button::new("st-cinema")
+                                        .xsmall()
+                                        .label("Cinéma")
+                                        .when(s.style == ImageStyle::Cinema, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.settings.style = ImageStyle::Cinema;
+                                            this.camera.reset_accum();
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("st-physics")
+                                        .xsmall()
+                                        .label("Physique")
+                                        .when(s.style == ImageStyle::Physics, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.settings.style = ImageStyle::Physics;
+                                            this.camera.reset_accum();
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(tonemap_btn(ToneMap::Agx, s.tonemap, cx))
+                                .child(tonemap_btn(ToneMap::Aces, s.tonemap, cx))
+                                .child(tonemap_btn(ToneMap::Reinhard, s.tonemap, cx))
+                                .child(tonemap_btn(ToneMap::FalseColor, s.tonemap, cx)),
+                        ))
+                        .child(section_row(
+                            "Caméra",
+                            p.muted,
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.0))
+                                .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
+                                .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
+                                .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
+                                .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx)),
+                        ))
+                        .when(s.cam == CameraMode::Geodesic, |this| {
+                            this.child(
+                                div()
+                                    .flex()
+                                    .gap(px(6.0))
+                                    .child(
+                                        Button::new("geo-play")
+                                            .xsmall()
+                                            .when(app.camera.geo.playing, |b| b.primary())
+                                            .label(if app.camera.geo.playing {
+                                                "Pause géo (P)"
+                                            } else {
+                                                "Lecture géo (P)"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.camera.geo.playing = !this.camera.geo.playing;
+                                                cx.notify();
+                                            })),
+                                    )
+                                    .child(
+                                        Button::new("geo-circ")
+                                            .xsmall()
+                                            .label("Circulariser (C)")
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.camera.geo.circularize(
+                                                    this.settings.metric,
+                                                    this.settings.spin as f64,
+                                                );
+                                                this.camera.reset_accum();
+                                                cx.notify();
+                                            })),
+                                    ),
+                            )
+                        })
+                        .child(section_row(
+                            "Qualité",
+                            p.muted,
+                            div()
+                                .flex()
+                                .flex_wrap()
+                                .gap(px(4.0))
+                                .child(qual_btn(QualityPreset::Auto, s.quality, cx))
+                                .child(qual_btn(QualityPreset::Low, s.quality, cx))
+                                .child(qual_btn(QualityPreset::Medium, s.quality, cx))
+                                .child(qual_btn(QualityPreset::High, s.quality, cx))
+                                .child(qual_btn(QualityPreset::Ultra, s.quality, cx))
+                                .child(qual_btn(QualityPreset::Extreme, s.quality, cx)),
+                        )),
+                )
+                // Exposition & Vitesse card
+                .child(
+                    glass_group(p)
+                        .child(stepper_row(
+                            &format!("Exposition ({:+.1} EV)", s.expo_ev()),
+                            "expo",
+                            p.fg_soft,
+                            cx.listener(|this, _, _, cx| {
+                                let ev = this.settings.expo_ev() - 0.5;
+                                this.settings.set_expo_ev(ev);
+                                cx.notify();
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                let ev = this.settings.expo_ev() + 0.5;
+                                this.settings.set_expo_ev(ev);
+                                cx.notify();
+                            }),
+                            None,
+                        ))
+                        .child(stepper_row(
+                            &format!("Vitesse ({:.1}×)", s.speed),
+                            "speed",
+                            p.fg_soft,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.speed = (this.settings.speed - 0.25).clamp(0.0, 3.0);
+                                cx.notify();
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.speed = (this.settings.speed + 0.25).clamp(0.0, 3.0);
+                                cx.notify();
+                            }),
+                            None,
+                        )),
+                )
+                // Toggles essentiels card
+                .child(
+                    glass_group(p)
+                        .child(toggle_row("Effet Doppler / Beaming", "sw-doppler", s.doppler, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.doppler = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Bloom HDR", "sw-bloom", s.bloom_on, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.bloom_on = *v;
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Étoiles", "sw-stars", s.stars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.stars = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Comparaison côte à côte", "sw-compare", s.compare, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.compare = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        }))),
+                )
         })
         .when(tab == OptionsTab::Advanced, |this| {
-            this.child(toggle_row("Lentille gravitationnelle", "sw-lens", s.lensing, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.lensing = *v;
-                this.camera.reset_accum();
-                cx.notify();
-            })))
-            .child(toggle_row("Étoiles ponctuelles (E1)", "sw-pstars", s.point_stars != 0, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.point_stars = if *v { 1 } else { 0 };
-                this.camera.reset_accum();
-                cx.notify();
-            })))
-            .child(toggle_row("Sonde en orbite (E6)", "sw-probe", s.probe, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.probe = *v;
-                this.camera.reset_accum();
-                cx.notify();
-            })))
-            .when(is_kerr, |this| {
-                this.child(toggle_row("Jets relativistes", "sw-jets", s.jets, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.jets = *v;
-                    this.camera.reset_accum();
-                    cx.notify();
-                })))
-                .child(toggle_row("Faisceaux 2×2 (E7)", "sw-bundles", s.bundles, muted, cx.listener(|this, v: &bool, _, cx| {
-                    this.settings.bundles = *v;
-                    this.camera.reset_accum();
-                    cx.notify();
-                })))
-            })
-            .child(toggle_row("Adaptation d'exposition", "sw-expo-auto", s.expo_auto, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.expo_auto = *v;
-                cx.notify();
-            })))
-            .child(toggle_row("Flare anamorphique", "sw-ana", s.ana, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.ana = *v;
-                cx.notify();
-            })))
-            .child(toggle_row("Reflets optiques (ghosts)", "sw-ghost", s.ghost, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.ghost = *v;
-                cx.notify();
-            })))
-            .child(toggle_row("Aberration chromatique", "sw-ca", s.ca, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.ca = *v;
-                cx.notify();
-            })))
-            .child(toggle_row("Vignettage", "sw-vig", s.vig, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.vig = *v;
-                cx.notify();
-            })))
-            .child(toggle_row("Format cinéma 2.39:1", "sw-bars", s.cinema_bars, muted, cx.listener(|this, v: &bool, _, cx| {
-                this.settings.cinema_bars = *v;
-                cx.notify();
-            })))
-            .child(stepper_row(
-                &format!("FOV ({:.0}°)", s.fov),
-                "fov",
-                muted,
-                accent,
-                cx.listener(|this, _, _, cx| {
-                    this.settings.fov = (this.settings.fov - 4.0).clamp(35.0, 80.0);
-                    this.camera.reset_accum();
-                    cx.notify();
-                }),
-                cx.listener(|this, _, _, cx| {
-                    this.settings.fov = (this.settings.fov + 4.0).clamp(35.0, 80.0);
-                    this.camera.reset_accum();
-                    cx.notify();
-                }),
-                None,
-            ))
+            this.child(
+                glass_group(p)
+                    .child(toggle_row("Cache de rayons GPU", "sw-raycache", s.ray_cache, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.ray_cache = *v;
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Lentille gravitationnelle", "sw-lens", s.lensing, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.lensing = *v;
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Étoiles ponctuelles (E1)", "sw-pstars", s.point_stars != 0, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.point_stars = if *v { 1 } else { 0 };
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Sonde en orbite (E6)", "sw-probe", s.probe, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.probe = *v;
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .when(s.probe, |this| {
+                        this.child(stepper_row(
+                            &format!("Rayon sonde ({:.1} Rs)", s.probe_r),
+                            "probe-r",
+                            p.fg_soft,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.probe_r = (this.settings.probe_r - 1.0).clamp(4.0, 30.0);
+                                this.camera.reset_accum();
+                                cx.notify();
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.probe_r = (this.settings.probe_r + 1.0).clamp(4.0, 30.0);
+                                this.camera.reset_accum();
+                                cx.notify();
+                            }),
+                            None,
+                        ))
+                        .child(stepper_row(
+                            &format!("Inclinaison sonde ({:.0}°)", s.probe_inc),
+                            "probe-inc",
+                            p.fg_soft,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.probe_inc = (this.settings.probe_inc - 10.0).clamp(0.0, 89.0);
+                                this.camera.reset_accum();
+                                cx.notify();
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.probe_inc = (this.settings.probe_inc + 10.0).clamp(0.0, 89.0);
+                                this.camera.reset_accum();
+                                cx.notify();
+                            }),
+                            None,
+                        ))
+                    })
+                    .when(is_kerr, |this| {
+                        this.child(toggle_row("Jets relativistes", "sw-jets", s.jets, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.jets = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Faisceaux 2×2 (E7)", "sw-bundles", s.bundles, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.bundles = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                    }),
+            )
+            .child(
+                glass_group(p)
+                    .child(toggle_row("Adaptation d'exposition", "sw-expo-auto", s.expo_auto, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.expo_auto = *v;
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Flare anamorphique", "sw-ana", s.ana, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.ana = *v;
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Reflets optiques (ghosts)", "sw-ghost", s.ghost, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.ghost = *v;
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Aberration chromatique", "sw-ca", s.ca, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.ca = *v;
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Vignettage", "sw-vig", s.vig, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.vig = *v;
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Format cinéma 2.39:1", "sw-bars", s.cinema_bars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.settings.cinema_bars = *v;
+                        cx.notify();
+                    }))),
+            )
+            .child(
+                glass_group(p).child(stepper_row(
+                    &format!("FOV ({:.0}°)", s.fov),
+                    "fov",
+                    p.fg_soft,
+                    cx.listener(|this, _, _, cx| {
+                        this.settings.fov = (this.settings.fov - 4.0).clamp(35.0, 80.0);
+                        this.camera.reset_accum();
+                        cx.notify();
+                    }),
+                    cx.listener(|this, _, _, cx| {
+                        this.settings.fov = (this.settings.fov + 4.0).clamp(35.0, 80.0);
+                        this.camera.reset_accum();
+                        cx.notify();
+                    }),
+                    None,
+                )),
+            )
         })
+}
+
+fn glass_group(p: &GlassPalette) -> Div {
+    div()
+        .px(px(11.0))
+        .py(px(9.0))
+        .rounded(px(14.0))
+        .bg(p.chip)
+        .border_1()
+        .border_color(p.divider)
+        .flex()
+        .flex_col()
+        .gap(px(8.0))
 }
 
 fn section_row(label: &str, muted: Hsla, content: impl IntoElement) -> Div {
     div()
         .flex()
         .flex_col()
-        .gap(px(4.0))
+        .gap(px(5.0))
         .child(div().text_xs().text_color(muted).child(label.to_string()))
         .child(content)
 }
@@ -658,22 +969,21 @@ fn toggle_row(
     label: &str,
     id: &'static str,
     checked: bool,
-    muted: Hsla,
+    fg_soft: Hsla,
     on_click: impl Fn(&bool, &mut Window, &mut App) + 'static,
 ) -> Div {
     div()
         .flex()
         .items_center()
         .justify_between()
-        .child(div().text_xs().text_color(muted).child(label.to_string()))
+        .child(div().text_xs().text_color(fg_soft).child(label.to_string()))
         .child(Switch::new(id).checked(checked).on_click(on_click))
 }
 
 fn stepper_row(
     label: &str,
     id: &'static str,
-    muted: Hsla,
-    _accent: Hsla,
+    fg_soft: Hsla,
     on_minus: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     on_plus: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
     extra: Option<Button>,
@@ -682,7 +992,7 @@ fn stepper_row(
         .flex()
         .items_center()
         .justify_between()
-        .child(div().text_xs().text_color(muted).child(label.to_string()))
+        .child(div().text_xs().text_color(fg_soft).child(label.to_string()))
         .child(
             div()
                 .flex()
@@ -692,6 +1002,30 @@ fn stepper_row(
                 .child(Button::new((id, 1usize)).xsmall().label("+").on_click(on_plus))
                 .when_some(extra, |d, b| d.child(b)),
         )
+}
+
+fn preset_btn(preset: BlackHolePreset, cx: &mut Context<GargantuaApp>) -> Button {
+    Button::new(("preset", preset as usize))
+        .xsmall()
+        .label(preset.label())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.apply_preset(preset, cx);
+        }))
+}
+
+fn tonemap_btn(
+    mode: ToneMap,
+    current: ToneMap,
+    cx: &mut Context<GargantuaApp>,
+) -> Button {
+    Button::new(("tm", mode as usize))
+        .xsmall()
+        .label(mode.label())
+        .when(current == mode, |b| b.primary())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.settings.tonemap = mode;
+            cx.notify();
+        }))
 }
 
 fn cam_btn(

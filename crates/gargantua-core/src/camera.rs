@@ -1,5 +1,8 @@
-use crate::physics::{GeodesicState, kerr_horizon_r};
-use crate::settings::{CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, history_weight};
+use crate::physics::{GeodesicState, RelativisticTelemetry, kerr_horizon_r};
+use crate::settings::{
+    BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
+    history_weight,
+};
 
 pub const INTERSTELLAR_YAW: f64 = 0.28;
 pub const INTERSTELLAR_PITCH: f64 = 0.060;
@@ -57,6 +60,7 @@ pub struct RenderState {
     pub spin: f32,
     pub jets: bool,
     pub hdr_mode: u8,
+    pub tonemap: ToneMap,
     pub compare: bool,
     pub bundles: bool,
     pub style: ImageStyle,
@@ -169,6 +173,75 @@ impl CameraController {
         self.vpitch = 0.0;
         self.intro = false;
         self.reset_accum();
+    }
+
+    pub fn apply_preset(&mut self, preset: BlackHolePreset, settings: &mut Settings, now_ms: f64) {
+        settings.apply_preset(preset);
+        self.vyaw = 0.0;
+        self.vpitch = 0.0;
+        self.intro = false;
+        self.look_yaw = 0.0;
+        self.look_pitch = 0.0;
+        match preset {
+            BlackHolePreset::Interstellar => {
+                self.yaw = INTERSTELLAR_YAW;
+                self.pitch = INTERSTELLAR_PITCH;
+                self.dist = INTERSTELLAR_DIST;
+            }
+            BlackHolePreset::M87 => {
+                // Quasi-polar view (~17° from spin axis, matching EHT inclination)
+                self.yaw = 0.15;
+                self.pitch = 1.24;
+                self.dist = 15.0;
+            }
+            BlackHolePreset::SgrA => {
+                self.yaw = 0.42;
+                self.pitch = 0.48;
+                self.dist = 14.0;
+            }
+            BlackHolePreset::KerrExtreme => {
+                // Close equatorial view to highlight the D-shaped shadow & frame dragging
+                self.yaw = 0.18;
+                self.pitch = 0.08;
+                self.dist = 7.2;
+            }
+            BlackHolePreset::Plunge => {
+                self.yaw = 0.25;
+                self.pitch = 0.14;
+                self.dist = 10.5;
+                let start_pos = pos_from_orbit(self.yaw, self.pitch, self.dist);
+                self.geo
+                    .init_from_pos(start_pos, settings.metric, settings.spin as f64);
+                // Slightly sub-Keplerian angular momentum so the observer spirals inward
+                self.geo.l *= 0.82;
+                self.geo.ur = -0.14;
+                self.geo.playing = true;
+                self.last_interact_ms = now_ms;
+            }
+        }
+        self.clamp_orbit_dist(settings);
+        self.reset_accum();
+    }
+
+    pub fn current_pos(&self, settings: &Settings) -> [f64; 3] {
+        match settings.cam {
+            CameraMode::Free => self.free_pos,
+            CameraMode::Geodesic => self.geo.world_pos(settings.metric, settings.spin as f64),
+            CameraMode::Orbit | CameraMode::Cinematic => {
+                pos_from_orbit(self.yaw, self.pitch, self.dist)
+            }
+        }
+    }
+
+    pub fn telemetry(&self, settings: &Settings) -> RelativisticTelemetry {
+        let pos = self.current_pos(settings);
+        let beta = if settings.cam == CameraMode::Geodesic {
+            self.geo
+                .observer_beta(pos, settings.metric, settings.spin as f64)
+        } else {
+            [0.0; 3]
+        };
+        RelativisticTelemetry::compute(settings, pos, beta)
     }
 
     pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
@@ -330,6 +403,7 @@ impl CameraController {
             spin: settings.spin,
             jets: settings.kerr_visual() && settings.jets,
             hdr_mode: settings.hdr_mode,
+            tonemap: settings.tonemap,
             compare: settings.compare,
             bundles: settings.kerr_visual() && settings.bundles,
             style: settings.style,

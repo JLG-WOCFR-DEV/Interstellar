@@ -1,8 +1,8 @@
 use std::sync::{Arc, Mutex};
 
 use gargantua_core::{
-    CameraController, CameraMode, Metric, PointSky, QualityPilot, QualityPreset, RenderState,
-    SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
+    BlackHolePreset, CameraController, CameraMode, Metric, PointSky, QualityPilot, QualityPreset,
+    RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
 };
 use gargantua_wgpu::{CacheLayout, CachePreference, GargantuaRenderer, wgpu};
@@ -349,6 +349,20 @@ impl App {
         serde_json::to_string(&self.settings).unwrap_or_default()
     }
 
+    /// Real-time relativistic telemetry formatted for the scientific HUD.
+    pub fn telemetry(&self) -> String {
+        self.camera.telemetry(&self.settings).format_hud()
+    }
+
+    /// Applies one of the built-in astrophysical presets (`interstellar`, `m87`, `sgra`, `kerrextreme`, `plunge`).
+    pub fn apply_preset(&mut self, name: &str) -> Option<String> {
+        let preset = BlackHolePreset::from_name(name)?;
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.apply_preset(preset, &mut self.settings, now_ms);
+        self.renderer.reset_history();
+        Some(format!("Preset {}", preset.label()))
+    }
+
     /// Merges a JSON object of setting fields into the current settings.
     pub fn set_settings(&mut self, patch: &str) -> Result<(), JsValue> {
         let patch: Value = serde_json::from_str(patch).map_err(js_err)?;
@@ -498,12 +512,11 @@ impl App {
                     "Métrique : Schwarzschild".into()
                 })
             }
-            "i" => {
-                self.settings.apply_interstellar();
-                self.camera.reset_interstellar();
-                self.renderer.reset_history();
-                Some("Preset Interstellar".into())
-            }
+            "i" | "1" => self.apply_preset("interstellar"),
+            "2" => self.apply_preset("m87"),
+            "3" => self.apply_preset("sgra"),
+            "4" => self.apply_preset("kerrextreme"),
+            "5" => self.apply_preset("plunge"),
             "r" => {
                 self.camera.reset_interstellar();
                 Some("Caméra réinitialisée".into())

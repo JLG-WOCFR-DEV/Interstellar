@@ -30,6 +30,69 @@ pub enum ImageStyle {
     Physics,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ToneMap {
+    #[default]
+    Agx,
+    Aces,
+    Reinhard,
+    FalseColor,
+}
+
+impl ToneMap {
+    pub fn id(self) -> u8 {
+        match self {
+            Self::Agx => 0,
+            Self::Aces => 1,
+            Self::Reinhard => 2,
+            Self::FalseColor => 3,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Agx => "AgX",
+            Self::Aces => "ACES",
+            Self::Reinhard => "Reinhard",
+            Self::FalseColor => "EHT / Magma",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BlackHolePreset {
+    Interstellar,
+    M87,
+    SgrA,
+    KerrExtreme,
+    Plunge,
+}
+
+impl BlackHolePreset {
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Interstellar => "Interstellar",
+            Self::M87 => "M87* (EHT)",
+            Self::SgrA => "Sgr A*",
+            Self::KerrExtreme => "Kerr extrême",
+            Self::Plunge => "Plongée",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name.to_ascii_lowercase().as_str() {
+            "interstellar" | "gargantua" => Some(Self::Interstellar),
+            "m87" | "m87*" => Some(Self::M87),
+            "sgra" | "sgr_a" | "sgr-a" | "sgra*" => Some(Self::SgrA),
+            "kerrextreme" | "kerr_extreme" | "kerr-extreme" | "extreme" => Some(Self::KerrExtreme),
+            "plunge" | "plongee" => Some(Self::Plunge),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum CameraMode {
@@ -108,6 +171,8 @@ pub struct Settings {
     pub bundles: bool,
     pub style: ImageStyle,
     pub hdr_mode: u8,
+    #[serde(default)]
+    pub tonemap: ToneMap,
     pub ray_cache: bool,
     pub probe: bool,
     pub probe_r: f32,
@@ -153,6 +218,7 @@ impl Settings {
             bundles: false,
             style: ImageStyle::Cinema,
             hdr_mode: 0,
+            tonemap: ToneMap::Agx,
             ray_cache: true,
             probe: false,
             probe_r: 12.0,
@@ -161,19 +227,96 @@ impl Settings {
     }
 
     pub fn apply_interstellar(&mut self) {
-        self.metric = Metric::Kerr;
-        self.spin = 0.6;
-        self.style = ImageStyle::Cinema;
-        self.doppler = false;
-        self.expo = 0.0625;
-        self.ana = false;
-        self.ghost = false;
-        self.ca = false;
-        self.vig = true;
-        self.jets = false;
+        self.apply_preset(BlackHolePreset::Interstellar);
+    }
+
+    pub fn apply_preset(&mut self, preset: BlackHolePreset) {
         self.compare = false;
-        self.fov = 46.0;
-        self.cam = CameraMode::Orbit;
+        self.lensing = true;
+        self.stars = true;
+        self.paused = false;
+        match preset {
+            BlackHolePreset::Interstellar => {
+                self.metric = Metric::Kerr;
+                self.spin = 0.6;
+                self.style = ImageStyle::Cinema;
+                self.tonemap = ToneMap::Agx;
+                self.doppler = false;
+                self.expo = 0.0625;
+                self.speed = 1.0;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = false;
+                self.fov = 46.0;
+                self.cam = CameraMode::Orbit;
+            }
+            BlackHolePreset::M87 => {
+                self.metric = Metric::Kerr;
+                self.spin = 0.90;
+                self.style = ImageStyle::Physics;
+                self.tonemap = ToneMap::FalseColor;
+                self.doppler = true;
+                self.expo = 0.125;
+                self.speed = 0.6;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = true;
+                self.fov = 42.0;
+                self.cam = CameraMode::Orbit;
+            }
+            BlackHolePreset::SgrA => {
+                self.metric = Metric::Kerr;
+                self.spin = 0.70;
+                self.style = ImageStyle::Cinema;
+                self.tonemap = ToneMap::Agx;
+                self.doppler = true;
+                self.expo = 0.075;
+                self.speed = 1.75;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = false;
+                self.fov = 48.0;
+                self.cam = CameraMode::Orbit;
+            }
+            BlackHolePreset::KerrExtreme => {
+                self.metric = Metric::Kerr;
+                self.spin = 0.998;
+                self.style = ImageStyle::Physics;
+                self.tonemap = ToneMap::Aces;
+                self.doppler = true;
+                self.expo = 0.09;
+                self.speed = 1.25;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = false;
+                self.fov = 50.0;
+                self.cam = CameraMode::Orbit;
+            }
+            BlackHolePreset::Plunge => {
+                self.metric = Metric::Kerr;
+                self.spin = 0.85;
+                self.style = ImageStyle::Cinema;
+                self.tonemap = ToneMap::Agx;
+                self.doppler = true;
+                self.expo = 0.0625;
+                self.speed = 1.0;
+                self.ana = false;
+                self.ghost = false;
+                self.ca = false;
+                self.vig = true;
+                self.jets = false;
+                self.fov = 56.0;
+                self.cam = CameraMode::Geodesic;
+            }
+        }
     }
 
     pub fn kerr_visual(&self) -> bool {

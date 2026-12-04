@@ -3,7 +3,7 @@ mod viewport;
 
 use std::{cell::RefCell, rc::Rc};
 
-use gargantua_core::{CameraController, CameraMode, Metric, QualityPilot, Settings};
+use gargantua_core::{BlackHolePreset, CameraController, CameraMode, Metric, QualityPilot, Settings};
 use gpui_kit::{component::Theme, *};
 
 use crate::viewport::GpuViewport;
@@ -23,6 +23,7 @@ pub struct GargantuaApp {
     pub menu_open: bool,
     pub options_tab: OptionsTab,
     pub show_perf_hud: bool,
+    pub show_sci_hud: bool,
     pub show_shortcuts: bool,
     pub toast_text: Option<String>,
     toast_until_ms: f64,
@@ -42,6 +43,7 @@ impl GargantuaApp {
             menu_open: false,
             options_tab: OptionsTab::Essential,
             show_perf_hud: false,
+            show_sci_hud: false,
             show_shortcuts: false,
             toast_text: None,
             toast_until_ms: 0.0,
@@ -51,20 +53,32 @@ impl GargantuaApp {
 
     pub fn toast(&mut self, msg: impl Into<String>, cx: &mut Context<Self>) {
         self.toast_text = Some(msg.into());
-        self.toast_until_ms = self.viewport.borrow().now_ms() + 1600.0;
+        self.toast_until_ms = self.viewport.borrow().now_ms() + 1800.0;
         cx.notify();
     }
 
-    pub fn apply_interstellar(&mut self, cx: &mut Context<Self>) {
-        self.settings.apply_interstellar();
-        self.camera.reset_interstellar();
+    pub fn apply_preset(&mut self, preset: BlackHolePreset, cx: &mut Context<Self>) {
+        let now_ms = self.viewport.borrow().now_ms();
+        self.camera.apply_preset(preset, &mut self.settings, now_ms);
         self.viewport.borrow_mut().reset_history();
-        self.toast("Preset Interstellar", cx);
+        self.toast(format!("Preset {}", preset.label()), cx);
+    }
+
+    pub fn apply_interstellar(&mut self, cx: &mut Context<Self>) {
+        self.apply_preset(BlackHolePreset::Interstellar, cx);
     }
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
         self.settings.paused = !self.settings.paused;
         self.toast(if self.settings.paused { "Pause" } else { "Lecture" }, cx);
+    }
+
+    pub fn capture_png(&mut self, cx: &mut Context<Self>) {
+        let res = self.viewport.borrow_mut().save_screenshot_png();
+        match res {
+            Ok(path) => self.toast(format!("Capture enregistrée : {}", path.display()), cx),
+            Err(e) => self.toast(format!("Capture échouée : {e}"), cx),
+        }
     }
 
     pub fn set_metric(&mut self, metric: Metric, cx: &mut Context<Self>) {
@@ -119,7 +133,16 @@ impl GargantuaApp {
                     cx,
                 );
             }
-            "i" => self.apply_interstellar(cx),
+            "i" | "1" => self.apply_preset(BlackHolePreset::Interstellar, cx),
+            "2" => self.apply_preset(BlackHolePreset::M87, cx),
+            "3" => self.apply_preset(BlackHolePreset::SgrA, cx),
+            "4" => self.apply_preset(BlackHolePreset::KerrExtreme, cx),
+            "5" => self.apply_preset(BlackHolePreset::Plunge, cx),
+            "s" if self.settings.cam != CameraMode::Free => self.capture_png(cx),
+            "t" => {
+                self.show_sci_hud = !self.show_sci_hud;
+                cx.notify();
+            }
             "r" => {
                 self.camera.reset_interstellar();
                 self.toast("Caméra réinitialisée", cx);
@@ -226,6 +249,21 @@ impl GargantuaApp {
             _ => {}
         }
     }
+
+    fn needs_continuous_frames(&self) -> bool {
+        let assets_ready = self.viewport.borrow().assets_ready();
+        if !assets_ready || self.toast_text.is_some() || self.camera.dragging || self.camera.intro {
+            return true;
+        }
+        if self.camera.vyaw.abs() > 2e-4 || self.camera.vpitch.abs() > 2e-4 {
+            return true;
+        }
+        if !self.settings.paused {
+            return true;
+        }
+        // When paused, keep accumulating up to 256 samples, then go idle to save GPU/battery.
+        self.camera.sample_count < 256
+    }
 }
 
 impl Render for GargantuaApp {
@@ -235,8 +273,10 @@ impl Render for GargantuaApp {
             self.toast_text = None;
         }
 
-        // Request continuous display-synced animation frames
-        window.request_animation_frame();
+        // Request display-synced animation frames only while active or converging.
+        if self.needs_continuous_frames() {
+            window.request_animation_frame();
+        }
 
         let viewport = Rc::clone(&self.viewport);
         let entity = cx.entity();
@@ -249,16 +289,14 @@ impl Render for GargantuaApp {
             .bg(rgb(0x000000))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_key_up(cx.listener(Self::on_key_up))
-            .on_mouse_down(
+            .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    window.focus(&this.focus_handle, cx);
-                    this.camera.dragging = true;
-                    this.last_pointer = Some(ev.position);
-                    this.camera.last_interact_ms = this.viewport.borrow().now_ms();
+                cx.listener(|this, _ev: &MouseUpEvent, _window, _cx| {
+                    this.camera.dragging = false;
+                    this.last_pointer = None;
                 }),
             )
-            .on_mouse_up(
+            .on_mouse_up_out(
                 MouseButton::Left,
                 cx.listener(|this, _ev: &MouseUpEvent, _window, _cx| {
                     this.camera.dragging = false;
@@ -278,32 +316,46 @@ impl Render for GargantuaApp {
                 }
                 this.last_pointer = Some(ev.position);
             }))
-            .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
-                let delta = match ev.delta {
-                    ScrollDelta::Lines(p) => -(p.y as f64) * 40.0,
-                    ScrollDelta::Pixels(p) => -(f32::from(p.y) as f64),
-                };
-                let now_ms = this.viewport.borrow().now_ms();
-                this.camera.on_zoom(&mut this.settings, delta, now_ms);
-                cx.notify();
-            }))
-            // Zero-copy WebGPU black-hole canvas rendered on GPUI Fast's shared device
+            // Zero-copy WebGPU black-hole canvas wrapper (receives drag start + wheel, isolated from UI panels)
             .child(
-                canvas(
-                    move |_bounds, _window, _cx| {},
-                    move |bounds, (), window, cx| {
-                        entity.update(cx, |this, _cx| {
-                            viewport.borrow_mut().render_and_paint(
-                                bounds,
-                                window,
-                                &this.settings,
-                                &mut this.camera,
-                                &mut this.pilot,
-                            );
-                        });
-                    },
-                )
-                .size_full(),
+                div()
+                    .id("gargantua-canvas-layer")
+                    .size_full()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                            window.focus(&this.focus_handle, cx);
+                            this.camera.dragging = true;
+                            this.last_pointer = Some(ev.position);
+                            this.camera.last_interact_ms = this.viewport.borrow().now_ms();
+                        }),
+                    )
+                    .on_scroll(cx.listener(|this, ev: &ScrollEvent, _window, cx| {
+                        let delta = match ev.delta {
+                            ScrollDelta::Lines(p) => -(p.y as f64) * 40.0,
+                            ScrollDelta::Pixels(p) => -(f32::from(p.y) as f64),
+                        };
+                        let now_ms = this.viewport.borrow().now_ms();
+                        this.camera.on_zoom(&mut this.settings, delta, now_ms);
+                        cx.notify();
+                    }))
+                    .child(
+                        canvas(
+                            move |_bounds, _window, _cx| {},
+                            move |bounds, (), window, cx| {
+                                entity.update(cx, |this, _cx| {
+                                    viewport.borrow_mut().render_and_paint(
+                                        bounds,
+                                        window,
+                                        &this.settings,
+                                        &mut this.camera,
+                                        &mut this.pilot,
+                                    );
+                                });
+                            },
+                        )
+                        .size_full(),
+                    ),
             )
             .child(ui::render_overlay(self, cx))
     }

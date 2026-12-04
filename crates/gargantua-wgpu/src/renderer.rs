@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use anyhow::Result;
 use gargantua_core::{
@@ -289,6 +289,10 @@ pub struct GargantuaRenderer {
     // Pipelines
     p_scene_general: wgpu::RenderPipeline,
     p_scene_schwarzschild: wgpu::RenderPipeline,
+    p_scene_schwarzschild_cinema: OnceLock<wgpu::RenderPipeline>,
+    scene_pl: wgpu::PipelineLayout,
+    scene_vs: wgpu::ShaderModule,
+    scene_mod: wgpu::ShaderModule,
     p_scene_kerr_cinema: wgpu::RenderPipeline,
     p_scene_kerr_plunge: wgpu::RenderPipeline,
     p_accum: wgpu::RenderPipeline,
@@ -342,6 +346,40 @@ pub struct GargantuaRenderer {
     transition_ms: f32,
 }
 
+fn make_scene_pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+    label: &str,
+    constants: &[(&str, f64)],
+) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: Some(layout),
+        vertex: wgpu::VertexState {
+            module: vs_mod,
+            entry_point: Some("vs"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: scene_mod,
+            entry_point: Some("fs"),
+            targets: &[Some(HDR_FORMAT.into())],
+            compilation_options: wgpu::PipelineCompilationOptions {
+                constants,
+                ..Default::default()
+            },
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl GargantuaRenderer {
     pub fn new(
         device: Arc<wgpu::Device>,
@@ -383,30 +421,7 @@ impl GargantuaRenderer {
         });
 
         let make_scene_pipe = |label: &str, constants: &[(&str, f64)]| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: Some(&scene_pl),
-                vertex: wgpu::VertexState {
-                    module: &vs_mod,
-                    entry_point: Some("vs"),
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &scene_mod,
-                    entry_point: Some("fs"),
-                    targets: &[Some(HDR_FORMAT.into())],
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants,
-                        ..Default::default()
-                    },
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            make_scene_pipeline(&device, &scene_pl, &vs_mod, &scene_mod, label, constants)
         };
 
         let p_scene_general = make_scene_pipe("scene_general", &[]);
@@ -637,6 +652,10 @@ impl GargantuaRenderer {
             output_format,
             p_scene_general,
             p_scene_schwarzschild,
+            p_scene_schwarzschild_cinema: OnceLock::new(),
+            scene_pl,
+            scene_vs: vs_mod,
+            scene_mod,
             p_scene_kerr_cinema,
             p_scene_kerr_plunge,
             p_accum,
@@ -900,6 +919,22 @@ impl GargantuaRenderer {
             return &self.p_scene_general;
         }
         if !state.kerr {
+            if state.style == ImageStyle::Cinema
+                && state.lensing
+                && !state.probe
+                && self.table_ready
+            {
+                return self.p_scene_schwarzschild_cinema.get_or_init(|| {
+                    make_scene_pipeline(
+                        &self.device,
+                        &self.scene_pl,
+                        &self.scene_vs,
+                        &self.scene_mod,
+                        "scene_schwarzschild_cinema",
+                        &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
+                    )
+                });
+            }
             return &self.p_scene_schwarzschild;
         }
         if state.style == ImageStyle::Cinema
@@ -1415,10 +1450,11 @@ impl GargantuaRenderer {
         state: &RenderState,
     ) {
         let bloom_gain = if state.bloom_on { state.bloom } else { 0.0 };
+        let mode_word = (state.hdr_mode as f32) + 4.0 * (state.tonemap.id() as f32);
         self.queue.write_buffer(
             &self.final_ub,
             0,
-            bytemuck::bytes_of(&Vec4Uniform([state.expo, bloom_gain, state.t, 0.0])),
+            bytemuck::bytes_of(&Vec4Uniform([state.expo, bloom_gain, state.t, mode_word])),
         );
         self.queue.write_buffer(
             &self.fx_ub,

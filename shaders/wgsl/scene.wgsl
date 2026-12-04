@@ -30,6 +30,8 @@ struct U {
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
+// Enabled only for a lensed Schwarzschild Cinema view with tables and no probe.
+override schwarzschildCinemaTable: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
 // Cinema pipeline compiles it out below that (see sceneFor).
 override plungeRace: bool = true;
@@ -91,7 +93,7 @@ const SQRT_2_3 = 0.816496580927726;
 const SQRT_1_3 = 0.5773502691896257;
 
 fn cinemaLook() -> f32 {
-  if (kerrCinemaSingle) { return 1.0; }
+  if (kerrCinemaSingle || schwarzschildCinemaTable) { return 1.0; }
   return u.flags.z;
 }
 fn photonRingLight(strength: f32, T: f32) -> vec3f {
@@ -108,7 +110,7 @@ fn paintPhotonRing(strength: f32, T: f32) -> vec3f {
   return photonRingLight(strength, T);
 }
 fn tableOn() -> f32 {
-  return u.flags.w;
+  return select(u.flags.w, 1.0, schwarzschildCinemaTable);
 }
 fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
@@ -264,7 +266,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
 const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
 const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
-  return !kerrCinemaSingle && u.probe.x > 0.5;
+  return !kerrCinemaSingle && !schwarzschildCinemaTable && u.probe.x > 0.5;
 }
 fn probeInclination() -> f32 {
   return select(u.probe.z, 0.0, kerrOn() > 0.5);
@@ -1648,7 +1650,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let focal = u.camPos_focal.w;
   let skyGain = u.rot0_sky.w;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
-  let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle);
+  let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle || schwarzschildCinemaTable);
   let doppler = u.rot2_physy.w;
   let jitter = u.jitter_pad.xy;
   let beta = u.beta_pad.xyz;

@@ -157,8 +157,14 @@ async function main() {
     assert.equal(await live.evaluate(() => JSON.parse(window.gargantua.settings()).paused), true);
     await live.getByRole('button', {name:'Reprendre la lecture'}).press('Space');
     assert.equal(await live.evaluate(() => JSON.parse(window.gargantua.settings()).paused), false);
+    // The paused Schwarzschild view uses the direct Cinema pipeline with tables.
+    await live.locator('#metric').selectOption('schwarzschild');
+    await live.getByRole('button', {name:'Mettre en pause'}).click();
+    await live.evaluate(() => window.gargantua.frame(performance.now()));
+    assert((await snapshot(live)).lit > 0.02, 'Schwarzschild Cinema failed to draw');
     assert.deepEqual(live.testErrors, [], 'page errors (rAF)');
-    assert.deepEqual(ls.gpuErrors, [], 'WebGPU validation errors (rAF)');
+    assert.deepEqual(JSON.parse(await live.evaluate(() => window.gargantua.stats())).gpuErrors, [],
+      'WebGPU validation errors (rAF and Schwarzschild Cinema)');
     console.log('web wasm: ok');
   } finally {
     await browser.close();

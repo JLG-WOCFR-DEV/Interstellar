@@ -65,6 +65,30 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = mix(color, vec3f(luma), t * 0.55);
   return color;
 }
+fn acesFilmic(xIn: vec3f) -> vec3f {
+  let x = max(xIn, vec3f(0.0));
+  let mapped = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3f(0.0), vec3f(1.0));
+  return pow(mapped, vec3f(1.0 / 2.2));
+}
+fn reinhardTone(xIn: vec3f) -> vec3f {
+  let x = max(xIn, vec3f(0.0));
+  let mapped = x / (vec3f(1.0) + x);
+  return pow(clamp(mapped, vec3f(0.0), vec3f(1.0)), vec3f(1.0 / 2.2));
+}
+fn ehtFalseColor(xIn: vec3f) -> vec3f {
+  let lum = max(dot(max(xIn, vec3f(0.0)), vec3f(0.2126, 0.7152, 0.0722)), 1e-6);
+  let v = clamp((log2(lum) + 10.0) / 13.0, 0.0, 1.0);
+  let c0 = vec3f(0.01, 0.005, 0.02);
+  let c1 = vec3f(0.42, 0.05, 0.16);
+  let c2 = vec3f(0.86, 0.28, 0.06);
+  let c3 = vec3f(0.99, 0.68, 0.18);
+  let c4 = vec3f(1.00, 0.98, 0.88);
+  var col = mix(c0, c1, smoothstep(0.0, 0.25, v));
+  col = mix(col, c2, smoothstep(0.25, 0.52, v));
+  col = mix(col, c3, smoothstep(0.52, 0.80, v));
+  col = mix(col, c4, smoothstep(0.80, 1.00, v));
+  return col;
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
@@ -103,14 +127,24 @@ fn agx(colorIn: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  col = agx(col*u.x);
-  if (u.w > 1.5) {
+  let tm = floor((u.w + 0.5) / 4.0);
+  let hdr = u.w - tm * 4.0;
+  if (tm < 0.5) {
+    col = agx(col*u.x);
+  } else if (tm < 1.5) {
+    col = acesFilmic(col*u.x);
+  } else if (tm < 2.5) {
+    col = reinhardTone(col*u.x);
+  } else {
+    col = ehtFalseColor(col*u.x);
+  }
+  if (hdr > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     col = mix(vec3f(luma0), col, 1.18);
     let Y = pow(clamp(col*220.0/10000.0, vec3f(0.0), vec3f(1.0)), vec3f(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3f(78.84375));
-  } else if (u.w > 0.5) {
+  } else if (hdr > 0.5) {
     col = max(col, vec3f(0.0));
     let luma = dot(col, vec3f(0.2126, 0.7152, 0.0722));
     col = mix(vec3f(luma), col, 1.18);
