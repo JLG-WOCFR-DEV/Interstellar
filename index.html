@@ -36,7 +36,7 @@
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas:active { cursor: grabbing; }
   #ui {
-    position: fixed; bottom: 64px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 76px; left: 50%; transform: translateX(-50%);
     color: var(--fg-soft); font-family: var(--font-ui); font-size: 11.5px;
     letter-spacing: 0.06em; opacity: .72;
     width: max-content; text-align: center;
@@ -49,25 +49,107 @@
   }
   #ui.dismissed { opacity: 0; }
   .touchHint { display: none; }
+  @keyframes livePulse {
+    0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.75); opacity: 1; }
+    50% { transform: scale(1.18); box-shadow: 0 0 0 7px rgba(74, 222, 128, 0); opacity: 0.88; }
+  }
+  @keyframes liveGlow {
+    0%, 100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 0 18px rgba(34, 197, 94, 0.28), 0 12px 30px rgba(0, 0, 0, 0.45); }
+    50% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30), 0 0 26px rgba(74, 222, 128, 0.48), 0 12px 30px rgba(0, 0, 0, 0.45); }
+  }
   #gear, #pause {
     position: fixed; z-index: 11; min-height: 38px;
     background: var(--glass-bg); color: var(--fg);
     border: 1px solid var(--glass-border); border-radius: 999px;
     box-shadow: var(--glass-shadow);
-    font-family: var(--font-ui); font-size: 12.5px; font-weight: 500;
-    letter-spacing: 0.02em; padding: 0 18px; cursor: pointer;
+    font-family: var(--font-ui); font-size: 12.5px; font-weight: 600;
+    letter-spacing: 0.03em; padding: 0 18px; cursor: pointer;
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
     transition: background 180ms var(--ease), border-color 180ms var(--ease), transform 140ms var(--ease), color 180ms var(--ease);
   }
   #gear { top: 14px; right: 14px; }
-  #pause { bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); min-height: 42px; padding: 0 22px; }
-  #gear:hover, #pause:hover {
+  #fpsPill {
+    position: fixed; top: 14px; left: 14px; z-index: 11;
+    display: inline-flex; align-items: center; gap: 7px;
+    min-height: 36px; padding: 0 14px; border-radius: 999px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-family: var(--font-mono); font-size: 12px;
+    font-weight: 600; font-variant-numeric: tabular-nums;
+    pointer-events: none; user-select: none;
+  }
+  #fpsPill::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--accent); box-shadow: 0 0 8px rgba(245, 185, 99, 0.75);
+  }
+  #playbackDock {
+    position: fixed; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%;
+    transform: translateX(-50%); z-index: 11;
+    display: inline-flex; align-items: center; gap: 10px;
+    padding: 5px 14px 5px 5px; border-radius: 999px;
+    background: var(--glass-bg); border: 1px solid var(--glass-border);
+    box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    max-width: calc(100vw - 24px);
+  }
+  #playbackDock .dockSep {
+    width: 1px; height: 22px; background: rgba(255, 255, 255, 0.15); flex-shrink: 0;
+  }
+  #playbackDock .speedControl {
+    display: inline-flex; align-items: center; gap: 8px;
+    color: var(--fg-soft); font-family: var(--font-ui); font-size: 12px;
+    font-weight: 500; white-space: nowrap;
+  }
+  #playbackDock .speedControl input[type="range"] {
+    width: 96px; accent-color: var(--accent); cursor: pointer;
+  }
+  #playbackDock .speedControl output {
+    min-width: 32px; text-align: right; color: var(--accent);
+    font-family: var(--font-mono); font-size: 11.5px; font-variant-numeric: tabular-nums;
+  }
+  #pause {
+    position: static; transform: none;
+    min-height: 38px; padding: 0 18px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  }
+  #pause::before {
+    content: ""; width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0;
+  }
+  #pause[aria-pressed="false"] {
+    background: linear-gradient(180deg, rgba(74, 222, 128, 0.24) 0%, rgba(16, 46, 28, 0.72) 100%);
+    border: 1.5px solid rgba(74, 222, 128, 0.62);
+    color: #dcfce7;
+    animation: liveGlow 2.2s ease-in-out infinite;
+  }
+  #pause[aria-pressed="false"]::before {
+    background: #4ade80;
+    animation: livePulse 1.6s ease-in-out infinite;
+  }
+  #pause[aria-pressed="true"] {
+    background: linear-gradient(180deg, rgba(251, 146, 60, 0.24) 0%, rgba(56, 28, 12, 0.74) 100%);
+    border: 1.5px dashed rgba(251, 146, 60, 0.88);
+    color: #ffedd5;
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20), 0 0 16px rgba(249, 115, 22, 0.22), 0 12px 30px rgba(0, 0, 0, 0.48);
+  }
+  #pause[aria-pressed="true"]::before {
+    background: #fb923c;
+    box-shadow: 0 0 8px rgba(251, 146, 60, 0.7);
+  }
+  #gear:hover {
     border-color: rgba(255, 255, 255, 0.30);
     background: linear-gradient(180deg, rgba(255, 255, 255, 0.15) 0%, rgba(22, 24, 32, 0.66) 100%);
   }
-  #gear:active { transform: scale(0.97); }
-  #pause:active { transform: translateX(-50%) scale(0.97); }
-  #pause[aria-pressed="true"], #gear[aria-expanded="true"] {
+  #pause[aria-pressed="false"]:hover {
+    border-color: rgba(134, 239, 172, 0.85);
+    background: linear-gradient(180deg, rgba(74, 222, 128, 0.32) 0%, rgba(20, 58, 34, 0.78) 100%);
+  }
+  #pause[aria-pressed="true"]:hover {
+    border-color: rgba(253, 186, 116, 0.98);
+    background: linear-gradient(180deg, rgba(251, 146, 60, 0.32) 0%, rgba(68, 34, 14, 0.80) 100%);
+  }
+  #gear:active, #pause:active { transform: scale(0.97); }
+  #gear[aria-expanded="true"] {
     background: var(--accent-soft);
     border-color: var(--accent-border);
     color: #ffe2b3;
@@ -186,7 +268,7 @@
   #bars i:first-child { top: 0; }
   #bars i:last-child { bottom: 0; }
   #toast {
-    position: fixed; bottom: 68px; left: 50%; transform: translateX(-50%);
+    position: fixed; bottom: 78px; left: 50%; transform: translateX(-50%);
     z-index: 12; color: #fff2da; font-family: var(--font-ui); font-size: 12.5px;
     letter-spacing: 0.02em; background: var(--glass-bg-strong); padding: 8px 16px;
     border: 1px solid var(--accent-border); border-radius: 999px;
@@ -249,12 +331,21 @@
     #essential .row { margin: 4px 0; }
     #oExpoValue { display: block; }
   }
-  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
 </style>
 </head>
 <body>
 <canvas id="c" tabindex="0" role="img" aria-label="Visualisation de Gargantua"></canvas>
-<button id="pause" type="button" aria-pressed="false">Pause</button>
+<div id="fpsPill" aria-label="Images par seconde">— FPS</div>
+<div id="playbackDock" role="toolbar" aria-label="Lecture et vitesse">
+  <button id="pause" type="button" aria-pressed="false">Play</button>
+  <span class="dockSep" aria-hidden="true"></span>
+  <label class="speedControl" for="dockSpeed">
+    <span>Vitesse</span>
+    <input id="dockSpeed" type="range" min="0" max="3" step="0.1" value="1">
+    <output id="dockSpeedVal" for="dockSpeed">1.0×</output>
+  </label>
+</div>
 <section id="recovery" role="alert" hidden><h1>Rendu interrompu</h1>
   <p id="recoveryMessage"></p><a id="retry" href="?nointro=1">Réessayer cette vue</a>
   <a id="fallback" href="legacy/">Reprendre avec la V1 de secours</a></section>
@@ -4848,16 +4939,33 @@ function resetCamera(){
 }
 function syncPause(){
   for(const id of ['pause', 'oPause']){
-    $(id).textContent = settings.paused ? 'Reprendre' : 'Pause';
-    $(id).setAttribute('aria-pressed', String(settings.paused));
+    const el = $(id);
+    el.textContent = settings.paused ? 'Pause' : 'Play';
+    el.setAttribute('aria-pressed', String(settings.paused));
+    el.setAttribute('aria-label', settings.paused ? 'En pause — cliquer pour reprendre' : 'En direct — cliquer pour mettre en pause');
   }
+}
+function syncSpeed(){
+  $('oSpeed').value = settings.speed;
+  $('dockSpeed').value = settings.speed;
+  $('dockSpeedVal').textContent = Number(settings.speed).toFixed(1) + '×';
 }
 function togglePause(){
   settings.paused = !settings.paused; vyaw = vpitch = 0;
+  if(!settings.paused && settings.speed <= 0){
+    settings.speed = 1;
+    syncSpeed();
+  }
+  lastPostKey = '';
   syncPause(); saveSettings(); syncViewUrl(); resetAccum();
+  toast(settings.paused ? 'En pause' : 'En direct');
 }
 $('pause').addEventListener('click', togglePause);
 $('oPause').addEventListener('click', togglePause);
+$('dockSpeed').addEventListener('input', e => {
+  settings.speed = +e.target.value;
+  syncSpeed(); saveSettings(); resetAccum();
+});
 addEventListener('pagehide', e => { if(!e.persisted) renderer?.destroy(); });
 document.addEventListener('visibilitychange', () => { if(!document.hidden) lastPostKey = ''; });
 
@@ -4938,7 +5046,7 @@ function wireMenu(){
   $('oScale').value = settings.scale;
   $('oSteps').value = settings.steps;
   $('oFov').value = settings.fov;
-  syncExposure(); syncPause();
+  syncExposure(); syncPause(); syncSpeed();
   $('oExpoAuto').checked = settings.expoAuto;
   $('oSky').value = settings.sky;
   $('oSpeed').value = settings.speed;
@@ -4994,7 +5102,7 @@ function wireMenu(){
   $('oExpo').addEventListener('input', e => { settings.expo = Math.pow(2, +e.target.value); syncExposure(); saveSettings(); });
   $('oExpoAuto').addEventListener('change', e => { settings.expoAuto = e.target.checked; saveSettings(); syncViewUrl(); });
   $('oSky').addEventListener('input', e => { settings.sky = +e.target.value; saveSettings(); resetAccum(); });
-  $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; saveSettings(); resetAccum(); });
+  $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; syncSpeed(); saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
   $('oBloomOn').addEventListener('change', e => { settings.bloomOn = e.target.checked; saveSettings(); resetAccum(); });
   for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
@@ -5543,12 +5651,14 @@ function togglePerformanceHud(){
   showPerformanceStats('—', false);
 }
 
+const fpsPill = $('fpsPill');
 function updatePerformanceHud(now, drawn, usedCache){
-  if(performanceHud.hidden) return;
   if(drawn) hudFrames++;
   const elapsed = now-hudT;
   if(elapsed < 500) return;
-  showPerformanceStats((1000*hudFrames/elapsed).toFixed(1), usedCache);
+  const fpsVal = 1000*hudFrames/elapsed;
+  fpsPill.textContent = (settings.paused && hudFrames === 0 ? 'PAUSE' : fpsVal.toFixed(0) + ' FPS');
+  if(!performanceHud.hidden) showPerformanceStats(fpsVal.toFixed(1), usedCache);
   hudT = now;
   hudFrames = 0;
 }

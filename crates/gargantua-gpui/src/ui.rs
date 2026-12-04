@@ -175,6 +175,13 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                 .text_color(p.muted)
                                 .child(format!("Rust · GPUI Fast · {RENDER_VER}")),
                         )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(p.accent)
+                                .child(format!("{fps:.0} FPS")),
+                        )
                         .when(!assets_ready, |this| {
                             this.child(
                                 div()
@@ -389,13 +396,82 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                 .items_center()
                                 .gap(px(7.0))
                                 .child(
-                                    Button::new("btn-pause")
-                                        .small()
-                                        .when(s.paused, |b| b.primary())
-                                        .label(if s.paused { "▶ Lecture" } else { "⏸ Pause" })
+                                    div()
+                                        .id("btn-pause")
+                                        .px(px(14.0))
+                                        .py(px(6.0))
+                                        .rounded(px(999.0))
+                                        .cursor_pointer()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.0))
+                                        .when(!s.paused, |d| {
+                                            d.bg(hsla(0.39, 0.72, 0.24, 0.62))
+                                                .border_1()
+                                                .border_color(hsla(0.39, 0.78, 0.58, 0.75))
+                                                .text_color(rgb(0xdcfce7))
+                                        })
+                                        .when(s.paused, |d| {
+                                            d.bg(hsla(0.07, 0.82, 0.26, 0.64))
+                                                .border_1()
+                                                .border_dashed()
+                                                .border_color(hsla(0.07, 0.92, 0.62, 0.92))
+                                                .text_color(rgb(0xffedd5))
+                                        })
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.toggle_pause(cx);
-                                        })),
+                                        }))
+                                        .child(
+                                            div()
+                                                .w(px(8.0))
+                                                .h(px(8.0))
+                                                .rounded(px(999.0))
+                                                .bg(if s.paused {
+                                                    rgb(0xfb923c)
+                                                } else {
+                                                    rgb(0x4ade80)
+                                                }),
+                                        )
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::SEMIBOLD)
+                                                .child(if s.paused { "Pause" } else { "Play" }),
+                                        ),
+                                )
+                                .child(dock_divider(p.divider))
+                                .child(
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(4.0))
+                                        .child(
+                                            Button::new("dock-speed-minus")
+                                                .xsmall()
+                                                .label("−")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.settings.speed =
+                                                        (this.settings.speed - 0.25).clamp(0.0, 3.0);
+                                                    cx.notify();
+                                                })),
+                                        )
+                                        .child(
+                                            div()
+                                                .px(px(4.0))
+                                                .text_xs()
+                                                .text_color(p.accent)
+                                                .child(format!("{:.1}×", s.speed)),
+                                        )
+                                        .child(
+                                            Button::new("dock-speed-plus")
+                                                .xsmall()
+                                                .label("+")
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.settings.speed =
+                                                        (this.settings.speed + 0.25).clamp(0.0, 3.0);
+                                                    cx.notify();
+                                                })),
+                                        ),
                                 )
                                 .child(dock_divider(p.divider))
                                 .child(

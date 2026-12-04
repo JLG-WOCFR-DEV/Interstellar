@@ -13,6 +13,7 @@ const sciHud = document.getElementById('sciHud');
 const toastEl = document.getElementById('toast');
 const controls = document.getElementById('controls');
 const brandMeta = document.getElementById('brandMeta');
+const fpsBadge = document.getElementById('fpsBadge');
 const cinemaBars = document.getElementById('cinemaBars');
 const splitLine = document.getElementById('splitLine');
 const splitLab = document.getElementById('splitLab');
@@ -32,6 +33,8 @@ const ui = {
   expoValue: document.getElementById('expoValue'),
   speed: document.getElementById('speed'),
   speedValue: document.getElementById('speedValue'),
+  dockSpeed: document.getElementById('dockSpeed'),
+  dockSpeedValue: document.getElementById('dockSpeedValue'),
   raycache: document.getElementById('raycache'),
   doppler: document.getElementById('doppler'),
   bloom: document.getElementById('bloom'),
@@ -126,7 +129,7 @@ async function boot() {
     const label = s.paused ? 'Reprendre la lecture' : 'Mettre en pause';
     ui.playback.setAttribute('aria-label', label);
     ui.playback.setAttribute('aria-pressed', String(Boolean(s.paused)));
-    ui.playback.textContent = s.paused ? '▶ Lecture' : '⏸ Pause';
+    ui.playback.textContent = s.paused ? 'Pause' : 'Play';
     ui.metric.value = s.metric;
     ui.spin.value = s.spin;
     ui.spin.disabled = s.metric !== 'kerr' && !s.compare;
@@ -140,6 +143,8 @@ async function boot() {
     ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
     ui.speed.value = s.speed;
     ui.speedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
+    ui.dockSpeed.value = s.speed;
+    ui.dockSpeedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
     ui.raycache.checked = s.ray_cache;
     ui.doppler.checked = s.doppler;
     ui.bloom.checked = s.bloom_on;
@@ -159,8 +164,13 @@ async function boot() {
   syncControls();
   ui.playback.disabled = false;
   ui.playback.onclick = () => {
-    app.set_settings(JSON.stringify({ paused: !settings().paused }));
+    const cur = settings();
+    const nextPaused = !cur.paused;
+    const patch = { paused: nextPaused };
+    if (!nextPaused && cur.speed <= 0) patch.speed = 1.0;
+    app.set_settings(JSON.stringify(patch));
     syncControls();
+    toast(nextPaused ? 'En pause' : 'En direct');
   };
   ui.metric.onchange = () => { app.set_settings(JSON.stringify({ metric: ui.metric.value })); syncControls(); };
   ui.spin.oninput = () => {
@@ -178,11 +188,17 @@ async function boot() {
     ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
     app.set_settings(JSON.stringify({ expo: Math.pow(2, ev) }));
   };
-  ui.speed.oninput = () => {
-    const speed = Number(ui.speed.value);
-    ui.speedValue.textContent = `${speed.toFixed(1)}×`;
+  const onSpeedInput = val => {
+    const speed = Number(val);
+    ui.speed.value = speed;
+    ui.dockSpeed.value = speed;
+    const text = `${speed.toFixed(1)}×`;
+    ui.speedValue.textContent = text;
+    ui.dockSpeedValue.textContent = text;
     app.set_settings(JSON.stringify({ speed }));
   };
+  ui.speed.oninput = () => onSpeedInput(ui.speed.value);
+  ui.dockSpeed.oninput = () => onSpeedInput(ui.dockSpeed.value);
   ui.raycache.onchange = () => app.set_settings(JSON.stringify({ ray_cache: ui.raycache.checked }));
   ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
@@ -296,10 +312,11 @@ async function boot() {
 
   let lastHud = 0;
   const updateHud = now => {
-    if ((hud.hidden && sciHud.hidden) || now - lastHud < 250) return;
+    if (now - lastHud < 250) return;
     lastHud = now;
+    const s = JSON.parse(app.stats());
+    fpsBadge.textContent = `${s.fps.toFixed(0)} FPS`;
     if (!hud.hidden) {
-      const s = JSON.parse(app.stats());
       hud.textContent = [
         `${s.fps.toFixed(1)} img/s · ${s.frameMs.toFixed(1)} ms`,
         `sortie ${s.out.join('×')} · scène ${s.scene.join('×')}`,

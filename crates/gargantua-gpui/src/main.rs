@@ -70,7 +70,11 @@ impl GargantuaApp {
 
     pub fn toggle_pause(&mut self, cx: &mut Context<Self>) {
         self.settings.paused = !self.settings.paused;
-        self.toast(if self.settings.paused { "Pause" } else { "Lecture" }, cx);
+        if !self.settings.paused && self.settings.speed <= 0.0 {
+            self.settings.speed = 1.0;
+        }
+        self.camera.reset_accum();
+        self.toast(if self.settings.paused { "En pause" } else { "En direct" }, cx);
     }
 
     pub fn capture_png(&mut self, cx: &mut Context<Self>) {
