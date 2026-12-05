@@ -142,19 +142,19 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                 .flex()
                 .items_center()
                 .justify_between()
-                // Top-left Liquid Glass brand pill
+                // Top-left Liquid Glass brand pill (2-line title + FPS)
                 .child(block_canvas_input(
                     div()
                         .px(px(14.0))
                         .py(px(7.0))
-                        .rounded(px(999.0))
+                        .rounded(px(20.0))
                         .bg(p.bg)
                         .border_1()
                         .border_color(p.border)
                         .shadow_lg()
                         .flex()
                         .items_center()
-                        .gap(px(9.0))
+                        .gap(px(10.0))
                         .child(
                             div()
                                 .w(px(8.0))
@@ -164,95 +164,116 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                         )
                         .child(
                             div()
-                                .text_sm()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(p.fg)
-                                .child("Gargantua"),
+                                .flex()
+                                .flex_col()
+                                .child(
+                                    div()
+                                        .text_sm()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .text_color(p.fg)
+                                        .child("Supermassive Black Hole"),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(p.muted)
+                                        .child(if !assets_ready {
+                                            format!("Rust - WebGPU · {RENDER_VER} · Cuisson…")
+                                        } else {
+                                            format!("Rust - WebGPU · {RENDER_VER}")
+                                        }),
+                                ),
                         )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.muted)
-                                .child(format!("Rust · GPUI Fast · {RENDER_VER}")),
-                        )
+                        .child(dock_divider(p.divider))
                         .child(
                             div()
                                 .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.accent)
                                 .child(format!("{fps:.0} FPS")),
-                        )
-                        .when(!assets_ready, |this| {
-                            this.child(
-                                div()
-                                    .text_xs()
-                                    .text_color(p.accent)
-                                    .child("· Cuisson ciel HYG…"),
-                            )
-                        }),
+                        ),
                 ))
-                // Top-right Liquid Glass utility pill capsule
-                .child(block_canvas_input(
+                // Top-right: main actions capsule + separate [Export] [?] capsule
+                .child(
                     div()
-                        .px(px(6.0))
-                        .py(px(4.0))
-                        .rounded(px(999.0))
-                        .bg(p.bg)
-                        .border_1()
-                        .border_color(p.border)
-                        .shadow_lg()
                         .flex()
                         .items_center()
-                        .gap(px(5.0))
-                        .child(
-                            Button::new("btn-shot")
-                                .small()
-                                .label("PNG (S)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.capture_png(cx);
-                                })),
-                        )
-                        .child(
-                            Button::new("btn-sci")
-                                .small()
-                                .when(app.show_sci_hud, |b| b.primary())
-                                .label("Science (T)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_sci_hud = !this.show_sci_hud;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("btn-hud")
-                                .small()
-                                .when(app.show_perf_hud, |b| b.primary())
-                                .label("HUD (H)")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_perf_hud = !this.show_perf_hud;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("btn-help")
-                                .small()
-                                .when(app.show_shortcuts, |b| b.primary())
-                                .label("?")
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.show_shortcuts = !this.show_shortcuts;
-                                    cx.notify();
-                                })),
-                        )
-                        .child(
-                            Button::new("btn-options")
-                                .small()
-                                .when(app.menu_open, |b| b.primary())
-                                .label(if app.menu_open { "Fermer" } else { "Options (O)" })
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.menu_open = !this.menu_open;
-                                    cx.notify();
-                                })),
-                        ),
-                )),
+                        .gap(px(8.0))
+                        .child(block_canvas_input(
+                            div()
+                                .px(px(6.0))
+                                .py(px(4.0))
+                                .rounded(px(999.0))
+                                .bg(p.bg)
+                                .border_1()
+                                .border_color(p.border)
+                                .shadow_lg()
+                                .flex()
+                                .items_center()
+                                .gap(px(5.0))
+                                .child(
+                                    Button::new("btn-sci")
+                                        .small()
+                                        .when(app.show_sci_hud, |b| b.primary())
+                                        .label("Science (T)")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_sci_hud = !this.show_sci_hud;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("btn-hud")
+                                        .small()
+                                        .when(app.show_perf_hud, |b| b.primary())
+                                        .label("HUD (H)")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_perf_hud = !this.show_perf_hud;
+                                            cx.notify();
+                                        })),
+                                )
+                                .child(
+                                    Button::new("btn-options")
+                                        .small()
+                                        .when(app.menu_open, |b| b.primary())
+                                        .label(if app.menu_open { "Fermer" } else { "Options (O)" })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.menu_open = !this.menu_open;
+                                            cx.notify();
+                                        })),
+                                ),
+                        ))
+                        .child(block_canvas_input(
+                            div()
+                                .px(px(5.0))
+                                .py(px(4.0))
+                                .rounded(px(999.0))
+                                .bg(p.bg)
+                                .border_1()
+                                .border_color(p.border)
+                                .shadow_lg()
+                                .flex()
+                                .items_center()
+                                .gap(px(4.0))
+                                .child(
+                                    Button::new("btn-shot")
+                                        .small()
+                                        .label("⇪")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.capture_png(cx);
+                                        })),
+                                )
+                                .child(
+                                    Button::new("btn-help")
+                                        .small()
+                                        .when(app.show_shortcuts, |b| b.primary())
+                                        .label("?")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.show_shortcuts = !this.show_shortcuts;
+                                            cx.notify();
+                                        })),
+                                ),
+                        )),
+                ),
         )
         // Error banner if GPU init failed
         .when_some(init_error, |this, err| {
@@ -654,7 +675,7 @@ fn render_options_panel(
                         .child(
                             Button::new("tab-essentiel")
                                 .xsmall()
-                                .label("Essentiel")
+                                .label("Graphismes")
                                 .when(tab == OptionsTab::Essential, |b| b.primary())
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.options_tab = OptionsTab::Essential;
@@ -664,7 +685,7 @@ fn render_options_panel(
                         .child(
                             Button::new("tab-avance")
                                 .xsmall()
-                                .label("Avancé")
+                                .label("Scientifique")
                                 .when(tab == OptionsTab::Advanced, |b| b.primary())
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.options_tab = OptionsTab::Advanced;

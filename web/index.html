@@ -3,18 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Gargantua — Rust · WebGPU</title>
+<title>Supermassive Black Hole — Rust · WebGPU</title>
 <style>
   :root {
     color-scheme: dark;
     --fg: #f4f1ea;
     --fg-soft: rgba(244, 241, 234, 0.78);
-    --dim: rgba(235, 230, 220, 0.54);
+    --dim: rgba(235, 230, 220, 0.56);
     --accent: #f5b963;
     --accent-soft: rgba(245, 185, 99, 0.18);
     --accent-border: rgba(245, 185, 99, 0.48);
     --glass-bg: linear-gradient(180deg, rgba(255, 255, 255, 0.09) 0%, rgba(16, 17, 23, 0.56) 100%);
-    --glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(13, 14, 20, 0.78) 100%);
+    --glass-bg-strong: linear-gradient(180deg, rgba(255, 255, 255, 0.11) 0%, rgba(13, 14, 20, 0.82) 100%);
     --glass-btn: rgba(255, 255, 255, 0.07);
     --glass-btn-hover: rgba(255, 255, 255, 0.14);
     --glass-border: rgba(255, 255, 255, 0.16);
@@ -79,7 +79,7 @@
   #splitLine[hidden] { display: none; }
   #splitLab {
     position: fixed;
-    top: max(64px, calc(env(safe-area-inset-top) + 50px));
+    top: max(76px, calc(env(safe-area-inset-top) + 62px));
     left: 0;
     right: 0;
     z-index: 8;
@@ -115,9 +115,9 @@
   .brand {
     display: inline-flex;
     align-items: center;
-    gap: 10px;
-    padding: 8px 14px;
-    border-radius: var(--radius-pill);
+    gap: 11px;
+    padding: 7px 15px;
+    border-radius: 20px;
   }
   .brand-dot {
     width: 8px;
@@ -127,6 +127,12 @@
     box-shadow: 0 0 12px rgba(245, 185, 99, 0.85);
     flex-shrink: 0;
   }
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    line-height: 1.2;
+    gap: 2px;
+  }
   .brand-title {
     font-size: 13px;
     font-weight: 600;
@@ -134,17 +140,32 @@
     color: var(--fg);
   }
   .brand-meta {
-    font-size: 11px;
+    font-size: 10.5px;
     color: var(--dim);
-    letter-spacing: 0.03em;
+    letter-spacing: 0.04em;
+  }
+  .brand-sep {
+    width: 1px;
+    height: 22px;
+    background: rgba(255, 255, 255, 0.14);
+    flex-shrink: 0;
   }
 
-  .top-actions {
+  .top-right {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .top-actions, .top-utils {
     display: inline-flex;
     align-items: center;
     gap: 4px;
     padding: 4px;
     border-radius: var(--radius-pill);
+  }
+  .icon-btn {
+    width: 36px;
+    padding: 0;
   }
 
   .pill-btn {
@@ -163,6 +184,7 @@
     font-size: 12.5px;
     font-weight: 500;
     letter-spacing: 0.01em;
+    text-decoration: none;
     cursor: pointer;
     transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease), transform 140ms var(--ease);
     white-space: nowrap;
@@ -175,6 +197,7 @@
   .pill-btn:disabled { opacity: 0.45; cursor: default; }
   .pill-btn[aria-pressed="true"],
   .pill-btn[aria-expanded="true"],
+  .pill-btn[aria-selected="true"],
   .pill-btn.active {
     background: var(--accent-soft);
     border-color: var(--accent-border);
@@ -284,7 +307,7 @@
     font-size: 11.5px;
     color: var(--accent);
     font-variant-numeric: tabular-nums;
-    min-width: 34px;
+    min-width: 38px;
     text-align: right;
   }
 
@@ -311,7 +334,7 @@
   input[type="range"].glass-range {
     -webkit-appearance: none;
     appearance: none;
-    width: 104px;
+    width: 98px;
     height: 4px;
     border-radius: var(--radius-pill);
     background: rgba(255, 255, 255, 0.18);
@@ -338,14 +361,14 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 
-  /* Floating Liquid Glass Options popover (scrollable on short screens) */
+  /* Floating Liquid Glass Options popover (2 tabs: Graphismes / Scientifique) */
   #controls {
     position: fixed;
-    top: max(66px, calc(env(safe-area-inset-top) + 52px));
+    top: max(76px, calc(env(safe-area-inset-top) + 62px));
     right: max(14px, env(safe-area-inset-right));
     z-index: 24;
-    width: min(332px, calc(100vw - 28px));
-    max-height: calc(100dvh - 154px);
+    width: min(352px, calc(100vw - 28px));
+    max-height: calc(100dvh - 164px);
     overflow-y: auto;
     padding: 14px 16px;
     border-radius: var(--radius-card);
@@ -360,16 +383,28 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
+    gap: 8px;
     padding-bottom: 8px;
     border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   }
-  .panel-title {
-    font-size: 11.5px;
-    font-weight: 600;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    color: var(--fg-soft);
+  .tab-bar {
+    display: inline-flex;
+    flex: 1;
+    gap: 4px;
+    padding: 3px;
+    border-radius: var(--radius-pill);
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
   }
+  .tab-bar .pill-btn {
+    flex: 1;
+    min-height: 30px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+  .tab-panel { display: flex; flex-direction: column; gap: 11px; }
+  .tab-panel[hidden] { display: none; }
+
   .section-label {
     font-size: 10.5px;
     font-weight: 600;
@@ -394,11 +429,12 @@
   .panel-grid {
     display: grid;
     grid-template-columns: 1fr auto;
-    gap: 9px 12px;
+    gap: 9px 10px;
     align-items: center;
   }
-  .panel-grid label { font-size: 12.5px; color: var(--fg-soft); }
+  .panel-grid label { font-size: 12px; color: var(--fg-soft); }
   .range-cell { display: inline-flex; align-items: center; gap: 6px; }
+  .sub-row[hidden] { display: none; }
 
   .toggle-switch {
     appearance: none;
@@ -435,21 +471,27 @@
 
   .panel-actions {
     display: flex;
+    flex-direction: column;
     gap: 6px;
     padding-top: 8px;
     border-top: 1px solid rgba(255, 255, 255, 0.1);
   }
   .panel-actions .pill-btn {
-    flex: 1;
+    width: 100%;
     background: var(--glass-btn);
     border-color: rgba(255, 255, 255, 0.1);
     min-height: 34px;
+  }
+  .hyg-link {
+    color: #ffe2b3;
+    border-color: var(--accent-border) !important;
+    background: var(--accent-soft) !important;
   }
 
   /* Left HUD stack (Perf + Scientific Telemetry) */
   .hud-stack {
     position: fixed;
-    top: max(66px, calc(env(safe-area-inset-top) + 52px));
+    top: max(76px, calc(env(safe-area-inset-top) + 62px));
     left: max(14px, env(safe-area-inset-left));
     z-index: 18;
     display: flex;
@@ -522,7 +564,7 @@
   #status.error { color: #ff9a8a; pointer-events: auto; }
 
   @media (max-width: 720px) {
-    .brand-meta { display: none; }
+    .brand-title { font-size: 12px; }
     .dock {
       flex-wrap: wrap;
       justify-content: center;
@@ -531,7 +573,7 @@
       gap: 6px;
     }
     .dock-sep { display: none; }
-    input[type="range"].glass-range { width: 84px; }
+    input[type="range"].glass-range { width: 82px; }
   }
 
   @media (prefers-reduced-motion: reduce) {
@@ -540,7 +582,7 @@
 </style>
 </head>
 <body>
-<canvas id="view" aria-label="Trou noir Gargantua rendu en WebGPU"></canvas>
+<canvas id="view" aria-label="Supermassive Black Hole rendu en WebGPU"></canvas>
 
 <div id="cinemaBars" hidden><i></i><i></i></div>
 <div id="splitLine" hidden></div>
@@ -552,17 +594,30 @@
 <header class="topbar">
   <div class="brand glass">
     <span class="brand-dot" aria-hidden="true"></span>
-    <span class="brand-title">Gargantua</span>
-    <span class="brand-meta" id="brandMeta">Rust · WebGPU</span>
+    <div class="brand-text">
+      <span class="brand-title">Supermassive Black Hole</span>
+      <span class="brand-meta" id="brandMeta">Rust - WebGPU</span>
+    </div>
+    <span class="brand-sep" aria-hidden="true"></span>
     <span class="dock-val" id="fpsBadge" aria-label="Images par seconde" style="min-width:48px;">— FPS</span>
   </div>
-  <nav class="top-actions glass" aria-label="Actions rapides">
-    <button id="btnShot" class="pill-btn" type="button" title="Capture PNG (S)">PNG</button>
-    <button id="btnSci" class="pill-btn" type="button" aria-pressed="false" title="Télémétrie relativiste (T)">Science</button>
-    <button id="btnHud" class="pill-btn" type="button" aria-pressed="false" title="HUD performance (H)">HUD</button>
-    <button id="btnHelp" class="pill-btn" type="button" title="Raccourcis clavier (?)">?</button>
-    <button id="btnOptions" class="pill-btn" type="button" aria-expanded="false" aria-controls="controls">Options</button>
-  </nav>
+  <div class="top-right">
+    <nav class="top-actions glass" aria-label="Actions principales">
+      <button id="btnSci" class="pill-btn" type="button" aria-pressed="false" title="Télémétrie relativiste (T)">Science</button>
+      <button id="btnHud" class="pill-btn" type="button" aria-pressed="false" title="HUD performance (H)">HUD</button>
+      <button id="btnOptions" class="pill-btn" type="button" aria-expanded="false" aria-controls="controls">Options</button>
+    </nav>
+    <div class="top-utils glass" aria-label="Export et aide">
+      <button id="btnShot" class="pill-btn icon-btn" type="button" aria-label="Exporter une image PNG (S)" title="Exporter PNG (S)">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3v12"/>
+          <path d="m7 8 5-5 5 5"/>
+          <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+        </svg>
+      </button>
+      <button id="btnHelp" class="pill-btn icon-btn" type="button" aria-label="Raccourcis clavier (?)" title="Raccourcis clavier (?)">?</button>
+    </div>
+  </div>
 </header>
 
 <div class="hud-stack">
@@ -572,103 +627,194 @@
 
 <aside id="controls" class="glass" aria-label="Options de rendu" hidden>
   <div class="panel-head">
-    <span class="panel-title">Paramètres</span>
+    <div class="tab-bar" role="tablist" aria-label="Catégories d'options">
+      <button id="tabGraphics" class="pill-btn" type="button" role="tab" aria-selected="true" aria-controls="panelGraphics">Graphismes</button>
+      <button id="tabScience" class="pill-btn" type="button" role="tab" aria-selected="false" aria-controls="panelScience">Scientifique</button>
+    </div>
     <button id="btnCloseControls" class="pill-btn" type="button" aria-label="Fermer les options" style="min-height:28px;padding:0 10px;">✕</button>
   </div>
 
-  <div>
-    <div class="section-label">Préréglages</div>
-    <div class="preset-row">
-      <button class="pill-btn" type="button" data-preset="low">PC léger (Low)</button>
-      <button class="pill-btn" type="button" data-preset="interstellar">Interstellar</button>
-      <button class="pill-btn" type="button" data-preset="m87">M87* (EHT)</button>
-      <button class="pill-btn" type="button" data-preset="sgra">Sgr A*</button>
-      <button class="pill-btn" type="button" data-preset="kerrextreme">Kerr extrême</button>
-      <button class="pill-btn" type="button" data-preset="plunge">Plongée</button>
+  <!-- Onglet Graphismes -->
+  <div id="panelGraphics" class="tab-panel" role="tabpanel" aria-labelledby="tabGraphics">
+    <div class="panel-grid">
+      <label for="quality">Qualité</label>
+      <select id="quality" class="glass-select">
+        <option value="auto">Auto</option>
+        <option value="low">Basse (PC léger)</option>
+        <option value="medium">Moyenne</option>
+        <option value="high">Haute</option>
+        <option value="ultra">Ultra</option>
+        <option value="extreme">Extrême</option>
+        <option value="custom">Perso</option>
+      </select>
+
+      <label for="style">Style</label>
+      <select id="style" class="glass-select">
+        <option value="cinema">Cinéma</option>
+        <option value="physics">Physique</option>
+      </select>
+
+      <label for="tonemap">Tone mapping</label>
+      <select id="tonemap" class="glass-select">
+        <option value="agx">AgX</option>
+        <option value="aces">ACES Filmic</option>
+        <option value="reinhard">Reinhard</option>
+        <option value="falsecolor">EHT / Magma</option>
+      </select>
+
+      <label for="hdrMode">Sortie HDR</label>
+      <select id="hdrMode" class="glass-select">
+        <option value="0">SDR</option>
+        <option value="1">HDR étendu</option>
+        <option value="2">HDR PQ (ST.2084)</option>
+      </select>
+
+      <label for="expo">Exposition</label>
+      <div class="range-cell">
+        <input id="expo" class="glass-range" type="range" min="-8" max="1" step="0.1">
+        <span id="expoValue" class="dock-val">−4.0</span>
+      </div>
+
+      <label for="bloomAmt">Intensité Bloom</label>
+      <div class="range-cell">
+        <input id="bloomAmt" class="glass-range" type="range" min="0" max="2" step="0.02">
+        <span id="bloomAmtValue" class="dock-val">0.28</span>
+      </div>
+
+      <label for="bloom">Bloom HDR</label>
+      <input id="bloom" class="toggle-switch" type="checkbox">
+
+      <label for="stars">Ciel étoilé</label>
+      <input id="stars" class="toggle-switch" type="checkbox">
+
+      <label for="pointStars">Qualité des étoiles</label>
+      <select id="pointStars" class="glass-select">
+        <option value="1">Ponctuelles (HYG)</option>
+        <option value="0">Texture cuite</option>
+        <option value="2">Voie lactée seule</option>
+      </select>
+
+      <label for="skyGain">Luminosité étoiles</label>
+      <div class="range-cell">
+        <input id="skyGain" class="glass-range" type="range" min="0.4" max="3.5" step="0.05">
+        <span id="skyGainValue" class="dock-val">1.25</span>
+      </div>
+
+      <label for="skyRes">Résolution du ciel</label>
+      <select id="skyRes" class="glass-select">
+        <option value="1024">1024</option>
+        <option value="2048">2048</option>
+        <option value="4096">4096</option>
+      </select>
+
+      <label for="scale">Échelle de rendu</label>
+      <div class="range-cell">
+        <input id="scale" class="glass-range" type="range" min="0.25" max="1" step="0.05">
+        <span id="scaleValue" class="dock-val">0.70×</span>
+      </div>
+
+      <label for="raycache">Cache de rayons</label>
+      <input id="raycache" class="toggle-switch" type="checkbox">
+
+      <label for="ana">Flare anamorphique</label>
+      <input id="ana" class="toggle-switch" type="checkbox">
+
+      <label for="ghost">Reflets optiques</label>
+      <input id="ghost" class="toggle-switch" type="checkbox">
+
+      <label for="ca">Aberration + grain</label>
+      <input id="ca" class="toggle-switch" type="checkbox">
+
+      <label for="vig">Vignettage</label>
+      <input id="vig" class="toggle-switch" type="checkbox">
+
+      <label for="cinemaBarsToggle">Cinéma 2.39:1</label>
+      <input id="cinemaBarsToggle" class="toggle-switch" type="checkbox">
     </div>
   </div>
 
-  <div class="panel-grid">
-    <label for="quality">Qualité</label>
-    <select id="quality" class="glass-select">
-      <option value="auto">Auto</option>
-      <option value="low">Basse (PC léger)</option>
-      <option value="medium">Moyenne</option>
-      <option value="high">Haute</option>
-      <option value="ultra">Ultra</option>
-      <option value="extreme">Extrême</option>
-    </select>
-
-    <label for="style">Style</label>
-    <select id="style" class="glass-select">
-      <option value="cinema">Cinéma</option>
-      <option value="physics">Physique</option>
-    </select>
-
-    <label for="tonemap">Tone mapping</label>
-    <select id="tonemap" class="glass-select">
-      <option value="agx">AgX</option>
-      <option value="aces">ACES Filmic</option>
-      <option value="reinhard">Reinhard</option>
-      <option value="falsecolor">EHT / Magma</option>
-    </select>
-
-    <label for="cam">Caméra</label>
-    <select id="cam" class="glass-select">
-      <option value="orbit">Orbitale</option>
-      <option value="cinematic">Cinématique</option>
-      <option value="free">Libre</option>
-      <option value="geodesic">Géodésique</option>
-    </select>
-
-    <label for="expo">Exposition</label>
-    <div class="range-cell">
-      <input id="expo" class="glass-range" type="range" min="-8" max="1" step="0.1">
-      <span id="expoValue" class="dock-val">−4.0</span>
+  <!-- Onglet Scientifique -->
+  <div id="panelScience" class="tab-panel" role="tabpanel" aria-labelledby="tabScience" hidden>
+    <div>
+      <div class="section-label">Préréglages astrophysiques</div>
+      <div class="preset-row">
+        <button class="pill-btn" type="button" data-preset="low">PC léger (Low)</button>
+        <button class="pill-btn" type="button" data-preset="interstellar">Interstellar</button>
+        <button class="pill-btn" type="button" data-preset="m87">M87* (EHT)</button>
+        <button class="pill-btn" type="button" data-preset="sgra">Sgr A*</button>
+        <button class="pill-btn" type="button" data-preset="kerrextreme">Kerr extrême</button>
+        <button class="pill-btn" type="button" data-preset="plunge">Plongée</button>
+      </div>
     </div>
 
-    <label for="speed">Vitesse disque</label>
-    <div class="range-cell">
-      <input id="speed" class="glass-range" type="range" min="0" max="3" step="0.1">
-      <span id="speedValue" class="dock-val">1.0×</span>
+    <div class="panel-grid">
+      <label for="cam">Caméra</label>
+      <select id="cam" class="glass-select">
+        <option value="orbit">Orbitale</option>
+        <option value="cinematic">Cinématique</option>
+        <option value="free">Libre</option>
+        <option value="geodesic">Géodésique</option>
+      </select>
+
+      <label for="inclination">Inclinaison disque</label>
+      <div class="range-cell">
+        <input id="inclination" class="glass-range" type="range" min="-75" max="75" step="0.5">
+        <span id="inclinationValue" class="dock-val">3.4°</span>
+      </div>
+
+      <label for="distance">Distance (Rs)</label>
+      <div class="range-cell">
+        <input id="distance" class="glass-range" type="range" min="3" max="40" step="0.5">
+        <span id="distanceValue" class="dock-val">17.5</span>
+      </div>
+
+      <label for="fov">Champ de vision</label>
+      <div class="range-cell">
+        <input id="fov" class="glass-range" type="range" min="35" max="80" step="1">
+        <span id="fovValue" class="dock-val">46°</span>
+      </div>
+
+      <label for="steps">Pas géodésiques</label>
+      <div class="range-cell">
+        <input id="steps" class="glass-range" type="range" min="48" max="220" step="2">
+        <span id="stepsValue" class="dock-val">130</span>
+      </div>
+
+      <label for="speed">Vitesse disque</label>
+      <div class="range-cell">
+        <input id="speed" class="glass-range" type="range" min="0" max="3" step="0.1">
+        <span id="speedValue" class="dock-val">1.0×</span>
+      </div>
+
+      <label for="lensing">Lentille grav.</label>
+      <input id="lensing" class="toggle-switch" type="checkbox">
+
+      <label for="doppler">Effet Doppler</label>
+      <input id="doppler" class="toggle-switch" type="checkbox">
+
+      <label for="compare">Comparaison S | K</label>
+      <input id="compare" class="toggle-switch" type="checkbox">
+
+      <label for="jets">Jets relativistes</label>
+      <input id="jets" class="toggle-switch" type="checkbox">
+
+      <label for="probe">Sonde en orbite</label>
+      <input id="probe" class="toggle-switch" type="checkbox">
+
+      <label for="probeR" class="sub-row" id="probeRLabel">Rayon sonde (Rs)</label>
+      <div class="range-cell sub-row" id="probeRCell">
+        <input id="probeR" class="glass-range" type="range" min="4" max="30" step="0.5">
+        <span id="probeRValue" class="dock-val">12.0</span>
+      </div>
+
+      <label for="bundles">Faisceaux 2×2</label>
+      <input id="bundles" class="toggle-switch" type="checkbox">
     </div>
-
-    <label for="raycache">Cache de rayons</label>
-    <input id="raycache" class="toggle-switch" type="checkbox">
-
-    <label for="doppler">Effet Doppler</label>
-    <input id="doppler" class="toggle-switch" type="checkbox">
-
-    <label for="bloom">Bloom HDR</label>
-    <input id="bloom" class="toggle-switch" type="checkbox">
-
-    <label for="compare">Comparaison</label>
-    <input id="compare" class="toggle-switch" type="checkbox">
-
-    <label for="jets">Jets relativistes</label>
-    <input id="jets" class="toggle-switch" type="checkbox">
-
-    <label for="probe">Sonde en orbite</label>
-    <input id="probe" class="toggle-switch" type="checkbox">
-
-    <label for="bundles">Faisceaux 2×2</label>
-    <input id="bundles" class="toggle-switch" type="checkbox">
-
-    <label for="ana">Flare anamorphique</label>
-    <input id="ana" class="toggle-switch" type="checkbox">
-
-    <label for="ghost">Reflets optiques</label>
-    <input id="ghost" class="toggle-switch" type="checkbox">
-
-    <label for="ca">Aberration + grain</label>
-    <input id="ca" class="toggle-switch" type="checkbox">
-
-    <label for="cinemaBarsToggle">Cinéma 2.39:1</label>
-    <input id="cinemaBarsToggle" class="toggle-switch" type="checkbox">
   </div>
 
   <div class="panel-actions">
-    <button id="btnReset" class="pill-btn" type="button">Recentrer (R)</button>
+    <button id="btnReset" class="pill-btn" type="button">Recentrer la caméra (R)</button>
+    <a id="hygLink" class="pill-btn hyg-link" href="../index.html">Version HYG JavaScript</a>
   </div>
 </aside>
 
@@ -678,12 +824,12 @@
     <form method="dialog"><button class="pill-btn" type="submit">Fermer</button></form>
   </header>
   <dl>
-    <dt><kbd>1</kbd>–<kbd>5</kbd></dt><dd>Presets (Interstellar, M87*, Sgr A*, Kerr extrême, Plongée)</dd>
+    <dt><kbd>0</kbd> · <kbd>1</kbd>–<kbd>5</kbd></dt><dd>PC léger · Presets (Interstellar, M87*, Sgr A*, Kerr extrême, Plongée)</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Basculer Schwarzschild/Kerr · Comparaison côte à côte</dd>
-    <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Capture PNG sans interface · Télémétrie relativiste</dd>
+    <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Exporter PNG sans interface · Télémétrie relativiste</dd>
     <dt><kbd>F</kbd> · <kbd>G</kbd> · <kbd>R</kbd></dt><dd>Caméra libre, géodésique, recentrer</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser la géodésique</dd>
-    <dt><kbd>O</kbd> · <kbd>H</kbd> · <kbd>Espace</kbd></dt><dd>Options · HUD performance · Pause / Lecture</dd>
+    <dt><kbd>O</kbd> · <kbd>H</kbd> · <kbd>Espace</kbd></dt><dd>Options · HUD performance · Play / Pause</dd>
   </dl>
 </dialog>
 
@@ -709,7 +855,7 @@
     <div class="dock-field">
       <label for="spin">Spin a★</label>
       <input id="spin" class="glass-range" type="range" min="0" max="0.998" step="0.001">
-      <span id="spinValue" class="dock-val">0.998</span>
+      <span id="spinValue" class="dock-val">0.600</span>
     </div>
   </div>
 </div>

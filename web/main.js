@@ -28,24 +28,52 @@ const ui = {
   quality: document.getElementById('quality'),
   style: document.getElementById('style'),
   tonemap: document.getElementById('tonemap'),
+  hdrMode: document.getElementById('hdrMode'),
   cam: document.getElementById('cam'),
   expo: document.getElementById('expo'),
   expoValue: document.getElementById('expoValue'),
+  bloomAmt: document.getElementById('bloomAmt'),
+  bloomAmtValue: document.getElementById('bloomAmtValue'),
+  stars: document.getElementById('stars'),
+  pointStars: document.getElementById('pointStars'),
+  skyGain: document.getElementById('skyGain'),
+  skyGainValue: document.getElementById('skyGainValue'),
+  skyRes: document.getElementById('skyRes'),
+  scale: document.getElementById('scale'),
+  scaleValue: document.getElementById('scaleValue'),
+  inclination: document.getElementById('inclination'),
+  inclinationValue: document.getElementById('inclinationValue'),
+  distance: document.getElementById('distance'),
+  distanceValue: document.getElementById('distanceValue'),
+  fov: document.getElementById('fov'),
+  fovValue: document.getElementById('fovValue'),
+  steps: document.getElementById('steps'),
+  stepsValue: document.getElementById('stepsValue'),
   speed: document.getElementById('speed'),
   speedValue: document.getElementById('speedValue'),
   dockSpeed: document.getElementById('dockSpeed'),
   dockSpeedValue: document.getElementById('dockSpeedValue'),
   raycache: document.getElementById('raycache'),
+  lensing: document.getElementById('lensing'),
   doppler: document.getElementById('doppler'),
   bloom: document.getElementById('bloom'),
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
+  probeR: document.getElementById('probeR'),
+  probeRValue: document.getElementById('probeRValue'),
+  probeRLabel: document.getElementById('probeRLabel'),
+  probeRCell: document.getElementById('probeRCell'),
   bundles: document.getElementById('bundles'),
   ana: document.getElementById('ana'),
   ghost: document.getElementById('ghost'),
   ca: document.getElementById('ca'),
+  vig: document.getElementById('vig'),
   cinemaBarsToggle: document.getElementById('cinemaBarsToggle'),
+  tabGraphics: document.getElementById('tabGraphics'),
+  tabScience: document.getElementById('tabScience'),
+  panelGraphics: document.getElementById('panelGraphics'),
+  panelScience: document.getElementById('panelScience'),
   btnShot: document.getElementById('btnShot'),
   btnSci: document.getElementById('btnSci'),
   btnHud: document.getElementById('btnHud'),
@@ -86,6 +114,14 @@ function setSciOpen(open) {
   ui.btnSci.setAttribute('aria-pressed', String(open));
 }
 
+function setActiveTab(tab) {
+  const isSci = tab === 'science';
+  ui.tabGraphics.setAttribute('aria-selected', String(!isSci));
+  ui.tabScience.setAttribute('aria-selected', String(isSci));
+  ui.panelGraphics.hidden = isSci;
+  ui.panelScience.hidden = !isSci;
+}
+
 async function downloadPng(app) {
   try {
     const snap = await app.snapshot();
@@ -96,179 +132,29 @@ async function downloadPng(app) {
     const img = new ImageData(new Uint8ClampedArray(snap.data), snap.width, snap.height);
     ctx.putImageData(img, 0, 0);
     const link = document.createElement('a');
-    link.download = `gargantua-${Date.now()}.png`;
+    link.download = `black-hole-${Date.now()}.png`;
     link.href = out.toDataURL('image/png');
     link.click();
-    toast('Capture PNG téléchargée');
+    toast('Image PNG exportée');
   } catch (e) {
-    toast('Capture impossible : ' + (e?.message || e));
+    toast('Export impossible : ' + (e?.message || e));
   }
 }
 
-async function boot() {
-  if (!navigator.gpu) fail('WebGPU n’est pas disponible dans ce navigateur.');
-  await init();
-  let app;
-  try {
-    app = await start(canvas, params.get('cache') || undefined);
-  } catch (e) {
-    fail(String(e?.message || e));
-  }
-
-  const patch = {};
-  if (params.has('metric')) patch.metric = params.get('metric');
-  if (params.has('spin')) patch.spin = Number(params.get('spin'));
-  if (params.has('quality')) patch.quality = params.get('quality');
-  if (params.has('raycache')) patch.ray_cache = params.get('raycache') === '1';
-  if (params.has('paused')) patch.paused = params.get('paused') === '1';
-  if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
-
-  const settings = () => JSON.parse(app.settings());
-  const syncControls = () => {
-    const s = settings();
-    const label = s.paused ? 'Reprendre la lecture' : 'Mettre en pause';
-    ui.playback.setAttribute('aria-label', label);
-    ui.playback.setAttribute('aria-pressed', String(Boolean(s.paused)));
-    ui.playback.textContent = s.paused ? 'Pause' : 'Play';
-    ui.metric.value = s.metric;
-    ui.spin.value = s.spin;
-    ui.spin.disabled = s.metric !== 'kerr' && !s.compare;
-    ui.spinValue.textContent = (s.metric === 'kerr' || s.compare) ? Number(s.spin).toFixed(3) : '0.000';
-    ui.quality.value = s.quality;
-    ui.style.value = s.style;
-    ui.tonemap.value = s.tonemap || 'agx';
-    ui.cam.value = s.cam;
-    const ev = Math.log2(Math.max(s.expo, 1 / 256));
-    ui.expo.value = ev.toFixed(1);
-    ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
-    ui.speed.value = s.speed;
-    ui.speedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
-    ui.dockSpeed.value = s.speed;
-    ui.dockSpeedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
-    ui.raycache.checked = s.ray_cache;
-    ui.doppler.checked = s.doppler;
-    ui.bloom.checked = s.bloom_on;
-    ui.compare.checked = s.compare;
-    ui.jets.checked = s.jets;
-    ui.probe.checked = s.probe;
-    ui.bundles.checked = s.bundles;
-    ui.ana.checked = s.ana;
-    ui.ghost.checked = s.ghost;
-    ui.ca.checked = s.ca;
-    ui.cinemaBarsToggle.checked = s.cinema_bars;
-    cinemaBars.hidden = !s.cinema_bars;
-    splitLine.hidden = !s.compare;
-    splitLab.hidden = !s.compare;
-    splitKerr.textContent = `Kerr (a★ = ${Number(s.spin).toFixed(3)})`;
-  };
-  syncControls();
-  ui.playback.disabled = false;
-  ui.playback.onclick = () => {
-    const cur = settings();
-    const nextPaused = !cur.paused;
-    const patch = { paused: nextPaused };
-    if (!nextPaused && cur.speed <= 0) patch.speed = 1.0;
-    app.set_settings(JSON.stringify(patch));
-    syncControls();
-    toast(nextPaused ? 'En pause' : 'En direct');
-  };
-  ui.metric.onchange = () => { app.set_settings(JSON.stringify({ metric: ui.metric.value })); syncControls(); };
-  ui.spin.oninput = () => {
-    const spin = Number(ui.spin.value);
-    ui.spinValue.textContent = spin.toFixed(3);
-    splitKerr.textContent = `Kerr (a★ = ${spin.toFixed(3)})`;
-    app.set_settings(JSON.stringify({ spin }));
-  };
-  ui.quality.onchange = () => app.set_settings(JSON.stringify({ quality: ui.quality.value }));
-  ui.style.onchange = () => app.set_settings(JSON.stringify({ style: ui.style.value }));
-  ui.tonemap.onchange = () => app.set_settings(JSON.stringify({ tonemap: ui.tonemap.value }));
-  ui.cam.onchange = () => app.set_settings(JSON.stringify({ cam: ui.cam.value }));
-  ui.expo.oninput = () => {
-    const ev = Number(ui.expo.value);
-    ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
-    app.set_settings(JSON.stringify({ expo: Math.pow(2, ev) }));
-  };
-  const onSpeedInput = val => {
-    const speed = Number(val);
-    ui.speed.value = speed;
-    ui.dockSpeed.value = speed;
-    const text = `${speed.toFixed(1)}×`;
-    ui.speedValue.textContent = text;
-    ui.dockSpeedValue.textContent = text;
-    app.set_settings(JSON.stringify({ speed }));
-  };
-  ui.speed.oninput = () => onSpeedInput(ui.speed.value);
-  ui.dockSpeed.oninput = () => onSpeedInput(ui.dockSpeed.value);
-  ui.raycache.onchange = () => app.set_settings(JSON.stringify({ ray_cache: ui.raycache.checked }));
-  ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
-  ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
-  ui.compare.onchange = () => { app.set_settings(JSON.stringify({ compare: ui.compare.checked })); syncControls(); };
-  ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
-  ui.probe.onchange = () => app.set_settings(JSON.stringify({ probe: ui.probe.checked }));
-  ui.bundles.onchange = () => app.set_settings(JSON.stringify({ bundles: ui.bundles.checked }));
-  ui.ana.onchange = () => app.set_settings(JSON.stringify({ ana: ui.ana.checked }));
-  ui.ghost.onchange = () => app.set_settings(JSON.stringify({ ghost: ui.ghost.checked }));
-  ui.ca.onchange = () => app.set_settings(JSON.stringify({ ca: ui.ca.checked }));
-  ui.cinemaBarsToggle.onchange = () => {
-    app.set_settings(JSON.stringify({ cinema_bars: ui.cinemaBarsToggle.checked }));
-    syncControls();
-  };
-
-  for (const btn of controls.querySelectorAll('[data-preset]')) {
-    btn.onclick = () => {
-      toast(app.apply_preset(btn.dataset.preset));
-      syncControls();
-    };
-  }
-  ui.btnReset.onclick = () => { toast(app.key_down('r', false, false)); syncControls(); };
-  ui.btnShot.onclick = () => downloadPng(app);
-  ui.btnSci.onclick = () => setSciOpen(sciHud.hidden);
-  ui.btnHud.onclick = () => setHudOpen(hud.hidden);
-  ui.btnHelp.onclick = () => shortcutsDialog.showModal();
-  ui.btnOptions.onclick = () => setControlsOpen(controls.hidden);
-  ui.btnCloseControls.onclick = () => setControlsOpen(false);
-
-  // Input.
-  canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId);
-    app.pointer_down(e.clientX, e.clientY);
-  });
-  canvas.addEventListener('pointermove', e => app.pointer_move(e.clientX, e.clientY));
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => app.pointer_up());
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    app.wheel(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
-  }, { passive: false });
-  addEventListener('keydown', e => {
-    if (e.key === 'Escape' && !controls.hidden) { setControlsOpen(false); return; }
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
-        (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
-    if (e.key === 'h' && !e.repeat) { setHudOpen(hud.hidden); return; }
-    if (e.key === 't' && !e.repeat) { setSciOpen(sciHud.hidden); return; }
-    if (e.key === 'o' && !e.repeat) { setControlsOpen(controls.hidden); return; }
-    if (e.key === '?' && !e.repeat) { shortcutsDialog.open ? shortcutsDialog.close() : shortcutsDialog.showModal(); return; }
-    if (e.key === 's' && !e.repeat && settings().cam !== 'free') { downloadPng(app); return; }
-    if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
-    toast(app.key_down(e.key, e.shiftKey, e.repeat));
-    syncControls();
-  });
-  addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));
-
-  // Startup assets, baked in parallel Workers by the same WASM module.
-  const skyRes = settings().sky_res;
+function bakeSkyAssets(app, skyRes, includeTables) {
   const pending = new Map();
   const bakeStart = performance.now();
-  brandMeta.textContent = 'Rust · WebGPU · Cuisson…';
-  const assetsDone = new Promise((resolve, reject) => {
+  brandMeta.textContent = 'Rust - WebGPU · Cuisson…';
+  return new Promise((resolve, reject) => {
     const cores = navigator.hardwareConcurrency || 4;
     const tableParts = Math.max(1, Math.min(4, cores - 3));
     const kinds = ['sky', 'diffuse', 'atlas',
-      ...Array.from({ length: tableParts }, (_, i) => `tables:${i}/${tableParts}`)];
+      ...(includeTables ? Array.from({ length: tableParts }, (_, i) => `tables:${i}/${tableParts}`) : [])];
     let uploaded = 0;
     const upload = (kind, bytes, ms) => {
       app.upload_asset(kind, bytes, ms);
       if (++uploaded === kinds.length) {
-        brandMeta.textContent = 'Rust · WebGPU';
+        brandMeta.textContent = 'Rust - WebGPU';
         resolve(performance.now() - bakeStart);
       }
     };
@@ -304,6 +190,260 @@ async function boot() {
       worker.postMessage({ kind, skyRes });
     }
   });
+}
+
+async function boot() {
+  if (!navigator.gpu) fail('WebGPU n’est pas disponible dans ce navigateur.');
+  await init();
+  let app;
+  try {
+    app = await start(canvas, params.get('cache') || undefined);
+  } catch (e) {
+    fail(String(e?.message || e));
+  }
+
+  const patch = {};
+  if (params.has('metric')) patch.metric = params.get('metric');
+  if (params.has('spin')) patch.spin = Number(params.get('spin'));
+  if (params.has('quality')) patch.quality = params.get('quality');
+  if (params.has('raycache')) patch.ray_cache = params.get('raycache') === '1';
+  if (params.has('paused')) patch.paused = params.get('paused') === '1';
+  if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
+  if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
+
+  const settings = () => JSON.parse(app.settings());
+  const orbit = () => JSON.parse(app.camera_orbit());
+  const syncOrbitSliders = () => {
+    const o = orbit();
+    const deg = o.pitch * 180 / Math.PI;
+    ui.inclination.value = deg.toFixed(1);
+    ui.inclinationValue.textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+    ui.distance.value = o.dist.toFixed(1);
+    ui.distanceValue.textContent = o.dist.toFixed(1);
+  };
+  const syncControls = () => {
+    const s = settings();
+    const label = s.paused ? 'Reprendre la lecture' : 'Mettre en pause';
+    ui.playback.setAttribute('aria-label', label);
+    ui.playback.setAttribute('aria-pressed', String(Boolean(s.paused)));
+    ui.playback.textContent = s.paused ? 'Pause' : 'Play';
+    ui.metric.value = s.metric;
+    ui.spin.value = s.spin;
+    ui.spin.disabled = s.metric !== 'kerr' && !s.compare;
+    ui.spinValue.textContent = (s.metric === 'kerr' || s.compare) ? Number(s.spin).toFixed(3) : '0.000';
+    ui.quality.value = s.quality;
+    ui.style.value = s.style;
+    ui.tonemap.value = s.tonemap || 'agx';
+    ui.hdrMode.value = String(s.hdr_mode || 0);
+    ui.cam.value = s.cam;
+    const ev = Math.log2(Math.max(s.expo, 1 / 256));
+    ui.expo.value = ev.toFixed(1);
+    ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
+    ui.bloomAmt.value = s.bloom;
+    ui.bloomAmtValue.textContent = Number(s.bloom).toFixed(2);
+    ui.stars.checked = s.stars;
+    ui.pointStars.value = String(s.point_stars);
+    ui.skyGain.value = s.sky;
+    ui.skyGainValue.textContent = Number(s.sky).toFixed(2);
+    ui.skyRes.value = String(s.sky_res);
+    ui.scale.value = s.scale;
+    ui.scaleValue.textContent = `${Number(s.scale).toFixed(2)}×`;
+    ui.fov.value = s.fov;
+    ui.fovValue.textContent = `${Math.round(s.fov)}°`;
+    ui.steps.value = s.steps;
+    ui.stepsValue.textContent = String(Math.round(s.steps));
+    ui.speed.value = s.speed;
+    ui.speedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
+    ui.dockSpeed.value = s.speed;
+    ui.dockSpeedValue.textContent = `${Number(s.speed).toFixed(1)}×`;
+    ui.raycache.checked = s.ray_cache;
+    ui.lensing.checked = s.lensing;
+    ui.doppler.checked = s.doppler;
+    ui.bloom.checked = s.bloom_on;
+    ui.compare.checked = s.compare;
+    ui.jets.checked = s.jets;
+    ui.probe.checked = s.probe;
+    ui.probeR.value = s.probe_r;
+    ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
+    ui.probeRLabel.hidden = !s.probe;
+    ui.probeRCell.hidden = !s.probe;
+    ui.bundles.checked = s.bundles;
+    ui.ana.checked = s.ana;
+    ui.ghost.checked = s.ghost;
+    ui.ca.checked = s.ca;
+    ui.vig.checked = s.vig;
+    ui.cinemaBarsToggle.checked = s.cinema_bars;
+    cinemaBars.hidden = !s.cinema_bars;
+    splitLine.hidden = !s.compare;
+    splitLab.hidden = !s.compare;
+    splitKerr.textContent = `Kerr (a★ = ${Number(s.spin).toFixed(3)})`;
+    syncOrbitSliders();
+  };
+  syncControls();
+  ui.playback.disabled = false;
+  ui.playback.onclick = () => {
+    const cur = settings();
+    const nextPaused = !cur.paused;
+    const p = { paused: nextPaused };
+    if (!nextPaused && cur.speed <= 0) p.speed = 1.0;
+    app.set_settings(JSON.stringify(p));
+    syncControls();
+    toast(nextPaused ? 'En pause' : 'En direct');
+  };
+  ui.metric.onchange = () => { app.set_settings(JSON.stringify({ metric: ui.metric.value })); syncControls(); };
+  ui.spin.oninput = () => {
+    const spin = Number(ui.spin.value);
+    ui.spinValue.textContent = spin.toFixed(3);
+    splitKerr.textContent = `Kerr (a★ = ${spin.toFixed(3)})`;
+    app.set_settings(JSON.stringify({ spin }));
+  };
+  ui.quality.onchange = () => { app.set_settings(JSON.stringify({ quality: ui.quality.value })); syncControls(); };
+  ui.style.onchange = () => app.set_settings(JSON.stringify({ style: ui.style.value }));
+  ui.tonemap.onchange = () => app.set_settings(JSON.stringify({ tonemap: ui.tonemap.value }));
+  ui.hdrMode.onchange = () => {
+    const hdr_mode = Number(ui.hdrMode.value) | 0;
+    app.set_settings(JSON.stringify({ hdr_mode }));
+    const hdrScreen = matchMedia('(dynamic-range: high)').matches;
+    if (hdr_mode === 0) toast('Sortie SDR');
+    else if (hdr_mode === 1) toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
+    else toast(hdrScreen ? 'HDR PQ (ST.2084) actif' : 'HDR PQ (écran HDR recommandé)');
+  };
+  ui.cam.onchange = () => app.set_settings(JSON.stringify({ cam: ui.cam.value }));
+  ui.expo.oninput = () => {
+    const ev = Number(ui.expo.value);
+    ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
+    app.set_settings(JSON.stringify({ expo: Math.pow(2, ev) }));
+  };
+  ui.bloomAmt.oninput = () => {
+    const bloom = Number(ui.bloomAmt.value);
+    ui.bloomAmtValue.textContent = bloom.toFixed(2);
+    app.set_settings(JSON.stringify({ bloom }));
+  };
+  ui.stars.onchange = () => app.set_settings(JSON.stringify({ stars: ui.stars.checked }));
+  ui.pointStars.onchange = () => app.set_settings(JSON.stringify({ point_stars: Number(ui.pointStars.value) }));
+  ui.skyGain.oninput = () => {
+    const sky = Number(ui.skyGain.value);
+    ui.skyGainValue.textContent = sky.toFixed(2);
+    app.set_settings(JSON.stringify({ sky }));
+  };
+  ui.skyRes.onchange = () => {
+    const sky_res = Number(ui.skyRes.value);
+    app.set_settings(JSON.stringify({ sky_res }));
+    toast(`Cuisson du ciel ${sky_res}…`);
+    bakeSkyAssets(app, sky_res, false)
+      .then(() => toast(`Ciel ${sky_res} prêt`))
+      .catch(e => toast('Erreur ciel : ' + (e?.message || e)));
+  };
+  ui.scale.oninput = () => {
+    const scale = Number(ui.scale.value);
+    ui.scaleValue.textContent = `${scale.toFixed(2)}×`;
+    app.set_settings(JSON.stringify({ quality: 'custom', scale }));
+    ui.quality.value = 'custom';
+  };
+  ui.inclination.oninput = () => {
+    const deg = Number(ui.inclination.value);
+    ui.inclinationValue.textContent = `${deg >= 0 ? '+' : ''}${deg.toFixed(1)}°`;
+    const o = orbit();
+    app.set_orbit(o.yaw, deg * Math.PI / 180, o.dist);
+  };
+  ui.distance.oninput = () => {
+    const dist = Number(ui.distance.value);
+    ui.distanceValue.textContent = dist.toFixed(1);
+    const o = orbit();
+    app.set_orbit(o.yaw, o.pitch, dist);
+  };
+  ui.fov.oninput = () => {
+    const fov = Number(ui.fov.value);
+    ui.fovValue.textContent = `${Math.round(fov)}°`;
+    app.set_settings(JSON.stringify({ fov }));
+  };
+  ui.steps.oninput = () => {
+    const steps = Number(ui.steps.value);
+    ui.stepsValue.textContent = String(Math.round(steps));
+    app.set_settings(JSON.stringify({ quality: 'custom', steps }));
+    ui.quality.value = 'custom';
+  };
+  const onSpeedInput = val => {
+    const speed = Number(val);
+    ui.speed.value = speed;
+    ui.dockSpeed.value = speed;
+    const text = `${speed.toFixed(1)}×`;
+    ui.speedValue.textContent = text;
+    ui.dockSpeedValue.textContent = text;
+    app.set_settings(JSON.stringify({ speed }));
+  };
+  ui.speed.oninput = () => onSpeedInput(ui.speed.value);
+  ui.dockSpeed.oninput = () => onSpeedInput(ui.dockSpeed.value);
+  ui.raycache.onchange = () => app.set_settings(JSON.stringify({ ray_cache: ui.raycache.checked }));
+  ui.lensing.onchange = () => app.set_settings(JSON.stringify({ lensing: ui.lensing.checked }));
+  ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
+  ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
+  ui.compare.onchange = () => { app.set_settings(JSON.stringify({ compare: ui.compare.checked })); syncControls(); };
+  ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
+  ui.probe.onchange = () => { app.set_settings(JSON.stringify({ probe: ui.probe.checked })); syncControls(); };
+  ui.probeR.oninput = () => {
+    const probe_r = Number(ui.probeR.value);
+    ui.probeRValue.textContent = probe_r.toFixed(1);
+    app.set_settings(JSON.stringify({ probe_r }));
+  };
+  ui.bundles.onchange = () => app.set_settings(JSON.stringify({ bundles: ui.bundles.checked }));
+  ui.ana.onchange = () => app.set_settings(JSON.stringify({ ana: ui.ana.checked }));
+  ui.ghost.onchange = () => app.set_settings(JSON.stringify({ ghost: ui.ghost.checked }));
+  ui.ca.onchange = () => app.set_settings(JSON.stringify({ ca: ui.ca.checked }));
+  ui.vig.onchange = () => app.set_settings(JSON.stringify({ vig: ui.vig.checked }));
+  ui.cinemaBarsToggle.onchange = () => {
+    app.set_settings(JSON.stringify({ cinema_bars: ui.cinemaBarsToggle.checked }));
+    syncControls();
+  };
+
+  ui.tabGraphics.onclick = () => setActiveTab('graphics');
+  ui.tabScience.onclick = () => setActiveTab('science');
+
+  for (const btn of controls.querySelectorAll('[data-preset]')) {
+    btn.onclick = () => {
+      toast(app.apply_preset(btn.dataset.preset));
+      syncControls();
+    };
+  }
+  ui.btnReset.onclick = () => { toast(app.key_down('r', false, false)); syncControls(); };
+  ui.btnShot.onclick = () => downloadPng(app);
+  ui.btnSci.onclick = () => setSciOpen(sciHud.hidden);
+  ui.btnHud.onclick = () => setHudOpen(hud.hidden);
+  ui.btnHelp.onclick = () => shortcutsDialog.showModal();
+  ui.btnOptions.onclick = () => setControlsOpen(controls.hidden);
+  ui.btnCloseControls.onclick = () => setControlsOpen(false);
+
+  // Input.
+  canvas.addEventListener('pointerdown', e => {
+    canvas.setPointerCapture(e.pointerId);
+    app.pointer_down(e.clientX, e.clientY);
+  });
+  canvas.addEventListener('pointermove', e => app.pointer_move(e.clientX, e.clientY));
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => {
+    app.pointer_up();
+    if (!controls.hidden) syncOrbitSliders();
+  });
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    app.wheel(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
+    if (!controls.hidden) syncOrbitSliders();
+  }, { passive: false });
+  addEventListener('keydown', e => {
+    if (e.key === 'Escape' && !controls.hidden) { setControlsOpen(false); return; }
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
+        (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
+    if (e.key === 'h' && !e.repeat) { setHudOpen(hud.hidden); return; }
+    if (e.key === 't' && !e.repeat) { setSciOpen(sciHud.hidden); return; }
+    if (e.key === 'o' && !e.repeat) { setControlsOpen(controls.hidden); return; }
+    if (e.key === '?' && !e.repeat) { shortcutsDialog.open ? shortcutsDialog.close() : shortcutsDialog.showModal(); return; }
+    if (e.key === 's' && !e.repeat && settings().cam !== 'free') { downloadPng(app); return; }
+    if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
+    toast(app.key_down(e.key, e.shiftKey, e.repeat));
+    syncControls();
+  });
+  addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));
+
+  const assetsDone = bakeSkyAssets(app, settings().sky_res, true);
 
   status.hidden = true;
   window.gargantua = app;

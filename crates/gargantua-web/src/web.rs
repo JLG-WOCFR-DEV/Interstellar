@@ -358,7 +358,26 @@ impl App {
 
     /// Real-time relativistic telemetry formatted for the scientific HUD.
     pub fn telemetry(&self) -> String {
-        self.camera.telemetry(&self.settings).format_hud()
+        let secs = self.camera.visual_time.max(0.0) as u64;
+        let h = secs / 3600;
+        let m = (secs % 3600) / 60;
+        let s = secs % 60;
+        let inc_deg = self.camera.pitch.to_degrees();
+        format!(
+            "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
+            self.camera.telemetry(&self.settings).format_hud()
+        )
+    }
+
+    /// Current orbit camera parameters (`yaw`, `pitch` in rad, `dist` in Rs, `visualTime` in s).
+    pub fn camera_orbit(&self) -> String {
+        json!({
+            "yaw": self.camera.yaw,
+            "pitch": self.camera.pitch,
+            "dist": self.camera.dist,
+            "visualTime": self.camera.visual_time,
+        })
+        .to_string()
     }
 
     /// Applies one of the built-in astrophysical presets (`interstellar`, `m87`, `sgra`, `kerrextreme`, `plunge`).

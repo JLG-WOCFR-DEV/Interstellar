@@ -375,7 +375,7 @@ fn main() {
         let options = WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(bounds)),
             titlebar: Some(TitlebarOptions {
-                title: Some("Gargantua — Relativistic Black Hole (GPUI Fast · WebGPU)".into()),
+                title: Some("Supermassive Black Hole — Rust · WebGPU".into()),
                 ..Default::default()
             }),
             ..Default::default()
