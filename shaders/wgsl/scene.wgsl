@@ -43,9 +43,9 @@ struct CacheOut {
 }
 var<private> rcTrace: bool = false;
 // Lookback in horizon light-crossing units at the sampled disk layer.
-var<private> hitDelay: f32;
-var<private> segmentStart: f32;
-var<private> segmentDuration: f32;
+var<private> hitDelay: f32 = 0.0;
+var<private> segmentStart: f32 = 0.0;
+var<private> segmentDuration: f32 = 0.0;
 // Cache layers in ray order (see rcRecord). Each holds its first point
 // (x, z, delay) and its path weight. Cinema layers also sum their extinction
 // weight and their (source, 1, g), weighted by path weight and expected
@@ -55,7 +55,7 @@ var<private> rcPoint: array<vec3f, 6>;
 var<private> rcPath: array<f32, 6>;
 var<private> rcExt: array<f32, 6>;
 var<private> rcSrc: array<vec3f, 6>;
-var<private> rcLast: vec4f;
+var<private> rcLast: vec4f = vec4f(0.0);
 var<private> rcCurrent: i32 = -1;
 var<private> rcDepth: f32 = 0.0;
 // Sign of the recorded kTau: negative for the Kerr Cinema slab.
@@ -69,7 +69,7 @@ var<private> rcCount: i32 = 0;
 // cache stores its mean, weighted by the light of the samples, per pixel.
 var<private> rayFoot: f32 = 0.0;
 var<private> rayAlong: f32 = 1.0;
-var<private> rcAlong: vec2f;
+var<private> rcAlong: vec2f = vec2f(0.0);
 var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }

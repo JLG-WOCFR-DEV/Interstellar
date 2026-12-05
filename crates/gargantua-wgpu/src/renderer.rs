@@ -219,6 +219,7 @@ struct RayCacheState {
     pipelines: RayCachePipelines,
     preference: CachePreference,
     shade_ub_bg: wgpu::BindGroup,
+    empty_bg: wgpu::BindGroup,
     texs: Vec<Tex2D>,
     bufs: Vec<wgpu::Buffer>,
     shade_tex_bg: Option<wgpu::BindGroup>,
@@ -503,6 +504,17 @@ impl GargantuaRenderer {
             }],
         });
 
+        // Explicit empty group 1 avoids sparse `None` entries in PipelineLayout
+        // (which WebKit/Metal on Apple Silicon rejects or misbinds).
+        let empty_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rc_empty_bgl"),
+            entries: &[],
+        });
+        let empty_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("rc_empty_bg"),
+            layout: &empty_bgl,
+            entries: &[],
+        });
         // q1..q3 of the storage layout: group 2 of both cache passes.
         let store_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("rc_store_bgl"),
@@ -510,7 +522,7 @@ impl GargantuaRenderer {
         });
         let store_trace_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rc_store_trace_pl"),
-            bind_group_layouts: &[Some(&scene_bgl), None, Some(&store_bgl)],
+            bind_group_layouts: &[Some(&scene_bgl), Some(&empty_bgl), Some(&store_bgl)],
             immediate_size: 0,
         });
         // `count` color targets; the storage layout keeps one and three buffers.
@@ -693,6 +705,7 @@ impl GargantuaRenderer {
                 pipelines: rc_pipelines,
                 preference: CachePreference::Auto,
                 shade_ub_bg,
+                empty_bg,
                 texs: Vec::new(),
                 bufs: Vec::new(),
                 shade_tex_bg: None,
@@ -724,6 +737,27 @@ impl GargantuaRenderer {
 
     pub fn cache_stats(&self) -> CacheStats {
         self.ray_cache.stats()
+    }
+
+    /// Falls back from attachment ray cache to storage cache on GPU error,
+    /// or disables the ray cache altogether so direct rendering takes over
+    /// instead of producing a black screen (e.g. on Apple Silicon / Metal).
+    pub fn fallback_or_disable_ray_cache(&mut self) -> Option<CacheLayout> {
+        let was_attachment = matches!(
+            self.ray_cache.active,
+            Some(CacheLayout::Full | CacheLayout::Compact)
+        );
+        self.ray_cache.release();
+        if was_attachment && self.ray_cache.pipelines.storage.is_some() {
+            self.ray_cache.pipelines.full = None;
+            self.ray_cache.pipelines.compact = None;
+            self.ray_cache.preference = CachePreference::Storage;
+            return Some(CacheLayout::Storage);
+        }
+        self.ray_cache.pipelines.full = None;
+        self.ray_cache.pipelines.compact = None;
+        self.ray_cache.pipelines.storage = None;
+        None
     }
 
     /// Restricts the ray-cache layout (tests compare both layouts on one device).
@@ -1285,6 +1319,7 @@ impl GargantuaRenderer {
             pass.set_pipeline(&variant.trace);
             pass.set_bind_group(0, scene_bg, &[]);
             if let Some(store_bg) = self.ray_cache.store_bg.as_ref() {
+                pass.set_bind_group(1, &self.ray_cache.empty_bg, &[]);
                 pass.set_bind_group(2, store_bg, &[]);
             }
             pass.draw(0..3, 0..1);

@@ -1,4 +1,7 @@
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use gargantua_core::{
     BlackHolePreset, CameraController, CameraMode, Metric, PointSky, QualityPilot, QualityPreset,
@@ -112,11 +115,14 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
         .map_err(js_err)?;
 
     let gpu_errors = Arc::new(Mutex::new(Vec::<String>::new()));
+    let cache_error = Arc::new(AtomicBool::new(false));
     {
         let sink = Arc::clone(&gpu_errors);
+        let cache_flag = Arc::clone(&cache_error);
         device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
             let msg = e.to_string();
             web_sys::console::error_1(&format!("WebGPU: {msg}").into());
+            cache_flag.store(true, Ordering::Release);
             if let Ok(mut v) = sink.lock()
                 && v.len() < 16
             {
@@ -177,6 +183,7 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
             .find(|s| !s.is_empty())
             .map_or_else(|| "WebGPU".to_owned(), |n| format!("WebGPU · {n}")),
         gpu_errors,
+        cache_error,
         last_now_ms: None,
         last_delta_ms: 0.0,
         fps: 0.0,
@@ -205,6 +212,7 @@ pub struct App {
     pilot: QualityPilot,
     adapter: String,
     gpu_errors: Arc<Mutex<Vec<String>>>,
+    cache_error: Arc<AtomicBool>,
     last_now_ms: Option<f64>,
     last_delta_ms: f64,
     fps: f64,
@@ -225,6 +233,14 @@ pub struct App {
 impl App {
     /// Renders one frame; `now_ms` is the `requestAnimationFrame` timestamp.
     pub fn frame(&mut self, now_ms: f64) {
+        if self.cache_error.swap(false, Ordering::AcqRel) && (self.used_cache || self.settings.ray_cache) {
+            let next = self.renderer.fallback_or_disable_ray_cache();
+            if next.is_none() {
+                self.settings.ray_cache = false;
+            }
+            self.used_cache = false;
+            self.camera.reset_accum();
+        }
         let delta_ms = self
             .last_now_ms
             .map_or(16.0, |t| (now_ms - t).clamp(0.5, 100.0));

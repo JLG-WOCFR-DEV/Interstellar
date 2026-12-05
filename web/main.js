@@ -456,6 +456,10 @@ async function boot() {
     lastHud = now;
     const s = JSON.parse(app.stats());
     fpsBadge.textContent = `${s.fps.toFixed(0)} FPS`;
+    if (ui.raycache.checked && !s.cache.enabled) {
+      ui.raycache.checked = false;
+      toast('Cache de rayons indisponible sur ce GPU — rendu direct actif');
+    }
     if (!hud.hidden) {
       hud.textContent = [
         `${s.fps.toFixed(1)} img/s · ${s.frameMs.toFixed(1)} ms`,
