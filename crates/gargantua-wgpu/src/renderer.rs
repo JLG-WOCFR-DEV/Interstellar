@@ -1,4 +1,7 @@
-use std::sync::{Arc, OnceLock};
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicBool, Ordering},
+};
 
 use anyhow::Result;
 use gargantua_core::{
@@ -82,7 +85,9 @@ impl Tex2D {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -172,8 +177,10 @@ struct RayCacheVariant {
     trace: wgpu::RenderPipeline,
     shade: wgpu::RenderPipeline,
     shade_tex_bgl: wgpu::BindGroupLayout,
-    /// Group 2 of both passes for the storage layout.
-    store_bgl: Option<wgpu::BindGroupLayout>,
+    /// Group 2 of the trace pass (`read_write`) for the storage layout.
+    store_write_bgl: Option<wgpu::BindGroupLayout>,
+    /// Group 2 of the shade pass (`read`) for the storage layout.
+    store_read_bgl: Option<wgpu::BindGroupLayout>,
 }
 
 #[derive(PartialEq)]
@@ -223,12 +230,21 @@ struct RayCacheState {
     texs: Vec<Tex2D>,
     bufs: Vec<wgpu::Buffer>,
     shade_tex_bg: Option<wgpu::BindGroup>,
-    store_bg: Option<wgpu::BindGroup>,
+    store_write_bg: Option<wgpu::BindGroup>,
+    store_read_bg: Option<wgpu::BindGroup>,
     active: Option<CacheLayout>,
     key: Option<RayCacheKey>,
     moving_since_ms: Option<f64>,
     builds: u64,
     shades: u64,
+    /// Non-blocking one-row health probe per layout to detect silent black-frame
+    /// failures (e.g. on Metal / Apple Silicon) and trigger automatic fallback.
+    probe_verified: bool,
+    probe_buf: Option<wgpu::Buffer>,
+    probe_width: u32,
+    probe_needs_map: bool,
+    probe_ready: Arc<AtomicBool>,
+    probe_ok: Arc<AtomicBool>,
 }
 
 impl RayCacheState {
@@ -244,9 +260,16 @@ impl RayCacheState {
             b.destroy();
         }
         self.shade_tex_bg = None;
-        self.store_bg = None;
+        self.store_write_bg = None;
+        self.store_read_bg = None;
         self.active = None;
         self.key = None;
+        self.probe_verified = false;
+        self.probe_buf = None;
+        self.probe_width = 0;
+        self.probe_needs_map = false;
+        self.probe_ready = Arc::new(AtomicBool::new(false));
+        self.probe_ok = Arc::new(AtomicBool::new(false));
     }
 
     fn invalidate(&mut self) {
@@ -515,14 +538,20 @@ impl GargantuaRenderer {
             layout: &empty_bgl,
             entries: &[],
         });
-        // q1..q3 of the storage layout: group 2 of both cache passes.
-        let store_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("rc_store_bgl"),
+        // q1..q3 of the storage layout: writable in trace (bindings 0..2),
+        // read-only in shade (bindings 3..5) so Metal/WebGPU inserts a clean
+        // write -> read barrier between the two passes.
+        let store_write_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rc_store_write_bgl"),
             entries: &[bgl_storage(0), bgl_storage(1), bgl_storage(2)],
+        });
+        let store_read_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("rc_store_read_bgl"),
+            entries: &[bgl_storage_read(3), bgl_storage_read(4), bgl_storage_read(5)],
         });
         let store_trace_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("rc_store_trace_pl"),
-            bind_group_layouts: &[Some(&scene_bgl), Some(&empty_bgl), Some(&store_bgl)],
+            bind_group_layouts: &[Some(&scene_bgl), Some(&empty_bgl), Some(&store_write_bgl)],
             immediate_size: 0,
         });
         // `count` color targets; the storage layout keeps one and three buffers.
@@ -542,10 +571,9 @@ impl GargantuaRenderer {
                     module: &scene_mod,
                     entry_point: Some(&format!("{prefix}Trace")),
                     targets: &targets,
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        constants: &[("rcTraversals", traversals)],
-                        ..Default::default()
-                    },
+                    // Trace entry points do not reference `rcTraversals`; passing
+                    // unused overrides violates strict WebGPU validation (Safari/Metal).
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
                 }),
                 primitive: wgpu::PrimitiveState::default(),
                 depth_stencil: None,
@@ -562,7 +590,7 @@ impl GargantuaRenderer {
                     entries: &tex_entries,
                 });
             let shade_groups = if storage {
-                vec![Some(&shade_ub_bgl), Some(&shade_tex_bgl), Some(&store_bgl)]
+                vec![Some(&shade_ub_bgl), Some(&shade_tex_bgl), Some(&store_read_bgl)]
             } else {
                 vec![Some(&shade_ub_bgl), Some(&shade_tex_bgl)]
             };
@@ -601,7 +629,8 @@ impl GargantuaRenderer {
                 trace,
                 shade,
                 shade_tex_bgl,
-                store_bgl: storage.then(|| store_bgl.clone()),
+                store_write_bgl: storage.then(|| store_write_bgl.clone()),
+                store_read_bgl: storage.then(|| store_read_bgl.clone()),
             }
         };
 
@@ -709,12 +738,19 @@ impl GargantuaRenderer {
                 texs: Vec::new(),
                 bufs: Vec::new(),
                 shade_tex_bg: None,
-                store_bg: None,
+                store_write_bg: None,
+                store_read_bg: None,
                 active: None,
                 key: None,
                 moving_since_ms: None,
                 builds: 0,
                 shades: 0,
+                probe_verified: false,
+                probe_buf: None,
+                probe_width: 0,
+                probe_needs_map: false,
+                probe_ready: Arc::new(AtomicBool::new(false)),
+                probe_ok: Arc::new(AtomicBool::new(false)),
             },
             accum_i: 0,
             scene_held: false,
@@ -739,16 +775,18 @@ impl GargantuaRenderer {
         self.ray_cache.stats()
     }
 
-    /// Falls back from attachment ray cache to storage cache on GPU error,
-    /// or disables the ray cache altogether so direct rendering takes over
-    /// instead of producing a black screen (e.g. on Apple Silicon / Metal).
+    /// Falls back from attachment ray cache to storage cache on GPU error or
+    /// silent black frame, or disables the ray cache altogether so direct
+    /// rendering takes over (e.g. on Apple Silicon / Metal).
     pub fn fallback_or_disable_ray_cache(&mut self) -> Option<CacheLayout> {
-        let was_attachment = matches!(
+        let had_attachment = matches!(
             self.ray_cache.active,
             Some(CacheLayout::Full | CacheLayout::Compact)
-        );
+        ) || (self.ray_cache.active.is_none()
+            && (self.ray_cache.pipelines.full.is_some()
+                || self.ray_cache.pipelines.compact.is_some()));
         self.ray_cache.release();
-        if was_attachment && self.ray_cache.pipelines.storage.is_some() {
+        if had_attachment && self.ray_cache.pipelines.storage.is_some() {
             self.ray_cache.pipelines.full = None;
             self.ray_cache.pipelines.compact = None;
             self.ray_cache.preference = CachePreference::Storage;
@@ -758,6 +796,48 @@ impl GargantuaRenderer {
         self.ray_cache.pipelines.compact = None;
         self.ray_cache.pipelines.storage = None;
         None
+    }
+
+    /// Checks whether the one-shot async health probe for the active ray-cache
+    /// layout completed. If the entire horizontal midline across the black hole
+    /// was pure black/NaN, falls back automatically (`Full -> Storage -> Direct`)
+    /// and returns `Some(next_layout)`.
+    pub fn poll_ray_cache_health(&mut self) -> Option<Option<CacheLayout>> {
+        if self.ray_cache.probe_buf.is_none() || self.ray_cache.probe_needs_map {
+            return None;
+        }
+        let _ = self.device.poll(wgpu::PollType::Poll);
+        if !self.ray_cache.probe_ready.load(Ordering::Acquire) {
+            return None;
+        }
+        let buf = self.ray_cache.probe_buf.take()?;
+        let width = self.ray_cache.probe_width as usize;
+        if !self.ray_cache.probe_ok.load(Ordering::Acquire) {
+            buf.destroy();
+            self.ray_cache.probe_verified = true;
+            return None;
+        }
+        let any_lit = match buf.slice(..).get_mapped_range() {
+            Ok(mapped) => {
+                let row_bytes = (width * 8).min(mapped.len());
+                mapped[..row_bytes].chunks_exact(8).any(|px| {
+                    // Rgba16Float: check if any of R, G, B is finite, positive, and >= ~6e-5 (0x0400).
+                    (0..3).any(|c| {
+                        let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
+                        (h & 0x8000) == 0 && (h & 0x7c00) != 0x7c00 && (h & 0x7fff) >= 0x0400
+                    })
+                })
+            }
+            Err(_) => true,
+        };
+        buf.unmap();
+        buf.destroy();
+        if any_lit {
+            self.ray_cache.probe_verified = true;
+            None
+        } else {
+            Some(self.fallback_or_disable_ray_cache())
+        }
     }
 
     /// Restricts the ray-cache layout (tests compare both layouts on one device).
@@ -999,8 +1079,20 @@ impl GargantuaRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("gargantua_frame"),
             });
-        let used_cache = self.encode_frame(&mut encoder, output_view, out_w, out_h, state);
+        let used_cache =
+            self.encode_frame_inner(&mut encoder, output_view, out_w, out_h, state, true);
         self.queue.submit(std::iter::once(encoder.finish()));
+        if self.ray_cache.probe_needs_map {
+            self.ray_cache.probe_needs_map = false;
+            if let Some(buf) = self.ray_cache.probe_buf.as_ref() {
+                let ready = Arc::clone(&self.ray_cache.probe_ready);
+                let ok = Arc::clone(&self.ray_cache.probe_ok);
+                buf.slice(..).map_async(wgpu::MapMode::Read, move |res| {
+                    ok.store(res.is_ok(), Ordering::Release);
+                    ready.store(true, Ordering::Release);
+                });
+            }
+        }
         used_cache
     }
 
@@ -1012,6 +1104,18 @@ impl GargantuaRenderer {
         out_w: u32,
         out_h: u32,
         state: &RenderState,
+    ) -> bool {
+        self.encode_frame_inner(encoder, output_view, out_w, out_h, state, false)
+    }
+
+    fn encode_frame_inner(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        output_view: &wgpu::TextureView,
+        out_w: u32,
+        out_h: u32,
+        state: &RenderState,
+        allow_probe: bool,
     ) -> bool {
         self.ray_cache.update_motion(state.moving, state.frame_now_ms);
 
@@ -1089,7 +1193,7 @@ impl GargantuaRenderer {
             ub.jitter_pad[0] = 0.0;
             ub.jitter_pad[1] = 0.0;
             self.queue.write_buffer(&self.scene_ub, 0, bytemuck::bytes_of(&ub));
-            self.encode_ray_cache(encoder, state, use_history, dest_i)
+            self.encode_ray_cache(encoder, state, use_history, dest_i, allow_probe)
         } else {
             false
         };
@@ -1189,6 +1293,7 @@ impl GargantuaRenderer {
         state: &RenderState,
         use_history: bool,
         dest_i: usize,
+        allow_probe: bool,
     ) -> bool {
         let sc_w = self.targets.scene.width;
         let sc_h = self.targets.scene.height;
@@ -1255,7 +1360,10 @@ impl GargantuaRenderer {
                     entries: &entries,
                 },
             ));
-            if let Some(store_bgl) = variant.store_bgl.as_ref() {
+            if let (Some(write_bgl), Some(read_bgl)) = (
+                variant.store_write_bgl.as_ref(),
+                variant.store_read_bgl.as_ref(),
+            ) {
                 let bufs: Vec<wgpu::Buffer> = (1..=3)
                     .map(|i| {
                         self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -1266,7 +1374,7 @@ impl GargantuaRenderer {
                         })
                     })
                     .collect();
-                let entries: Vec<wgpu::BindGroupEntry<'_>> = bufs
+                let write_entries: Vec<wgpu::BindGroupEntry<'_>> = bufs
                     .iter()
                     .enumerate()
                     .map(|(i, b)| wgpu::BindGroupEntry {
@@ -1274,11 +1382,26 @@ impl GargantuaRenderer {
                         resource: b.as_entire_binding(),
                     })
                     .collect();
-                self.ray_cache.store_bg = Some(self.device.create_bind_group(
+                let read_entries: Vec<wgpu::BindGroupEntry<'_>> = bufs
+                    .iter()
+                    .enumerate()
+                    .map(|(i, b)| wgpu::BindGroupEntry {
+                        binding: (i + 3) as u32,
+                        resource: b.as_entire_binding(),
+                    })
+                    .collect();
+                self.ray_cache.store_write_bg = Some(self.device.create_bind_group(
                     &wgpu::BindGroupDescriptor {
-                        label: Some("rc_store_bg"),
-                        layout: store_bgl,
-                        entries: &entries,
+                        label: Some("rc_store_write_bg"),
+                        layout: write_bgl,
+                        entries: &write_entries,
+                    },
+                ));
+                self.ray_cache.store_read_bg = Some(self.device.create_bind_group(
+                    &wgpu::BindGroupDescriptor {
+                        label: Some("rc_store_read_bg"),
+                        layout: read_bgl,
+                        entries: &read_entries,
                     },
                 ));
                 self.ray_cache.bufs = bufs;
@@ -1318,7 +1441,7 @@ impl GargantuaRenderer {
             });
             pass.set_pipeline(&variant.trace);
             pass.set_bind_group(0, scene_bg, &[]);
-            if let Some(store_bg) = self.ray_cache.store_bg.as_ref() {
+            if let Some(store_bg) = self.ray_cache.store_write_bg.as_ref() {
                 pass.set_bind_group(1, &self.ray_cache.empty_bg, &[]);
                 pass.set_bind_group(2, store_bg, &[]);
             }
@@ -1328,23 +1451,82 @@ impl GargantuaRenderer {
             self.ray_cache.builds += 1;
         }
 
-        let dst_view = if use_history {
-            &self.targets.scene.view
+        let dst_tex = if use_history {
+            &self.targets.scene
         } else {
-            &self.targets.accum[dest_i].view
+            &self.targets.accum[dest_i]
         };
         let shade_tex_bg = self.ray_cache.shade_tex_bg.as_ref().unwrap();
         draw_fullscreen_groups(
             encoder,
             &variant.shade,
-            dst_view,
+            &dst_tex.view,
             &[
                 Some(&self.ray_cache.shade_ub_bg),
                 Some(shade_tex_bg),
-                self.ray_cache.store_bg.as_ref(),
+                self.ray_cache.store_read_bg.as_ref(),
             ],
         );
         self.ray_cache.shades += 1;
+
+        if allow_probe
+            && !self.ray_cache.probe_verified
+            && self.ray_cache.probe_buf.is_none()
+            && state.lensing
+            && !state.compare
+            && sc_w >= 8
+            && sc_h >= 8
+        {
+            let r = (state.cam_pos[0] * state.cam_pos[0]
+                + state.cam_pos[1] * state.cam_pos[1]
+                + state.cam_pos[2] * state.cam_pos[2])
+                .sqrt();
+            let looking_at_bh = r > 1.5
+                && (state.cam_pos[0] * state.cam_rot[6]
+                    + state.cam_pos[1] * state.cam_rot[7]
+                    + state.cam_pos[2] * state.cam_rot[8])
+                    / r
+                    > 0.75;
+            if looking_at_bh {
+                let bpr = (sc_w * 8).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+                let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("rc_health_probe"),
+                    size: bpr as u64,
+                    usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                    mapped_at_creation: false,
+                });
+                encoder.copy_texture_to_buffer(
+                    wgpu::TexelCopyTextureInfo {
+                        texture: &dst_tex._tex,
+                        mip_level: 0,
+                        origin: wgpu::Origin3d {
+                            x: 0,
+                            y: sc_h / 2,
+                            z: 0,
+                        },
+                        aspect: wgpu::TextureAspect::All,
+                    },
+                    wgpu::TexelCopyBufferInfo {
+                        buffer: &buf,
+                        layout: wgpu::TexelCopyBufferLayout {
+                            offset: 0,
+                            bytes_per_row: Some(bpr),
+                            rows_per_image: Some(1),
+                        },
+                    },
+                    wgpu::Extent3d {
+                        width: sc_w,
+                        height: 1,
+                        depth_or_array_layers: 1,
+                    },
+                );
+                self.ray_cache.probe_buf = Some(buf);
+                self.ray_cache.probe_width = sc_w;
+                self.ray_cache.probe_needs_map = true;
+                self.ray_cache.probe_ready = Arc::new(AtomicBool::new(false));
+                self.ray_cache.probe_ok = Arc::new(AtomicBool::new(false));
+            }
+        }
         true
     }
 
@@ -1801,6 +1983,19 @@ fn bgl_storage(binding: u32) -> wgpu::BindGroupLayoutEntry {
         visibility: wgpu::ShaderStages::FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Storage { read_only: false },
+            has_dynamic_offset: false,
+            min_binding_size: None,
+        },
+        count: None,
+    }
+}
+
+fn bgl_storage_read(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Buffer {
+            ty: wgpu::BufferBindingType::Storage { read_only: true },
             has_dynamic_offset: false,
             min_binding_size: None,
         },

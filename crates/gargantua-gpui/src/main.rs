@@ -352,7 +352,7 @@ impl Render for GargantuaApp {
                                     viewport.borrow_mut().render_and_paint(
                                         bounds,
                                         window,
-                                        &this.settings,
+                                        &mut this.settings,
                                         &mut this.camera,
                                         &mut this.pilot,
                                     );

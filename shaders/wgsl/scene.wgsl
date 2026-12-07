@@ -51,10 +51,10 @@ var<private> segmentDuration: f32 = 0.0;
 // weight and their (source, 1, g), weighted by path weight and expected
 // visibility; rcLast sums (x, z, delay, 1) of the last layer, also weighted
 // by source.
-var<private> rcPoint: array<vec3f, 6>;
-var<private> rcPath: array<f32, 6>;
-var<private> rcExt: array<f32, 6>;
-var<private> rcSrc: array<vec3f, 6>;
+var<private> rcPoint: array<vec3f, 6> = array<vec3f, 6>();
+var<private> rcPath: array<f32, 6> = array<f32, 6>();
+var<private> rcExt: array<f32, 6> = array<f32, 6>();
+var<private> rcSrc: array<vec3f, 6> = array<vec3f, 6>();
 var<private> rcLast: vec4f = vec4f(0.0);
 var<private> rcCurrent: i32 = -1;
 var<private> rcDepth: f32 = 0.0;
@@ -79,8 +79,8 @@ var<private> gUvX: f32 = 0.0;
 var<private> gSkyDir: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> gSkyW: f32 = 0.0;
 var<private> gSkyShift: f32 = 1.0;
-var<private> gSkyLod: f32;
-var<private> gSkyBlur: f32;
+var<private> gSkyLod: f32 = 0.0;
+var<private> gSkyBlur: f32 = 0.0;
 
 const PI = 3.14159265358979;
 const RS = 1.0;
@@ -435,10 +435,13 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (env < 0.001) { return vec4f(0.0); }
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
-  let footprint = max(coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0), rayFoot);
-  let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let distEq = length(vec3f(pos.x, 0.0, pos.z) - u.camPos_focal.xyz);
   let close = select(0.0, 1.0 - smoothstep(3.2, 10.5, distEq), cinemaLook() > 0.5);
+  // Keep grazing prefilter at distance, but relax it up close so close-range
+  // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
+  let effRayFoot = rayFoot * mix(1.0, 0.06, close);
+  let footprint = max(coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0), effRayFoot);
+  let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
   var a = 0.0;
@@ -446,13 +449,14 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let n = diskNoise(R, pos.xz, time, a, octaves, close);
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
+  let gSafe = clamp(select(1.0, g, g == g), 0.05, 4.0);
   var c: vec3f;
   var beam: f32;
   var dens: f32;
   var emis: vec3f;
   if (cinemaLook() > 0.5) {
-    c = cinemaDiskColor(R, din, temp, g);
-    beam = pow(g, 3.15);
+    c = cinemaDiskColor(R, din, temp, gSafe);
+    beam = pow(gSafe, 3.15);
     beam = 0.22 + 1.65 * beam / (1.0 + 0.48*beam);
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     dens = env * n * (0.32 + 0.95*temp);
@@ -467,9 +471,9 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     }
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
   } else {
-    let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(g, 0.2, 2.5);
+    let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(gSafe, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
-    beam = clamp(pow(g, 3.0), 0.0, 16.0);
+    beam = clamp(pow(gSafe, 3.0), 0.0, 16.0);
     dens = env * n;
     emis = c * beam * (0.10 + 3.4*tPhys) * 2.7;
   }
@@ -781,8 +785,8 @@ fn kerrDiskSample(acc: vec4f, point: vec3f, s: f32, path: f32, E: f32, Lz: f32, 
     pa: vec3f, pb: vec3f) -> vec4f {
   var hp = point;
   hp.y = 0.0;
-  let nearFade = smoothstep(0.9, 2.8, length(hp - u.camPos_focal.xyz));
-  if (nearFade < 0.02) { return acc; }
+  let nearFade = smoothstep(0.08, 0.35, length(hp - u.camPos_focal.xyz));
+  if (nearFade < 0.005) { return acc; }
   hitDelay = segmentStart + s*segmentDuration;
   if (rcTrace) {
     rcRecord(hp, pa, pb, E, Lz, doppler, -((path/0.028) * nearFade), fade);
@@ -1489,15 +1493,16 @@ fn packTimedPosition(p: vec2f, delay: f32) -> u32 {
 // whether the ray crossed the disk, in both full and compact cache layouts.
 const RC_HAS_DISK = 0x80000000u;
 fn rcWrite(col: vec3f) -> CacheOut {
-  var layers: array<u32, 6>;
-  var points: array<u32, 6>;
-  var emit: array<f32, 6>;
+  var layers: array<u32, 6> = array<u32, 6>();
+  var points: array<u32, 6> = array<u32, 6>();
+  var emit: array<f32, 6> = array<f32, 6>();
   for (var L = 0; L < 6; L++) {
     if (rcPath[L] <= 0.0) { continue; }
     let src = rcSrc[L];
-    var g = src.z/src.y;
+    let wSum = max(src.y, 1e-30);
+    var g = clamp(src.z/wSum, 0.18, 2.15);
     var kTau = rcPath[L];
-    var e = src.x/src.y;
+    var e = src.x/wSum;
     var point = rcPoint[L];
     if (rcSign < 0.0) {
       if (L == 5 && rcLast.w > 0.0) {
@@ -1508,11 +1513,13 @@ fn rcWrite(col: vec3f) -> CacheOut {
       let din = diskIn();
       let R = max(diskR(vec3f(point.x, 0.0, point.y)), din);
       kTau = rcExt[L]/max(rcExtinction(R, din), 1e-6);
-      e = src.x/(src.y*max(rcSource(R, din, g), 1e-6));
+      e = src.x/(wSum*max(rcSource(R, din, g), 1e-6));
     } else if (L % 2 == 1 && rcPath[L-1] > 0.0) {
       // A back layer keeps the shift of its front layer.
-      g = rcSrc[L-1].z/rcSrc[L-1].y;
+      g = clamp(rcSrc[L-1].z/max(rcSrc[L-1].y, 1e-30), 0.18, 2.15);
     }
+    kTau = clamp(select(0.0, kTau, kTau == kTau), 0.0, 65000.0);
+    e = clamp(select(0.0, e, e == e), 0.0, 2.55);
     layers[L] = pack2x16float(vec2f(g, rcSign*kTau));
     points[L] = packTimedPosition(point.xy, point.z);
     emit[L] = e;
@@ -1521,9 +1528,11 @@ fn rcWrite(col: vec3f) -> CacheOut {
   let along = select(0.0, rcAlong.x/max(rcAlong.y, 1e-30)/8.0, rcSign < 0.0);
   let emitFront = vec4f(emit[0], emit[2], emit[4], clamp(along, 0.0, 1.0)*2.55);
   let emitBack = vec4f(emit[1], emit[3], emit[5], 0.0);
-  let terminal = pack2x16float(vec2f(col.b, rcRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
+  let safeCol = select(vec3f(0.0), clamp(col, vec3f(0.0), vec3f(65000.0)), col == col);
+  let safeRing = select(0.0, clamp(rcRing, 0.0, 65000.0), rcRing == rcRing);
+  let terminal = pack2x16float(vec2f(safeCol.b, safeRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
   return CacheOut(
-    vec4u(pack2x16float(col.rg), terminal, points[0], points[1]),
+    vec4u(pack2x16float(safeCol.rg), terminal, points[0], points[1]),
     vec4u(points[2], points[3], points[4], points[5]),
     vec4u(layers[0], layers[1], layers[2], layers[3]),
     vec4u(layers[4], layers[5], pack4x8unorm(emitFront/2.55), pack4x8unorm(emitBack/2.55)));
@@ -1832,6 +1841,9 @@ struct CompactCacheOut {
 @group(2) @binding(0) var<storage, read_write> rcStore1: array<vec4u>;
 @group(2) @binding(1) var<storage, read_write> rcStore2: array<vec4u>;
 @group(2) @binding(2) var<storage, read_write> rcStore3: array<vec4u>;
+@group(2) @binding(3) var<storage, read> rcStoreRead1: array<vec4u>;
+@group(2) @binding(4) var<storage, read> rcStoreRead2: array<vec4u>;
+@group(2) @binding(5) var<storage, read> rcStoreRead3: array<vec4u>;
 fn rcStoreIndex(fragPos: vec4f) -> u32 {
   let px = vec2u(fragPos.xy);
   return px.y*u32(u.res_time_steps.x) + px.x;
@@ -1905,8 +1917,8 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   gUvX = inp.uv.x;
   let q0 = textureLoad(rcTex0, vec2i(fragPos.xy), 0);
   let i = rcStoreIndex(fragPos);
-  if ((q0.y & RC_HAS_DISK) == 0u || i >= arrayLength(&rcStore1)) {
+  if ((q0.y & RC_HAS_DISK) == 0u || i >= arrayLength(&rcStoreRead1)) {
     return rcCompositeTerminal(q0, vec4f(0.0, 0.0, 0.0, 1.0));
   }
-  return rcShade(q0, rcStore1[i], rcStore2[i], rcStore3[i]);
+  return rcShade(q0, rcStoreRead1[i], rcStoreRead2[i], rcStoreRead3[i]);
 }

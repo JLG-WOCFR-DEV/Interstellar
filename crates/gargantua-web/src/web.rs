@@ -233,6 +233,13 @@ pub struct App {
 impl App {
     /// Renders one frame; `now_ms` is the `requestAnimationFrame` timestamp.
     pub fn frame(&mut self, now_ms: f64) {
+        if let Some(next) = self.renderer.poll_ray_cache_health() {
+            if next.is_none() {
+                self.settings.ray_cache = false;
+            }
+            self.used_cache = false;
+            self.camera.reset_accum();
+        }
         if self.cache_error.swap(false, Ordering::AcqRel) && (self.used_cache || self.settings.ray_cache) {
             let next = self.renderer.fallback_or_disable_ray_cache();
             if next.is_none() {

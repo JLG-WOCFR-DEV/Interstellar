@@ -1,7 +1,11 @@
 use std::{
     fs,
     path::PathBuf,
-    sync::{Arc, mpsc},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc,
+    },
     time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
@@ -39,6 +43,7 @@ pub struct GpuViewport {
     fps_window_start: Instant,
     pub used_cache: bool,
     pub init_error: Option<String>,
+    cache_error: Arc<AtomicBool>,
 }
 
 impl GpuViewport {
@@ -122,6 +127,7 @@ impl GpuViewport {
             fps_window_start: now,
             used_cache: false,
             init_error: None,
+            cache_error: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -311,6 +317,11 @@ impl GpuViewport {
         if context_changed {
             self.dynamic_tex = None;
             self.renderer = None;
+            let cache_flag = Arc::clone(&self.cache_error);
+            ctx.device.on_uncaptured_error(Arc::new(move |e: wgpu::Error| {
+                eprintln!("WebGPU: {e}");
+                cache_flag.store(true, Ordering::Release);
+            }));
             self.context = Some(ctx.clone());
         }
 
@@ -362,7 +373,7 @@ impl GpuViewport {
         &mut self,
         bounds: Bounds<Pixels>,
         window: &mut Window,
-        settings: &Settings,
+        settings: &mut Settings,
         camera: &mut CameraController,
         pilot: &mut QualityPilot,
     ) {
@@ -391,6 +402,24 @@ impl GpuViewport {
             Err(e) => {
                 self.init_error = Some(format!("Erreur WebGPU : {e}"));
                 return;
+            }
+        }
+
+        if let Some(r) = self.renderer.as_mut() {
+            if let Some(next) = r.poll_ray_cache_health() {
+                if next.is_none() {
+                    settings.ray_cache = false;
+                }
+                self.used_cache = false;
+                camera.reset_accum();
+            }
+            if self.cache_error.swap(false, Ordering::AcqRel) && (self.used_cache || settings.ray_cache) {
+                let next = r.fallback_or_disable_ray_cache();
+                if next.is_none() {
+                    settings.ray_cache = false;
+                }
+                self.used_cache = false;
+                camera.reset_accum();
             }
         }
 
