@@ -376,4 +376,70 @@ mod tests {
         let mean = luma(&rgba, 0, w, 0, h);
         assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
     }
+
+    /// The ocean planet through naga, with the gpui limits: the planet
+    /// camera frames the planet's limb low in the view with Gargantua
+    /// rising above it, and the orbit camera renders with the planet on.
+    #[test]
+    fn planet_renders_natively() {
+        use gargantua_core::CameraMode;
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let luma = |rgba: &[u8], x0: u32, x1: u32, y0: u32, y1: u32| {
+            let mut sum = 0.0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = ((y * w + x) * 4) as usize;
+                    sum += (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0;
+                }
+            }
+            sum / ((x1 - x0) * (y1 - y0)) as f64
+        };
+        let mut settings = Settings::interstellar();
+        settings.worm = true;
+        let mut cam = CameraController::default();
+        cam.set_mode(&mut settings, CameraMode::Planet, 0.0);
+        assert!(
+            !settings.worm_visible(),
+            "the planet camera removes the wormhole"
+        );
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.planet && state.probe && state.worm == 0);
+        let rgba = gpu.render_and_read_rgba(&state).expect("planet render");
+        // Same view without the planet: the bottom of the frame changes
+        // (planet body and atmosphere), Gargantua above it barely does.
+        let mut bare = state.clone();
+        bare.planet = false;
+        bare.probe = false;
+        let without = gpu.render_and_read_rgba(&bare).expect("bare render");
+        let diff = |y0: u32, y1: u32| {
+            let (a, b) = (
+                &rgba[(y0 * w * 4) as usize..(y1 * w * 4) as usize],
+                &without[(y0 * w * 4) as usize..(y1 * w * 4) as usize],
+            );
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| (*x as f64 - *y as f64).abs())
+                .sum::<f64>()
+                / a.len() as f64
+        };
+        let (top, bottom) = (diff(0, h / 3), diff(2 * h / 3, h));
+        let disk = luma(&rgba, 0, w, h / 3, h / 2);
+        let ground = luma(&rgba, 0, w, 2 * h / 3, h);
+        assert!(
+            bottom > 10.0 && bottom > 4.0 * top && disk > 1.5 * ground,
+            "planet diff top {top} bottom {bottom}, disk {disk}, ground {ground}"
+        );
+        let mut settings = Settings::interstellar();
+        settings.planet = true;
+        let mut cam = CameraController::default();
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.planet && state.worm == 0);
+        let rgba = gpu.render_and_read_rgba(&state).expect("orbit render");
+        let mean = luma(&rgba, 0, w, 0, h);
+        assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
+    }
 }

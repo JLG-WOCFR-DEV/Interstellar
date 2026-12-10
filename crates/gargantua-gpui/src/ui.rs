@@ -364,11 +364,13 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                         .when(
                             s.cam == CameraMode::Geodesic
                                 || s.cam == CameraMode::Free
-                                || s.cam == CameraMode::Wormhole,
+                                || s.cam == CameraMode::Wormhole
+                                || s.cam == CameraMode::Planet,
                             |this| {
                             let hud_text = match s.cam {
                                 CameraMode::Geodesic => app.camera.geodesic_hud(s),
                                 CameraMode::Wormhole => app.camera.worm_hud(),
+                                CameraMode::Planet => app.camera.planet_hud(s),
                                 _ => app.camera.free_hud(s),
                             };
                             this.child(
@@ -821,6 +823,7 @@ fn render_options_panel(
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
+                                .child(cam_btn("Planète", CameraMode::Planet, s.cam, cx))
                                 .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx)),
                         ))
                         .when(s.cam == CameraMode::Wormhole, |this| {
@@ -965,24 +968,37 @@ fn render_options_panel(
                         this.settings.probe = *v;
                         if *v {
                             this.leave_wormhole();
+                            this.leave_planet();
+                        }
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Planète océan (E6)", "sw-planet", s.planet_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        // Probe, planet and wormhole share one uniform: one at a time.
+                        if *v {
+                            this.leave_wormhole();
+                            this.settings.planet = true;
+                            this.settings.probe = false;
+                        } else {
+                            this.leave_planet();
                         }
                         this.camera.reset_accum();
                         cx.notify();
                     })))
                     .child(toggle_row("Trou de ver (E6)", "sw-worm", s.worm_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                         if *v {
+                            this.leave_planet();
                             this.settings.worm = true;
                             this.settings.probe = false;
-                            this.settings.planet = false;
                         } else {
                             this.leave_wormhole();
                         }
                         this.camera.reset_accum();
                         cx.notify();
                     })))
-                    .when(s.probe, |this| {
+                    .when(s.probe || s.planet_visible(), |this| {
                         this.child(stepper_row(
-                            &format!("Rayon sonde ({:.1} Rs)", s.probe_r),
+                            &format!("Rayon d'orbite ({:.1} Rs)", s.probe_r),
                             "probe-r",
                             p.fg_soft,
                             cx.listener(|this, _, _, cx| {
@@ -998,7 +1014,7 @@ fn render_options_panel(
                             None,
                         ))
                         .child(stepper_row(
-                            &format!("Inclinaison sonde ({:.0}°)", s.probe_inc),
+                            &format!("Inclinaison orbite ({:.0}°)", s.probe_inc),
                             "probe-inc",
                             p.fg_soft,
                             cx.listener(|this, _, _, cx| {

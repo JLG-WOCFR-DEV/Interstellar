@@ -348,6 +348,7 @@ impl CameraController {
             CameraMode::Planet => {
                 settings.planet = true;
                 settings.probe = false;
+                settings.worm = false;
                 self.intro = false;
                 self.planet_vyaw = 0.0;
                 self.planet_vpitch = 0.0;
