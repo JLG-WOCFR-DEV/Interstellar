@@ -61,6 +61,10 @@ const ui = {
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
   planet: document.getElementById('planet'),
+  worm: document.getElementById('worm'),
+  wormGo: document.getElementById('wormGo'),
+  wormGoLabel: document.getElementById('wormGoLabel'),
+  wormGoCell: document.getElementById('wormGoCell'),
   probeR: document.getElementById('probeR'),
   probeRValue: document.getElementById('probeRValue'),
   probeRLabel: document.getElementById('probeRLabel'),
@@ -211,7 +215,8 @@ async function boot() {
   if (params.has('paused')) patch.paused = params.get('paused') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
-  if (['orbit', 'cinematic', 'free', 'geodesic', 'planet'].includes(params.get('cam'))) patch.cam = params.get('cam');
+  if (params.has('worm')) patch.worm = params.get('worm') === '1';
+  if (['orbit', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
 
   const settings = () => JSON.parse(app.settings());
@@ -272,6 +277,9 @@ async function boot() {
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
     ui.probeRLabel.hidden = !s.probe && !planet;
     ui.probeRCell.hidden = !s.probe && !planet;
+    ui.worm.checked = s.worm || s.cam === 'wormhole';
+    ui.wormGoLabel.hidden = s.cam !== 'wormhole';
+    ui.wormGoCell.hidden = s.cam !== 'wormhole';
     ui.bundles.checked = s.bundles;
     ui.ana.checked = s.ana;
     ui.ghost.checked = s.ghost;
@@ -315,8 +323,8 @@ async function boot() {
   };
   ui.cam.onchange = () => {
     app.set_settings(JSON.stringify({ cam: ui.cam.value }));
-    // The planet view shows its time dilation and scale in the science HUD.
-    if (ui.cam.value === 'planet') setSciOpen(true);
+    // The planet and wormhole views show their HUD in the science panel.
+    if (ui.cam.value === 'planet' || ui.cam.value === 'wormhole') setSciOpen(true);
     syncControls();
   };
   ui.expo.oninput = () => {
@@ -390,22 +398,40 @@ async function boot() {
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
   ui.compare.onchange = () => { app.set_settings(JSON.stringify({ compare: ui.compare.checked })); syncControls(); };
   ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
-  // Probe and planet share the orbit: one at a time.
+  // Probe, planet and wormhole share one uniform: one at a time.
   ui.probe.onchange = () => {
     const patch = { probe: ui.probe.checked };
     if (ui.probe.checked) {
       patch.planet = false;
-      if (settings().cam === 'planet') patch.cam = 'orbit';
+      patch.worm = false;
+      if (settings().cam === 'planet' || settings().cam === 'wormhole') patch.cam = 'orbit';
     }
     app.set_settings(JSON.stringify(patch));
     syncControls();
   };
   ui.planet.onchange = () => {
     const patch = { planet: ui.planet.checked, probe: false };
+    if (ui.planet.checked) {
+      patch.worm = false;
+      if (settings().cam === 'wormhole') patch.cam = 'orbit';
+    }
     if (!ui.planet.checked && settings().cam === 'planet') patch.cam = 'orbit';
     app.set_settings(JSON.stringify(patch));
     syncControls();
   };
+  ui.worm.onchange = () => {
+    const patch = { worm: ui.worm.checked };
+    if (ui.worm.checked) {
+      patch.probe = false;
+      patch.planet = false;
+      if (settings().cam === 'planet') patch.cam = 'orbit';
+    } else if (settings().cam === 'wormhole') {
+      patch.cam = 'orbit';
+    }
+    app.set_settings(JSON.stringify(patch));
+    syncControls();
+  };
+  ui.wormGo.onclick = () => { app.worm_traverse(); syncControls(); };
   ui.probeR.oninput = () => {
     const probe_r = Number(ui.probeR.value);
     ui.probeRValue.textContent = probe_r.toFixed(1);
@@ -500,7 +526,7 @@ async function boot() {
     }
   };
   if (params.get('hud') === '1') setHudOpen(true);
-  if (settings().cam === 'planet') setSciOpen(true);
+  if (settings().cam === 'planet' || settings().cam === 'wormhole') setSciOpen(true);
 
   if (params.get('manual') !== '1') {
     const tick = now => {

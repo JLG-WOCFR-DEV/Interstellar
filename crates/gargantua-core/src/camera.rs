@@ -25,6 +25,23 @@ const PLANET_YAW: f64 = 0.0;
 const PLANET_PITCH: f64 = 1.0;
 const PLANET_DIST: f64 = 1.6;
 
+/// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
+/// mouth from the hole (Rs), its azimuth (behind the hole from the default
+/// view) and elevation above the disk plane (rad), and the chart radius there
+/// (throat radii). The camera keeps a proper distance l from the throat, out
+/// to WORM_L_MAX in the other universe and to WORM_L_MIN on the hole's side;
+/// it flies through in asinh(l/b), slow at the throat, to WORM_L_FLY.
+pub const WORM_THROAT: f32 = 1.0;
+pub const WORM_DIST: f32 = 20.0;
+pub const WORM_AZIM: f32 = 2.8;
+const WORM_ELEV: f64 = 0.12;
+const WORM_MOUTH: f64 = 6.0;
+const WORM_L_MAX: f64 = 40.0;
+const WORM_L_MIN: f64 = -12.0;
+const WORM_L0: f64 = 3.5;
+const WORM_L_FLY: f64 = -7.0;
+const WORM_FLY_MS: f64 = 9000.0;
+
 #[derive(Clone, Copy)]
 struct CinematicShot {
     at: f64,
@@ -57,6 +74,8 @@ pub struct CameraFrame {
     pub cam_rot: [f32; 9],
     pub beta: [f32; 3],
     pub cam_moved: bool,
+    /// Wormhole side code for u.probe.x (0: none yet, see `worm_frame`).
+    pub worm: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -81,6 +100,9 @@ pub struct RenderState {
     pub style: ImageStyle,
     pub probe: bool,
     pub planet: bool,
+    /// Wormhole: 0 off, 3 camera in the hole's space, 4/5 camera in the
+    /// chart on the far universe / hole side.
+    pub worm: u8,
     pub probe_r: f32,
     pub probe_inc: f32,
     pub beta: [f32; 3],
@@ -127,6 +149,14 @@ pub struct CameraController {
     pub planet_vyaw: f64,
     pub planet_vpitch: f64,
     pub planet_pos: [f64; 3],
+    pub worm_yaw: f64,
+    pub worm_pitch: f64,
+    pub worm_l: f64,
+    pub worm_vyaw: f64,
+    pub worm_vpitch: f64,
+    /// Flight through the throat: asinh(l/b) from, to, and start time (ms).
+    pub worm_fly: Option<(f64, f64, f64)>,
+    pub worm_pos: [f64; 3],
     pub cinematic_t0_ms: f64,
     pub cinematic_yaw0: f64,
     pub cinematic_pitch0: f64,
@@ -161,6 +191,13 @@ impl Default for CameraController {
             planet_vyaw: 0.0,
             planet_vpitch: 0.0,
             planet_pos: [0.0, 0.0, 12.0],
+            worm_yaw: 0.0,
+            worm_pitch: 0.0,
+            worm_l: WORM_L0,
+            worm_vyaw: 0.0,
+            worm_vpitch: 0.0,
+            worm_fly: None,
+            worm_pos: [0.0, 0.0, WORM_DIST as f64],
             cinematic_t0_ms: 0.0,
             cinematic_yaw0: INTERSTELLAR_YAW,
             cinematic_pitch0: INTERSTELLAR_PITCH,
@@ -256,6 +293,7 @@ impl CameraController {
             CameraMode::Free => self.free_pos,
             CameraMode::Geodesic => self.geo.world_pos(settings.metric, settings.spin as f64),
             CameraMode::Planet => self.planet_pos,
+            CameraMode::Wormhole => self.worm_pos,
             CameraMode::Orbit | CameraMode::Cinematic => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
@@ -283,6 +321,8 @@ impl CameraController {
             self.set_from_pos(self.free_pos);
         } else if settings.cam == CameraMode::Planet && mode != CameraMode::Planet {
             self.set_from_pos(self.planet_pos);
+        } else if settings.cam == CameraMode::Wormhole && mode != CameraMode::Wormhole {
+            self.set_from_pos(self.worm_pos);
         }
         settings.cam = mode;
         match mode {
@@ -312,6 +352,15 @@ impl CameraController {
                 self.planet_vyaw = 0.0;
                 self.planet_vpitch = 0.0;
             }
+            CameraMode::Wormhole => {
+                settings.worm = true;
+                settings.probe = false;
+                settings.planet = false;
+                self.intro = false;
+                self.worm_vyaw = 0.0;
+                self.worm_vpitch = 0.0;
+                self.worm_fly = None;
+            }
             CameraMode::Orbit => {}
         }
         self.reset_accum();
@@ -337,6 +386,11 @@ impl CameraController {
             self.planet_vpitch = dy * 0.006;
             self.planet_yaw += self.planet_vyaw;
             self.planet_pitch = (self.planet_pitch + self.planet_vpitch).clamp(-1.35, 1.35);
+        } else if settings.cam == CameraMode::Wormhole {
+            self.worm_vyaw = -dx * 0.006;
+            self.worm_vpitch = dy * 0.006;
+            self.worm_yaw += self.worm_vyaw;
+            self.worm_pitch = (self.worm_pitch + self.worm_vpitch).clamp(-1.2, 1.2);
         } else {
             self.vyaw = -dx * 0.006;
             self.vpitch = dy * 0.006;
@@ -358,9 +412,36 @@ impl CameraController {
             self.geo.circularize(settings.metric, settings.spin as f64);
         } else if settings.cam == CameraMode::Planet {
             self.planet_dist = (self.planet_dist * factor).clamp(PLANET_DIST_MIN, PLANET_DIST_MAX);
+        } else if settings.cam == CameraMode::Wormhole {
+            self.worm_move(factor.ln());
         } else {
             self.dist = (self.dist * factor).clamp(Self::orbit_min_dist(settings), 40.0);
         }
+        self.reset_accum();
+    }
+
+    /// Moves the wormhole camera by `du` in asinh(l/b), ending any flight.
+    pub fn worm_move(&mut self, du: f64) {
+        self.worm_fly = None;
+        let b = WORM_THROAT as f64;
+        let u = ((self.worm_l / b).asinh() + du)
+            .clamp((WORM_L_MIN / b).asinh(), (WORM_L_MAX / b).asinh());
+        self.worm_l = b * u.sinh();
+    }
+
+    /// Flies through the throat: from the other universe to WORM_L_FLY, or back.
+    pub fn worm_traverse(&mut self, settings: &mut Settings, now_ms: f64) {
+        if settings.cam != CameraMode::Wormhole {
+            self.set_mode(settings, CameraMode::Wormhole, now_ms);
+            return;
+        }
+        let b = WORM_THROAT as f64;
+        let to = if self.worm_l > 0.0 {
+            WORM_L_FLY
+        } else {
+            WORM_L0
+        };
+        self.worm_fly = Some(((self.worm_l / b).asinh(), (to / b).asinh(), now_ms));
         self.reset_accum();
     }
 
@@ -390,6 +471,7 @@ impl CameraController {
         let moving = self.dragging
             || (self.vyaw.abs() + self.vpitch.abs()) > 1e-5
             || (self.planet_vyaw.abs() + self.planet_vpitch.abs()) > 1e-5
+            || (self.worm_vyaw.abs() + self.worm_vpitch.abs()) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
             || cam.cam_moved
             || (!settings.paused && self.intro)
@@ -410,7 +492,18 @@ impl CameraController {
         }
         self.was_moving = moving;
 
-        let expo = self.update_exposure(settings, cam.cam_pos, dt_f);
+        // A camera in the wormhole's chart has no position in the hole's
+        // space: expose for the far mouth.
+        let expo_pos = if settings.cam == CameraMode::Wormhole {
+            self.worm_pos.map(|x| x as f32)
+        } else {
+            cam.cam_pos
+        };
+        let expo = self.update_exposure(settings, expo_pos, dt_f);
+        let mut cam = cam;
+        if settings.worm_visible() && cam.worm == 0 {
+            cam = worm_chart_frame(cam);
+        }
         let cache_mode = !moving && !settings.paused && settings.speed > 0.0 && settings.ray_cache;
         let reuse_scene =
             !moving && self.sample_count > 257 && (settings.paused || settings.speed == 0.0);
@@ -455,8 +548,9 @@ impl CameraController {
             compare: settings.compare,
             bundles: settings.kerr_visual() && settings.bundles,
             style: settings.style,
-            probe: settings.probe || settings.planet_visible(),
+            probe: settings.probe || settings.planet_visible() || settings.worm_visible(),
             planet: settings.planet_visible(),
+            worm: if settings.worm_visible() { cam.worm } else { 0 },
             probe_r: settings.probe_r,
             probe_inc: settings.probe_inc,
             beta: cam.beta,
@@ -544,6 +638,32 @@ impl CameraController {
         )
     }
 
+    /// Side of the throat, distance to it and to the hole.
+    pub fn worm_hud(&self) -> String {
+        let l = self.worm_l;
+        let l_mouth = worm_l_mouth();
+        let side = if l > 0.0 {
+            "autre univers"
+        } else if l > -l_mouth {
+            "embouchure, côté Gargantua"
+        } else {
+            "univers de Gargantua"
+        };
+        let p = self.worm_pos;
+        let to_hole = if l > 0.0 {
+            String::new()
+        } else {
+            format!(
+                "   au trou noir {:.1} Rs",
+                (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt()
+            )
+        };
+        format!(
+            "TROU DE VER D'ELLIS  gorge {WORM_THROAT} Rs, embouchure à {WORM_DIST} Rs du trou noir\nCôté : {side}\nDistance à la gorge {:.2} Rs{to_hole}\nglisser : tourner, molette : avancer, V : traverser",
+            l.abs()
+        )
+    }
+
     pub fn free_hud(&self, settings: &Settings) -> String {
         let p = self.free_pos;
         let d = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
@@ -577,6 +697,33 @@ impl CameraController {
 
     fn advance_camera(&mut self, settings: &Settings, now_ms: f64, dt: f64) -> CameraFrame {
         match settings.cam {
+            CameraMode::Wormhole => {
+                if !settings.paused && !self.dragging {
+                    if self.worm_vyaw.abs() < 2e-4 && self.worm_vpitch.abs() < 2e-4 {
+                        self.worm_vyaw = 0.0;
+                        self.worm_vpitch = 0.0;
+                    }
+                    self.worm_yaw += self.worm_vyaw;
+                    self.worm_pitch = (self.worm_pitch + self.worm_vpitch).clamp(-1.2, 1.2);
+                    self.worm_vyaw *= 0.85;
+                    self.worm_vpitch *= 0.85;
+                }
+                let flying = self.worm_fly.is_some();
+                if let Some((from, to, t0)) = self.worm_fly {
+                    let t = ((now_ms - t0) / WORM_FLY_MS).clamp(0.0, 1.0);
+                    let s = t * t * (3.0 - 2.0 * t);
+                    self.worm_l = WORM_THROAT as f64 * (from + (to - from) * s).sinh();
+                    if t >= 1.0 {
+                        self.worm_fly = None;
+                    }
+                }
+                let (frame, pos) = worm_pose(self.worm_yaw, self.worm_pitch, self.worm_l);
+                self.worm_pos = pos;
+                CameraFrame {
+                    cam_moved: flying,
+                    ..frame
+                }
+            }
             CameraMode::Planet => {
                 if !settings.paused && !self.dragging {
                     if self.planet_vyaw.abs() < 2e-4 && self.planet_vpitch.abs() < 2e-4 {
@@ -601,6 +748,7 @@ impl CameraController {
                     cam_rot: look_matrix_toward(fwd),
                     beta: planet_beta(settings, pos),
                     cam_moved: !settings.paused,
+                    worm: 0,
                 }
             }
             CameraMode::Geodesic => {
@@ -623,6 +771,7 @@ impl CameraController {
                     cam_rot: look_matrix_toward(fwd),
                     beta,
                     cam_moved,
+                    worm: 0,
                 }
             }
             CameraMode::Free => {
@@ -689,6 +838,7 @@ impl CameraController {
                     cam_rot: look_matrix_toward(fw),
                     beta: [0.0; 3],
                     cam_moved,
+                    worm: 0,
                 }
             }
             CameraMode::Cinematic => {
@@ -854,6 +1004,108 @@ fn planet_beta(settings: &Settings, pos: [f64; 3]) -> [f32; 3] {
     kerr_schild_beta(pos, [v[0] * om, v[1] * om, v[2] * om, 1.0], a)
 }
 
+// Wormhole geometry: wormAxis, wormFlip and the chart in scene.wgsl.
+fn worm_axis() -> [f64; 3] {
+    let (sa, ca) = (WORM_AZIM as f64).sin_cos();
+    let (se, ce) = WORM_ELEV.sin_cos();
+    [sa * ce, se, ca * ce]
+}
+
+/// Reflection through the plane normal to the axis.
+fn worm_flip(v: [f64; 3]) -> [f64; 3] {
+    let a = worm_axis();
+    let d = 2.0 * (v[0] * a[0] + v[1] * a[1] + v[2] * a[2]);
+    [v[0] - d * a[0], v[1] - d * a[1], v[2] - d * a[2]]
+}
+
+fn worm_l_mouth() -> f64 {
+    WORM_THROAT as f64 * (WORM_MOUTH * WORM_MOUTH - 1.0).sqrt()
+}
+
+/// Direction of the camera from the throat: yaw about the disk normal, pitch
+/// towards it, from the axis that leads, through the throat, to the hole.
+fn worm_dir(yaw: f64, pitch: f64) -> [f64; 3] {
+    let a = worm_axis();
+    let (sa, ca) = (WORM_AZIM as f64).sin_cos();
+    let (se, ce) = WORM_ELEV.sin_cos();
+    let x = [ca, 0.0, -sa];
+    let y = [-se * sa, ce, -se * ca];
+    let (sp, cp) = pitch.sin_cos();
+    let (sy, cy) = yaw.sin_cos();
+    std::array::from_fn(|j| cp * (cy * a[j] + sy * x[j]) + sp * y[j])
+}
+
+/// The camera looks at the throat from proper distance l (l > 0: the other
+/// universe). Past the far mouth it is in the hole's space at
+/// mouth + r S n, its frame mapped by v -> S (v - 2 (v . n) n). Also returns
+/// that position for any l.
+fn worm_pose(yaw: f64, pitch: f64, l: f64) -> (CameraFrame, [f64; 3]) {
+    let b = WORM_THROAT as f64;
+    let n = worm_dir(yaw, pitch);
+    let r = b.hypot(l);
+    let chart_rot = look_matrix_toward([-n[0], -n[1], -n[2]]);
+    let a = worm_axis();
+    let sn = worm_flip(n);
+    let d = WORM_DIST as f64;
+    let pos: [f64; 3] = std::array::from_fn(|j| d * a[j] + r * sn[j]);
+    let frame = if l > -worm_l_mouth() {
+        CameraFrame {
+            cam_pos: n.map(|x| (x * r) as f32),
+            cam_rot: chart_rot,
+            beta: [0.0; 3],
+            cam_moved: false,
+            worm: if l >= 0.0 { 4 } else { 5 },
+        }
+    } else {
+        let mut rot = [0.0_f32; 9];
+        for c in 0..3 {
+            let v = worm_flip(std::array::from_fn(|j| chart_rot[3 * c + j] as f64));
+            let k = if c == 2 { -1.0 } else { 1.0 };
+            for j in 0..3 {
+                rot[3 * c + j] = (k * v[j]) as f32;
+            }
+        }
+        CameraFrame {
+            cam_pos: pos.map(|x| x as f32),
+            cam_rot: rot,
+            beta: [0.0; 3],
+            cam_moved: false,
+            worm: 3,
+        }
+    };
+    (frame, pos)
+}
+
+/// A camera in the hole's space moves to the chart (side 5) inside the mouth
+/// sphere: position r n, its vectors w = S v - 2 (S v . n) n. Elsewhere it
+/// stays (side 3).
+fn worm_chart_frame(frame: CameraFrame) -> CameraFrame {
+    let b = WORM_THROAT as f64;
+    let a = worm_axis();
+    let d: [f64; 3] = std::array::from_fn(|j| frame.cam_pos[j] as f64 - WORM_DIST as f64 * a[j]);
+    let dist = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+    if dist >= b * WORM_MOUTH {
+        return CameraFrame { worm: 3, ..frame };
+    }
+    let r = dist.max(b * 1.0001);
+    let n = worm_flip(d.map(|x| x / dist.max(1e-6)));
+    let mut rot = [0.0_f32; 9];
+    for c in 0..3 {
+        let sv = worm_flip(std::array::from_fn(|j| frame.cam_rot[3 * c + j] as f64));
+        let k = 2.0 * (sv[0] * n[0] + sv[1] * n[1] + sv[2] * n[2]);
+        for j in 0..3 {
+            rot[3 * c + j] = (sv[j] - k * n[j]) as f32;
+        }
+    }
+    CameraFrame {
+        cam_pos: n.map(|x| (x * r) as f32),
+        cam_rot: rot,
+        beta: frame.beta,
+        cam_moved: frame.cam_moved,
+        worm: 5,
+    }
+}
+
 fn fmt_hours(h: f64) -> String {
     let m = (h * 60.0).round() as i64;
     if m < 60 * 48 {
@@ -898,6 +1150,7 @@ fn orbit_pose(yaw: f64, pitch: f64, dist: f64, cam_moved: bool) -> CameraFrame {
         cam_rot: look_matrix_toward(fwd),
         beta: [0.0; 3],
         cam_moved,
+        worm: 0,
     }
 }
 
@@ -941,4 +1194,68 @@ fn apply_look_offset(base_fwd: [f64; 3], yaw_off: f64, pitch_off: f64) -> [f64; 
     ];
     let fl = (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]).sqrt().max(1.0);
     [f[0] / fl, f[1] / fl, f[2] / fl]
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn det(m: [f32; 9]) -> f64 {
+        let c = |i: usize| m[i] as f64;
+        c(0) * (c(4) * c(8) - c(5) * c(7)) - c(3) * (c(1) * c(8) - c(2) * c(7))
+            + c(6) * (c(1) * c(5) - c(2) * c(4))
+    }
+
+    /// Past the far mouth the camera frame stays a proper rotation, and a
+    /// hole-space camera just inside the mouth sphere maps back to the chart
+    /// pose the wormhole camera has there.
+    #[test]
+    fn wormhole_frames_agree_at_the_mouth() {
+        let l_mouth = worm_l_mouth();
+        for &(yaw, pitch) in &[(0.0, 0.0), (0.7, -0.3), (-1.9, 0.9)] {
+            let (outside, _) = worm_pose(yaw, pitch, -l_mouth - 1e-3);
+            assert_eq!(outside.worm, 3);
+            assert!((det(outside.cam_rot) - 1.0).abs() < 1e-5);
+            let (inside, _) = worm_pose(yaw, pitch, -l_mouth + 1e-3);
+            assert_eq!(inside.worm, 5);
+            let mapped = worm_chart_frame(CameraFrame {
+                cam_pos: outside.cam_pos,
+                cam_rot: outside.cam_rot,
+                beta: [0.0; 3],
+                cam_moved: false,
+                worm: 0,
+            });
+            // Just outside the sphere: stays in the hole's space.
+            assert_eq!(mapped.worm, 3);
+            // Nudge it inside by moving along the camera's back axis.
+            let back = [outside.cam_rot[6], outside.cam_rot[7], outside.cam_rot[8]];
+            let pos = std::array::from_fn(|j| outside.cam_pos[j] + 2e-3 * back[j]);
+            let mapped = worm_chart_frame(CameraFrame {
+                cam_pos: pos,
+                cam_rot: outside.cam_rot,
+                beta: [0.0; 3],
+                cam_moved: false,
+                worm: 0,
+            });
+            assert_eq!(mapped.worm, 5);
+            for j in 0..3 {
+                assert!((mapped.cam_pos[j] - inside.cam_pos[j]).abs() < 1e-2);
+            }
+            for j in 0..9 {
+                assert!((mapped.cam_rot[j] - inside.cam_rot[j]).abs() < 1e-3);
+            }
+        }
+    }
+
+    /// Along the axis, the far side looks straight at the hole.
+    #[test]
+    fn wormhole_axis_leads_to_the_hole() {
+        let (frame, pos) = worm_pose(0.0, 0.0, WORM_L_FLY - 5.0);
+        assert_eq!(frame.worm, 3);
+        let fwd = [-frame.cam_rot[6], -frame.cam_rot[7], -frame.cam_rot[8]];
+        let r = (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt();
+        for j in 0..3 {
+            assert!((fwd[j] as f64 + pos[j] / r).abs() < 1e-5);
+        }
+    }
 }

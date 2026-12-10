@@ -393,6 +393,9 @@ impl App {
                 self.camera.telemetry(&self.settings).format_hud()
             );
         }
+        if self.settings.cam == CameraMode::Wormhole {
+            return self.camera.worm_hud();
+        }
         format!(
             "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
             self.camera.telemetry(&self.settings).format_hud()
@@ -593,6 +596,10 @@ impl App {
                 self.camera.set_mode(&mut self.settings, next, now_ms);
                 Some(format!("Caméra : {next:?}"))
             }
+            "v" => {
+                self.worm_traverse();
+                None
+            }
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 None
@@ -622,6 +629,12 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    /// Flies the wormhole camera through the throat (or switches to it).
+    pub fn worm_traverse(&mut self) {
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.worm_traverse(&mut self.settings, now_ms);
     }
 
     pub fn key_up(&mut self, key: &str, shift: bool) {

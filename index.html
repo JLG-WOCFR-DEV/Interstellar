@@ -184,6 +184,8 @@
   }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
+  #menu #wormRow { display: none; gap: 6px; }
+  #menu #wormRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
   #menu #spinRow.open, #menu #jetRow.open, #menu #bundleRow.open { display: flex; }
   #menu select, #menu button {
@@ -387,7 +389,11 @@
         <option value="free">Libre (F)</option>
         <option value="geodesic">Géodésique</option>
         <option value="planet">Planète (en orbite avec elle)</option>
+        <option value="wormhole">Trou de ver (traversée)</option>
       </select></div>
+    <div class="row" id="wormRow">
+      <button id="oWormGo" type="button">Traverser (V)</button>
+    </div>
     <div class="row" id="geoRow">
       <button id="oPlay" type="button">Lecture (P)</button>
       <button id="oCirc" type="button">Circulariser</button>
@@ -403,6 +409,7 @@
     <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oProbe">Sonde en orbite <small style="opacity:.8">(images multiples)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oPlanet">Planète océan <small style="opacity:.8">(verrouillée par marée)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oWorm">Trou de ver <small style="opacity:.8">(vers un autre univers)</small></label></div>
     <div class="row" id="orbitRRow"><label for="oOrbitR">Rayon d'orbite <small style="opacity:.8">(Rs)</small></label><input type="range" id="oOrbitR" min="4" max="30" step="0.5" value="12"></div>
     <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
@@ -453,6 +460,7 @@
     <dt><kbd>Flèches</kbd> · <kbd>+/−</kbd></dt><dd>Orbiter et zoomer</dd>
     <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire ou circulariser la géodésique</dd>
+    <dt><kbd>V</kbd></dt><dd>Traverser le trou de ver</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
     <dt><kbd>I</kbd></dt><dd>Interstellar</dd>
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
@@ -551,6 +559,19 @@ var<private> rcTrace: bool = false;
 var<private> hitDelay: f32 = 0.0;
 var<private> segmentStart: f32 = 0.0;
 var<private> segmentDuration: f32 = 0.0;
+// Light-travel time already spent when a trace starts: nonzero for a ray
+// that continues past the wormhole (E6).
+var<private> traceElapsed0: f32 = 0.0;
+// Set by probeHit when a ray leaves the wormhole's far mouth back into the
+// hole's space: it continues at wormX along wormD, its energy scaled by wormK
+// against a static observer there, behind transmission wormT, at lookback
+// wormTime.
+var<private> wormNext: bool = false;
+var<private> wormX: vec3f = vec3f(0.0);
+var<private> wormD: vec3f = vec3f(0.0, 0.0, 1.0);
+var<private> wormK: f32 = 1.0;
+var<private> wormT: f32 = 1.0;
+var<private> wormTime: f32 = 0.0;
 // Cache layers in ray order (see rcRecord). Each holds its first point
 // (x, z, delay) and its path weight. Cinema layers also sum their extinction
 // weight and their (source, 1, g), weighted by path weight and expected
@@ -757,7 +778,7 @@ fn kerrOn() -> f32 {
   return u.jitter_pad.z;
 }
 fn coneWidth() -> f32 {
-  return (2.0 / max(u.camPos_focal.w * max(u.res_time_steps.y, 8.0), 1.0)) * max(length(u.camPos_focal.xyz), 1.0);
+  return (2.0 / max(u.camPos_focal.w * max(u.res_time_steps.y, 8.0), 1.0)) * max(length(camWorld()), 1.0);
 }
 fn pixAng() -> f32 {
   return 2.0 / max(u.camPos_focal.w * max(u.res_time_steps.y, 8.0), 1.0);
@@ -798,6 +819,7 @@ fn probeNormal() -> vec3f {
   return vec3f(0.0, -cos(i), sin(i));
 }
 fn probeCenter(t: f32) -> vec3f {
+  if (wormOn()) { return wormMouth(); }
   let r = u.probe.y;
   let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
   // Same prograde frequency as the disk (diskG): Omega = sqrt(M)/(r^1.5 + a sqrt(M)).
@@ -819,7 +841,7 @@ const PLANET_GLOW = 0.9;
 const PLANET_LIGHT = 20.0;
 const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
 const PLANET_SUN = vec3f(1.00, 0.86, 0.70);
-fn planetOn() -> bool { return u.probe.x > 1.5; }
+fn planetOn() -> bool { return u.probe.x > 1.5 && u.probe.x < 2.5; }
 fn hash13(p: vec3f) -> f32 {
   var p3 = fract(p*0.1031);
   p3 += dot(p3, p3.zyx + 31.32);
@@ -908,6 +930,123 @@ fn planetOctaves(dist: f32, R: f32) -> f32 {
   let pixels = R/max(dist*pixAng(), 1e-6);
   return clamp(log2(max(pixels, 1.0)) - 1.0, 1.0, 7.0);
 }
+// E6: an Ellis wormhole, ds^2 = -dt^2 + dl^2 + (b^2 + l^2) dOmega^2, b the
+// throat radius. Its far mouth rests in the hole's space at wormMouth(); the
+// chart holds out to areal radius WORM_MOUTH*b there (l < 0) and spans the
+// whole other universe (l > 0), which has no hole and is taken as escaped
+// past WORM_ESCAPE*b. u.probe: x = 3 camera in the hole's space, 4 or 5
+// camera in the chart on the l > 0 or l < 0 side (camPos = r n, the areal
+// radius times the direction of the camera from the throat); y mouth
+// distance; z mouth azimuth (WORM_ELEV above the disk plane); w throat radius.
+// Chart vectors split into the part along +l, written along n as in the
+// other universe, and the tangent part. The far side places the direction n
+// at wormMouth() + r*wormFlip(n): the reflection through the plane normal to
+// the axis keeps the map from the other universe to this one proper, and
+// keeps a ray along the axis going straight on.
+const WORM_MOUTH = 6.0;
+const WORM_ESCAPE = 40.0;
+const WORM_ELEV = 0.12;
+fn wormOn() -> bool { return u.probe.x > 2.5; }
+fn wormChart() -> bool { return u.probe.x > 3.5; }
+fn wormThroat() -> f32 { return u.probe.w; }
+fn wormAxis() -> vec3f { return vec3f(sin(u.probe.z)*cos(WORM_ELEV), sin(WORM_ELEV), cos(u.probe.z)*cos(WORM_ELEV)); }
+fn wormMouth() -> vec3f { return u.probe.y*wormAxis(); }
+fn wormFlip(v: vec3f) -> vec3f { let A = wormAxis(); return v - 2.0*dot(v, A)*A; }
+// Camera position in the hole's space, for footprints and fades: a camera
+// in the chart stands for its image past the far mouth, mouth + r S n.
+fn camWorld() -> vec3f {
+  let c = u.camPos_focal.xyz;
+  if (!wormChart()) { return c; }
+  let r = length(c);
+  return wormMouth() + r*wormFlip(c/max(r, 1e-6));
+}
+fn probeRadius() -> f32 { return select(u.probe.w, u.probe.w*WORM_MOUTH, wormOn()); }
+struct EllisOut { home: bool, ok: bool, pos: vec3f, dir: vec3f, path: f32 }
+// Derivatives of (l, dl/dlambda, phi) along an affinely parametrized null
+// geodesic in its plane, unit energy and angular momentum L.
+fn ellisRate(s: vec3f, L: f32, b2: f32) -> vec3f {
+  let r2 = b2 + s.x*s.x;
+  return vec3f(s.y, L*L*s.x/(r2*r2), L/r2);
+}
+// Null geodesic from chart radius l0 in direction n0, along the unit chart
+// vector w. It ends in the other universe (home: dir there, at infinity) or
+// back in the hole's space on the mouth sphere (pos and dir there); path is
+// its length. ok is false for a ray still winding at the throat.
+fn ellisTrace(l0: f32, n0: vec3f, w: vec3f) -> EllisOut {
+  let b = wormThroat();
+  let b2 = b*b;
+  let wl = dot(w, n0);
+  let wt = w - wl*n0;
+  let st = length(wt);
+  var e2 = wt/max(st, 1e-12);
+  if (st < 1e-6) { e2 = normalize(cross(n0, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n0.y) > 0.9))); }
+  let L = sqrt(b2 + l0*l0)*st;
+  let lMouth = b*sqrt(WORM_MOUTH*WORM_MOUTH - 1.0);
+  let lEscape = max(WORM_ESCAPE*b, 2.0*abs(l0));
+  var s = vec3f(l0, wl, 0.0);
+  var out: EllisOut;
+  out.home = false; out.ok = false; out.pos = vec3f(0.0); out.dir = vec3f(0.0, 0.0, 1.0); out.path = 0.0;
+  for (var i = 0; i < 480; i++) {
+    if (s.y > 0.0 && s.x > lEscape) { out.home = true; out.ok = true; break; }
+    if (s.y < 0.0 && s.x <= -lMouth) { out.ok = true; break; }
+    var h = 0.08*sqrt(b2 + s.x*s.x);
+    // Land the outgoing ray on the mouth sphere.
+    if (s.y < 0.0) { h = min(h, (s.x + lMouth)/(-s.y) + 1e-4*b); }
+    let k1 = ellisRate(s, L, b2);
+    let k2 = ellisRate(s + 0.5*h*k1, L, b2);
+    let k3 = ellisRate(s + 0.5*h*k2, L, b2);
+    let k4 = ellisRate(s + h*k3, L, b2);
+    s += (h/6.0)*(k1 + 2.0*k2 + 2.0*k3 + k4);
+    out.path += h;
+  }
+  let r = sqrt(b2 + s.x*s.x);
+  let m = cos(s.z)*n0 + sin(s.z)*e2;
+  let ePhi = -sin(s.z)*n0 + cos(s.z)*e2;
+  // Back onto the null cone.
+  let pl = select(-1.0, 1.0, s.y >= 0.0)*sqrt(max(1.0 - L*L/(r*r), 0.0));
+  if (out.home) {
+    out.dir = normalize(pl*m + (L/r)*ePhi);
+  } else {
+    out.pos = wormMouth() + r*wormFlip(m);
+    out.dir = normalize(wormFlip(-pl*m + (L/r)*ePhi));
+  }
+  return out;
+}
+// Ray from a camera in the chart (u.probe.x = 4 or 5).
+fn ellisChart(c: vec3f, w: vec3f) -> EllisOut {
+  let b = wormThroat();
+  let side = select(1.0, -1.0, u.probe.x > 4.5);
+  return ellisTrace(side*sqrt(max(dot(c, c) - b*b, 0.0)), normalize(c), w);
+}
+// The other universe: the same catalogue turned a third of a turn about
+// (1, 1, 1), so that its Milky Way crosses the sky elsewhere. E is the
+// photon energy against a static observer there.
+fn homeSky(dir: vec3f, T: f32, E: f32) -> vec3f {
+  return observedBackground(dir.yzx, T*u.rot0_sky.w, 0.0, 0.0, E);
+}
+fn launchAlong(d: vec3f, x: vec3f) -> vec4f {
+  return launchPhoton(d, mat3x3f(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 1.0, 0.0), vec3f(0.0, 0.0, 1.0)), x, vec3f(0.0));
+}
+// A ray entering the mouth sphere at p along the unit direction d, with
+// energy E against the camera: through to the other universe, or back out.
+fn wormEnter(col: vec3f, T: f32, p: vec3f, d: vec3f, E: f32, lookback: f32) -> vec4f {
+  // Energy seen by a static observer at the mouth; the chart is static, so
+  // it holds through the wormhole.
+  let eps = E/max(launchAlong(d, p).w, 1e-6);
+  let P = wormMouth();
+  let R = length(p - P);
+  let m = wormFlip((p - P)/max(R, 1e-6));
+  let Sv = wormFlip(d);
+  let b = wormThroat();
+  let e = ellisTrace(-sqrt(max(R*R - b*b, 0.0)), m, Sv - 2.0*dot(Sv, m)*m);
+  if (!e.ok) { return vec4f(col, 0.0); }
+  if (e.home) { return vec4f(col + homeSky(e.dir, T, eps), 0.0); }
+  wormNext = true;
+  wormX = e.pos; wormD = e.dir; wormK = eps; wormT = T;
+  wormTime = lookback + e.path;
+  return vec4f(col, 0.0);
+}
+
 // Opaque sphere crossed by the segment a -> b, whose light-travel delays span
 // segmentStart .. segmentStart+segmentDuration (E4). The body is placed at its
 // retarded time. hit is the entry parameter on the segment (2 on a miss), c
@@ -920,7 +1059,7 @@ fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
   var out: ProbeSeg;
   out.hit = 2.0;
   out.near = false;
-  let R = u.probe.w;
+  let R = probeRadius();
   let Rout = select(R, R*(1.0 + PLANET_ATMO), planetOn());
   let d = b - a;
   let len2 = max(dot(d, d), 1e-12);
@@ -963,8 +1102,12 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
   if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
   let seg = probeLocate(a, b);
   if (!seg.near) { return vec4f(col, T); }
-  let R = u.probe.w;
   let d = b - a;
+  if (wormOn()) {
+    if (seg.hit > 1.0) { return vec4f(col, T); }
+    return wormEnter(col, T, a + seg.hit*d, normalize(d), E, segmentStart + seg.hit*segmentDuration);
+  }
+  let R = u.probe.w;
   let len2 = max(dot(d, d), 1e-12);
   let V = -normalize(d);
   let g = diskG(u.probe.y, E, Ln, doppler);
@@ -996,7 +1139,7 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
     let frame = planetFrame(seg.c);
     // Column from the surface outwards, H/mu, capped at the grazing half column.
     let G = min(0.5, sqrt(PLANET_H)/(2.5066283*max(dot(n, V), 1e-3)));
-    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, u.camPos_focal.xyz), R)) + planetGlow(G, n, frame);
+    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, camWorld()), R)) + planetGlow(G, n, frame);
     return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), 0.0);
   }
   let mu = clamp(dot(n, V), 0.0, 1.0);
@@ -1100,12 +1243,12 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (env < 0.001) { return vec4f(0.0); }
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
-  let distEq = length(vec3f(pos.x, 0.0, pos.z) - u.camPos_focal.xyz);
+  let distEq = length(vec3f(pos.x, 0.0, pos.z) - camWorld());
   let close = select(0.0, 1.0 - smoothstep(3.2, 10.5, distEq), cinemaLook() > 0.5);
   // Keep grazing prefilter at distance, but relax it up close so close-range
   // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
   let effRayFoot = rayFoot * mix(1.0, 0.06, close);
-  let footprint = max(coneWidth()*length(pos - u.camPos_focal.xyz)/max(length(u.camPos_focal.xyz), 1.0), effRayFoot);
+  let footprint = max(coneWidth()*length(pos - camWorld())/max(length(camWorld()), 1.0), effRayFoot);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
@@ -1450,7 +1593,7 @@ fn kerrDiskSample(acc: vec4f, point: vec3f, s: f32, path: f32, E: f32, Lz: f32, 
     pa: vec3f, pb: vec3f) -> vec4f {
   var hp = point;
   hp.y = 0.0;
-  let nearFade = smoothstep(0.08, 0.35, length(hp - u.camPos_focal.xyz));
+  let nearFade = smoothstep(0.08, 0.35, length(hp - camWorld()));
   if (nearFade < 0.005) { return acc; }
   hitDelay = segmentStart + s*segmentDuration;
   if (rcTrace) {
@@ -1668,7 +1811,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let Ln = dot(cross(pos,p), probeNormal());
   let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
-  var elapsed = 0.0;
+  var elapsed = traceElapsed0;
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
@@ -1772,7 +1915,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   // Captures share an endpoint near the horizon: rMin cannot locate an image
   // ring there. At high spin rph approaches rp and would paint the whole shadow.
   if (cinemaLook() > 0.5 && !invalid && !captured && (escaped || absorbed)) {
-    let k = mix(68.0, 110.0, clamp(length(u.camPos_focal.xyz)/14.0, 0.0, 1.0));
+    let k = mix(68.0, 110.0, clamp(length(camWorld())/14.0, 0.0, 1.0));
     let s0 = 1.0 / k;
     let s = max(s0, coneWidth()*0.45);
     let peak = (s0*s0) / max(s*s, 1e-8);
@@ -2080,7 +2223,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     return tableSchwarzschildSky(pos, photon, er, ep, s, L, time, doppler, emission);
   }
   let initialOrbitEnergy=dot(s,s)-s.x*s.x*s.x;
-  var elapsed = 0.0;
+  var elapsed = traceElapsed0;
   var phi=0.0; var nextH=0.058; var rMin=length(pos); var Tr=1.0;
   var status=0.0; var attempts=0.0; var accepted=0.0;
   let budget=min(640.0,max(96.0,steps*2.0));
@@ -2384,46 +2527,79 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
 
   var pos = camPos;
   let nCam = normalize(vec3f(uv, -focal));
-  let photon = launchPhoton(nCam, camRot, pos, beta);
-  var vel = kerrVel(pos,photon.xyz,photon.w,select(0.0,u.jitter_pad.w*0.5,kerrOn()>0.5));
-  let E = photon.w;
-  let Lz = -cross(pos,photon.xyz).y;
-
+  // A camera in the wormhole chart: the ray ends in the other universe, or
+  // carries on from the far mouth (E6).
+  var photon: vec4f;
+  var home = false;
   var col = vec3f(0.0);
-  var Tr = 1.0;
-  var traced = false;
-  let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
-  let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5;
-
-  if (lensing < 0.5) {
-    if (abs(vel.y) > 1e-6) {
-      let tHit = -pos.y / vel.y;
-      // A body nearer than the disk hides it.
-      segmentStart = 0.0; segmentDuration = 120.0;
-      var front = 1e30;
-      if (probeOn()) { front = probeEntry(pos, pos + normalize(vel)*120.0)*120.0; }
-      if (tHit > 0.0 && tHit*length(vel) < front) {
-        let hit = pos + vel*tHit;
-        segmentDuration = distance(pos, hit);
-        let acc = hitPlane(col, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);
-        col = acc.xyz; Tr = acc.w;
-      }
+  if (wormChart()) {
+    let e = ellisChart(camPos, normalize(camRot*nCam));
+    if (!e.ok || e.home) {
+      home = true;
+      if (e.ok) { col = homeSky(e.dir, 1.0, 1.0); }
+      photon = vec4f(0.0, 0.0, -1.0, 1.0);
+    } else {
+      pos = e.pos;
+      photon = launchAlong(e.dir, pos);
+      traceElapsed0 = e.path;
     }
-    // Straight rays: coordinate delay is the distance travelled.
-    segmentStart = 0.0; segmentDuration = 120.0;
-    let pr = probeHit(col, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
-    col = pr.xyz; Tr = pr.w;
-  } else if (kerrOn() > 0.5) {
-    if (!bundled) {
-      col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
-    }
-    traced = true;
   } else {
-    col = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
-    traced = true;
+    photon = launchPhoton(nCam, camRot, pos, beta);
   }
+  var vel = kerrVel(pos,photon.xyz,photon.w,select(0.0,u.jitter_pad.w*0.5,kerrOn()>0.5));
+  var E = photon.w;
+  var Lz = -cross(pos,photon.xyz).y;
 
-  if (!traced && Tr>0.008) { col+=background(normalize(vel),skyGain,length(pos),Tr,E); }
+  let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+  let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5 && !wormChart();
+
+  // A ray that leaves the wormhole's far mouth carries on in a new pass.
+  var scale = 1.0;
+  for (var leg = 0; leg < 3; leg++) {
+    if (home) { break; }
+    var c = vec3f(0.0);
+    if (lensing < 0.5) {
+      var Tr = 1.0;
+      if (abs(vel.y) > 1e-6) {
+        let tHit = -pos.y / vel.y;
+        // A body nearer than the disk hides it.
+        segmentStart = traceElapsed0; segmentDuration = 120.0;
+        var front = 1e30;
+        if (probeOn()) { front = probeEntry(pos, pos + normalize(vel)*120.0)*120.0; }
+        if (tHit > 0.0 && tHit*length(vel) < front) {
+          let hit = pos + vel*tHit;
+          segmentDuration = distance(pos, hit);
+          let acc = hitPlane(c, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);
+          c = acc.xyz; Tr = acc.w;
+        }
+      }
+      // Straight rays: coordinate delay is the distance travelled.
+      segmentStart = traceElapsed0; segmentDuration = 120.0;
+      let pr = probeHit(c, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
+      c = pr.xyz; Tr = pr.w;
+      if (Tr>0.008) { c+=background(normalize(vel),skyGain,length(pos),Tr,E); }
+    } else if (kerrOn() > 0.5) {
+      if (!bundled) {
+        c = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
+      }
+    } else {
+      c = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
+    }
+    col += scale*c;
+    if (!wormNext || leg == 2) { break; }
+    wormNext = false;
+    scale *= wormT;
+    pos = wormX;
+    photon = wormK*launchAlong(wormD, pos);
+    vel = kerrVel(pos,photon.xyz,photon.w,select(0.0,u.jitter_pad.w*0.5,kerrOn()>0.5));
+    E = photon.w;
+    Lz = -cross(pos,photon.xyz).y;
+    traceElapsed0 = wormTime;
+    gSkyW = 0.0;
+  }
+  gSkyW *= scale;
+  wormNext = false;
+  traceElapsed0 = 0.0;
   col += skyQuadStars(1.0);
   // Kerr 2x2 bundles: four sub-rays per pixel. Derivatives need uniform flow,
   // and kerrOn() varies per pixel in comparison, so loop outside its branch.
@@ -2439,8 +2615,22 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
       if (kerrPixel) {
         let ox = select(-0.25, 0.25, (k & 1u) != 0u);
         let oy = select(-0.25, 0.25, (k & 2u) != 0u);
-        let pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
-        acc += traceKerrSky(pos, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+        var start = pos;
+        var pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
+        var subScale = 1.0;
+        for (var leg = 0; leg < 3; leg++) {
+          acc += subScale*traceKerrSky(start, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          if (!wormNext || leg == 2) { break; }
+          wormNext = false;
+          subScale *= wormT;
+          start = wormX;
+          pk = wormK*launchAlong(wormD, start);
+          traceElapsed0 = wormTime;
+          gSkyW = 0.0;
+        }
+        gSkyW *= subScale;
+        wormNext = false;
+        traceElapsed0 = 0.0;
       }
       acc += skyQuadStars(0.5);
     }
@@ -3927,7 +4117,7 @@ const settings = Object.assign({
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
   style: 'cinema', hdrMode: 0, rayCache: true,
-  probe: false, probeR: 12, probeInc: 0, planet: false
+  probe: false, probeR: 12, probeInc: 0, planet: false, worm: false
 }, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -3942,16 +4132,18 @@ settings.expo = clampNum(settings.expo, 1/256, 2, 0.0625);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
 settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
-if(!['orbit','cinematic','free','geodesic','planet'].includes(settings.cam)) settings.cam = 'orbit';
+if(!['orbit','cinematic','free','geodesic','planet','wormhole'].includes(settings.cam)) settings.cam = 'orbit';
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
 // E6 probe: circular orbit radius (Rs) and inclination (degrees, Schwarzschild only).
 settings.probeR = clampNum(settings.probeR, 4, 30, 12);
 settings.probeInc = clampNum(settings.probeInc, 0, 89, 0);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet','worm'])
   settings[k] = !!settings[k];
 if(settings.planet) settings.probe = false;
+// One body at a time: they share u.probe.
+if(settings.worm) settings.probe = settings.planet = false;
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
 delete settings.hdr;
@@ -4047,6 +4239,16 @@ const EARTH_RADIUS_KM = 6371, KM_PER_SOLAR_RS = 2.9532;
 const planetCam = {yaw: 0, pitch: 1.0, dist: 1.6, vyaw: 0, vpitch: 0, pos: null};
 function planetVisible(){ return settings.planet || settings.cam === 'planet'; }
 function syncOrbitRow(){ $('orbitRRow').style.display = settings.probe || planetVisible() ? '' : 'none'; }
+// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
+// mouth from the hole (Rs), its azimuth (behind the hole from the default
+// view) and elevation above the disk plane (rad), and the chart radius there
+// (throat radii). The camera keeps a proper distance l from the throat, out
+// to WORM_L_MAX in the other universe and to WORM_L_MIN on the hole's side;
+// it flies through in asinh(l/b), slow at the throat, to WORM_L_FLY.
+const WORM_THROAT = 1, WORM_DIST = 20, WORM_AZIM = 2.8, WORM_ELEV = 0.12, WORM_MOUTH = 6;
+const WORM_L_MAX = 40, WORM_L_MIN = -12, WORM_L0 = 3.5, WORM_L_FLY = -7, WORM_FLY_S = 9;
+const wormCam = {yaw: 0, pitch: 0, l: WORM_L0, vyaw: 0, vpitch: 0, fly: null, pos: null};
+function wormVisible(){ return settings.worm || settings.cam === 'wormhole'; }
 const CINEMATIC_PERIOD = 48;
 // Yaw offsets ride on top of a full revolution. The last shot returns to the
 // first pose with the same angular velocity.
@@ -4100,6 +4302,9 @@ function applyUrlPhysics(){
   if(_qs.has('planet')) settings.planet = _qs.get('planet') === '1';
   else if(viewLink) settings.planet = false;
   if(settings.planet) settings.probe = false;
+  if(_qs.has('worm')) settings.worm = _qs.get('worm') === '1';
+  else if(viewLink) settings.worm = false;
+  if(settings.worm) settings.probe = settings.planet = false;
   if(_qs.has('probeR')) settings.probeR = qNum('probeR', settings.probeR, 4, 30);
   if(_qs.has('probeInc')) settings.probeInc = qNum('probeInc', settings.probeInc, 0, 89);
   if(_qs.get('style') === 'physics' || _qs.get('look') === 'physics') settings.style = 'physics';
@@ -4115,8 +4320,11 @@ function applyUrlCamera(){
   if(_qs.has('pyaw')) planetCam.yaw = qNum('pyaw', planetCam.yaw);
   if(_qs.has('ppitch')) planetCam.pitch = qNum('ppitch', planetCam.pitch, -1.35, 1.35);
   if(_qs.has('pdist')) planetCam.dist = qNum('pdist', planetCam.dist, PLANET_DIST_MIN, PLANET_DIST_MAX);
-  if(['geodesic','free','orbit','cinematic','planet'].includes(camQ)) setCameraMode(camQ);
-  else if(['geodesic','free','cinematic','planet'].includes(settings.cam)) setCameraMode(settings.cam);
+  if(_qs.has('wyaw')) wormCam.yaw = qNum('wyaw', wormCam.yaw);
+  if(_qs.has('wpitch')) wormCam.pitch = qNum('wpitch', wormCam.pitch, -1.2, 1.2);
+  if(_qs.has('wl')) wormCam.l = qNum('wl', wormCam.l, WORM_L_MIN, WORM_L_MAX);
+  if(['geodesic','free','orbit','cinematic','planet','wormhole'].includes(camQ)) setCameraMode(camQ);
+  else if(['geodesic','free','cinematic','planet','wormhole'].includes(settings.cam)) setCameraMode(settings.cam);
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
     if(_qs.has('y')) freePos[1] = qNum('y', freePos[1]);
@@ -4190,8 +4398,14 @@ function viewUrl(){
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
-  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'pyaw', 'ppitch', 'pdist']) u.searchParams.delete(k);
+  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl']) u.searchParams.delete(k);
   if(settings.planet) u.searchParams.set('planet', '1');
+  if(settings.worm) u.searchParams.set('worm', '1');
+  if(settings.cam === 'wormhole'){
+    u.searchParams.set('wyaw', wormCam.yaw.toFixed(3));
+    u.searchParams.set('wpitch', wormCam.pitch.toFixed(3));
+    u.searchParams.set('wl', wormCam.l.toFixed(2));
+  }
   if(settings.cam === 'planet'){
     u.searchParams.set('pyaw', planetCam.yaw.toFixed(3));
     u.searchParams.set('ppitch', planetCam.pitch.toFixed(3));
@@ -4339,9 +4553,30 @@ function enterPlanet(){
   resetAccum();
 }
 
+function enterWormhole(){
+  settings.cam = 'wormhole';
+  settings.worm = true;
+  settings.probe = settings.planet = false;
+  saveSettings();
+  $('oCam').value = 'wormhole';
+  $('oWorm').checked = true;
+  $('oProbe').checked = $('oPlanet').checked = false;
+  syncOrbitRow();
+  wormCam.vyaw = wormCam.vpitch = 0;
+  wormCam.fly = null;
+  $('hud').style.display = 'block';
+  $('geoRow').classList.remove('open');
+  $('wormRow').classList.add('open');
+  intro = false;
+  resetAccum();
+}
+
 function setCameraMode(mode){
   if(settings.cam === 'planet' && mode !== 'planet' && planetCam.pos) setCamFromPos(planetCam.pos);
+  if(settings.cam === 'wormhole' && mode !== 'wormhole' && wormCam.pos) setCamFromPos(wormCam.pos);
+  if(mode !== 'wormhole') $('wormRow').classList.remove('open');
   if(mode === 'planet') enterPlanet();
+  else if(mode === 'wormhole') enterWormhole();
   else if(mode === 'free') toggleFree(true);
   else if(mode === 'geodesic') enterGeodesic();
   else if(mode === 'cinematic') enterCinematic();
@@ -4991,8 +5226,13 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[34]=state.pointStars === 2 ? 1 : 0;
     const pixelAngle = 2/Math.max(ub[7]*Math.max(color.height, 8), 1);
     ub[35]=pixelAngle*pixelAngle/100; // Cap lens magnification at 100.
-    ub[36]=state.planet ? 2 : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
-    ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
+    if(state.worm){
+      // Wormhole: camera side, mouth distance and azimuth, throat radius.
+      ub[36]=state.worm; ub[37]=WORM_DIST; ub[38]=WORM_AZIM; ub[39]=WORM_THROAT;
+    } else {
+      ub[36]=state.planet ? 2 : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
+      ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
+    }
     // The moving probe is not in the cached rays: trace every frame.
     const usedCache = state.useCache && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
     if(!usedCache){
@@ -5332,6 +5572,7 @@ function wireMenu(){
   $('oJets').checked = settings.jets;
   $('oProbe').checked = settings.probe;
   $('oPlanet').checked = settings.planet;
+  $('oWorm').checked = settings.worm;
   $('oOrbitR').value = settings.probeR;
   syncOrbitRow();
   $('oBundles').checked = settings.bundles;
@@ -5343,7 +5584,8 @@ function wireMenu(){
   syncKerrRows();
   syncSplitUi();
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
-  $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' || settings.cam === 'planet' ? 'block' : 'none';
+  $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' || settings.cam === 'planet' || settings.cam === 'wormhole' ? 'block' : 'none';
+  $('wormRow').classList.toggle('open', settings.cam === 'wormhole');
 
   $('oQuality').addEventListener('change', e => setQuality(e.target.value));
   const toCustom = () => {
@@ -5381,17 +5623,30 @@ function wireMenu(){
   $('oProbe').addEventListener('change', e => {
     settings.probe = e.target.checked;
     if(settings.probe){
-      settings.planet = false; $('oPlanet').checked = false;
-      if(settings.cam === 'planet') setCameraMode('orbit');
+      settings.planet = settings.worm = false; $('oPlanet').checked = $('oWorm').checked = false;
+      if(settings.cam === 'planet' || settings.cam === 'wormhole') setCameraMode('orbit');
     }
     syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
   });
   $('oPlanet').addEventListener('change', e => {
     settings.planet = e.target.checked;
-    if(settings.planet){ settings.probe = false; $('oProbe').checked = false; }
+    if(settings.planet){
+      settings.probe = settings.worm = false; $('oProbe').checked = $('oWorm').checked = false;
+      if(settings.cam === 'wormhole') setCameraMode('orbit');
+    }
     else if(settings.cam === 'planet') setCameraMode('orbit');
     syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
   });
+  $('oWorm').addEventListener('change', e => {
+    settings.worm = e.target.checked;
+    if(settings.worm){
+      settings.probe = settings.planet = false; $('oProbe').checked = $('oPlanet').checked = false;
+      if(settings.cam === 'planet') setCameraMode('orbit');
+    }
+    else if(settings.cam === 'wormhole') setCameraMode('orbit');
+    syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
+  });
+  $('oWormGo').addEventListener('click', () => wormTraverse());
   $('oOrbitR').addEventListener('input', e => {
     settings.probeR = clampNum(e.target.value, 4, 30, 12);
     saveSettings(); resetAccum(); syncViewUrl();
@@ -5515,6 +5770,8 @@ window.addEventListener('pointermove', e => {
         dist = Math.max(orbitDistMin(), Math.min(40, dist * k));
       } else if(settings.cam === 'planet'){
         planetCam.dist = Math.max(PLANET_DIST_MIN, Math.min(PLANET_DIST_MAX, planetCam.dist * k));
+      } else if(settings.cam === 'wormhole'){
+        wormMove(Math.log(k));
       } else if(settings.cam === 'free'){
         freePos[0] *= k; freePos[1] *= k; freePos[2] *= k;
       } else if(settings.cam === 'geodesic' && !geo.playing){
@@ -5537,6 +5794,11 @@ window.addEventListener('pointermove', e => {
     planetCam.vpitch = dy*0.005;
     planetCam.yaw += planetCam.vyaw;
     planetCam.pitch = Math.max(-1.35, Math.min(1.35, planetCam.pitch+planetCam.vpitch));
+  } else if(settings.cam === 'wormhole'){
+    wormCam.vyaw = -dx*0.005;
+    wormCam.vpitch = dy*0.005;
+    wormCam.yaw += wormCam.vyaw;
+    wormCam.pitch = Math.max(-1.2, Math.min(1.2, wormCam.pitch+wormCam.vpitch));
   } else {
     vyaw = -dx*0.005;
     vpitch = dy*0.005;
@@ -5551,7 +5813,7 @@ function endPointer(e, cancelled=false){
   pts.delete(e.pointerId); pinchD = 0;
   dragging = !cancelled && pts.size === 1;
   if(dragging) [lastX, lastY] = pts.values().next().value;
-  if(cancelled) vyaw = vpitch = planetCam.vyaw = planetCam.vpitch = 0;
+  if(cancelled) vyaw = vpitch = planetCam.vyaw = planetCam.vpitch = wormCam.vyaw = wormCam.vpitch = 0;
   else syncViewUrl();
 }
 window.addEventListener('pointerup', e => endPointer(e));
@@ -5574,6 +5836,9 @@ canvas.addEventListener('wheel', e => {
     syncViewUrl();
   } else if(settings.cam === 'planet'){
     planetCam.dist = Math.max(PLANET_DIST_MIN, Math.min(PLANET_DIST_MAX, planetCam.dist*Math.exp(e.deltaY*0.001)));
+    syncViewUrl();
+  } else if(settings.cam === 'wormhole'){
+    wormMove(e.deltaY*0.0015);
     syncViewUrl();
   }
   lastInteract = performance.now();
@@ -5610,6 +5875,7 @@ addEventListener('keydown', e => {
   keys[e.code] = true;
   if(e.code === 'KeyF' && !e.repeat) setCameraMode(settings.cam === 'free' ? 'orbit' : 'free');
   if(e.code === 'KeyG' && !e.repeat) setCameraMode(settings.cam === 'geodesic' ? 'orbit' : 'geodesic');
+  if(e.code === 'KeyV' && !e.repeat) wormTraverse();
   if(e.code === 'KeyP' && !e.repeat && settings.cam === 'geodesic'){
     geo.playing = !geo.playing;
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
@@ -5823,6 +6089,98 @@ function planetHud(){
     'Orbite en ' + periodS.toFixed(0) + ' s à ' + v.toFixed(2) + ' c   glisser : tourner, molette : distance';
 }
 
+/* ---------------- Ellis wormhole (E6): the far mouth rests in the hole's space ---------------- */
+const wormAxis = () => [Math.sin(WORM_AZIM)*Math.cos(WORM_ELEV), Math.sin(WORM_ELEV), Math.cos(WORM_AZIM)*Math.cos(WORM_ELEV)];
+const vDot = (v, w) => v[0]*w[0] + v[1]*w[1] + v[2]*w[2];
+// Reflection through the plane normal to the axis (wormFlip in scene.wgsl).
+function wormFlip(v){
+  const A = wormAxis(), d = 2*vDot(v, A);
+  return [v[0] - d*A[0], v[1] - d*A[1], v[2] - d*A[2]];
+}
+// Direction of the camera from the throat: yaw about the disk normal, pitch
+// towards it, from the axis that leads, through the throat, to the hole.
+function wormDir(yaw, pitch){
+  const A = wormAxis(), ce = Math.cos(WORM_ELEV), se = Math.sin(WORM_ELEV);
+  const X = [Math.cos(WORM_AZIM), 0, -Math.sin(WORM_AZIM)];
+  const Y = [-se*Math.sin(WORM_AZIM), ce, -se*Math.cos(WORM_AZIM)];
+  const cp = Math.cos(pitch), sp = Math.sin(pitch), cy = Math.cos(yaw), sy = Math.sin(yaw);
+  return [0, 1, 2].map(j => cp*(cy*A[j] + sy*X[j]) + sp*Y[j]);
+}
+const wormLMouth = () => WORM_THROAT*Math.sqrt(WORM_MOUTH*WORM_MOUTH - 1);
+const wormU = l => Math.asinh(l/WORM_THROAT);
+function wormMove(du){
+  wormCam.fly = null;
+  const u = Math.max(wormU(WORM_L_MIN), Math.min(wormU(WORM_L_MAX), wormU(wormCam.l) + du));
+  wormCam.l = WORM_THROAT*Math.sinh(u);
+}
+// Fly through: from the other universe to WORM_L_FLY past the throat, or back.
+function wormTraverse(){
+  if(settings.cam !== 'wormhole'){ setCameraMode('wormhole'); return; }
+  const to = wormCam.l > 0 ? WORM_L_FLY : WORM_L0;
+  wormCam.fly = {from: wormU(wormCam.l), to: wormU(to), t0: performance.now()};
+  resetAccum();
+}
+// A camera in the hole's space within the mouth sphere moves to the chart
+// (u.probe.x = 5): position r n, its vectors w = S v - 2 (S v . n) n.
+function wormChartPose(camPos, rot){
+  const P = wormAxis().map(x => x*WORM_DIST);
+  const d = [camPos[0]-P[0], camPos[1]-P[1], camPos[2]-P[2]];
+  const R = Math.hypot(d[0], d[1], d[2]);
+  if(R >= WORM_THROAT*WORM_MOUTH) return null;
+  const r = Math.max(R, WORM_THROAT*1.0001);
+  const n = wormFlip(d.map(x => x/Math.max(R, 1e-6)));
+  const out = new Float32Array(9);
+  for(let c = 0; c < 3; c++){
+    const Sv = wormFlip([rot[3*c], rot[3*c+1], rot[3*c+2]]), k = 2*vDot(Sv, n);
+    out[3*c] = Sv[0] - k*n[0]; out[3*c+1] = Sv[1] - k*n[1]; out[3*c+2] = Sv[2] - k*n[2];
+  }
+  return {camPos: new Float32Array(n.map(x => x*r)), rot: out, worm: 5};
+}
+// The camera looks at the throat from proper distance l (l > 0: the other
+// universe). Past the far mouth it is in the hole's space at
+// mouth + r S n, its frame mapped by v -> S (v - 2 (v . n) n).
+function stepWormCamera(state, now, {paused, dragging}){
+  const next = stepCameraInertia(state, {paused, dragging});
+  let {l, fly} = next;
+  if(fly){
+    const t = Math.min(1, (now - fly.t0)/(WORM_FLY_S*1000));
+    const s = t*t*(3 - 2*t);
+    l = WORM_THROAT*Math.sinh(fly.from + (fly.to - fly.from)*s);
+    if(t >= 1) fly = null;
+  }
+  const b = WORM_THROAT, n = wormDir(next.yaw, next.pitch), r = Math.hypot(b, l);
+  const chartRot = lookMatrixToward([-n[0], -n[1], -n[2]]);
+  const P = wormAxis().map(x => x*WORM_DIST);
+  const Sn = wormFlip(n);
+  const pos = [P[0] + r*Sn[0], P[1] + r*Sn[1], P[2] + r*Sn[2]];
+  const out = {...next, l, fly, pos, beta: [0, 0, 0], camMoved: !!fly || !!state.fly, expoPos: pos};
+  if(l > -wormLMouth()){
+    out.camPos = new Float32Array(n.map(x => x*r));
+    out.rot = chartRot;
+    out.worm = l >= 0 ? 4 : 5;
+  } else {
+    const rot = new Float32Array(9);
+    for(let c = 0; c < 3; c++){
+      const v = wormFlip([chartRot[3*c], chartRot[3*c+1], chartRot[3*c+2]]);
+      const k = c === 2 ? -1 : 1;
+      rot[3*c] = k*v[0]; rot[3*c+1] = k*v[1]; rot[3*c+2] = k*v[2];
+    }
+    out.camPos = new Float32Array(pos);
+    out.rot = rot;
+    out.worm = 3;
+  }
+  return out;
+}
+function wormHud(){
+  const l = wormCam.l, lm = wormLMouth();
+  const side = l > 0 ? 'autre univers' : (l > -lm ? 'embouchure, côté Gargantua' : 'univers de Gargantua');
+  const toHole = Math.hypot(...wormCam.pos || [0, 0, WORM_DIST]);
+  return 'TROU DE VER D\'ELLIS  gorge ' + WORM_THROAT + ' Rs, embouchure à ' + WORM_DIST + ' Rs du trou noir\n' +
+    'Côté : ' + side + '\n' +
+    'Distance à la gorge ' + Math.abs(l).toFixed(2) + ' Rs' + (l > 0 ? '' : '   au trou noir ' + toHole.toFixed(1) + ' Rs') + '\n' +
+    'glisser : tourner, molette : avancer, V : traverser';
+}
+
 function geodesicHud(){
   const isco = geoIsco();
   const st = geo.captured ? 'CAPTURE' : (geo.r < isco ? 'INSTABLE (r < ISCO)' : 'STABLE');
@@ -5848,6 +6206,12 @@ function advanceCamera(now, dt){
     const next = stepPlanetCamera(planetCam, diskTime, {paused, dragging});
     Object.assign(planetCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch, pos:next.pos});
     $('hud').textContent = planetHud();
+    return next;
+  }
+  if(cam === 'wormhole'){
+    const next = stepWormCamera(wormCam, now, {paused, dragging});
+    Object.assign(wormCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch, l:next.l, fly:next.fly, pos:next.pos});
+    $('hud').textContent = wormHud();
     return next;
   }
   if(cam === 'geodesic'){
@@ -5886,7 +6250,12 @@ function updateExposure(camPos, dt){
   return settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -0.5 * expoAdapt : 0);
 }
 
-function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, cacheMode, reuseScene}){
+function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t, jx, jy, cacheMode, reuseScene}){
+  if(wormVisible() && !worm){
+    const chart = wormChartPose(camPos, rot);
+    if(chart) ({camPos, rot, worm} = chart);
+    else worm = 3;
+  }
   const extra = cacheMode || sampleCount > 8 ? 48 : (sampleCount > 3 ? 16 : 0);
   const kerrExtra = cacheMode || sampleCount > 8 ? 24 : (sampleCount > 3 ? 8 : 0);
   const effSteps = kerrVisual()
@@ -5900,7 +6269,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
-    probe: settings.probe || planetVisible(), planet: planetVisible(), probeR: settings.probeR, probeInc: settings.probeInc,
+    probe: settings.probe || planetVisible() || wormVisible(), planet: planetVisible(), worm, probeR: settings.probeR, probeInc: settings.probeInc,
     beta, stars: settings.stars, pointStars: POINT_STARS, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
@@ -6066,7 +6435,7 @@ function frame(now){
   }
   wasMoving = moving;
 
-  const expo = updateExposure(camera.camPos, dtF);
+  const expo = updateExposure(camera.expoPos || camera.camPos, dtF);
   // A resting camera with an animated disk re-shades cached rays; tracing then
   // happens once, so it uses the converged step budget at once.
   const cacheMode = !moving && !settings.paused && settings.speed > 0 && settings.rayCache;
@@ -6315,6 +6684,7 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   $('oJets').checked = settings.jets;
   $('oProbe').checked = settings.probe;
   $('oPlanet').checked = settings.planet;
+  $('oWorm').checked = settings.worm;
   $('oOrbitR').value = settings.probeR;
   syncOrbitRow();
   $('oBundles').checked = settings.bundles;

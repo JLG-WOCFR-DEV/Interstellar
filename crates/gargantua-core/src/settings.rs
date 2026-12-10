@@ -105,6 +105,8 @@ pub enum CameraMode {
     Geodesic,
     /// Co-orbits the ocean planet (shares the probe orbit).
     Planet,
+    /// Looks at the Ellis wormhole's throat and flies through it.
+    Wormhole,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -193,6 +195,10 @@ pub struct Settings {
     /// Ocean planet on the probe orbit; exclusive with the probe.
     #[serde(default)]
     pub planet: bool,
+    /// Ellis wormhole whose far mouth rests near the hole; exclusive with
+    /// the probe and the planet.
+    #[serde(default)]
+    pub worm: bool,
 }
 
 impl Default for Settings {
@@ -240,6 +246,7 @@ impl Settings {
             probe_r: 12.0,
             probe_inc: 0.0,
             planet: false,
+            worm: false,
         }
     }
 
@@ -253,6 +260,7 @@ impl Settings {
         self.stars = true;
         self.paused = false;
         self.planet = false;
+        self.worm = false;
         match preset {
             BlackHolePreset::Interstellar => {
                 self.metric = Metric::Kerr;
@@ -382,9 +390,25 @@ impl Settings {
         self.spin = self.spin.clamp(0.0, 0.998);
         self.probe_r = self.probe_r.clamp(4.0, 30.0);
         self.probe_inc = self.probe_inc.clamp(0.0, 89.0);
+        // One body at a time: they share the probe uniform.
+        if self.cam == CameraMode::Planet {
+            self.worm = false;
+        }
+        if self.cam == CameraMode::Wormhole {
+            self.planet = false;
+        }
+        if self.worm_visible() {
+            self.probe = false;
+            self.planet = false;
+        }
         if self.planet || self.cam == CameraMode::Planet {
             self.probe = false;
         }
+    }
+
+    /// The wormhole shows when enabled or when the camera flies through it.
+    pub fn worm_visible(&self) -> bool {
+        self.worm || self.cam == CameraMode::Wormhole
     }
 
     /// The planet shows when enabled or when the camera rides it.

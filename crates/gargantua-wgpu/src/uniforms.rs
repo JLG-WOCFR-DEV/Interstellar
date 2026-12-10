@@ -1,5 +1,7 @@
 use bytemuck::{Pod, Zeroable};
-use gargantua_core::{ImageStyle, PLANET_RADIUS, RenderState, disk_spin_constants};
+use gargantua_core::{
+    ImageStyle, PLANET_RADIUS, RenderState, WORM_AZIM, WORM_DIST, WORM_THROAT, disk_spin_constants,
+};
 
 /// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
 #[repr(C)]
@@ -92,19 +94,25 @@ impl SceneUniform {
                 if state.point_stars == 2 { 1.0 } else { 0.0 },
                 min_area,
             ],
-            probe: [
-                if state.planet {
-                    2.0
-                } else if state.probe {
-                    1.0
-                } else {
-                    0.0
-                },
-                state.probe_r,
-                state.probe_inc.to_radians(),
-                // Body radius (Rs).
-                if state.planet { PLANET_RADIUS } else { 0.3 },
-            ],
+            // Wormhole: camera side (3 the hole's space, 4/5 the chart),
+            // mouth distance and azimuth, throat radius.
+            probe: if state.worm != 0 {
+                [state.worm as f32, WORM_DIST, WORM_AZIM, WORM_THROAT]
+            } else {
+                [
+                    if state.planet {
+                        2.0
+                    } else if state.probe {
+                        1.0
+                    } else {
+                        0.0
+                    },
+                    state.probe_r,
+                    state.probe_inc.to_radians(),
+                    // Body radius (Rs).
+                    if state.planet { PLANET_RADIUS } else { 0.3 },
+                ]
+            },
             disk_spin: disk_spin_constants(spin),
         }
     }

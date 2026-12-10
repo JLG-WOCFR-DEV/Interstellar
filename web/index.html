@@ -755,7 +755,13 @@
         <option value="free">Libre</option>
         <option value="geodesic">Géodésique</option>
         <option value="planet">Planète</option>
+        <option value="wormhole">Trou de ver</option>
       </select>
+
+      <label for="wormGo" class="sub-row" id="wormGoLabel">Trou de ver</label>
+      <div class="sub-row" id="wormGoCell">
+        <button id="wormGo" class="pill-btn" type="button" title="Traverser le trou de ver (V)">Traverser (V)</button>
+      </div>
 
       <label for="inclination">Inclinaison disque</label>
       <div class="range-cell">
@@ -805,6 +811,9 @@
       <label for="planet">Planète océan</label>
       <input id="planet" class="toggle-switch" type="checkbox">
 
+      <label for="worm">Trou de ver</label>
+      <input id="worm" class="toggle-switch" type="checkbox">
+
       <label for="probeR" class="sub-row" id="probeRLabel">Rayon d'orbite (Rs)</label>
       <div class="range-cell sub-row" id="probeRCell">
         <input id="probeR" class="glass-range" type="range" min="4" max="30" step="0.5">
@@ -833,6 +842,7 @@
     <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Exporter PNG sans interface · Télémétrie relativiste</dd>
     <dt><kbd>F</kbd> · <kbd>G</kbd> · <kbd>R</kbd></dt><dd>Caméra libre, géodésique, recentrer</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser la géodésique</dd>
+    <dt><kbd>V</kbd></dt><dd>Traverser le trou de ver</dd>
     <dt><kbd>O</kbd> · <kbd>H</kbd> · <kbd>Espace</kbd></dt><dd>Options · HUD performance · Play / Pause</dd>
   </dl>
 </dialog>
