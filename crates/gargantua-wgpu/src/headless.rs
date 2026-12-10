@@ -315,4 +315,65 @@ mod tests {
         let mean: f64 = first.chunks_exact(4).map(|p| (p[0] as f64 + p[1] as f64 + p[2] as f64) / 3.0).sum::<f64>() / (320.0 * 180.0);
         assert!(mean > 5.0 && mean < 240.0, "mean luma {mean}");
     }
+
+    /// The wormhole through naga, with the gpui limits: Gargantua seen
+    /// through the throat from the other universe, then from past the far
+    /// mouth, and the mouth seen by the orbit camera.
+    #[test]
+    fn wormhole_renders_natively() {
+        use gargantua_core::CameraMode;
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let luma = |rgba: &[u8], x0: u32, x1: u32, y0: u32, y1: u32| {
+            let mut sum = 0.0;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    let i = ((y * w + x) * 4) as usize;
+                    sum += (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0;
+                }
+            }
+            sum / ((x1 - x0) * (y1 - y0)) as f64
+        };
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.set_mode(&mut settings, CameraMode::Wormhole, 0.0);
+        for (l, side) in [(3.5, 4u8), (-3.0, 5), (-7.0, 3)] {
+            cam.worm_l = l;
+            cam.reset_accum();
+            let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            assert_eq!(state.worm, side, "side at l = {l}");
+            // A body in the scene turns the ray cache off in the renderer.
+            assert!(state.probe);
+            let rgba = gpu.render_and_read_rgba(&state).expect("wormhole render");
+            let all = luma(&rgba, 0, w, 0, h);
+            if l > 0.0 {
+                // From the other universe, Gargantua is small, at the centre
+                // of the throat, against stars.
+                let centre = luma(&rgba, w / 2 - 12, w / 2 + 12, h / 2 - 6, h / 2 + 6);
+                assert!(
+                    centre > 2.0 * all && all < 40.0,
+                    "l = {l}: centre {centre}, mean {all}"
+                );
+            } else {
+                // Past the throat the disk spans the view across its middle.
+                let band = luma(&rgba, 0, w, h / 2 - 12, h / 2 + 12);
+                let top = luma(&rgba, 0, w, 0, 20);
+                assert!(
+                    all > 20.0 && band > 2.0 * top,
+                    "l = {l}: band {band}, top {top}, mean {all}"
+                );
+            }
+        }
+        let mut settings = Settings::interstellar();
+        settings.worm = true;
+        let mut cam = CameraController::default();
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert_eq!(state.worm, 3);
+        let rgba = gpu.render_and_read_rgba(&state).expect("orbit render");
+        let mean = luma(&rgba, 0, w, 0, h);
+        assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
+    }
 }

@@ -361,11 +361,15 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                     )),
                             )
                         })
-                        .when(s.cam == CameraMode::Geodesic || s.cam == CameraMode::Free, |this| {
-                            let hud_text = if s.cam == CameraMode::Geodesic {
-                                app.camera.geodesic_hud(s)
-                            } else {
-                                app.camera.free_hud(s)
+                        .when(
+                            s.cam == CameraMode::Geodesic
+                                || s.cam == CameraMode::Free
+                                || s.cam == CameraMode::Wormhole,
+                            |this| {
+                            let hud_text = match s.cam {
+                                CameraMode::Geodesic => app.camera.geodesic_hud(s),
+                                CameraMode::Wormhole => app.camera.worm_hud(),
+                                _ => app.camera.free_hud(s),
                             };
                             this.child(
                                 div()
@@ -380,7 +384,8 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                     .text_color(p.fg_soft)
                                     .child(hud_text),
                             )
-                        }),
+                        },
+                        ),
                 )
                 // Center: Toast pill + Floating Liquid Glass Dock
                 .child(
@@ -605,6 +610,7 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
                                          P / C      Lecture géodésique / Circulariser\n\
+                                         V          Traverser le trou de ver\n\
                                          O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
                                          Échap      Fermer les panneaux",
@@ -814,8 +820,22 @@ fn render_options_panel(
                                 .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
-                                .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx)),
+                                .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
+                                .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx)),
                         ))
+                        .when(s.cam == CameraMode::Wormhole, |this| {
+                            this.child(
+                                div().flex().gap(px(6.0)).child(
+                                    Button::new("worm-go")
+                                        .xsmall()
+                                        .when(app.camera.worm_fly.is_some(), |b| b.primary())
+                                        .label("Traverser (V)")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.worm_traverse(cx);
+                                        })),
+                                ),
+                            )
+                        })
                         .when(s.cam == CameraMode::Geodesic, |this| {
                             this.child(
                                 div()
@@ -943,6 +963,20 @@ fn render_options_panel(
                     })))
                     .child(toggle_row("Sonde en orbite (E6)", "sw-probe", s.probe, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                         this.settings.probe = *v;
+                        if *v {
+                            this.leave_wormhole();
+                        }
+                        this.camera.reset_accum();
+                        cx.notify();
+                    })))
+                    .child(toggle_row("Trou de ver (E6)", "sw-worm", s.worm_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        if *v {
+                            this.settings.worm = true;
+                            this.settings.probe = false;
+                            this.settings.planet = false;
+                        } else {
+                            this.leave_wormhole();
+                        }
                         this.camera.reset_accum();
                         cx.notify();
                     })))

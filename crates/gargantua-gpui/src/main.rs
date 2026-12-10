@@ -99,6 +99,23 @@ impl GargantuaApp {
         cx.notify();
     }
 
+    /// Flies the wormhole camera through the throat (or switches to it).
+    pub fn worm_traverse(&mut self, cx: &mut Context<Self>) {
+        let now_ms = self.viewport.borrow().now_ms();
+        self.camera.worm_traverse(&mut self.settings, now_ms);
+        cx.notify();
+    }
+
+    /// Removes the wormhole, leaving its camera for the orbit camera.
+    pub fn leave_wormhole(&mut self) {
+        self.settings.worm = false;
+        if self.settings.cam == CameraMode::Wormhole {
+            let now_ms = self.viewport.borrow().now_ms();
+            self.camera
+                .set_mode(&mut self.settings, CameraMode::Orbit, now_ms);
+        }
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         let shift = event.keystroke.modifiers.shift;
@@ -182,6 +199,7 @@ impl GargantuaApp {
                 self.camera.set_mode(&mut self.settings, next, now_ms);
                 cx.notify();
             }
+            "v" => self.worm_traverse(cx),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();
