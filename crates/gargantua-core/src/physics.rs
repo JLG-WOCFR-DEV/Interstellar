@@ -369,54 +369,7 @@ impl GeodesicState {
                 drho * n[2] + rho * dphi * np[2],
             ];
             let dt_ks = dt + self.r / kerr_delta(self.r, a).max(1e-6) * self.ur;
-            let four_v = [v[0], v[1], v[2], dt_ks];
-
-            let r = kerr_blr(pos, a);
-            let ra = r * r + a * a;
-            let k = [
-                (r * pos[0] - a * pos[2]) / ra,
-                pos[1] / r,
-                (r * pos[2] + a * pos[0]) / ra,
-            ];
-            let f = r * r * r / (r * r * r * r + a * a * pos[1] * pos[1]);
-            let metric_dot = |u: [f64; 4], w: [f64; 4]| {
-                u[0] * w[0] + u[1] * w[1] + u[2] * w[2] - u[3] * w[3]
-                    + f * (u[3] + k[0] * u[0] + k[1] * u[1] + k[2] * u[2])
-                        * (w[3] + k[0] * w[0] + k[1] * w[1] + k[2] * w[2])
-            };
-            let psi = [pos[2], 0.0, -pos[0]];
-            let kp = dot3(k, psi);
-            let omega = -f * kp / (dot3(psi, psi) + f * kp * kp).max(1e-12);
-            let mut obs = [omega * psi[0], 0.0, omega * psi[2], 1.0];
-            let inv = 1.0 / (-metric_dot(obs, obs)).max(1e-10).sqrt();
-            for x in &mut obs {
-                *x *= inv;
-            }
-            let mut basis: Vec<[f64; 4]> = Vec::with_capacity(3);
-            for v3 in [er, e_th, e_ph] {
-                let mut b = [v3[0], v3[1], v3[2], 0.0];
-                let proj = metric_dot(b, obs);
-                for i in 0..4 {
-                    b[i] += proj * obs[i];
-                }
-                for e in &basis {
-                    let p = metric_dot(b, *e);
-                    for i in 0..4 {
-                        b[i] -= p * e[i];
-                    }
-                }
-                let len = metric_dot(b, b).max(1e-10).sqrt();
-                for x in &mut b {
-                    *x /= len;
-                }
-                basis.push(b);
-            }
-            let gamma = (-metric_dot(four_v, obs)).max(1e-8);
-            return [
-                (metric_dot(four_v, basis[0]) / gamma) as f32,
-                (metric_dot(four_v, basis[1]) / gamma) as f32,
-                (metric_dot(four_v, basis[2]) / gamma) as f32,
-            ];
+            return kerr_schild_beta(pos, [v[0], v[1], v[2], dt_ks], a);
         }
 
         let r = dot3(pos, pos).sqrt().max(1.0);
@@ -440,6 +393,79 @@ impl GeodesicState {
             (dot3(vel, e_ph) / (sqrt_f * ut)) as f32,
         ]
     }
+}
+
+/// Velocity, in the launch frame of `launchPhoton` (scene.wgsl), of an
+/// observer at `pos` with Kerr-Schild four-velocity `four_v` (dx/dλ, dt/dλ in
+/// any parametrization): the zero-angular-momentum observer's orthonormal
+/// (r, θ, φ) frame. `a` = 0 gives the static observer of Schwarzschild.
+pub fn kerr_schild_beta(pos: [f64; 3], four_v: [f64; 4], a: f64) -> [f32; 3] {
+    let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross3 = |a: [f64; 3], b: [f64; 3]| {
+        [
+            a[1] * b[2] - a[2] * b[1],
+            a[2] * b[0] - a[0] * b[2],
+            a[0] * b[1] - a[1] * b[0],
+        ]
+    };
+    let norm3 = |a: [f64; 3]| {
+        let l = dot3(a, a).sqrt().max(1e-6);
+        [a[0] / l, a[1] / l, a[2] / l]
+    };
+    let er = norm3(pos);
+    let up = if er[1].abs() > 0.995 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [0.0, 1.0, 0.0]
+    };
+    let e_ph = norm3(cross3(up, er));
+    let e_th = cross3(e_ph, er);
+    let r = kerr_blr(pos, a);
+    let ra = r * r + a * a;
+    let k = [
+        (r * pos[0] - a * pos[2]) / ra,
+        pos[1] / r,
+        (r * pos[2] + a * pos[0]) / ra,
+    ];
+    let f = r * r * r / (r * r * r * r + a * a * pos[1] * pos[1]);
+    let metric_dot = |u: [f64; 4], w: [f64; 4]| {
+        u[0] * w[0] + u[1] * w[1] + u[2] * w[2] - u[3] * w[3]
+            + f * (u[3] + k[0] * u[0] + k[1] * u[1] + k[2] * u[2])
+                * (w[3] + k[0] * w[0] + k[1] * w[1] + k[2] * w[2])
+    };
+    let psi = [pos[2], 0.0, -pos[0]];
+    let kp = dot3(k, psi);
+    let omega = -f * kp / (dot3(psi, psi) + f * kp * kp).max(1e-12);
+    let mut obs = [omega * psi[0], 0.0, omega * psi[2], 1.0];
+    let inv = 1.0 / (-metric_dot(obs, obs)).max(1e-10).sqrt();
+    for x in &mut obs {
+        *x *= inv;
+    }
+    let mut basis: Vec<[f64; 4]> = Vec::with_capacity(3);
+    for v3 in [er, e_th, e_ph] {
+        let mut b = [v3[0], v3[1], v3[2], 0.0];
+        let proj = metric_dot(b, obs);
+        for i in 0..4 {
+            b[i] += proj * obs[i];
+        }
+        for e in &basis {
+            let p = metric_dot(b, *e);
+            for i in 0..4 {
+                b[i] -= p * e[i];
+            }
+        }
+        let len = metric_dot(b, b).max(1e-10).sqrt();
+        for x in &mut b {
+            *x /= len;
+        }
+        basis.push(b);
+    }
+    let gamma = (-metric_dot(four_v, obs)).max(1e-8);
+    [
+        (metric_dot(four_v, basis[0]) / gamma) as f32,
+        (metric_dot(four_v, basis[1]) / gamma) as f32,
+        (metric_dot(four_v, basis[2]) / gamma) as f32,
+    ]
 }
 
 /// Equatorial prograde and retrograde photon-sphere radii in `Rs = 2M` units

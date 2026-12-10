@@ -386,6 +386,13 @@ impl App {
         let m = (secs % 3600) / 60;
         let s = secs % 60;
         let inc_deg = self.camera.pitch.to_degrees();
+        if self.settings.cam == CameraMode::Planet {
+            return format!(
+                "{}\n\n{}",
+                self.camera.planet_hud(&self.settings),
+                self.camera.telemetry(&self.settings).format_hud()
+            );
+        }
         format!(
             "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
             self.camera.telemetry(&self.settings).format_hud()

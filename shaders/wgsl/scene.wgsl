@@ -302,39 +302,199 @@ fn probeCenter(t: f32) -> vec3f {
   // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
   return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
 }
-// Opaque emissive sphere crossed by the segment a -> b, whose light-travel
-// delays span segmentStart .. segmentStart+segmentDuration (E4). The probe is
-// placed at its retarded time; Ln is the photon angular momentum along the
-// orbit normal (Lz when equatorial), so diskG gives the emitter redshift.
-fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
-  if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+// Planet (u.probe.x = 2): an ocean world on the probe's orbit, tidally
+// locked to the hole and lit by the disk. The lensed disk seen from the
+// planet is a wide source around the hole: lighting treats it as a sphere of
+// angular radius asin(PLANET_SOURCE/r) centred on the hole, without lensing.
+// Atmosphere: scale height and the radius past which it is not traced, in
+// planet radii. Far thicker than the Earth's (0.0013) so that it reads.
+const PLANET_H = 0.02;
+const PLANET_ATMO = 0.18;
+const PLANET_GLOW = 0.9;
+const PLANET_LIGHT = 20.0;
+const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
+const PLANET_SUN = vec3f(1.00, 0.86, 0.70);
+fn planetOn() -> bool { return u.probe.x > 1.5; }
+fn hash13(p: vec3f) -> f32 {
+  var p3 = fract(p*0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y)*p3.z);
+}
+fn noise3(p: vec3f) -> f32 {
+  let i = floor(p);
+  var f = fract(p);
+  f = f*f*(3.0 - 2.0*f);
+  let a = mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), f.x),
+              mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y);
+  let b = mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), f.x),
+              mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y);
+  return mix(a, b, f.z);
+}
+// Fractal noise with a fractional octave count, faded like diskNoise.
+fn planetFbm(p: vec3f, octaves: f32) -> f32 {
+  var sum = 0.0;
+  var amp = 0.5;
+  var q = p;
+  for (var i = 0; i < 7; i++) {
+    if (f32(i) >= octaves) { break; }
+    let fade = clamp(octaves - f32(i), 0.0, 1.0);
+    sum += amp*mix(0.5, noise3(q), fade);
+    q = q*2.03 + vec3f(1.7, 9.2, 4.1);
+    amp *= 0.5;
+  }
+  return sum + amp;
+}
+// Twilight: the atmosphere stays lit a little past the surface terminator.
+fn atmoLit(x: f32, s: f32) -> f32 {
+  return smoothstep(-s - 0.12, s + 0.35, x);
+}
+// Irradiance from a spherical source of angular radius asin(s) at cos(angle) x.
+fn sphereLight(x: f32, s: f32) -> f32 {
+  if (x >= s) { return x; }
+  if (x <= -s) { return 0.0; }
+  return (x + s)*(x + s)/(4.0*s);
+}
+struct PlanetFrame { toHole: vec3f, up: vec3f, side: vec3f, light: vec3f, size: f32 }
+fn planetFrame(c: vec3f) -> PlanetFrame {
+  var f: PlanetFrame;
+  let r = length(c);
+  f.toHole = -c/max(r, 1e-6);
+  f.up = -probeNormal();
+  f.side = normalize(cross(f.up, f.toHole));
+  // The inner disk carries most of the light.
+  f.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
+  f.light = PLANET_SUN*PLANET_LIGHT*(144.0/max(r*r, 1.0));
+  return f;
+}
+// Rest-frame radiance towards V of the surface with outward normal n.
+fn planetSurface(n: vec3f, V: vec3f, f: PlanetFrame, octaves: f32) -> vec3f {
+  // Locked texture coordinates: features keep their place under the hole.
+  let q = vec3f(dot(n, f.toHole), dot(n, f.up), dot(n, f.side));
+  let warp = planetFbm(q*2.2 + vec3f(3.1, 0.0, 7.7), min(octaves, 3.0));
+  let lat = q.y;
+  let bands = 0.5 + 0.5*sin(lat*9.0 + warp*5.0);
+  let cl = planetFbm(q*3.4 + vec3f(warp*2.6, warp*0.8, -warp*1.9), octaves);
+  let cloud = smoothstep(0.50, 0.70, cl*(0.82 + 0.30*bands));
+  let shallow = planetFbm(q*5.0 + vec3f(11.0, 2.0, 5.0), octaves);
+  let ocean = mix(vec3f(0.020, 0.048, 0.080), vec3f(0.055, 0.120, 0.150), smoothstep(0.45, 0.75, shallow));
+  let albedo = mix(ocean, vec3f(0.86, 0.88, 0.92), cloud);
+  let x = dot(n, f.toHole);
+  let mu = max(dot(n, V), 0.0);
+  let E = sphereLight(x, f.size);
+  var L = albedo*E;
+  // Glint of the bright inner disk on open water (Schlick Fresnel).
+  let h = normalize(f.toHole + V);
+  let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
+  let glint = pow(max(dot(n, h), 0.0), 36.0)*(1.0 - cloud)*smoothstep(-0.15, 0.25, x);
+  L += vec3f(0.9, 0.95, 1.0)*glint*(0.35 + 2.2*fres)*0.9;
+  // Night side: faint disk light scattered by the sky.
+  L += albedo*0.006;
+  return L*f.light;
+}
+// Light scattered by an atmosphere column G, in units of the column grazing
+// the whole limb; nb is the surface normal under the column. Blue in day,
+// reddened near the terminator where the light crosses more air.
+fn planetGlow(G: f32, nb: vec3f, f: PlanetFrame) -> vec3f {
+  let x = dot(nb, f.toHole);
+  let warm = 1.0 - smoothstep(-f.size, f.size + 0.4, x);
+  return mix(vec3f(0.30, 0.52, 1.00), vec3f(1.00, 0.55, 0.28), 0.6*warm)*(G*atmoLit(x, f.size)*PLANET_GLOW)*f.light;
+}
+fn planetOctaves(dist: f32, R: f32) -> f32 {
+  let pixels = R/max(dist*pixAng(), 1e-6);
+  return clamp(log2(max(pixels, 1.0)) - 1.0, 1.0, 7.0);
+}
+// Opaque sphere crossed by the segment a -> b, whose light-travel delays span
+// segmentStart .. segmentStart+segmentDuration (E4). The body is placed at its
+// retarded time. hit is the entry parameter on the segment (2 on a miss), c
+// the centre then; s is the closest approach (unclamped), cs the centre there.
+struct ProbeSeg { c: vec3f, hit: f32, cs: vec3f, s: f32, near: bool }
+fn segmentTime(s: f32) -> f32 {
+  return u.res_time_steps.z - (segmentStart + s*segmentDuration);
+}
+fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
+  var out: ProbeSeg;
+  out.hit = 2.0;
+  out.near = false;
   let R = u.probe.w;
+  let Rout = select(R, R*(1.0 + PLANET_ATMO), planetOn());
   let d = b - a;
   let len2 = max(dot(d, d), 1e-12);
-  var c = probeCenter(time - (segmentStart + 0.5*segmentDuration));
+  var c = probeCenter(segmentTime(0.5));
   let s0 = clamp(dot(c - a, d)/len2, 0.0, 1.0);
   // The orbital speed stays below c: reject segments farther than R + c*duration.
-  if (length(a + s0*d - c) > R + abs(segmentDuration) + 1e-3) { return vec4f(col, T); }
+  if (length(a + s0*d - c) > Rout + abs(segmentDuration) + 1e-3) { return out; }
   var s = s0;
   for (var k = 0; k < 3; k++) {
-    c = probeCenter(time - (segmentStart + s*segmentDuration));
-    s = clamp(dot(c - a, d)/len2, 0.0, 1.0);
+    c = probeCenter(segmentTime(s));
+    s = dot(c - a, d)/len2;
+    if (k < 2) { s = clamp(s, 0.0, 1.0); }
   }
+  out.cs = c;
+  out.s = s;
+  out.near = true;
   // Intersect, then move the sphere to the retarded time of the entry point.
   var sHit = -1.0;
   for (var k = 0; k < 3; k++) {
     let oc = a - c;
     let B = dot(oc, d);
     let disc = B*B - len2*(dot(oc, oc) - R*R);
-    if (disc < 0.0) { return vec4f(col, T); }
+    if (disc < 0.0) { return out; }
     sHit = (-B - sqrt(disc))/len2;
-    if (k < 2) { c = probeCenter(time - (segmentStart + clamp(sHit, 0.0, 1.0)*segmentDuration)); }
+    if (k < 2) { c = probeCenter(segmentTime(clamp(sHit, 0.0, 1.0))); }
   }
-  if (sHit < 0.0 || sHit > 1.0) { return vec4f(col, T); }
-  let n = (a + sHit*d - c)/R;
-  let mu = clamp(-dot(n, d)*inverseSqrt(len2), 0.0, 1.0);
+  if (sHit >= 0.0 && sHit <= 1.0) { out.hit = sHit; out.c = c; }
+  return out;
+}
+// Entry parameter of the body on this segment, 2 on a miss: the disk is
+// shaded only in front of it.
+fn probeEntry(a: vec3f, b: vec3f) -> f32 {
+  if (!probeOn() || rcTrace) { return 2.0; }
+  return probeLocate(a, b).hit;
+}
+// Ln is the photon angular momentum along the orbit normal (Lz when
+// equatorial), so diskG gives the emitter redshift. The probe emits; the
+// planet reflects the disk, and its atmosphere glows at grazing incidence.
+fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
+  if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+  let seg = probeLocate(a, b);
+  if (!seg.near) { return vec4f(col, T); }
+  let R = u.probe.w;
+  let d = b - a;
+  let len2 = max(dot(d, d), 1e-12);
+  let V = -normalize(d);
   let g = diskG(u.probe.y, E, Ln, doppler);
   let g2 = g*g;
+  if (seg.hit > 1.0) {
+    // Rays past the limb: the column along this segment, with the density
+    // exp(-(r-R)/H) ~ exp(-(r^2-R^2)/(2RH)), Gaussian along the chord. The
+    // segments of a ray add up; a ray that goes on to hit takes its whole
+    // column there.
+    // The intersection test moves the sphere to the entry time, so a ray
+    // can pass inside R at its closest approach and still miss: it grazes.
+    let pc = a + seg.s*d - seg.cs;
+    let bRaw = length(pc);
+    let inside = seg.s >= 0.0 && seg.s <= 1.0;
+    let bImpact = max(bRaw, R);
+    if (planetOn() && (bRaw >= R || inside) && bImpact < R*(1.0 + PLANET_ATMO)) {
+      let sigma = R*sqrt(PLANET_H);
+      let len = sqrt(len2);
+      let G = 0.5*exp(-(bImpact*bImpact - R*R)/(2.0*sigma*sigma))
+        *(gaussianIntegral((1.0 - seg.s)*len/sigma) - gaussianIntegral(-seg.s*len/sigma));
+      let rest = planetGlow(G, pc/max(bRaw, 1e-6), planetFrame(seg.cs));
+      return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), T);
+    }
+    return vec4f(col, T);
+  }
+  let p = a + seg.hit*d;
+  let n = (p - seg.c)/R;
+  if (planetOn()) {
+    let frame = planetFrame(seg.c);
+    // Column from the surface outwards, H/mu, capped at the grazing half column.
+    let G = min(0.5, sqrt(PLANET_H)/(2.5066283*max(dot(n, V), 1e-3)));
+    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, u.camPos_focal.xyz), R)) + planetGlow(G, n, frame);
+    return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), 0.0);
+  }
+  let mu = clamp(dot(n, V), 0.0, 1.0);
   let I = skyChroma(PROBE_REST, g) * (g2*g2) * PROBE_GAIN * (0.35 + 0.65*mu);
   return vec4f(col + T*I, 0.0);
 }
@@ -1052,7 +1212,20 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
-      let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
+      // A body in this step hides the disk behind it: clip the step curve.
+      var end = st.x;
+      var hDisk = h;
+      let full = segmentDuration;
+      if (probeOn()) {
+        let front = probeEntry(x, st.x);
+        if (front < 1.0) {
+          end = x + front*(h*dxp) + (front*front)*(st.x - x - h*dxp);
+          hDisk = h*front;
+          segmentDuration *= front;
+        }
+      }
+      let acc = hitKerrDisk(col, Tr, x, end, dxp, hDisk, E, Lz, time, doppler, fade, thick);
+      segmentDuration = full;
       col = acc.xyz; Tr = acc.w;
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
@@ -1448,7 +1621,15 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
-      let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
+      // A body in this step hides the disk behind it.
+      var end=nextPoint;
+      let full=segmentDuration;
+      if (probeOn()) {
+        let front=probeEntry(point,nextPoint);
+        if (front<1.0) { end=mix(point,nextPoint,front); segmentDuration*=front; }
+      }
+      let acc=schDiskHit(col,Tr,point,end,E,Lz,time,doppler,phi);
+      segmentDuration=full;
       col=acc.xyz; Tr=acc.w;
       let pr=probeHit(col,Tr,point,nextPoint,E,Ln,time,doppler);
       col=pr.xyz; Tr=pr.w;
@@ -1712,7 +1893,11 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
       let tHit = -pos.y / vel.y;
-      if (tHit > 0.0) {
+      // A body nearer than the disk hides it.
+      segmentStart = 0.0; segmentDuration = 120.0;
+      var front = 1e30;
+      if (probeOn()) { front = probeEntry(pos, pos + normalize(vel)*120.0)*120.0; }
+      if (tHit > 0.0 && tHit*length(vel) < front) {
         let hit = pos + vel*tHit;
         segmentDuration = distance(pos, hit);
         let acc = hitPlane(col, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);

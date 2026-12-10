@@ -1,4 +1,6 @@
-use crate::physics::{GeodesicState, RelativisticTelemetry, kerr_horizon_r};
+use crate::physics::{
+    GEO_M, GeodesicState, RelativisticTelemetry, kerr_horizon_r, kerr_schild_beta,
+};
 use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
@@ -9,6 +11,19 @@ pub const INTERSTELLAR_PITCH: f64 = 0.060;
 pub const INTERSTELLAR_DIST: f64 = 17.5;
 
 const CINEMATIC_PERIOD: f64 = 48.0;
+
+/// Ocean planet radius (Rs), camera distance range (planet radii) and the
+/// fraction of the half field between the view centre and the planet's limb.
+pub const PLANET_RADIUS: f32 = 0.22;
+pub const PLANET_DIST_MIN: f64 = 1.2;
+pub const PLANET_DIST_MAX: f64 = 14.0;
+const PLANET_AIM: f64 = 0.45;
+const EARTH_RADIUS_KM: f64 = 6371.0;
+const KM_PER_SOLAR_RS: f64 = 2.9532;
+/// Planetrise: above the planet, on the side away from the hole.
+const PLANET_YAW: f64 = 0.0;
+const PLANET_PITCH: f64 = 1.0;
+const PLANET_DIST: f64 = 1.6;
 
 #[derive(Clone, Copy)]
 struct CinematicShot {
@@ -65,6 +80,7 @@ pub struct RenderState {
     pub bundles: bool,
     pub style: ImageStyle,
     pub probe: bool,
+    pub planet: bool,
     pub probe_r: f32,
     pub probe_inc: f32,
     pub beta: [f32; 3],
@@ -105,6 +121,12 @@ pub struct CameraController {
     pub look_yaw: f64,
     pub look_pitch: f64,
     pub geo: GeodesicState,
+    pub planet_yaw: f64,
+    pub planet_pitch: f64,
+    pub planet_dist: f64,
+    pub planet_vyaw: f64,
+    pub planet_vpitch: f64,
+    pub planet_pos: [f64; 3],
     pub cinematic_t0_ms: f64,
     pub cinematic_yaw0: f64,
     pub cinematic_pitch0: f64,
@@ -133,6 +155,12 @@ impl Default for CameraController {
             look_yaw: 0.0,
             look_pitch: 0.0,
             geo: GeodesicState::default(),
+            planet_yaw: PLANET_YAW,
+            planet_pitch: PLANET_PITCH,
+            planet_dist: PLANET_DIST,
+            planet_vyaw: 0.0,
+            planet_vpitch: 0.0,
+            planet_pos: [0.0, 0.0, 12.0],
             cinematic_t0_ms: 0.0,
             cinematic_yaw0: INTERSTELLAR_YAW,
             cinematic_pitch0: INTERSTELLAR_PITCH,
@@ -227,6 +255,7 @@ impl CameraController {
         match settings.cam {
             CameraMode::Free => self.free_pos,
             CameraMode::Geodesic => self.geo.world_pos(settings.metric, settings.spin as f64),
+            CameraMode::Planet => self.planet_pos,
             CameraMode::Orbit | CameraMode::Cinematic => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
@@ -235,11 +264,13 @@ impl CameraController {
 
     pub fn telemetry(&self, settings: &Settings) -> RelativisticTelemetry {
         let pos = self.current_pos(settings);
-        let beta = if settings.cam == CameraMode::Geodesic {
-            self.geo
-                .observer_beta(pos, settings.metric, settings.spin as f64)
-        } else {
-            [0.0; 3]
+        let beta = match settings.cam {
+            CameraMode::Geodesic => {
+                self.geo
+                    .observer_beta(pos, settings.metric, settings.spin as f64)
+            }
+            CameraMode::Planet => planet_beta(settings, pos),
+            _ => [0.0; 3],
         };
         RelativisticTelemetry::compute(settings, pos, beta)
     }
@@ -250,6 +281,8 @@ impl CameraController {
             self.set_from_pos(p);
         } else if settings.cam == CameraMode::Free && mode == CameraMode::Cinematic {
             self.set_from_pos(self.free_pos);
+        } else if settings.cam == CameraMode::Planet && mode != CameraMode::Planet {
+            self.set_from_pos(self.planet_pos);
         }
         settings.cam = mode;
         match mode {
@@ -272,6 +305,13 @@ impl CameraController {
                 self.cinematic_pitch0 = self.pitch;
                 self.cinematic_dist0 = self.dist;
             }
+            CameraMode::Planet => {
+                settings.planet = true;
+                settings.probe = false;
+                self.intro = false;
+                self.planet_vyaw = 0.0;
+                self.planet_vpitch = 0.0;
+            }
             CameraMode::Orbit => {}
         }
         self.reset_accum();
@@ -292,6 +332,11 @@ impl CameraController {
         if settings.cam == CameraMode::Geodesic {
             self.look_yaw = (self.look_yaw + dx * 0.0055).clamp(-3.0, 3.0);
             self.look_pitch = (self.look_pitch - dy * 0.0055).clamp(-1.2, 1.2);
+        } else if settings.cam == CameraMode::Planet {
+            self.planet_vyaw = -dx * 0.006;
+            self.planet_vpitch = dy * 0.006;
+            self.planet_yaw += self.planet_vyaw;
+            self.planet_pitch = (self.planet_pitch + self.planet_vpitch).clamp(-1.35, 1.35);
         } else {
             self.vyaw = -dx * 0.006;
             self.vpitch = dy * 0.006;
@@ -311,6 +356,8 @@ impl CameraController {
         if settings.cam == CameraMode::Geodesic {
             self.geo.r = (self.geo.r * factor).clamp(Self::orbit_min_dist(settings), 40.0);
             self.geo.circularize(settings.metric, settings.spin as f64);
+        } else if settings.cam == CameraMode::Planet {
+            self.planet_dist = (self.planet_dist * factor).clamp(PLANET_DIST_MIN, PLANET_DIST_MAX);
         } else {
             self.dist = (self.dist * factor).clamp(Self::orbit_min_dist(settings), 40.0);
         }
@@ -342,6 +389,7 @@ impl CameraController {
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
             || (self.vyaw.abs() + self.vpitch.abs()) > 1e-5
+            || (self.planet_vyaw.abs() + self.planet_vpitch.abs()) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
             || cam.cam_moved
             || (!settings.paused && self.intro)
@@ -407,7 +455,8 @@ impl CameraController {
             compare: settings.compare,
             bundles: settings.kerr_visual() && settings.bundles,
             style: settings.style,
-            probe: settings.probe,
+            probe: settings.probe || settings.planet_visible(),
+            planet: settings.planet_visible(),
             probe_r: settings.probe_r,
             probe_inc: settings.probe_inc,
             beta: cam.beta,
@@ -465,6 +514,36 @@ impl CameraController {
         )
     }
 
+    /// Time dilation on the orbit, and the scale implied by an Earth-sized planet.
+    pub fn planet_hud(&self, settings: &Settings) -> String {
+        let r = settings.probe_r as f64;
+        let a = planet_spin_a(settings);
+        let sqrt_m = GEO_M.sqrt();
+        let r32 = r.powf(1.5);
+        // Coordinate time per proper time on the circular orbit (u^t in diskG).
+        let ut = (r32 + a * sqrt_m)
+            / (r * r * r - 1.5 * r * r + 2.0 * a * sqrt_m * r32)
+                .max(1e-9)
+                .sqrt();
+        let rs_km = EARTH_RADIUS_KM / PLANET_RADIUS as f64;
+        let period_s = std::f64::consts::TAU / planet_omega(r, a) * rs_km / 299_792.458;
+        let c = planet_center(settings, self.disk_time);
+        let b = planet_beta(settings, c);
+        let v = ((b[0] * b[0] + b[1] * b[1] + b[2] * b[2]) as f64).sqrt();
+        let isco = GeodesicState::geo_isco(settings.metric, settings.spin as f64);
+        let unstable = if r < isco {
+            "  (sous l'ISCO : instable)"
+        } else {
+            ""
+        };
+        format!(
+            "PLANÈTE  r {r:.1} Rs   ISCO {isco:.2}{unstable}\n1 h sur la planète = {} au loin\nTaille de la Terre ⇒ trou noir de {} M☉ (Rs {} km)\nOrbite en {period_s:.0} s à {v:.2} c   glisser : tourner, molette : distance",
+            fmt_hours(ut),
+            group_thousands((rs_km / KM_PER_SOLAR_RS).round()),
+            group_thousands(rs_km.round()),
+        )
+    }
+
     pub fn free_hud(&self, settings: &Settings) -> String {
         let p = self.free_pos;
         let d = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
@@ -498,6 +577,32 @@ impl CameraController {
 
     fn advance_camera(&mut self, settings: &Settings, now_ms: f64, dt: f64) -> CameraFrame {
         match settings.cam {
+            CameraMode::Planet => {
+                if !settings.paused && !self.dragging {
+                    if self.planet_vyaw.abs() < 2e-4 && self.planet_vpitch.abs() < 2e-4 {
+                        self.planet_vyaw = 0.0;
+                        self.planet_vpitch = 0.0;
+                    }
+                    self.planet_yaw += self.planet_vyaw;
+                    self.planet_pitch = (self.planet_pitch + self.planet_vpitch).clamp(-1.35, 1.35);
+                    self.planet_vyaw *= 0.85;
+                    self.planet_vpitch *= 0.85;
+                }
+                let (pos, fwd) = planet_pose(
+                    settings,
+                    self.disk_time,
+                    self.planet_yaw,
+                    self.planet_pitch,
+                    self.planet_dist,
+                );
+                self.planet_pos = pos;
+                CameraFrame {
+                    cam_pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
+                    cam_rot: look_matrix_toward(fwd),
+                    beta: planet_beta(settings, pos),
+                    cam_moved: !settings.paused,
+                }
+            }
             CameraMode::Geodesic => {
                 let cam_moved = !settings.paused && self.geo.playing && !self.geo.captured;
                 if cam_moved {
@@ -647,6 +752,131 @@ impl CameraController {
         };
         (settings.expo as f64 * factor) as f32
     }
+}
+
+// The ocean planet shares the probe orbit: probeCenter in scene.wgsl.
+fn planet_spin_a(settings: &Settings) -> f64 {
+    if settings.metric == Metric::Kerr {
+        settings.spin as f64 * GEO_M
+    } else {
+        0.0
+    }
+}
+
+fn planet_inclination(settings: &Settings) -> f64 {
+    if settings.metric == Metric::Kerr {
+        0.0
+    } else {
+        (settings.probe_inc as f64).to_radians()
+    }
+}
+
+fn planet_omega(r: f64, a: f64) -> f64 {
+    1.0 / (r.powf(1.5) / GEO_M.sqrt() + a)
+}
+
+fn planet_normal(settings: &Settings) -> [f64; 3] {
+    let i = planet_inclination(settings);
+    [0.0, -i.cos(), i.sin()]
+}
+
+pub fn planet_center(settings: &Settings, t: f64) -> [f64; 3] {
+    let r = settings.probe_r as f64;
+    let a = planet_spin_a(settings);
+    let i = planet_inclination(settings);
+    let ph = planet_omega(r, a) * t;
+    let rho = (r * r + a * a).sqrt();
+    [
+        rho * ph.cos(),
+        rho * i.sin() * ph.sin(),
+        rho * i.cos() * ph.sin(),
+    ]
+}
+
+fn norm3(v: [f64; 3]) -> [f64; 3] {
+    let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
+    [v[0] / l, v[1] / l, v[2] / l]
+}
+
+fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// Camera turning around the planet (yaw from the side facing away from the
+/// hole, pitch towards the orbit normal) and co-rotating with it. It looks at
+/// the hole, turned towards the planet just enough to bring its nearest limb
+/// PLANET_AIM of the half field from the centre.
+fn planet_pose(
+    settings: &Settings,
+    t: f64,
+    yaw: f64,
+    pitch: f64,
+    dist: f64,
+) -> ([f64; 3], [f64; 3]) {
+    let c = planet_center(settings, t);
+    let to_hole = norm3([-c[0], -c[1], -c[2]]);
+    let n = planet_normal(settings);
+    let up = [-n[0], -n[1], -n[2]];
+    let side = norm3(cross3(up, to_hole));
+    let (sp, cp) = pitch.sin_cos();
+    let (sy, cy) = yaw.sin_cos();
+    let k = PLANET_RADIUS as f64 * dist;
+    let pos: [f64; 3] = std::array::from_fn(|j| {
+        c[j] + k * (-to_hole[j] * cp * cy + side[j] * cp * sy + up[j] * sp)
+    });
+    let to_h = norm3([-pos[0], -pos[1], -pos[2]]);
+    let to_p = norm3([c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]]);
+    let sep = (to_h[0] * to_p[0] + to_h[1] * to_p[1] + to_h[2] * to_p[2])
+        .clamp(-1.0, 1.0)
+        .acos();
+    let half = (settings.fov as f64).to_radians() * 0.5;
+    let turn = (sep - (1.0 / dist).min(1.0).asin() - PLANET_AIM * half).max(0.0);
+    let k_sin = sep.sin();
+    let fwd = if turn <= 0.0 || k_sin < 1e-5 {
+        to_h
+    } else {
+        let wa = (sep - turn).sin() / k_sin;
+        let wb = turn.sin() / k_sin;
+        norm3(std::array::from_fn(|j| wa * to_h[j] + wb * to_p[j]))
+    };
+    (pos, fwd)
+}
+
+/// Rigid rotation at the planet's angular velocity, in Kerr-Schild coordinates.
+fn planet_beta(settings: &Settings, pos: [f64; 3]) -> [f32; 3] {
+    let a = planet_spin_a(settings);
+    let om = planet_omega(settings.probe_r as f64, a);
+    let v = cross3(planet_normal(settings), pos);
+    kerr_schild_beta(pos, [v[0] * om, v[1] * om, v[2] * om, 1.0], a)
+}
+
+fn fmt_hours(h: f64) -> String {
+    let m = (h * 60.0).round() as i64;
+    if m < 60 * 48 {
+        return format!("{} h {:02}", m / 60, m % 60);
+    }
+    let d = h / 24.0;
+    if d < 730.0 {
+        format!("{} jours", d.round())
+    } else {
+        format!("{:.1} ans", d / 365.25)
+    }
+}
+
+fn group_thousands(x: f64) -> String {
+    let digits = format!("{}", x.max(0.0) as u64);
+    let mut out = String::new();
+    for (i, ch) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push('\u{202f}');
+        }
+        out.push(ch);
+    }
+    out
 }
 
 fn smootherstep(k: f64) -> f64 {

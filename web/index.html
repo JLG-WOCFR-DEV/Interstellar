@@ -754,6 +754,7 @@
         <option value="cinematic">Cinématique</option>
         <option value="free">Libre</option>
         <option value="geodesic">Géodésique</option>
+        <option value="planet">Planète</option>
       </select>
 
       <label for="inclination">Inclinaison disque</label>
@@ -801,7 +802,10 @@
       <label for="probe">Sonde en orbite</label>
       <input id="probe" class="toggle-switch" type="checkbox">
 
-      <label for="probeR" class="sub-row" id="probeRLabel">Rayon sonde (Rs)</label>
+      <label for="planet">Planète océan</label>
+      <input id="planet" class="toggle-switch" type="checkbox">
+
+      <label for="probeR" class="sub-row" id="probeRLabel">Rayon d'orbite (Rs)</label>
       <div class="range-cell sub-row" id="probeRCell">
         <input id="probeR" class="glass-range" type="range" min="4" max="30" step="0.5">
         <span id="probeRValue" class="dock-val">12.0</span>

@@ -386,6 +386,7 @@
         <option value="cinematic">Tour cinématique</option>
         <option value="free">Libre (F)</option>
         <option value="geodesic">Géodésique</option>
+        <option value="planet">Planète (en orbite avec elle)</option>
       </select></div>
     <div class="row" id="geoRow">
       <button id="oPlay" type="button">Lecture (P)</button>
@@ -401,6 +402,8 @@
     <div class="row" id="spinRow"><label for="oSpin">Spin a★ <small style="opacity:.8">(Interstellar ≈ 0,6)</small></label><input type="range" id="oSpin" min="0" max="0.998" step="0.002" value="0.6"></div>
     <div class="row tgl" id="jetRow"><label><input type="checkbox" id="oJets">Jets polaires</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oProbe">Sonde en orbite <small style="opacity:.8">(images multiples)</small></label></div>
+    <div class="row tgl"><label><input type="checkbox" id="oPlanet">Planète océan <small style="opacity:.8">(verrouillée par marée)</small></label></div>
+    <div class="row" id="orbitRRow"><label for="oOrbitR">Rayon d'orbite <small style="opacity:.8">(Rs)</small></label><input type="range" id="oOrbitR" min="4" max="30" step="0.5" value="12"></div>
     <div class="row tgl" id="bundleRow"><label><input type="checkbox" id="oBundles">Faisceaux 2×2 <small style="opacity:.8">(Kerr, 4 rayons)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCompare">Comparaison par demi-images <small style="opacity:.8">(B)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oLens" checked>Lensing gravitationnel</label></div>
@@ -804,39 +807,199 @@ fn probeCenter(t: f32) -> vec3f {
   // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
   return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
 }
-// Opaque emissive sphere crossed by the segment a -> b, whose light-travel
-// delays span segmentStart .. segmentStart+segmentDuration (E4). The probe is
-// placed at its retarded time; Ln is the photon angular momentum along the
-// orbit normal (Lz when equatorial), so diskG gives the emitter redshift.
-fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
-  if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+// Planet (u.probe.x = 2): an ocean world on the probe's orbit, tidally
+// locked to the hole and lit by the disk. The lensed disk seen from the
+// planet is a wide source around the hole: lighting treats it as a sphere of
+// angular radius asin(PLANET_SOURCE/r) centred on the hole, without lensing.
+// Atmosphere: scale height and the radius past which it is not traced, in
+// planet radii. Far thicker than the Earth's (0.0013) so that it reads.
+const PLANET_H = 0.02;
+const PLANET_ATMO = 0.18;
+const PLANET_GLOW = 0.9;
+const PLANET_LIGHT = 20.0;
+const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
+const PLANET_SUN = vec3f(1.00, 0.86, 0.70);
+fn planetOn() -> bool { return u.probe.x > 1.5; }
+fn hash13(p: vec3f) -> f32 {
+  var p3 = fract(p*0.1031);
+  p3 += dot(p3, p3.zyx + 31.32);
+  return fract((p3.x + p3.y)*p3.z);
+}
+fn noise3(p: vec3f) -> f32 {
+  let i = floor(p);
+  var f = fract(p);
+  f = f*f*(3.0 - 2.0*f);
+  let a = mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), f.x),
+              mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y);
+  let b = mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), f.x),
+              mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y);
+  return mix(a, b, f.z);
+}
+// Fractal noise with a fractional octave count, faded like diskNoise.
+fn planetFbm(p: vec3f, octaves: f32) -> f32 {
+  var sum = 0.0;
+  var amp = 0.5;
+  var q = p;
+  for (var i = 0; i < 7; i++) {
+    if (f32(i) >= octaves) { break; }
+    let fade = clamp(octaves - f32(i), 0.0, 1.0);
+    sum += amp*mix(0.5, noise3(q), fade);
+    q = q*2.03 + vec3f(1.7, 9.2, 4.1);
+    amp *= 0.5;
+  }
+  return sum + amp;
+}
+// Twilight: the atmosphere stays lit a little past the surface terminator.
+fn atmoLit(x: f32, s: f32) -> f32 {
+  return smoothstep(-s - 0.12, s + 0.35, x);
+}
+// Irradiance from a spherical source of angular radius asin(s) at cos(angle) x.
+fn sphereLight(x: f32, s: f32) -> f32 {
+  if (x >= s) { return x; }
+  if (x <= -s) { return 0.0; }
+  return (x + s)*(x + s)/(4.0*s);
+}
+struct PlanetFrame { toHole: vec3f, up: vec3f, side: vec3f, light: vec3f, size: f32 }
+fn planetFrame(c: vec3f) -> PlanetFrame {
+  var f: PlanetFrame;
+  let r = length(c);
+  f.toHole = -c/max(r, 1e-6);
+  f.up = -probeNormal();
+  f.side = normalize(cross(f.up, f.toHole));
+  // The inner disk carries most of the light.
+  f.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
+  f.light = PLANET_SUN*PLANET_LIGHT*(144.0/max(r*r, 1.0));
+  return f;
+}
+// Rest-frame radiance towards V of the surface with outward normal n.
+fn planetSurface(n: vec3f, V: vec3f, f: PlanetFrame, octaves: f32) -> vec3f {
+  // Locked texture coordinates: features keep their place under the hole.
+  let q = vec3f(dot(n, f.toHole), dot(n, f.up), dot(n, f.side));
+  let warp = planetFbm(q*2.2 + vec3f(3.1, 0.0, 7.7), min(octaves, 3.0));
+  let lat = q.y;
+  let bands = 0.5 + 0.5*sin(lat*9.0 + warp*5.0);
+  let cl = planetFbm(q*3.4 + vec3f(warp*2.6, warp*0.8, -warp*1.9), octaves);
+  let cloud = smoothstep(0.50, 0.70, cl*(0.82 + 0.30*bands));
+  let shallow = planetFbm(q*5.0 + vec3f(11.0, 2.0, 5.0), octaves);
+  let ocean = mix(vec3f(0.020, 0.048, 0.080), vec3f(0.055, 0.120, 0.150), smoothstep(0.45, 0.75, shallow));
+  let albedo = mix(ocean, vec3f(0.86, 0.88, 0.92), cloud);
+  let x = dot(n, f.toHole);
+  let mu = max(dot(n, V), 0.0);
+  let E = sphereLight(x, f.size);
+  var L = albedo*E;
+  // Glint of the bright inner disk on open water (Schlick Fresnel).
+  let h = normalize(f.toHole + V);
+  let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
+  let glint = pow(max(dot(n, h), 0.0), 36.0)*(1.0 - cloud)*smoothstep(-0.15, 0.25, x);
+  L += vec3f(0.9, 0.95, 1.0)*glint*(0.35 + 2.2*fres)*0.9;
+  // Night side: faint disk light scattered by the sky.
+  L += albedo*0.006;
+  return L*f.light;
+}
+// Light scattered by an atmosphere column G, in units of the column grazing
+// the whole limb; nb is the surface normal under the column. Blue in day,
+// reddened near the terminator where the light crosses more air.
+fn planetGlow(G: f32, nb: vec3f, f: PlanetFrame) -> vec3f {
+  let x = dot(nb, f.toHole);
+  let warm = 1.0 - smoothstep(-f.size, f.size + 0.4, x);
+  return mix(vec3f(0.30, 0.52, 1.00), vec3f(1.00, 0.55, 0.28), 0.6*warm)*(G*atmoLit(x, f.size)*PLANET_GLOW)*f.light;
+}
+fn planetOctaves(dist: f32, R: f32) -> f32 {
+  let pixels = R/max(dist*pixAng(), 1e-6);
+  return clamp(log2(max(pixels, 1.0)) - 1.0, 1.0, 7.0);
+}
+// Opaque sphere crossed by the segment a -> b, whose light-travel delays span
+// segmentStart .. segmentStart+segmentDuration (E4). The body is placed at its
+// retarded time. hit is the entry parameter on the segment (2 on a miss), c
+// the centre then; s is the closest approach (unclamped), cs the centre there.
+struct ProbeSeg { c: vec3f, hit: f32, cs: vec3f, s: f32, near: bool }
+fn segmentTime(s: f32) -> f32 {
+  return u.res_time_steps.z - (segmentStart + s*segmentDuration);
+}
+fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
+  var out: ProbeSeg;
+  out.hit = 2.0;
+  out.near = false;
   let R = u.probe.w;
+  let Rout = select(R, R*(1.0 + PLANET_ATMO), planetOn());
   let d = b - a;
   let len2 = max(dot(d, d), 1e-12);
-  var c = probeCenter(time - (segmentStart + 0.5*segmentDuration));
+  var c = probeCenter(segmentTime(0.5));
   let s0 = clamp(dot(c - a, d)/len2, 0.0, 1.0);
   // The orbital speed stays below c: reject segments farther than R + c*duration.
-  if (length(a + s0*d - c) > R + abs(segmentDuration) + 1e-3) { return vec4f(col, T); }
+  if (length(a + s0*d - c) > Rout + abs(segmentDuration) + 1e-3) { return out; }
   var s = s0;
   for (var k = 0; k < 3; k++) {
-    c = probeCenter(time - (segmentStart + s*segmentDuration));
-    s = clamp(dot(c - a, d)/len2, 0.0, 1.0);
+    c = probeCenter(segmentTime(s));
+    s = dot(c - a, d)/len2;
+    if (k < 2) { s = clamp(s, 0.0, 1.0); }
   }
+  out.cs = c;
+  out.s = s;
+  out.near = true;
   // Intersect, then move the sphere to the retarded time of the entry point.
   var sHit = -1.0;
   for (var k = 0; k < 3; k++) {
     let oc = a - c;
     let B = dot(oc, d);
     let disc = B*B - len2*(dot(oc, oc) - R*R);
-    if (disc < 0.0) { return vec4f(col, T); }
+    if (disc < 0.0) { return out; }
     sHit = (-B - sqrt(disc))/len2;
-    if (k < 2) { c = probeCenter(time - (segmentStart + clamp(sHit, 0.0, 1.0)*segmentDuration)); }
+    if (k < 2) { c = probeCenter(segmentTime(clamp(sHit, 0.0, 1.0))); }
   }
-  if (sHit < 0.0 || sHit > 1.0) { return vec4f(col, T); }
-  let n = (a + sHit*d - c)/R;
-  let mu = clamp(-dot(n, d)*inverseSqrt(len2), 0.0, 1.0);
+  if (sHit >= 0.0 && sHit <= 1.0) { out.hit = sHit; out.c = c; }
+  return out;
+}
+// Entry parameter of the body on this segment, 2 on a miss: the disk is
+// shaded only in front of it.
+fn probeEntry(a: vec3f, b: vec3f) -> f32 {
+  if (!probeOn() || rcTrace) { return 2.0; }
+  return probeLocate(a, b).hit;
+}
+// Ln is the photon angular momentum along the orbit normal (Lz when
+// equatorial), so diskG gives the emitter redshift. The probe emits; the
+// planet reflects the disk, and its atmosphere glows at grazing incidence.
+fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
+  if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+  let seg = probeLocate(a, b);
+  if (!seg.near) { return vec4f(col, T); }
+  let R = u.probe.w;
+  let d = b - a;
+  let len2 = max(dot(d, d), 1e-12);
+  let V = -normalize(d);
   let g = diskG(u.probe.y, E, Ln, doppler);
   let g2 = g*g;
+  if (seg.hit > 1.0) {
+    // Rays past the limb: the column along this segment, with the density
+    // exp(-(r-R)/H) ~ exp(-(r^2-R^2)/(2RH)), Gaussian along the chord. The
+    // segments of a ray add up; a ray that goes on to hit takes its whole
+    // column there.
+    // The intersection test moves the sphere to the entry time, so a ray
+    // can pass inside R at its closest approach and still miss: it grazes.
+    let pc = a + seg.s*d - seg.cs;
+    let bRaw = length(pc);
+    let inside = seg.s >= 0.0 && seg.s <= 1.0;
+    let bImpact = max(bRaw, R);
+    if (planetOn() && (bRaw >= R || inside) && bImpact < R*(1.0 + PLANET_ATMO)) {
+      let sigma = R*sqrt(PLANET_H);
+      let len = sqrt(len2);
+      let G = 0.5*exp(-(bImpact*bImpact - R*R)/(2.0*sigma*sigma))
+        *(gaussianIntegral((1.0 - seg.s)*len/sigma) - gaussianIntegral(-seg.s*len/sigma));
+      let rest = planetGlow(G, pc/max(bRaw, 1e-6), planetFrame(seg.cs));
+      return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), T);
+    }
+    return vec4f(col, T);
+  }
+  let p = a + seg.hit*d;
+  let n = (p - seg.c)/R;
+  if (planetOn()) {
+    let frame = planetFrame(seg.c);
+    // Column from the surface outwards, H/mu, capped at the grazing half column.
+    let G = min(0.5, sqrt(PLANET_H)/(2.5066283*max(dot(n, V), 1e-3)));
+    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, u.camPos_focal.xyz), R)) + planetGlow(G, n, frame);
+    return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), 0.0);
+  }
+  let mu = clamp(dot(n, V), 0.0, 1.0);
   let I = skyChroma(PROBE_REST, g) * (g2*g2) * PROBE_GAIN * (0.35 + 0.65*mu);
   return vec4f(col + T*I, 0.0);
 }
@@ -1554,7 +1717,20 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     var fade = 1.0;
     if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
     if (emission) {
-      let acc = hitKerrDisk(col, Tr, x, st.x, dxp, h, E, Lz, time, doppler, fade, thick);
+      // A body in this step hides the disk behind it: clip the step curve.
+      var end = st.x;
+      var hDisk = h;
+      let full = segmentDuration;
+      if (probeOn()) {
+        let front = probeEntry(x, st.x);
+        if (front < 1.0) {
+          end = x + front*(h*dxp) + (front*front)*(st.x - x - h*dxp);
+          hDisk = h*front;
+          segmentDuration *= front;
+        }
+      }
+      let acc = hitKerrDisk(col, Tr, x, end, dxp, hDisk, E, Lz, time, doppler, fade, thick);
+      segmentDuration = full;
       col = acc.xyz; Tr = acc.w;
     }
     if (emission && cinemaLook() > 0.5 && jets > 0.5 && r > rp+0.08) {
@@ -1950,7 +2126,15 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
     if (emission) {
-      let acc=schDiskHit(col,Tr,point,nextPoint,E,Lz,time,doppler,phi);
+      // A body in this step hides the disk behind it.
+      var end=nextPoint;
+      let full=segmentDuration;
+      if (probeOn()) {
+        let front=probeEntry(point,nextPoint);
+        if (front<1.0) { end=mix(point,nextPoint,front); segmentDuration*=front; }
+      }
+      let acc=schDiskHit(col,Tr,point,end,E,Lz,time,doppler,phi);
+      segmentDuration=full;
       col=acc.xyz; Tr=acc.w;
       let pr=probeHit(col,Tr,point,nextPoint,E,Ln,time,doppler);
       col=pr.xyz; Tr=pr.w;
@@ -2214,7 +2398,11 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   if (lensing < 0.5) {
     if (abs(vel.y) > 1e-6) {
       let tHit = -pos.y / vel.y;
-      if (tHit > 0.0) {
+      // A body nearer than the disk hides it.
+      segmentStart = 0.0; segmentDuration = 120.0;
+      var front = 1e30;
+      if (probeOn()) { front = probeEntry(pos, pos + normalize(vel)*120.0)*120.0; }
+      if (tHit > 0.0 && tHit*length(vel) < front) {
         let hit = pos + vel*tHit;
         segmentDuration = distance(pos, hit);
         let acc = hitPlane(col, Tr, pos, hit - vec3f(0.0, sign(pos.y)*1e-4, 0.0), E, Lz, time, doppler, 0.0, 0.0);
@@ -3739,7 +3927,7 @@ const settings = Object.assign({
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
   style: 'cinema', hdrMode: 0, rayCache: true,
-  probe: false, probeR: 12, probeInc: 0
+  probe: false, probeR: 12, probeInc: 0, planet: false
 }, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -3754,15 +3942,16 @@ settings.expo = clampNum(settings.expo, 1/256, 2, 0.0625);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
 settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
-if(!['orbit','cinematic','free','geodesic'].includes(settings.cam)) settings.cam = 'orbit';
+if(!['orbit','cinematic','free','geodesic','planet'].includes(settings.cam)) settings.cam = 'orbit';
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
 // E6 probe: circular orbit radius (Rs) and inclination (degrees, Schwarzschild only).
 settings.probeR = clampNum(settings.probeR, 4, 30, 12);
 settings.probeInc = clampNum(settings.probeInc, 0, 89, 0);
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet'])
   settings[k] = !!settings[k];
+if(settings.planet) settings.probe = false;
 if(settings.hdrMode !== 0 && settings.hdrMode !== 1 && settings.hdrMode !== 2)
   settings.hdrMode = settings.hdr ? 1 : (typeof matchMedia === 'function' && matchMedia('(dynamic-range: high)').matches ? 1 : 0);
 delete settings.hdr;
@@ -3851,6 +4040,13 @@ const freePos = [0, 0, 0];
 const keys = {};
 let diskTime = 0, lastFrameT = performance.now();
 let lookYaw = 0, lookPitch = 0;
+// Ocean planet radius (Rs), camera distance range (planet radii) and how far
+// the view turns from the hole towards the planet.
+const PLANET_RADIUS = 0.22, PLANET_DIST_MIN = 1.2, PLANET_DIST_MAX = 14, PLANET_AIM = 0.45;
+const EARTH_RADIUS_KM = 6371, KM_PER_SOLAR_RS = 2.9532;
+const planetCam = {yaw: 0, pitch: 1.0, dist: 1.6, vyaw: 0, vpitch: 0, pos: null};
+function planetVisible(){ return settings.planet || settings.cam === 'planet'; }
+function syncOrbitRow(){ $('orbitRRow').style.display = settings.probe || planetVisible() ? '' : 'none'; }
 const CINEMATIC_PERIOD = 48;
 // Yaw offsets ride on top of a full revolution. The last shot returns to the
 // first pose with the same angular velocity.
@@ -3901,6 +4097,9 @@ function applyUrlPhysics(){
   settings.compare = _qs.get('compare') === '1';
   if(_qs.has('probe')) settings.probe = _qs.get('probe') === '1';
   else if(viewLink) settings.probe = false;
+  if(_qs.has('planet')) settings.planet = _qs.get('planet') === '1';
+  else if(viewLink) settings.planet = false;
+  if(settings.planet) settings.probe = false;
   if(_qs.has('probeR')) settings.probeR = qNum('probeR', settings.probeR, 4, 30);
   if(_qs.has('probeInc')) settings.probeInc = qNum('probeInc', settings.probeInc, 0, 89);
   if(_qs.get('style') === 'physics' || _qs.get('look') === 'physics') settings.style = 'physics';
@@ -3913,8 +4112,11 @@ function applyUrlPhysics(){
 
 function applyUrlCamera(){
   const camQ = _qs.get('cam');
-  if(['geodesic','free','orbit','cinematic'].includes(camQ)) setCameraMode(camQ);
-  else if(['geodesic','free','cinematic'].includes(settings.cam)) setCameraMode(settings.cam);
+  if(_qs.has('pyaw')) planetCam.yaw = qNum('pyaw', planetCam.yaw);
+  if(_qs.has('ppitch')) planetCam.pitch = qNum('ppitch', planetCam.pitch, -1.35, 1.35);
+  if(_qs.has('pdist')) planetCam.dist = qNum('pdist', planetCam.dist, PLANET_DIST_MIN, PLANET_DIST_MAX);
+  if(['geodesic','free','orbit','cinematic','planet'].includes(camQ)) setCameraMode(camQ);
+  else if(['geodesic','free','cinematic','planet'].includes(settings.cam)) setCameraMode(settings.cam);
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
     if(_qs.has('y')) freePos[1] = qNum('y', freePos[1]);
@@ -3988,9 +4190,15 @@ function viewUrl(){
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
-  for(const k of ['probe', 'probeR', 'probeInc']) u.searchParams.delete(k);
-  if(settings.probe){
-    u.searchParams.set('probe', '1');
+  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'pyaw', 'ppitch', 'pdist']) u.searchParams.delete(k);
+  if(settings.planet) u.searchParams.set('planet', '1');
+  if(settings.cam === 'planet'){
+    u.searchParams.set('pyaw', planetCam.yaw.toFixed(3));
+    u.searchParams.set('ppitch', planetCam.pitch.toFixed(3));
+    u.searchParams.set('pdist', planetCam.dist.toFixed(2));
+  }
+  if(settings.probe || planetVisible()){
+    if(settings.probe) u.searchParams.set('probe', '1');
     if(settings.probeR !== 12) u.searchParams.set('probeR', String(settings.probeR));
     if(settings.probeInc !== 0) u.searchParams.set('probeInc', String(settings.probeInc));
   }
@@ -4115,8 +4323,26 @@ function enterCinematic(){
   resetAccum();
 }
 
+function enterPlanet(){
+  settings.cam = 'planet';
+  settings.planet = true;
+  settings.probe = false;
+  saveSettings();
+  $('oCam').value = 'planet';
+  $('oPlanet').checked = true;
+  $('oProbe').checked = false;
+  syncOrbitRow();
+  planetCam.vyaw = planetCam.vpitch = 0;
+  $('hud').style.display = 'block';
+  $('geoRow').classList.remove('open');
+  intro = false;
+  resetAccum();
+}
+
 function setCameraMode(mode){
-  if(mode === 'free') toggleFree(true);
+  if(settings.cam === 'planet' && mode !== 'planet' && planetCam.pos) setCamFromPos(planetCam.pos);
+  if(mode === 'planet') enterPlanet();
+  else if(mode === 'free') toggleFree(true);
   else if(mode === 'geodesic') enterGeodesic();
   else if(mode === 'cinematic') enterCinematic();
   else {
@@ -4765,7 +4991,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[34]=state.pointStars === 2 ? 1 : 0;
     const pixelAngle = 2/Math.max(ub[7]*Math.max(color.height, 8), 1);
     ub[35]=pixelAngle*pixelAngle/100; // Cap lens magnification at 100.
-    ub[36]=state.probe ? 1 : 0; ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180; ub[39]=0.3; // probe body radius (Rs)
+    ub[36]=state.planet ? 2 : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
+    ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
     // The moving probe is not in the cached rays: trace every frame.
     const usedCache = state.useCache && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
     if(!usedCache){
@@ -5104,6 +5331,9 @@ function wireMenu(){
   $('oCompare').checked = settings.compare;
   $('oJets').checked = settings.jets;
   $('oProbe').checked = settings.probe;
+  $('oPlanet').checked = settings.planet;
+  $('oOrbitR').value = settings.probeR;
+  syncOrbitRow();
   $('oBundles').checked = settings.bundles;
   $('oCam').value = settings.cam;
   $('oLens').checked = settings.lensing;
@@ -5113,7 +5343,7 @@ function wireMenu(){
   syncKerrRows();
   syncSplitUi();
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
-  $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' ? 'block' : 'none';
+  $('hud').style.display = settings.cam === 'free' || settings.cam === 'geodesic' || settings.cam === 'planet' ? 'block' : 'none';
 
   $('oQuality').addEventListener('change', e => setQuality(e.target.value));
   const toCustom = () => {
@@ -5148,7 +5378,24 @@ function wireMenu(){
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oJets').addEventListener('change', e => { settings.jets = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
-  $('oProbe').addEventListener('change', e => { settings.probe = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
+  $('oProbe').addEventListener('change', e => {
+    settings.probe = e.target.checked;
+    if(settings.probe){
+      settings.planet = false; $('oPlanet').checked = false;
+      if(settings.cam === 'planet') setCameraMode('orbit');
+    }
+    syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
+  });
+  $('oPlanet').addEventListener('change', e => {
+    settings.planet = e.target.checked;
+    if(settings.planet){ settings.probe = false; $('oProbe').checked = false; }
+    else if(settings.cam === 'planet') setCameraMode('orbit');
+    syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
+  });
+  $('oOrbitR').addEventListener('input', e => {
+    settings.probeR = clampNum(e.target.value, 4, 30, 12);
+    saveSettings(); resetAccum(); syncViewUrl();
+  });
   $('oBundles').addEventListener('change', e => { settings.bundles = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oCinema').addEventListener('change', e => {
     settings.cinema = e.target.checked;
@@ -5266,6 +5513,8 @@ window.addEventListener('pointermove', e => {
       const k = pinchD / d;
       if(settings.cam === 'orbit'){
         dist = Math.max(orbitDistMin(), Math.min(40, dist * k));
+      } else if(settings.cam === 'planet'){
+        planetCam.dist = Math.max(PLANET_DIST_MIN, Math.min(PLANET_DIST_MAX, planetCam.dist * k));
       } else if(settings.cam === 'free'){
         freePos[0] *= k; freePos[1] *= k; freePos[2] *= k;
       } else if(settings.cam === 'geodesic' && !geo.playing){
@@ -5283,6 +5532,11 @@ window.addEventListener('pointermove', e => {
   if(settings.cam === 'geodesic'){
     lookYaw += -dx*0.005;
     lookPitch = Math.max(-1.2, Math.min(1.2, lookPitch+dy*0.005));
+  } else if(settings.cam === 'planet'){
+    planetCam.vyaw = -dx*0.005;
+    planetCam.vpitch = dy*0.005;
+    planetCam.yaw += planetCam.vyaw;
+    planetCam.pitch = Math.max(-1.35, Math.min(1.35, planetCam.pitch+planetCam.vpitch));
   } else {
     vyaw = -dx*0.005;
     vpitch = dy*0.005;
@@ -5297,7 +5551,7 @@ function endPointer(e, cancelled=false){
   pts.delete(e.pointerId); pinchD = 0;
   dragging = !cancelled && pts.size === 1;
   if(dragging) [lastX, lastY] = pts.values().next().value;
-  if(cancelled) vyaw = vpitch = 0;
+  if(cancelled) vyaw = vpitch = planetCam.vyaw = planetCam.vpitch = 0;
   else syncViewUrl();
 }
 window.addEventListener('pointerup', e => endPointer(e));
@@ -5317,6 +5571,9 @@ canvas.addEventListener('wheel', e => {
     geoCircularize();
   } else if(settings.cam === 'orbit'){
     dist = Math.max(orbitDistMin(), Math.min(40, dist*Math.exp(e.deltaY*0.001)));
+    syncViewUrl();
+  } else if(settings.cam === 'planet'){
+    planetCam.dist = Math.max(PLANET_DIST_MIN, Math.min(PLANET_DIST_MAX, planetCam.dist*Math.exp(e.deltaY*0.001)));
     syncViewUrl();
   }
   lastInteract = performance.now();
@@ -5493,6 +5750,79 @@ function stepGeodesicCamera(state, dt, {paused, speed, metric, spin, lookYaw, lo
   return {orbit, camPos:new Float32Array(p), rot:lookMatrixToward(fwd), beta, camMoved};
 }
 
+/* ---------------- ocean planet: shares the probe orbit (probeCenter in scene.wgsl) ---------------- */
+function planetSpinA(){ return settings.metric === 'kerr' ? settings.spin*GEO_M : 0; }
+function planetInclination(){ return settings.metric === 'kerr' ? 0 : settings.probeInc*Math.PI/180; }
+function planetOmega(r, a){ return 1/(Math.pow(r, 1.5)/Math.SQRT1_2 + a); }
+function planetCenter(t){
+  const r = settings.probeR, a = planetSpinA(), i = planetInclination();
+  const ph = planetOmega(r, a)*t, rho = Math.sqrt(r*r + a*a);
+  return [rho*Math.cos(ph), rho*Math.sin(i)*Math.sin(ph), rho*Math.cos(i)*Math.sin(ph)];
+}
+function planetNormal(){
+  const i = planetInclination();
+  return [0, -Math.cos(i), Math.sin(i)];
+}
+const vNorm = v => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+// Unit vector at angle `by` from a towards b, the two `sep` apart.
+function slerpDir(a, b, sep, by){
+  if(sep < 1e-5 || by <= 0) return a;
+  const k = Math.sin(sep);
+  if(k < 1e-5) return a;
+  const wa = Math.sin(sep - by)/k, wb = Math.sin(by)/k;
+  return vNorm([0, 1, 2].map(j => wa*a[j] + wb*b[j]));
+}
+const vCross = (v, w) => [v[1]*w[2]-v[2]*w[1], v[2]*w[0]-v[0]*w[2], v[0]*w[1]-v[1]*w[0]];
+// The camera turns around the planet (yaw from the side facing away from the
+// hole, pitch towards the orbit normal) and co-rotates with it, so the planet
+// holds still while the disk and the sky turn.
+function stepPlanetCamera(state, t, {paused, dragging}){
+  const next = stepCameraInertia(state, {paused, dragging});
+  const c = planetCenter(t);
+  const toHole = vNorm([-c[0], -c[1], -c[2]]);
+  const n = planetNormal();
+  const up = [-n[0], -n[1], -n[2]];
+  const side = vNorm(vCross(up, toHole));
+  const cp = Math.cos(next.pitch), sp = Math.sin(next.pitch);
+  const cy = Math.cos(next.yaw), sy = Math.sin(next.yaw);
+  const k = PLANET_RADIUS*next.dist;
+  const pos = [0, 1, 2].map(j => c[j] + k*(-toHole[j]*cp*cy + side[j]*cp*sy + up[j]*sp));
+  // Look at the hole, turned towards the planet just enough to bring its
+  // nearest limb PLANET_AIM of the half field from the centre.
+  const toH = vNorm([-pos[0], -pos[1], -pos[2]]);
+  const toP = vNorm([c[0]-pos[0], c[1]-pos[1], c[2]-pos[2]]);
+  const sep = Math.acos(Math.max(-1, Math.min(1, toH[0]*toP[0] + toH[1]*toP[1] + toH[2]*toP[2])));
+  const half = settings.fov*Math.PI/360;
+  const turn = Math.max(0, sep - Math.asin(Math.min(1, 1/next.dist)) - PLANET_AIM*half);
+  const fwd = slerpDir(toH, toP, sep, turn);
+  // Rigid rotation at the planet's angular velocity, in Kerr-Schild coordinates.
+  const Om = planetOmega(settings.probeR, planetSpinA());
+  const vel = vCross(n, pos).map(x => x*Om);
+  const beta = kerrObserverBeta(pos, [...vel, 1], planetSpinA());
+  return {...next, pos, camPos:new Float32Array(pos), rot:lookMatrixToward(fwd), beta, camMoved:!paused};
+}
+function fmtHours(h){
+  const m = Math.round(h*60);
+  if(m < 60*48) return Math.floor(m/60) + ' h ' + String(m%60).padStart(2, '0');
+  const d = h/24;
+  return d < 730 ? Math.round(d) + ' jours' : (d/365.25).toFixed(1) + ' ans';
+}
+function planetHud(){
+  const r = settings.probeR, a = planetSpinA(), sqrtM = Math.SQRT1_2;
+  const r32 = Math.pow(r, 1.5);
+  // Coordinate time per proper time on the orbit (diskG's u^t).
+  const ut = (r32 + a*sqrtM)/Math.sqrt(Math.max(r*r*r - 1.5*r*r + 2*a*sqrtM*r32, 1e-9));
+  const rsKm = EARTH_RADIUS_KM/PLANET_RADIUS;
+  const periodS = 2*Math.PI/planetOmega(r, a)*rsKm/299792.458;
+  const v = Math.hypot(...stepPlanetCamera({...planetCam, dist:1e-6}, diskTime, {paused:true}).beta);
+  const unstable = r < geoIsco() ? '  (sous l\'ISCO : instable)' : '';
+  return 'PLANÈTE  r ' + r.toFixed(1) + ' Rs   ISCO ' + geoIsco().toFixed(2) + unstable + '\n' +
+    '1 h sur la planète = ' + fmtHours(ut) + ' au loin\n' +
+    'Taille de la Terre ⇒ trou noir de ' + Math.round(rsKm/KM_PER_SOLAR_RS).toLocaleString('fr-FR') + ' M☉ (Rs ' +
+    Math.round(rsKm).toLocaleString('fr-FR') + ' km)\n' +
+    'Orbite en ' + periodS.toFixed(0) + ' s à ' + v.toFixed(2) + ' c   glisser : tourner, molette : distance';
+}
+
 function geodesicHud(){
   const isco = geoIsco();
   const st = geo.captured ? 'CAPTURE' : (geo.r < isco ? 'INSTABLE (r < ISCO)' : 'STABLE');
@@ -5514,6 +5844,12 @@ function freeCameraHud(){
 
 function advanceCamera(now, dt){
   const {cam, paused, speed, metric, spin} = settings;
+  if(cam === 'planet'){
+    const next = stepPlanetCamera(planetCam, diskTime, {paused, dragging});
+    Object.assign(planetCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch, pos:next.pos});
+    $('hud').textContent = planetHud();
+    return next;
+  }
   if(cam === 'geodesic'){
     const next = stepGeodesicCamera(geo, dt, {paused, speed, metric, spin, lookYaw, lookPitch});
     Object.assign(geo, next.orbit);
@@ -5564,7 +5900,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0]}, {dt, expo, t, jx, jy, c
     kerr: settings.metric === 'kerr', spin: settings.spin,
     jets: kerrVisual() && settings.jets, hdr: hdrMode(), compare: settings.compare,
     bundles: kerrVisual() && settings.bundles, style: settings.style,
-    probe: settings.probe, probeR: settings.probeR, probeInc: settings.probeInc,
+    probe: settings.probe || planetVisible(), planet: planetVisible(), probeR: settings.probeR, probeInc: settings.probeInc,
     beta, stars: settings.stars, pointStars: POINT_STARS, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
@@ -5978,6 +6314,9 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   $('oFov').value = settings.fov;
   $('oJets').checked = settings.jets;
   $('oProbe').checked = settings.probe;
+  $('oPlanet').checked = settings.planet;
+  $('oOrbitR').value = settings.probeR;
+  syncOrbitRow();
   $('oBundles').checked = settings.bundles;
   $('oCompare').checked = settings.compare;
   $('oStyle').value = settings.style;

@@ -103,6 +103,8 @@ pub enum CameraMode {
     Cinematic,
     Free,
     Geodesic,
+    /// Co-orbits the ocean planet (shares the probe orbit).
+    Planet,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,6 +190,9 @@ pub struct Settings {
     pub probe: bool,
     pub probe_r: f32,
     pub probe_inc: f32,
+    /// Ocean planet on the probe orbit; exclusive with the probe.
+    #[serde(default)]
+    pub planet: bool,
 }
 
 impl Default for Settings {
@@ -234,6 +239,7 @@ impl Settings {
             probe: false,
             probe_r: 12.0,
             probe_inc: 0.0,
+            planet: false,
         }
     }
 
@@ -246,6 +252,7 @@ impl Settings {
         self.lensing = true;
         self.stars = true;
         self.paused = false;
+        self.planet = false;
         match preset {
             BlackHolePreset::Interstellar => {
                 self.metric = Metric::Kerr;
@@ -375,6 +382,14 @@ impl Settings {
         self.spin = self.spin.clamp(0.0, 0.998);
         self.probe_r = self.probe_r.clamp(4.0, 30.0);
         self.probe_inc = self.probe_inc.clamp(0.0, 89.0);
+        if self.planet || self.cam == CameraMode::Planet {
+            self.probe = false;
+        }
+    }
+
+    /// The planet shows when enabled or when the camera rides it.
+    pub fn planet_visible(&self) -> bool {
+        self.planet || self.cam == CameraMode::Planet
     }
 }
 

@@ -9,9 +9,10 @@ pub mod settings;
 pub mod sky;
 pub mod tables;
 
-pub use camera::{CameraController, CameraFrame, FreeKeys, RenderState};
+pub use camera::{CameraController, CameraFrame, FreeKeys, PLANET_RADIUS, RenderState};
 pub use physics::{
     GEO_M, GeodesicState, RelativisticTelemetry, disk_spin_constants, kerr_blr, kerr_horizon_r,
+    kerr_schild_beta,
     kerr_isco_r, kerr_photon_spheres,
 };
 pub use quality::QualityPilot;

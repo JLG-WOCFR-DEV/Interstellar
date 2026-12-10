@@ -60,6 +60,7 @@ const ui = {
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
+  planet: document.getElementById('planet'),
   probeR: document.getElementById('probeR'),
   probeRValue: document.getElementById('probeRValue'),
   probeRLabel: document.getElementById('probeRLabel'),
@@ -209,6 +210,8 @@ async function boot() {
   if (params.has('raycache')) patch.ray_cache = params.get('raycache') === '1';
   if (params.has('paused')) patch.paused = params.get('paused') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
+  if (params.has('planet')) patch.planet = params.get('planet') === '1';
+  if (['orbit', 'cinematic', 'free', 'geodesic', 'planet'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
 
   const settings = () => JSON.parse(app.settings());
@@ -263,10 +266,12 @@ async function boot() {
     ui.compare.checked = s.compare;
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
+    const planet = s.planet || s.cam === 'planet';
+    ui.planet.checked = planet;
     ui.probeR.value = s.probe_r;
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
-    ui.probeRLabel.hidden = !s.probe;
-    ui.probeRCell.hidden = !s.probe;
+    ui.probeRLabel.hidden = !s.probe && !planet;
+    ui.probeRCell.hidden = !s.probe && !planet;
     ui.bundles.checked = s.bundles;
     ui.ana.checked = s.ana;
     ui.ghost.checked = s.ghost;
@@ -308,7 +313,12 @@ async function boot() {
     else if (hdr_mode === 1) toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
     else toast(hdrScreen ? 'HDR PQ (ST.2084) actif' : 'HDR PQ (écran HDR recommandé)');
   };
-  ui.cam.onchange = () => app.set_settings(JSON.stringify({ cam: ui.cam.value }));
+  ui.cam.onchange = () => {
+    app.set_settings(JSON.stringify({ cam: ui.cam.value }));
+    // The planet view shows its time dilation and scale in the science HUD.
+    if (ui.cam.value === 'planet') setSciOpen(true);
+    syncControls();
+  };
   ui.expo.oninput = () => {
     const ev = Number(ui.expo.value);
     ui.expoValue.textContent = `${ev >= 0 ? '+' : ''}${ev.toFixed(1)}`;
@@ -380,7 +390,22 @@ async function boot() {
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
   ui.compare.onchange = () => { app.set_settings(JSON.stringify({ compare: ui.compare.checked })); syncControls(); };
   ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
-  ui.probe.onchange = () => { app.set_settings(JSON.stringify({ probe: ui.probe.checked })); syncControls(); };
+  // Probe and planet share the orbit: one at a time.
+  ui.probe.onchange = () => {
+    const patch = { probe: ui.probe.checked };
+    if (ui.probe.checked) {
+      patch.planet = false;
+      if (settings().cam === 'planet') patch.cam = 'orbit';
+    }
+    app.set_settings(JSON.stringify(patch));
+    syncControls();
+  };
+  ui.planet.onchange = () => {
+    const patch = { planet: ui.planet.checked, probe: false };
+    if (!ui.planet.checked && settings().cam === 'planet') patch.cam = 'orbit';
+    app.set_settings(JSON.stringify(patch));
+    syncControls();
+  };
   ui.probeR.oninput = () => {
     const probe_r = Number(ui.probeR.value);
     ui.probeRValue.textContent = probe_r.toFixed(1);
@@ -475,6 +500,7 @@ async function boot() {
     }
   };
   if (params.get('hud') === '1') setHudOpen(true);
+  if (settings().cam === 'planet') setSciOpen(true);
 
   if (params.get('manual') !== '1') {
     const tick = now => {

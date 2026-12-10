@@ -1,5 +1,5 @@
 use bytemuck::{Pod, Zeroable};
-use gargantua_core::{ImageStyle, RenderState, disk_spin_constants};
+use gargantua_core::{ImageStyle, PLANET_RADIUS, RenderState, disk_spin_constants};
 
 /// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
 #[repr(C)]
@@ -93,10 +93,17 @@ impl SceneUniform {
                 min_area,
             ],
             probe: [
-                if state.probe { 1.0 } else { 0.0 },
+                if state.planet {
+                    2.0
+                } else if state.probe {
+                    1.0
+                } else {
+                    0.0
+                },
                 state.probe_r,
                 state.probe_inc.to_radians(),
-                0.3,
+                // Body radius (Rs).
+                if state.planet { PLANET_RADIUS } else { 0.3 },
             ],
             disk_spin: disk_spin_constants(spin),
         }
