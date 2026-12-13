@@ -216,7 +216,7 @@ async function boot() {
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
-  if (['orbit', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole'].includes(params.get('cam'))) patch.cam = params.get('cam');
+  if (['orbit', 'flyby', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
 
   const settings = () => JSON.parse(app.settings());

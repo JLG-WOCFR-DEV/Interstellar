@@ -11,6 +11,7 @@ pub const INTERSTELLAR_PITCH: f64 = 0.060;
 pub const INTERSTELLAR_DIST: f64 = 17.5;
 
 const CINEMATIC_PERIOD: f64 = 48.0;
+pub const FLYBY_PERIOD: f64 = 20.0;
 
 /// Ocean planet radius (Rs), camera distance range (planet radii) and the
 /// fraction of the half field between the view centre and the planet's limb.
@@ -55,6 +56,26 @@ const CINEMATIC_SHOTS: [CinematicShot; 4] = [
     CinematicShot { at: 12.0, yaw: -0.2, pitch: 0.34, dist: 18.5 },
     CinematicShot { at: 26.0, yaw: -0.32, pitch: 0.18, dist: 10.0 },
     CinematicShot { at: 38.0, yaw: 0.22, pitch: 0.065, dist: 12.0 },
+];
+
+#[derive(Clone, Copy)]
+struct FlybyShot {
+    at: f64,
+    yaw: f64,
+    pitch: f64,
+    dist: f64,
+    aim_x: f64,
+    aim_y: f64,
+}
+
+/// Three-stage 20-second grazing flyby at constant FOV:
+/// wide establishing frame -> edge-on grazing lateral sweep -> gentle climb over the disk.
+const FLYBY_SHOTS: [FlybyShot; 5] = [
+    FlybyShot { at: 0.0, yaw: 0.00, pitch: 0.085, dist: 17.5, aim_x: 0.00, aim_y: 0.00 },
+    FlybyShot { at: 6.5, yaw: -0.22, pitch: 0.052, dist: 10.6, aim_x: 0.55, aim_y: -0.10 },
+    FlybyShot { at: 10.5, yaw: -0.12, pitch: 0.095, dist: 9.4, aim_x: 1.25, aim_y: -0.14 },
+    FlybyShot { at: 14.2, yaw: 0.14, pitch: 0.265, dist: 10.6, aim_x: 0.65, aim_y: -0.04 },
+    FlybyShot { at: 17.2, yaw: 0.10, pitch: 0.420, dist: 12.6, aim_x: 0.22, aim_y: 0.00 },
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -161,6 +182,10 @@ pub struct CameraController {
     pub cinematic_yaw0: f64,
     pub cinematic_pitch0: f64,
     pub cinematic_dist0: f64,
+    pub flyby_t0_ms: Option<f64>,
+    pub flyby_yaw0: f64,
+    pub flyby_pitch0: f64,
+    pub flyby_dist0: f64,
     pub visual_time: f64,
     pub disk_time: f64,
     pub sample_count: u32,
@@ -202,6 +227,10 @@ impl Default for CameraController {
             cinematic_yaw0: INTERSTELLAR_YAW,
             cinematic_pitch0: INTERSTELLAR_PITCH,
             cinematic_dist0: INTERSTELLAR_DIST,
+            flyby_t0_ms: None,
+            flyby_yaw0: INTERSTELLAR_YAW,
+            flyby_pitch0: INTERSTELLAR_PITCH,
+            flyby_dist0: INTERSTELLAR_DIST,
             visual_time: 0.0,
             disk_time: 0.0,
             sample_count: 1,
@@ -294,7 +323,7 @@ impl CameraController {
             CameraMode::Geodesic => self.geo.world_pos(settings.metric, settings.spin as f64),
             CameraMode::Planet => self.planet_pos,
             CameraMode::Wormhole => self.worm_pos,
-            CameraMode::Orbit | CameraMode::Cinematic => {
+            CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
         }
@@ -317,7 +346,9 @@ impl CameraController {
         if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
-        } else if settings.cam == CameraMode::Free && mode == CameraMode::Cinematic {
+        } else if settings.cam == CameraMode::Free
+            && matches!(mode, CameraMode::Cinematic | CameraMode::Flyby)
+        {
             self.set_from_pos(self.free_pos);
         } else if settings.cam == CameraMode::Planet && mode != CameraMode::Planet {
             self.set_from_pos(self.planet_pos);
@@ -344,6 +375,15 @@ impl CameraController {
                 self.cinematic_yaw0 = self.yaw;
                 self.cinematic_pitch0 = self.pitch;
                 self.cinematic_dist0 = self.dist;
+            }
+            CameraMode::Flyby => {
+                self.intro = false;
+                self.vyaw = 0.0;
+                self.vpitch = 0.0;
+                self.flyby_t0_ms = (now_ms > 0.0).then_some(now_ms);
+                self.flyby_yaw0 = self.yaw;
+                self.flyby_pitch0 = self.pitch;
+                self.flyby_dist0 = self.dist;
             }
             CameraMode::Planet => {
                 settings.planet = true;
@@ -374,7 +414,7 @@ impl CameraController {
     }
 
     pub fn on_drag(&mut self, settings: &mut Settings, dx: f64, dy: f64, now_ms: f64) {
-        if settings.cam == CameraMode::Cinematic {
+        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby) {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
@@ -402,7 +442,7 @@ impl CameraController {
     }
 
     pub fn on_zoom(&mut self, settings: &mut Settings, delta: f64, now_ms: f64) {
-        if settings.cam == CameraMode::Cinematic {
+        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby) {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
@@ -463,6 +503,9 @@ impl CameraController {
         };
         if settings.paused {
             self.cinematic_t0_ms += delta_ms;
+            if let Some(t0) = self.flyby_t0_ms.as_mut() {
+                *t0 += delta_ms;
+            }
             self.intro_t0_ms += delta_ms;
         }
         self.visual_time += dt_f;
@@ -868,6 +911,22 @@ impl CameraController {
                     .clamp(min_dist, 40.0);
                 orbit_pose(self.yaw, self.pitch, self.dist, !settings.paused)
             }
+            CameraMode::Flyby => {
+                let min_dist = Self::orbit_min_dist(settings);
+                let t0 = *self.flyby_t0_ms.get_or_insert(now_ms);
+                let elapsed = (now_ms - t0).max(0.0);
+                let (yaw, pitch, dist, aim_x, aim_y) = flyby_sample(
+                    self.flyby_yaw0,
+                    self.flyby_pitch0,
+                    self.flyby_dist0,
+                    elapsed,
+                    min_dist,
+                );
+                self.yaw = yaw;
+                self.pitch = pitch;
+                self.dist = dist;
+                flyby_pose(yaw, pitch, dist, aim_x, aim_y, !settings.paused)
+            }
             CameraMode::Orbit => {
                 self.step_inertia(settings.paused);
                 if self.intro {
@@ -893,7 +952,7 @@ impl CameraController {
         let edge = 1.0 - (self.pitch.abs() / 1.3).min(1.0);
         let close = ((11.0 - cam_r) / 8.0).clamp(0.0, 1.0);
         let fill = close * edge * ((settings.fov as f64) / 46.0).clamp(0.7, 1.15);
-        let rate = if fill > self.expo_adapt { 8.0 } else { 2.5 };
+        let rate = if fill > self.expo_adapt { 1.8 } else { 0.85 };
         self.expo_adapt += (fill - self.expo_adapt) * (1.0 - (-rate * dt).exp());
         self.expo_adapt = self.expo_adapt.clamp(0.0, 0.65);
         let factor = if settings.expo_auto && !settings.compare {
@@ -1142,6 +1201,65 @@ pub fn pos_from_orbit(yaw: f64, pitch: f64, dist: f64) -> [f64; 3] {
     [dist * cp * sy, dist * sp, dist * cp * cy]
 }
 
+fn flyby_sample(
+    yaw0: f64,
+    pitch0: f64,
+    dist0: f64,
+    elapsed_ms: f64,
+    min_dist: f64,
+) -> (f64, f64, f64, f64, f64) {
+    let elapsed = elapsed_ms.max(0.0);
+    let period_ms = FLYBY_PERIOD * 1000.0;
+    let phase = (elapsed % period_ms) / 1000.0;
+    let idx = FLYBY_SHOTS
+        .iter()
+        .rposition(|s| phase >= s.at)
+        .unwrap_or(0);
+    let from = FLYBY_SHOTS[idx];
+    let to = FLYBY_SHOTS[(idx + 1) % FLYBY_SHOTS.len()];
+    let end = if to.at > 0.0 { to.at } else { FLYBY_PERIOD };
+    let mix = smootherstep((phase - from.at) / (end - from.at));
+    let blend = smootherstep((elapsed / 1500.0).min(1.0));
+    let yaw = yaw0
+        + (elapsed / period_ms * std::f64::consts::TAU + from.yaw + (to.yaw - from.yaw) * mix)
+            * blend;
+    let pitch = pitch0 + (from.pitch + (to.pitch - from.pitch) * mix - pitch0) * blend;
+    let dist = (dist0 + (from.dist + (to.dist - from.dist) * mix - dist0) * blend)
+        .clamp(min_dist, 40.0);
+    let aim_x = (from.aim_x + (to.aim_x - from.aim_x) * mix) * blend;
+    let aim_y = (from.aim_y + (to.aim_y - from.aim_y) * mix) * blend;
+    (yaw, pitch, dist, aim_x, aim_y)
+}
+
+fn flyby_pose(
+    yaw: f64,
+    pitch: f64,
+    dist: f64,
+    aim_x: f64,
+    aim_y: f64,
+    cam_moved: bool,
+) -> CameraFrame {
+    let p = pos_from_orbit(yaw, pitch, dist);
+    let to_o = norm3([-p[0], -p[1], -p[2]]);
+    let rx = -to_o[2];
+    let rz = to_o[0];
+    let rl = rx.hypot(rz);
+    let right = if rl < 1e-4 {
+        [1.0, 0.0, 0.0]
+    } else {
+        [rx / rl, 0.0, rz / rl]
+    };
+    let target = [right[0] * aim_x, aim_y, right[2] * aim_x];
+    let fwd = norm3([target[0] - p[0], target[1] - p[1], target[2] - p[2]]);
+    CameraFrame {
+        cam_pos: [p[0] as f32, p[1] as f32, p[2] as f32],
+        cam_rot: look_matrix_toward(fwd),
+        beta: [0.0; 3],
+        cam_moved,
+        worm: 0,
+    }
+}
+
 fn orbit_pose(yaw: f64, pitch: f64, dist: f64, cam_moved: bool) -> CameraFrame {
     let p = pos_from_orbit(yaw, pitch, dist);
     let fl = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1.0);
@@ -1258,5 +1376,25 @@ mod tests {
         for j in 0..3 {
             assert!((fwd[j] as f64 + pos[j] / r).abs() < 1e-5);
         }
+    }
+
+    /// The 20-second grazing flyby stays continuous across its loop seam,
+    /// clears Schwarzschild's minimum orbit distance, and off-centers the
+    /// shadow smoothly at closest approach.
+    #[test]
+    fn flyby_is_continuous_and_off_centers_close() {
+        let (y0, p0, d0) = (INTERSTELLAR_YAW, INTERSTELLAR_PITCH, INTERSTELLAR_DIST);
+        let (_, p_close, d_close, ax_close, ay_close) = flyby_sample(y0, p0, d0, 10_500.0, 4.0);
+        assert!(d_close >= 9.0 && d_close <= 9.8);
+        assert!(p_close > 0.07 && p_close < 0.13);
+        assert!(ax_close > 0.9 && ay_close < -0.10);
+        let f_close = flyby_pose(0.0, p_close, d_close, ax_close, ay_close, true);
+        assert!((det(f_close.cam_rot) - 1.0).abs() < 1e-5);
+        // Loop continuity at 20s -> 40s (full period after entry blend).
+        let a = flyby_sample(y0, p0, d0, 20_000.0 - 1.0, 4.0);
+        let b = flyby_sample(y0, p0, d0, 20_000.0 + 1.0, 4.0);
+        assert!((a.1 - b.1).abs() < 1e-3);
+        assert!((a.2 - b.2).abs() < 5e-2);
+        assert!((a.3 - b.3).abs() < 1e-2);
     }
 }

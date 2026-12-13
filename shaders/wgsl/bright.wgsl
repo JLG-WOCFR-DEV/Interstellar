@@ -23,8 +23,8 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   let m = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb);
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
   let lum = max(col.r, max(col.g, col.b));
-  let th = 6.8;
-  let kn = 4.0;
+  let th = 7.4;
+  let kn = 3.2;
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);

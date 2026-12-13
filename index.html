@@ -385,6 +385,7 @@
     <div class="row"><label for="oCam">Mode</label>
       <select id="oCam">
         <option value="orbit">Orbitale</option>
+        <option value="flyby">Survol rasant (20 s)</option>
         <option value="cinematic">Tour cinématique</option>
         <option value="free">Libre (F)</option>
         <option value="geodesic">Géodésique</option>
@@ -701,7 +702,10 @@ fn periodicNoise2D(q: vec2f, cells: f32) -> f32 {
   return mix(mix(hash12(vec2f(cell.x, rows.x)), hash12(vec2f(cell.x + 1.0, rows.x)), f.x),
              mix(hash12(vec2f(cell.x, rows.y)), hash12(vec2f(cell.x + 1.0, rows.y)), f.x), f.y);
 }
-fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32 {
+// Returns (density multiplier, broad sheet envelope).
+// Broad octaves (0..3) carry slow brightness waves; fine octaves (4..8) ride
+// predominantly on the crests of those sheets when close in Cinema mode.
+fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> vec2f {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
   const LANE_CREST = 1.28;
   const LANE_EDGE0 = 0.30;
@@ -709,29 +713,28 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32
   const FILAMENT_MEAN = 1.25;
   const FILAMENT_CONTRAST = 2.40;
   let LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
-  // Periodic value noise: one octave for lanes and up to five for filaments
-  // (up to eight when close to the disk in Cinema mode, with turbulent domain
-  // warping and ridged micro-filaments).
-  if (octaves <= 0.0) { return LANE_MEAN*FILAMENT_MEAN; }
+  if (octaves <= 0.0) { return vec2f(LANE_MEAN*FILAMENT_MEAN, LANE_MEAN); }
   let Omega = 1.0 / (pow(max(r, 0.2), 1.5)/0.70710678118 + a);
   let phi = atan2(xz.y, xz.x);
   let Kphi = 8.0 / (2.0*PI);
   let radial = log(max(r, 0.2)) * (10.0*Kphi);
   let cycle = fract(t/MATERIAL_PERIOD);
   var n = 0.0;
+  var sheetSum = 0.0;
   for (var k=0; k<2; k++) {
     // A phase has zero weight when it wraps; the two triangular weights sum to 1.
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.0) { continue; }
     var q = vec2f(radial, (phi - Omega*(phase*MATERIAL_PERIOD))*Kphi);
-    var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
+    var cells = 8.0; var lanes = LANE_MEAN;
+    var broad = 0.0; var fine = 0.0; var amplitude = 0.5;
     if (close > 0.005) {
       // Close-range Kelvin-Helmholtz domain warp: bends concentric bands into
-      // swirling convective plasma clouds (zero cost when camera is far).
+      // swirling convective plasma sheets (zero cost when camera is far).
       let w1 = periodicNoise2D(q * 2.0 + vec2f(1.7, 3.1), cells * 2.0) - 0.5;
       let w2 = periodicNoise2D(q * 4.0 + vec2f(5.3, 2.4), cells * 4.0) - 0.5;
-      q += vec2f(w1 * 0.42 + w2 * 0.20, w2 * 0.55 - w1 * 0.24) * close;
+      q += vec2f(w1 * 0.55 + w2 * 0.28, w2 * 0.72 - w1 * 0.32) * close;
     }
     for (var i=0; i<9; i++) {
       if (f32(i) >= octaves) { break; }
@@ -739,23 +742,34 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32
       let fade = smoothstep(0.0, 1.0, clamp(octaves - f32(i), 0.0, 1.0));
       v = mix(0.5, v, fade);
       if (i == 0) { lanes = mix(LANE_FLOOR, LANE_CREST, smoothstep(LANE_EDGE0, LANE_EDGE1, v)); }
-      else {
+      else if (i < 4) {
+        broad += amplitude*(v - 0.5);
+        amplitude *= 0.5;
+      } else {
         var sampleVal = v - 0.5;
-        if (close > 0.005 && i >= 4) {
-          // Mix ridged plasma filaments with billowy clouds on fine close-up octaves.
+        if (close > 0.005) {
+          // Ridged plasma threads mixed with billowy convection on fine octaves.
           let ridged = (1.0 - abs(2.0*v - 1.0)) - 0.5;
-          sampleVal = mix(sampleVal, ridged * 1.15, close * 0.55);
+          sampleVal = mix(sampleVal, ridged * 1.45, close * 0.72);
         }
-        let gain = select(1.0, select(1.8, 2.25, i >= 6), i >= 4);
-        detail += amplitude*gain*sampleVal;
+        let baseGain = select(1.8, 2.35, i >= 6);
+        let gain = mix(baseGain, select(2.35, 3.15, i >= 6), close);
+        fine += amplitude*gain*sampleVal;
         amplitude *= 0.5;
       }
       q *= 2.0;
       cells *= 2.0;
     }
+    // Broad sheet structure carries slow luminance waves; fine filaments
+    // concentrate along the crests while keeping dark absorption lanes structured.
+    let sheet = max(lanes * (1.0 + mix(0.85, 1.05, close)*broad), 0.03);
+    let crest = smoothstep(0.30, 1.20, sheet);
+    let fineWeight = mix(1.0, 0.52 + 1.25*crest, close * 0.88);
+    let detail = broad + fine * fineWeight;
     n += weight * lanes * (FILAMENT_MEAN + FILAMENT_CONTRAST*detail);
+    sheetSum += weight * sheet;
   }
-  return max(n, 0.02);
+  return vec2f(max(n, 0.02), max(sheetSum, 0.04));
 }
 fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
@@ -1243,18 +1257,21 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (env < 0.001) { return vec4f(0.0); }
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
-  let distEq = length(vec3f(pos.x, 0.0, pos.z) - camWorld());
-  let close = select(0.0, 1.0 - smoothstep(3.2, 10.5, distEq), cinemaLook() > 0.5);
+  let camW = camWorld();
+  let distEq = length(vec3f(pos.x, 0.0, pos.z) - camW);
+  let close = select(0.0, 1.0 - smoothstep(3.5, 13.5, distEq), cinemaLook() > 0.5);
   // Keep grazing prefilter at distance, but relax it up close so close-range
   // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
-  let effRayFoot = rayFoot * mix(1.0, 0.06, close);
-  let footprint = max(coneWidth()*length(pos - camWorld())/max(length(camWorld()), 1.0), effRayFoot);
+  let effRayFoot = rayFoot * mix(1.0, 0.004, smoothstep(0.05, 0.65, close));
+  let footprint = max(coneWidth()*length(pos - camW)/max(length(camW), 1.0), effRayFoot);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
   var a = 0.0;
   if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
-  let n = diskNoise(R, pos.xz, time, a, octaves, close);
+  let ns = diskNoise(R, pos.xz, time, a, octaves, close);
+  let n = ns.x;
+  let sheet = ns.y;
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
   let gSafe = clamp(select(1.0, g, g == g), 0.05, 4.0);
@@ -1269,15 +1286,27 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     dens = env * n * (0.32 + 0.95*temp);
     if (close > 0.005) {
-      // Close-range Interstellar contrast: incandescent white-gold crests and
-      // cooler, optically thick dark absorption veins silhouetted against the glow.
-      let hot = smoothstep(1.15, 2.35, n);
-      let cool = 1.0 - smoothstep(0.28, 0.95, n);
-      c = mix(c, vec3f(1.00, 0.96, 0.88), hot * 0.42 * close);
-      c *= mix(1.0, 0.38, cool * close);
-      dens *= 1.0 + 0.35 * cool * close;
+      // Two-role close-range relief: rich amber midtones, incandescent warm
+      // white reserved for filament crests, and optically thicker cool dark
+      // lanes that silhouette foreground sheets during grazing passes.
+      let grazing = 1.0 - smoothstep(0.06, 0.38, abs(camW.y) / max(distEq, 0.25));
+      let filRatio = n / max(sheet, 0.15);
+      let crestHot = smoothstep(1.65, 2.55, filRatio) * smoothstep(0.65, 1.35, sheet);
+      let cool = 1.0 - smoothstep(0.28, 1.15, sheet);
+      let absorb = cool * close * (0.62 + 0.38 * grazing);
+      let amberMid = c * vec3f(1.08, 0.74, 0.40);
+      c = mix(c, amberMid, (1.0 - crestHot) * 0.72 * close);
+      c = mix(c, vec3f(1.00, 0.96, 0.86), crestHot * 0.85 * close);
+      c *= mix(1.0, 0.10, absorb);
+      dens *= 1.0 + (0.72 + 0.78 * grazing) * cool * close;
     }
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+    if (close > 0.005) {
+      // Gentle highlight shoulder up close: retains filament texture inside
+      // bright crests in SDR while keeping HDR peaks well above bloom threshold.
+      let lumRaw = max(emis.r, max(emis.g, emis.b));
+      emis *= 1.0 / (1.0 + max(lumRaw - 10.0, 0.0) * 0.038 * close);
+    }
   } else {
     let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(gSafe, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
@@ -2875,8 +2904,8 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   let m = sanitizeHdr(textureSample(tex, samp, uv+t*vec2f( 2.0, 2.0)).rgb);
   var col = (a+c+k+m)*0.03125 + (b+f+h+l)*0.0625 + (d+e+i+j)*0.125 + g*0.125;
   let lum = max(col.r, max(col.g, col.b));
-  let th = 6.8;
-  let kn = 4.0;
+  let th = 7.4;
+  let kn = 3.2;
   let softness = clamp((th + kn) - lum, 0.0, 2.0*kn);
   let weight = max(lum - th, 0.0) - (softness*softness)/(4.0*kn + 1e-4);
   col *= max(weight, 0.0) / max(lum, 1e-4);
@@ -3103,7 +3132,7 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   if (u.y != 0.0) {
     let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
     let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
-    col += (b0*0.38 + b1*0.16)*u.y;
+    col += (b0*0.36 + b1*0.13)*u.y;
     if (fx.x != 0.0) {
       col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
     }
@@ -4132,7 +4161,7 @@ settings.expo = clampNum(settings.expo, 1/256, 2, 0.0625);
 settings.sky = clampNum(settings.sky, 0.4, 3.5, 1.25);
 settings.speed = clampNum(settings.speed, 0, 3, 1);
 settings.bloom = clampNum(settings.bloom, 0, 2, 0.28);
-if(!['orbit','cinematic','free','geodesic','planet','wormhole'].includes(settings.cam)) settings.cam = 'orbit';
+if(!['orbit','flyby','cinematic','free','geodesic','planet','wormhole'].includes(settings.cam)) settings.cam = 'orbit';
 if(settings.style !== 'physics') settings.style = 'cinema';
 if(settings.metric !== 'kerr') settings.metric = 'schwarzschild';
 settings.spin = clampNum(settings.spin, 0, 0.998, 0.6);
@@ -4260,6 +4289,16 @@ const CINEMATIC_SHOTS = [
 ];
 let cinematicT0 = -1e9;
 let cinematicYaw0 = yaw, cinematicPitch0 = pitch, cinematicDist0 = dist;
+const FLYBY_PERIOD = 20;
+const FLYBY_SHOTS = [
+  {at:0, yaw:0, pitch:.085, dist:17.5, aimX:0, aimY:0},            // Wide establishing frame
+  {at:6.5, yaw:-.22, pitch:.052, dist:10.6, aimX:.55, aimY:-.1},   // Edge-on grazing sweep
+  {at:10.5, yaw:-.12, pitch:.095, dist:9.4, aimX:1.25, aimY:-.14}, // Closest foreground filaments
+  {at:14.2, yaw:.14, pitch:.265, dist:10.6, aimX:.65, aimY:-.04},  // Climb initiation
+  {at:17.2, yaw:.1, pitch:.42, dist:12.6, aimX:.22, aimY:0}        // Upper disk reveal
+];
+let flybyT0 = -1;
+let flybyYaw0 = yaw, flybyPitch0 = pitch, flybyDist0 = dist;
 
 function orbitDistMin(){ return kerrVisual() ? 2.55 : 4.0; }
 function orbitDistanceMin(){
@@ -4323,8 +4362,8 @@ function applyUrlCamera(){
   if(_qs.has('wyaw')) wormCam.yaw = qNum('wyaw', wormCam.yaw);
   if(_qs.has('wpitch')) wormCam.pitch = qNum('wpitch', wormCam.pitch, -1.2, 1.2);
   if(_qs.has('wl')) wormCam.l = qNum('wl', wormCam.l, WORM_L_MIN, WORM_L_MAX);
-  if(['geodesic','free','orbit','cinematic','planet','wormhole'].includes(camQ)) setCameraMode(camQ);
-  else if(['geodesic','free','cinematic','planet','wormhole'].includes(settings.cam)) setCameraMode(settings.cam);
+  if(['geodesic','free','orbit','flyby','cinematic','planet','wormhole'].includes(camQ)) setCameraMode(camQ);
+  else if(['geodesic','free','flyby','cinematic','planet','wormhole'].includes(settings.cam)) setCameraMode(settings.cam);
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
     if(_qs.has('y')) freePos[1] = qNum('y', freePos[1]);
@@ -4537,6 +4576,23 @@ function enterCinematic(){
   resetAccum();
 }
 
+function enterFlyby(){
+  if(settings.cam === 'geodesic') setCamFromPos(geoWorldPos());
+  if(settings.cam === 'free') setCamFromPos(freePos);
+  settings.cam = 'flyby';
+  saveSettings();
+  $('oCam').value = 'flyby';
+  $('hud').style.display = 'none';
+  $('geoRow').classList.remove('open');
+  intro = false;
+  vyaw = vpitch = 0;
+  flybyT0 = -1;
+  flybyYaw0 = yaw;
+  flybyPitch0 = pitch;
+  flybyDist0 = dist;
+  resetAccum();
+}
+
 function enterPlanet(){
   settings.cam = 'planet';
   settings.planet = true;
@@ -4580,6 +4636,7 @@ function setCameraMode(mode){
   else if(mode === 'free') toggleFree(true);
   else if(mode === 'geodesic') enterGeodesic();
   else if(mode === 'cinematic') enterCinematic();
+  else if(mode === 'flyby') enterFlyby();
   else {
     if(settings.cam === 'geodesic') setCamFromPos(geoWorldPos());
     settings.cam = 'orbit';
@@ -5743,7 +5800,7 @@ for(const event of ['pointerdown', 'wheel', 'keydown']){
 }
 
 canvas.addEventListener('pointerdown', e => {
-  if(settings.cam === 'cinematic') setCameraMode('orbit');
+  if(settings.cam === 'cinematic' || settings.cam === 'flyby') setCameraMode('orbit');
   canvas.setPointerCapture(e.pointerId);
   pts.set(e.pointerId, [e.clientX, e.clientY]);
   if(pts.size === 2){
@@ -5822,7 +5879,7 @@ canvas.addEventListener('lostpointercapture', e => endPointer(e, true));
 addEventListener('blur', () => { pts.clear(); dragging = false; vyaw = vpitch = pinchD = 0; for(const k in keys) keys[k] = false; });
 canvas.addEventListener('wheel', e => {
   e.preventDefault();
-  if(settings.cam === 'cinematic') setCameraMode('orbit');
+  if(settings.cam === 'cinematic' || settings.cam === 'flyby') setCameraMode('orbit');
   if(settings.cam === 'free'){
     const cp = Math.cos(pitch), sp = Math.sin(pitch);
     const cy = Math.cos(yaw), sy = Math.sin(yaw);
@@ -5965,6 +6022,36 @@ function stepCinematicCamera(start, elapsedMs, {paused, minDist}){
     dist: start.dist + (from.dist + (to.dist-from.dist)*mix-start.dist)*blend,
     camMoved: !paused
   }, minDist);
+}
+
+function stepFlybyCamera(start, elapsedMs, {paused, minDist}){
+  const elapsed = Math.max(0, elapsedMs);
+  const periodMs = FLYBY_PERIOD*1000;
+  const phase = (elapsed % periodMs)/1000;
+  const index = FLYBY_SHOTS.findLastIndex(shot => phase >= shot.at);
+  const from = FLYBY_SHOTS[index];
+  const to = FLYBY_SHOTS[(index+1) % FLYBY_SHOTS.length];
+  const end = to.at || FLYBY_PERIOD;
+  const mix = smootherstep((phase-from.at)/(end-from.at));
+  const blend = smootherstep(Math.min(1, elapsed/1500));
+  const nextYaw = start.yaw + (elapsed/periodMs*Math.PI*2 + from.yaw + (to.yaw-from.yaw)*mix)*blend;
+  const nextPitch = start.pitch + (from.pitch + (to.pitch-from.pitch)*mix - start.pitch)*blend;
+  const nextDist = Math.max(minDist, Math.min(40, start.dist + (from.dist + (to.dist-from.dist)*mix - start.dist)*blend));
+  const aimX = (from.aimX + (to.aimX-from.aimX)*mix)*blend;
+  const aimY = (from.aimY + (to.aimY-from.aimY)*mix)*blend;
+  const sp = Math.sin(nextPitch), cp = Math.cos(nextPitch);
+  const sy = Math.sin(nextYaw), cy = Math.cos(nextYaw);
+  const pos = [nextDist*cp*sy, nextDist*sp, nextDist*cp*cy];
+  const pl = Math.hypot(pos[0], pos[1], pos[2]) || 1;
+  const toO = [-pos[0]/pl, -pos[1]/pl, -pos[2]/pl];
+  const rx = -toO[2], rz = toO[0], rl = Math.hypot(rx, rz);
+  const right = rl < 1e-4 ? [1, 0, 0] : [rx/rl, 0, rz/rl];
+  const df = [right[0]*aimX - pos[0], aimY - pos[1], right[2]*aimX - pos[2]];
+  const dl = Math.hypot(df[0], df[1], df[2]) || 1;
+  return {
+    yaw: nextYaw, pitch: nextPitch, dist: nextDist, camMoved: !paused,
+    camPos: new Float32Array(pos), rot: lookMatrixToward([df[0]/dl, df[1]/dl, df[2]/dl])
+  };
 }
 
 function stepFreeCamera(state, dt, {paused, dragging, keys, metric}){
@@ -6234,6 +6321,13 @@ function advanceCamera(now, dt){
     ({yaw, pitch, dist} = next);
     return next;
   }
+  if(cam === 'flyby'){
+    if(flybyT0 < 0) flybyT0 = now;
+    const start = {yaw:flybyYaw0, pitch:flybyPitch0, dist:flybyDist0};
+    const next = stepFlybyCamera(start, now-flybyT0, {paused, minDist});
+    ({yaw, pitch, dist} = next);
+    return next;
+  }
   const next = stepOrbitCamera({yaw, pitch, dist, vyaw, vpitch, intro}, now-introT0, {paused, dragging, minDist});
   ({yaw, pitch, dist, vyaw, vpitch, intro} = next);
   return next;
@@ -6245,7 +6339,7 @@ function updateExposure(camPos, dt){
   const close = Math.max(0, Math.min(1, (11 - camR) / 8));
   const fill = close * edge * Math.max(0.7, Math.min(1.15, settings.fov / 46));
   const up = fill > expoAdapt;
-  expoAdapt += (fill - expoAdapt) * (1 - Math.exp(-(up ? 8 : 2.5) * dt));
+  expoAdapt += (fill - expoAdapt) * (1 - Math.exp(-(up ? 1.8 : 0.85) * dt));
   expoAdapt = Math.max(0, Math.min(0.65, expoAdapt));
   return settings.expo * Math.pow(2, settings.expoAuto && !settings.compare ? -0.5 * expoAdapt : 0);
 }
@@ -6413,7 +6507,7 @@ function frame(now){
   if(autoQuality && renderer.readyForFrame && !renderer.readyForFrame()) return;
   const delta = Math.max(0, now-lastFrameT);
   const dtF = settings.paused ? 0 : Math.min(0.1, delta/1000);
-  if(settings.paused){ cinematicT0 += delta; introT0 += delta; }
+  if(settings.paused){ cinematicT0 += delta; if(flybyT0 >= 0) flybyT0 += delta; introT0 += delta; }
   visualTime += dtF;
   const t = visualTime;
   lastFrameT = now;

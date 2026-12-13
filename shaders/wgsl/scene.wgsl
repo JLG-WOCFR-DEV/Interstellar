@@ -188,7 +188,10 @@ fn periodicNoise2D(q: vec2f, cells: f32) -> f32 {
   return mix(mix(hash12(vec2f(cell.x, rows.x)), hash12(vec2f(cell.x + 1.0, rows.x)), f.x),
              mix(hash12(vec2f(cell.x, rows.y)), hash12(vec2f(cell.x + 1.0, rows.y)), f.x), f.y);
 }
-fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32 {
+// Returns (density multiplier, broad sheet envelope).
+// Broad octaves (0..3) carry slow brightness waves; fine octaves (4..8) ride
+// predominantly on the crests of those sheets when close in Cinema mode.
+fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> vec2f {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
   const LANE_CREST = 1.28;
   const LANE_EDGE0 = 0.30;
@@ -196,29 +199,28 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32
   const FILAMENT_MEAN = 1.25;
   const FILAMENT_CONTRAST = 2.40;
   let LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
-  // Periodic value noise: one octave for lanes and up to five for filaments
-  // (up to eight when close to the disk in Cinema mode, with turbulent domain
-  // warping and ridged micro-filaments).
-  if (octaves <= 0.0) { return LANE_MEAN*FILAMENT_MEAN; }
+  if (octaves <= 0.0) { return vec2f(LANE_MEAN*FILAMENT_MEAN, LANE_MEAN); }
   let Omega = 1.0 / (pow(max(r, 0.2), 1.5)/0.70710678118 + a);
   let phi = atan2(xz.y, xz.x);
   let Kphi = 8.0 / (2.0*PI);
   let radial = log(max(r, 0.2)) * (10.0*Kphi);
   let cycle = fract(t/MATERIAL_PERIOD);
   var n = 0.0;
+  var sheetSum = 0.0;
   for (var k=0; k<2; k++) {
     // A phase has zero weight when it wraps; the two triangular weights sum to 1.
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.0) { continue; }
     var q = vec2f(radial, (phi - Omega*(phase*MATERIAL_PERIOD))*Kphi);
-    var cells = 8.0; var lanes = LANE_MEAN; var detail = 0.0; var amplitude = 0.5;
+    var cells = 8.0; var lanes = LANE_MEAN;
+    var broad = 0.0; var fine = 0.0; var amplitude = 0.5;
     if (close > 0.005) {
       // Close-range Kelvin-Helmholtz domain warp: bends concentric bands into
-      // swirling convective plasma clouds (zero cost when camera is far).
+      // swirling convective plasma sheets (zero cost when camera is far).
       let w1 = periodicNoise2D(q * 2.0 + vec2f(1.7, 3.1), cells * 2.0) - 0.5;
       let w2 = periodicNoise2D(q * 4.0 + vec2f(5.3, 2.4), cells * 4.0) - 0.5;
-      q += vec2f(w1 * 0.42 + w2 * 0.20, w2 * 0.55 - w1 * 0.24) * close;
+      q += vec2f(w1 * 0.55 + w2 * 0.28, w2 * 0.72 - w1 * 0.32) * close;
     }
     for (var i=0; i<9; i++) {
       if (f32(i) >= octaves) { break; }
@@ -226,23 +228,34 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> f32
       let fade = smoothstep(0.0, 1.0, clamp(octaves - f32(i), 0.0, 1.0));
       v = mix(0.5, v, fade);
       if (i == 0) { lanes = mix(LANE_FLOOR, LANE_CREST, smoothstep(LANE_EDGE0, LANE_EDGE1, v)); }
-      else {
+      else if (i < 4) {
+        broad += amplitude*(v - 0.5);
+        amplitude *= 0.5;
+      } else {
         var sampleVal = v - 0.5;
-        if (close > 0.005 && i >= 4) {
-          // Mix ridged plasma filaments with billowy clouds on fine close-up octaves.
+        if (close > 0.005) {
+          // Ridged plasma threads mixed with billowy convection on fine octaves.
           let ridged = (1.0 - abs(2.0*v - 1.0)) - 0.5;
-          sampleVal = mix(sampleVal, ridged * 1.15, close * 0.55);
+          sampleVal = mix(sampleVal, ridged * 1.45, close * 0.72);
         }
-        let gain = select(1.0, select(1.8, 2.25, i >= 6), i >= 4);
-        detail += amplitude*gain*sampleVal;
+        let baseGain = select(1.8, 2.35, i >= 6);
+        let gain = mix(baseGain, select(2.35, 3.15, i >= 6), close);
+        fine += amplitude*gain*sampleVal;
         amplitude *= 0.5;
       }
       q *= 2.0;
       cells *= 2.0;
     }
+    // Broad sheet structure carries slow luminance waves; fine filaments
+    // concentrate along the crests while keeping dark absorption lanes structured.
+    let sheet = max(lanes * (1.0 + mix(0.85, 1.05, close)*broad), 0.03);
+    let crest = smoothstep(0.30, 1.20, sheet);
+    let fineWeight = mix(1.0, 0.52 + 1.25*crest, close * 0.88);
+    let detail = broad + fine * fineWeight;
     n += weight * lanes * (FILAMENT_MEAN + FILAMENT_CONTRAST*detail);
+    sheetSum += weight * sheet;
   }
-  return max(n, 0.02);
+  return vec2f(max(n, 0.02), max(sheetSum, 0.04));
 }
 fn bbColor(t: f32) -> vec3f {
   var c = mix(vec3f(0.38, 0.04, 0.008), vec3f(0.92, 0.18, 0.02), smoothstep(0.0, 0.18, t));
@@ -730,18 +743,21 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   if (env < 0.001) { return vec4f(0.0); }
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
-  let distEq = length(vec3f(pos.x, 0.0, pos.z) - camWorld());
-  let close = select(0.0, 1.0 - smoothstep(3.2, 10.5, distEq), cinemaLook() > 0.5);
+  let camW = camWorld();
+  let distEq = length(vec3f(pos.x, 0.0, pos.z) - camW);
+  let close = select(0.0, 1.0 - smoothstep(3.5, 13.5, distEq), cinemaLook() > 0.5);
   // Keep grazing prefilter at distance, but relax it up close so close-range
   // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
-  let effRayFoot = rayFoot * mix(1.0, 0.06, close);
-  let footprint = max(coneWidth()*length(pos - camWorld())/max(length(camWorld()), 1.0), effRayFoot);
+  let effRayFoot = rayFoot * mix(1.0, 0.004, smoothstep(0.05, 0.65, close));
+  let footprint = max(coneWidth()*length(pos - camW)/max(length(camW), 1.0), effRayFoot);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
   var a = 0.0;
   if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
-  let n = diskNoise(R, pos.xz, time, a, octaves, close);
+  let ns = diskNoise(R, pos.xz, time, a, octaves, close);
+  let n = ns.x;
+  let sheet = ns.y;
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
   let gSafe = clamp(select(1.0, g, g == g), 0.05, 4.0);
@@ -756,15 +772,27 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
     dens = env * n * (0.32 + 0.95*temp);
     if (close > 0.005) {
-      // Close-range Interstellar contrast: incandescent white-gold crests and
-      // cooler, optically thick dark absorption veins silhouetted against the glow.
-      let hot = smoothstep(1.15, 2.35, n);
-      let cool = 1.0 - smoothstep(0.28, 0.95, n);
-      c = mix(c, vec3f(1.00, 0.96, 0.88), hot * 0.42 * close);
-      c *= mix(1.0, 0.38, cool * close);
-      dens *= 1.0 + 0.35 * cool * close;
+      // Two-role close-range relief: rich amber midtones, incandescent warm
+      // white reserved for filament crests, and optically thicker cool dark
+      // lanes that silhouette foreground sheets during grazing passes.
+      let grazing = 1.0 - smoothstep(0.06, 0.38, abs(camW.y) / max(distEq, 0.25));
+      let filRatio = n / max(sheet, 0.15);
+      let crestHot = smoothstep(1.65, 2.55, filRatio) * smoothstep(0.65, 1.35, sheet);
+      let cool = 1.0 - smoothstep(0.28, 1.15, sheet);
+      let absorb = cool * close * (0.62 + 0.38 * grazing);
+      let amberMid = c * vec3f(1.08, 0.74, 0.40);
+      c = mix(c, amberMid, (1.0 - crestHot) * 0.72 * close);
+      c = mix(c, vec3f(1.00, 0.96, 0.86), crestHot * 0.85 * close);
+      c *= mix(1.0, 0.10, absorb);
+      dens *= 1.0 + (0.72 + 0.78 * grazing) * cool * close;
     }
     emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+    if (close > 0.005) {
+      // Gentle highlight shoulder up close: retains filament texture inside
+      // bright crests in SDR while keeping HDR peaks well above bloom threshold.
+      let lumRaw = max(emis.r, max(emis.g, emis.b));
+      emis *= 1.0 / (1.0 + max(lumRaw - 10.0, 0.0) * 0.038 * close);
+    }
   } else {
     let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(gSafe, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));

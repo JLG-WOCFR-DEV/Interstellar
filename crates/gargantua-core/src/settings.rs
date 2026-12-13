@@ -101,6 +101,8 @@ impl BlackHolePreset {
 pub enum CameraMode {
     Orbit,
     Cinematic,
+    /// 20-second three-stage grazing flyby at constant FOV.
+    Flyby,
     Free,
     Geodesic,
     /// Co-orbits the ocean planet (shares the probe orbit).

@@ -820,6 +820,7 @@ fn render_options_panel(
                                 .flex_wrap()
                                 .gap(px(4.0))
                                 .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
+                                .child(cam_btn("Survol rasant", CameraMode::Flyby, s.cam, cx))
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))

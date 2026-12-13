@@ -105,7 +105,7 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   if (u.y != 0.0) {
     let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
     let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
-    col += (b0*0.38 + b1*0.16)*u.y;
+    col += (b0*0.36 + b1*0.13)*u.y;
     if (fx.x != 0.0) {
       col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
     }
