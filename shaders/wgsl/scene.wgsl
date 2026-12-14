@@ -335,12 +335,12 @@ fn probeCenter(t: f32) -> vec3f {
 // angular radius asin(PLANET_SOURCE/r) centred on the hole, without lensing.
 // Atmosphere: scale height and the radius past which it is not traced, in
 // planet radii. Far thicker than the Earth's (0.0013) so that it reads.
-const PLANET_H = 0.02;
+const PLANET_H = 0.020;
 const PLANET_ATMO = 0.18;
-const PLANET_GLOW = 0.9;
-const PLANET_LIGHT = 20.0;
+const PLANET_GLOW = 0.92;
+const PLANET_LIGHT = 21.0;
 const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
-const PLANET_SUN = vec3f(1.00, 0.86, 0.70);
+const PLANET_SUN = vec3f(1.00, 0.90, 0.78);
 fn planetOn() -> bool { return u.probe.x > 1.5 && u.probe.x < 2.5; }
 fn hash13(p: vec3f) -> f32 {
   var p3 = fract(p*0.1031);
@@ -371,9 +371,35 @@ fn planetFbm(p: vec3f, octaves: f32) -> f32 {
   }
   return sum + amp;
 }
-// Twilight: the atmosphere stays lit a little past the surface terminator.
+// Swirling cloud field in planet-locked coordinates (q = toHole, up, side),
+// animated slowly by zonal Coriolis winds so cloud decks evolve over time.
+fn planetCloudDensity(q: vec3f, octaves: f32, time: f32) -> f32 {
+  let drift = time * 0.0045;
+  let lat = q.y;
+  let zonal = vec3f(q.x, q.y, q.z) + vec3f(-q.z, 0.0, q.x) * (drift * (0.45 + 0.55 * (1.0 - lat * lat)));
+  let wOct = min(octaves, 3.0);
+  let w1 = planetFbm(zonal * 2.1 + vec3f(3.1, 0.4, 7.7), wOct) - 0.5;
+  let w2 = planetFbm(zonal * 3.8 + vec3f(8.4, -2.1, 1.9) + vec3f(w1 * 1.4, 0.0, -w1 * 1.4), min(octaves, 3.5)) - 0.5;
+  // Cyclonic Coriolis shear bands + wispy high-altitude filaments.
+  let bands = 0.5 + 0.5 * sin(lat * 10.5 + w1 * 6.5 + w2 * 2.4);
+  let p = zonal * 3.2 + vec3f(w1 * 2.4 + w2 * 0.85, w1 * 0.9 - w2 * 0.6, -w1 * 2.1 + w2 * 1.1);
+  let macroC = planetFbm(p, octaves);
+  let wisps = planetFbm(p * 2.4 + vec3f(13.2, -5.7, 4.3), max(octaves - 1.0, 1.0));
+  let density = macroC * (0.76 + 0.34 * bands) + (wisps - 0.5) * 0.22;
+  return smoothstep(0.46, 0.72, density);
+}
+// Ocean swell height field in planet-locked coordinates: long Miller-style
+// tidal wave trains aligned toward Gargantua plus finer wind chop.
+fn planetWaveHeight(q: vec3f, time: f32, detail: f32) -> f32 {
+  let swell = sin(q.x * 46.0 - time * 0.55 + sin(q.z * 14.0 + q.y * 11.0) * 1.35) * 0.55;
+  let crossW = sin((q.x * 29.0 + q.z * 23.0) - time * 0.42) * 0.28;
+  let chop = (noise3(q * 34.0 + vec3f(-time * 0.12, 0.0, time * 0.08)) - 0.5) * 0.65;
+  let micro = (noise3(q * 78.0 + vec3f(time * 0.18, 4.2, -time * 0.14)) - 0.5) * 0.38;
+  return (swell + crossW + chop + micro * detail) * detail;
+}
+// Twilight: the atmosphere stays lit past the geometric terminator.
 fn atmoLit(x: f32, s: f32) -> f32 {
-  return smoothstep(-s - 0.12, s + 0.35, x);
+  return smoothstep(-s - 0.22, s + 0.30, x);
 }
 // Irradiance from a spherical source of angular radius asin(s) at cos(angle) x.
 fn sphereLight(x: f32, s: f32) -> f32 {
@@ -394,37 +420,105 @@ fn planetFrame(c: vec3f) -> PlanetFrame {
   return f;
 }
 // Rest-frame radiance towards V of the surface with outward normal n.
-fn planetSurface(n: vec3f, V: vec3f, f: PlanetFrame, octaves: f32) -> vec3f {
+fn planetSurface(n: vec3f, V: vec3f, f: PlanetFrame, octaves: f32, time: f32) -> vec3f {
   // Locked texture coordinates: features keep their place under the hole.
   let q = vec3f(dot(n, f.toHole), dot(n, f.up), dot(n, f.side));
-  let warp = planetFbm(q*2.2 + vec3f(3.1, 0.0, 7.7), min(octaves, 3.0));
-  let lat = q.y;
-  let bands = 0.5 + 0.5*sin(lat*9.0 + warp*5.0);
-  let cl = planetFbm(q*3.4 + vec3f(warp*2.6, warp*0.8, -warp*1.9), octaves);
-  let cloud = smoothstep(0.50, 0.70, cl*(0.82 + 0.30*bands));
-  let shallow = planetFbm(q*5.0 + vec3f(11.0, 2.0, 5.0), octaves);
-  let ocean = mix(vec3f(0.020, 0.048, 0.080), vec3f(0.055, 0.120, 0.150), smoothstep(0.45, 0.75, shallow));
-  let albedo = mix(ocean, vec3f(0.86, 0.88, 0.92), cloud);
   let x = dot(n, f.toHole);
   let mu = max(dot(n, V), 0.0);
   let E = sphereLight(x, f.size);
-  var L = albedo*E;
-  // Glint of the bright inner disk on open water (Schlick Fresnel).
-  let h = normalize(f.toHole + V);
-  let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
-  let glint = pow(max(dot(n, h), 0.0), 36.0)*(1.0 - cloud)*smoothstep(-0.15, 0.25, x);
-  L += vec3f(0.9, 0.95, 1.0)*glint*(0.35 + 2.2*fres)*0.9;
-  // Night side: faint disk light scattered by the sky.
-  L += albedo*0.006;
-  return L*f.light;
+
+  // Tangent basis in planet-locked frame for wave normals & cloud shadows.
+  let upRef = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(q.y) > 0.92);
+  let t1 = normalize(cross(upRef, q));
+  let t2 = cross(q, t1);
+
+  // Multi-layer animated clouds + directional offset for 3D self-shadowing
+  // and cast shadows on the ocean surface below.
+  let cloud = planetCloudDensity(q, octaves, time);
+  let lightTan = vec3f(1.0, 0.0, 0.0) - q * q.x;
+  let ltLen = length(lightTan);
+  let lDir = select(vec3f(0.0), lightTan / ltLen, ltLen > 1e-4);
+  let cloudSun = planetCloudDensity(normalize(q + lDir * 0.022), min(octaves, 4.5), time);
+  let cloudShadowRaw = planetCloudDensity(normalize(q + lDir * 0.048), min(octaves, 4.0), time);
+  let oceanShadow = 1.0 - 0.72 * cloudShadowRaw * smoothstep(-f.size, f.size + 0.15, x);
+
+  // Deep cobalt abyss -> luminous cerulean/turquoise shallows + subtle swell foam.
+  let shallow = planetFbm(q * 4.6 + vec3f(11.0, 2.0, 5.0), min(octaves, 5.0));
+  let reef = smoothstep(0.46, 0.78, shallow);
+  let detail = smoothstep(1.5, 5.0, octaves);
+  let eps = 0.008;
+  let w0 = planetWaveHeight(q, time, detail);
+  let wx = planetWaveHeight(normalize(q + t1 * eps), time, detail);
+  let wy = planetWaveHeight(normalize(q + t2 * eps), time, detail);
+  let grad1 = (wx - w0) / eps;
+  let grad2 = (wy - w0) / eps;
+  // Convert perturbed wave normal back to world space.
+  let bumpAmp = 0.0028 * detail * (1.0 - 0.85 * cloud);
+  let nQ = normalize(q - (t1 * grad1 + t2 * grad2) * bumpAmp);
+  let nWave = normalize(nQ.x * f.toHole + nQ.y * f.up + nQ.z * f.side);
+  let foam = smoothstep(0.68, 1.15, w0) * (0.28 + 0.45 * reef) * detail;
+
+  let deepOcean = vec3f(0.008, 0.044, 0.125);
+  let midOcean = vec3f(0.022, 0.135, 0.260);
+  let shallowOcean = vec3f(0.055, 0.285, 0.360);
+  var oceanAlbedo = mix(deepOcean, midOcean, smoothstep(0.32, 0.65, shallow));
+  oceanAlbedo = mix(oceanAlbedo, shallowOcean, reef * 0.68);
+  oceanAlbedo = mix(oceanAlbedo, vec3f(0.76, 0.88, 0.96), foam * 0.55);
+
+  // Subtle golden sunset tint only right on the terminator; keep day ocean vivid blue.
+  let termWarm = (1.0 - smoothstep(-f.size * 0.6, f.size + 0.18, x)) * smoothstep(-f.size - 0.12, f.size * 0.25, x);
+  let sunTint = mix(vec3f(1.00, 0.99, 0.98), vec3f(1.00, 0.72, 0.44), termWarm * 0.62);
+
+  // Ocean diffuse + vivid azure Fresnel sky reflection + dual-lobe golden disk glitter.
+  let oceanDiff = oceanAlbedo * (E * oceanShadow) * mix(vec3f(1.0), sunTint, 0.45);
+  let muW = max(dot(nWave, V), 0.0);
+  let fres = 0.02 + 0.98 * pow(1.0 - muW, 4.5);
+  let hv = f.toHole + V;
+  let hLen = length(hv);
+  let h = select(nWave, hv / hLen, hLen > 1e-4);
+  let ndh = max(dot(nWave, h), 0.0);
+  let wideGlint = pow(ndh, 24.0) * 0.45;
+  let sharpGlint = pow(ndh, 150.0) * 2.15;
+  let glintVis = (1.0 - cloud) * (0.25 + 0.75 * oceanShadow) * smoothstep(-f.size - 0.04, 0.18, x) * smoothstep(0.02, 0.20, hLen);
+  let diskGlintColor = mix(vec3f(1.00, 0.84, 0.52), vec3f(1.00, 0.64, 0.24), termWarm * 0.65);
+  let oceanSpec = diskGlintColor * (wideGlint + sharpGlint) * (0.26 + 2.4 * fres) * glintVis;
+  // Sky reflection on open water: vivid cobalt-azure in day & twilight so grazing
+  // water stays oceanic blue rather than muddy grey.
+  let skyRefl = mix(vec3f(0.03, 0.12, 0.34), vec3f(0.14, 0.48, 1.00), smoothstep(-0.22, 0.45, x))
+    * fres * (0.26 + 0.58 * atmoLit(x, f.size)) * (1.0 - cloud);
+
+  // Cloud shading: crisp bright tops, cool blue-slate shadowed undersides, warm twilight rim.
+  let selfShade = clamp(0.66 + 0.72 * (cloud - cloudSun), 0.32, 1.22);
+  let cloudLit = mix(vec3f(0.22, 0.34, 0.58), vec3f(0.98, 0.96, 0.94) * sunTint, smoothstep(0.32, 1.02, selfShade));
+  let forward = pow(max(dot(-V, f.toHole), 0.0), 4.0);
+  let silverLining = vec3f(1.00, 0.76, 0.42) * forward * smoothstep(0.15, 0.55, cloud) * (1.0 - 0.55 * cloud) * atmoLit(x, f.size) * 0.55;
+  let cloudRad = cloudLit * (E * 0.96 + 0.022 * atmoLit(x, f.size)) + silverLining;
+
+  var L = mix(oceanDiff + oceanSpec + skyRefl, cloudRad, cloud);
+  // Subtle deep-cobalt twilight/night scatter from the upper atmosphere.
+  let nightAmb = mix(vec3f(0.010, 0.030, 0.078), vec3f(0.045, 0.072, 0.140), cloud);
+  L += nightAmb * (0.18 + 0.38 * atmoLit(x, f.size));
+  // Aerial perspective: blend grazing surface smoothly into vivid azure Rayleigh haze.
+  let limbFade = pow(1.0 - mu, 3.0);
+  let aerialTint = mix(vec3f(0.12, 0.48, 1.00), vec3f(0.38, 0.58, 0.96), termWarm * 0.45);
+  L = mix(L, L * 0.62 + aerialTint * (0.16 * atmoLit(x, f.size)), limbFade * 0.58);
+  return L * f.light;
 }
 // Light scattered by an atmosphere column G, in units of the column grazing
-// the whole limb; nb is the surface normal under the column. Blue in day,
-// reddened near the terminator where the light crosses more air.
-fn planetGlow(G: f32, nb: vec3f, f: PlanetFrame) -> vec3f {
+// the whole limb; nb is the surface normal under the column, V points towards
+// the camera. Keeps upper Rayleigh scattering electric azure-blue while adding
+// a golden sunset rim in the lower twilight layer without muddying to grey.
+fn planetGlow(G: f32, nb: vec3f, V: vec3f, f: PlanetFrame) -> vec3f {
   let x = dot(nb, f.toHole);
-  let warm = 1.0 - smoothstep(-f.size, f.size + 0.4, x);
-  return mix(vec3f(0.30, 0.52, 1.00), vec3f(1.00, 0.55, 0.28), 0.6*warm)*(G*atmoLit(x, f.size)*PLANET_GLOW)*f.light;
+  let lit = atmoLit(x, f.size);
+  let gSoft = 1.0 - exp(-G * 1.35);
+  let termBand = (1.0 - smoothstep(-f.size * 0.4, f.size + 0.18, x)) * smoothstep(-f.size - 0.18, f.size * 0.25, x);
+  let cosTheta = max(dot(-V, f.toHole), 0.0);
+  let mie = pow(cosTheta, 6.0);
+  // Pure vivid sapphire-azure Rayleigh scattering + separate golden sunset rim.
+  let rayleighCol = vec3f(0.11, 0.47, 1.00) * (0.95 - 0.35 * termBand);
+  let sunsetRim = vec3f(1.00, 0.52, 0.16) * (termBand * (0.42 + 0.38 * mie) * smoothstep(0.08, 0.65, gSoft));
+  return (rayleighCol + sunsetRim) * (gSoft * lit * PLANET_GLOW) * f.light;
 }
 fn planetOctaves(dist: f32, R: f32) -> f32 {
   let pixels = R/max(dist*pixAng(), 1e-6);
@@ -626,9 +720,10 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
     if (planetOn() && (bRaw >= R || inside) && bImpact < R*(1.0 + PLANET_ATMO)) {
       let sigma = R*sqrt(PLANET_H);
       let len = sqrt(len2);
+      let edgeFade = 1.0 - smoothstep(R*(1.0 + PLANET_ATMO*0.65), R*(1.0 + PLANET_ATMO), bImpact);
       let G = 0.5*exp(-(bImpact*bImpact - R*R)/(2.0*sigma*sigma))
-        *(gaussianIntegral((1.0 - seg.s)*len/sigma) - gaussianIntegral(-seg.s*len/sigma));
-      let rest = planetGlow(G, pc/max(bRaw, 1e-6), planetFrame(seg.cs));
+        *(gaussianIntegral((1.0 - seg.s)*len/sigma) - gaussianIntegral(-seg.s*len/sigma)) * edgeFade;
+      let rest = planetGlow(G, pc/max(bRaw, 1e-6), V, planetFrame(seg.cs));
       return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), T);
     }
     return vec4f(col, T);
@@ -639,7 +734,7 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
     let frame = planetFrame(seg.c);
     // Column from the surface outwards, H/mu, capped at the grazing half column.
     let G = min(0.5, sqrt(PLANET_H)/(2.5066283*max(dot(n, V), 1e-3)));
-    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, camWorld()), R)) + planetGlow(G, n, frame);
+    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, camWorld()), R), time) + planetGlow(G, n, V, frame);
     return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), 0.0);
   }
   let mu = clamp(dot(n, V), 0.0, 1.0);

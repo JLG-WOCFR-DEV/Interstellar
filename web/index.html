@@ -203,6 +203,11 @@
     border-color: var(--accent-border);
     color: #ffe2b3;
   }
+  #btnPlanet[aria-pressed="true"] {
+    background: linear-gradient(180deg, rgba(56, 189, 248, 0.26) 0%, rgba(14, 48, 76, 0.72) 100%);
+    border-color: rgba(125, 211, 252, 0.72);
+    color: #e0f2fe;
+  }
   .pill-btn:focus-visible,
   select:focus-visible,
   input:focus-visible {
@@ -603,6 +608,7 @@
   </div>
   <div class="top-right">
     <nav class="top-actions glass" aria-label="Actions principales">
+      <button id="btnPlanet" class="pill-btn" type="button" aria-pressed="false" title="Aller sur la planète océan / retour Gargantua (M)">Planète</button>
       <button id="btnSci" class="pill-btn" type="button" aria-pressed="false" title="Télémétrie relativiste (T)">Science</button>
       <button id="btnHud" class="pill-btn" type="button" aria-pressed="false" title="HUD performance (H)">HUD</button>
       <button id="btnOptions" class="pill-btn" type="button" aria-expanded="false" aria-controls="controls">Options</button>
@@ -843,7 +849,7 @@
     <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Exporter PNG sans interface · Télémétrie relativiste</dd>
     <dt><kbd>F</kbd> · <kbd>G</kbd> · <kbd>R</kbd></dt><dd>Caméra libre, géodésique, recentrer</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser la géodésique</dd>
-    <dt><kbd>V</kbd></dt><dd>Traverser le trou de ver</dd>
+    <dt><kbd>M</kbd> · <kbd>V</kbd></dt><dd>Planète océan / retour Gargantua · Traverser le trou de ver</dd>
     <dt><kbd>O</kbd> · <kbd>H</kbd> · <kbd>Espace</kbd></dt><dd>Options · HUD performance · Play / Pause</dd>
   </dl>
 </dialog>

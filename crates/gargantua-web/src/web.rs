@@ -596,6 +596,21 @@ impl App {
                 self.camera.set_mode(&mut self.settings, next, now_ms);
                 Some(format!("Caméra : {next:?}"))
             }
+            "m" => {
+                if self.settings.cam == CameraMode::Planet {
+                    self.settings.planet = false;
+                    self.camera
+                        .set_mode(&mut self.settings, CameraMode::Orbit, now_ms);
+                    Some("Retour sur Gargantua".into())
+                } else {
+                    self.settings.probe = false;
+                    self.settings.worm = false;
+                    self.settings.planet = true;
+                    self.camera
+                        .set_mode(&mut self.settings, CameraMode::Planet, now_ms);
+                    Some("Planète océan".into())
+                }
+            }
             "v" => {
                 self.worm_traverse();
                 None

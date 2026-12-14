@@ -21,10 +21,11 @@ pub const PLANET_DIST_MAX: f64 = 14.0;
 const PLANET_AIM: f64 = 0.45;
 const EARTH_RADIUS_KM: f64 = 6371.0;
 const KM_PER_SOLAR_RS: f64 = 2.9532;
-/// Planetrise: above the planet, on the side away from the hole.
-const PLANET_YAW: f64 = 0.0;
-const PLANET_PITCH: f64 = 1.0;
-const PLANET_DIST: f64 = 1.6;
+/// Planetrise: above the planet, slightly off the anti-hole meridian so a
+/// sunlit ocean crescent, clouds and golden terminator frame Gargantua.
+const PLANET_YAW: f64 = 0.48;
+const PLANET_PITCH: f64 = 0.88;
+const PLANET_DIST: f64 = 1.65;
 
 /// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
 /// mouth from the hole (Rs), its azimuth (behind the hole from the default

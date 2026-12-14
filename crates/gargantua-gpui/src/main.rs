@@ -116,6 +116,23 @@ impl GargantuaApp {
         }
     }
 
+    /// Toggles straight between the ocean planet view and Gargantua orbit.
+    pub fn toggle_planet_view(&mut self, cx: &mut Context<Self>) {
+        if self.settings.cam == CameraMode::Planet {
+            self.leave_planet();
+            self.toast("Retour sur Gargantua", cx);
+        } else {
+            self.leave_wormhole();
+            self.settings.probe = false;
+            self.settings.planet = true;
+            let now_ms = self.viewport.borrow().now_ms();
+            self.camera
+                .set_mode(&mut self.settings, CameraMode::Planet, now_ms);
+            self.toast("Planète océan", cx);
+        }
+        cx.notify();
+    }
+
     /// Removes the ocean planet, leaving its camera for the orbit camera.
     pub fn leave_planet(&mut self) {
         self.settings.planet = false;
@@ -209,6 +226,7 @@ impl GargantuaApp {
                 self.camera.set_mode(&mut self.settings, next, now_ms);
                 cx.notify();
             }
+            "m" => self.toggle_planet_view(cx),
             "v" => self.worm_traverse(cx),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;

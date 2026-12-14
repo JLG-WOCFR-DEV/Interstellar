@@ -80,6 +80,7 @@ const ui = {
   panelGraphics: document.getElementById('panelGraphics'),
   panelScience: document.getElementById('panelScience'),
   btnShot: document.getElementById('btnShot'),
+  btnPlanet: document.getElementById('btnPlanet'),
   btnSci: document.getElementById('btnSci'),
   btnHud: document.getElementById('btnHud'),
   btnHelp: document.getElementById('btnHelp'),
@@ -273,6 +274,12 @@ async function boot() {
     ui.probe.checked = s.probe;
     const planet = s.planet || s.cam === 'planet';
     ui.planet.checked = planet;
+    const onPlanet = s.cam === 'planet';
+    ui.btnPlanet.setAttribute('aria-pressed', String(onPlanet));
+    ui.btnPlanet.textContent = onPlanet ? 'Gargantua' : 'Planète';
+    ui.btnPlanet.title = onPlanet
+      ? 'Revenir sur Gargantua (M)'
+      : 'Aller sur la planète océan (M)';
     ui.probeR.value = s.probe_r;
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
     ui.probeRLabel.hidden = !s.probe && !planet;
@@ -320,6 +327,18 @@ async function boot() {
     if (hdr_mode === 0) toast('Sortie SDR');
     else if (hdr_mode === 1) toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
     else toast(hdrScreen ? 'HDR PQ (ST.2084) actif' : 'HDR PQ (écran HDR recommandé)');
+  };
+  ui.btnPlanet.onclick = () => {
+    const onPlanet = settings().cam === 'planet';
+    if (onPlanet) {
+      app.set_settings(JSON.stringify({ cam: 'orbit', planet: false }));
+      toast('Retour sur Gargantua');
+    } else {
+      app.set_settings(JSON.stringify({ cam: 'planet', planet: true, probe: false, worm: false }));
+      setSciOpen(true);
+      toast('Planète océan');
+    }
+    syncControls();
   };
   ui.cam.onchange = () => {
     app.set_settings(JSON.stringify({ cam: ui.cam.value }));
@@ -490,6 +509,7 @@ async function boot() {
     if (e.key === 's' && !e.repeat && settings().cam !== 'free') { downloadPng(app); return; }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
+    if (e.key.toLowerCase() === 'm' && settings().cam === 'planet') setSciOpen(true);
     syncControls();
   });
   addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));

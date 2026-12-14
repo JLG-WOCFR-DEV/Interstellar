@@ -510,6 +510,15 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                             this.apply_interstellar(cx);
                                         })),
                                 )
+                                .child(
+                                    Button::new("dock-planet")
+                                        .small()
+                                        .label("Planète")
+                                        .when(s.cam == CameraMode::Planet, |b| b.primary())
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_planet_view(cx);
+                                        })),
+                                )
                                 .child(dock_divider(p.divider))
                                 .child(
                                     Button::new("dock-sch")
@@ -612,6 +621,7 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
                                          P / C      Lecture géodésique / Circulariser\n\
+                                         M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
                                          O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
