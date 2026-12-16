@@ -255,7 +255,13 @@ déclenche une sur la région au centre de l’image. Avec
 `prefers-reduced-motion`, elle monte lentement, sans éclair. Tout dépend du
 seul temps disque (`sun_events` dans `camera.rs`, recopiée dans
 `index.html`) : la pause et la vitesse s’appliquent, et un même instant
-donne la même image.
+donne la même image. Sur une GTX 1070, la scène coûte au plus 5,5 ms à la
+résolution interne par défaut de 1440 × 810. Sur un GPU faible, le pilote de
+qualité baisse d’abord la résolution, puis le budget de pas. Au Soleil, ce
+budget règle le détail : sous 120 pas, il y a moins de brins dans les boucles,
+moins de fils dans les arches, moins de pas dans les rideaux et moins
+d’octaves dans le mouchetis. Il ne grandit pas au repos, pour que le détail
+ne change pas quand la caméra s’arrête.
 Chaque motif s’efface
 vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
@@ -269,7 +275,9 @@ région, `SUN_TURN_AT=x,y,z` autour d’un autre point de la surface et
 bloom des captures. `SUN_T=t` fixe le temps disque, `SUN_FLARE=i` ou
 `i@a` demande une éruption sur la région i, partie à cet instant ou a
 secondes plus tôt, `SUN_AGES=a,b,…` capture la vue à ces âges, et
-`SUN_REDUCED=1` imite `prefers-reduced-motion`.
+`SUN_REDUCED=1` imite `prefers-reduced-motion`. `SUN_SIZE=1008x567` change
+la taille du rendu ; `node tools/bench-sun.js` mesure les mêmes vues dans
+l’édition JS, passe par passe, au chronomètre GPU.
 
 ## Organisation du projet
 

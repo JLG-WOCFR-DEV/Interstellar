@@ -978,7 +978,13 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     fn sun_views() {
         use gargantua_core::{DESTINATIONS, ImageStyle};
         let dir = std::env::var("SUN_SHOTS").expect("SUN_SHOTS directory");
-        let (w, h) = if std::env::var("SUN_BENCH").is_ok() { (1280u32, 720u32) } else { (960, 540) };
+        // SUN_SIZE=WxH: another size, e.g. 1008x567, the app's default scene
+        // at 1440 x 810.
+        let size = std::env::var("SUN_SIZE").ok().and_then(|s| {
+            let (a, b) = s.split_once('x')?;
+            Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
+        });
+        let (w, h) = size.unwrap_or(if std::env::var("SUN_BENCH").is_ok() { (1280, 720) } else { (960, 540) });
         let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
         let (sky, tables) = baked();
         gpu.renderer.upload_sky_assets(&sky);

@@ -450,3 +450,113 @@ de la scène.
 | Coût pendant une éruption, vue `region` | +0,30 à +0,36 ms en plus |
 | `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 9/9 (+ `sun_flares`), 11/11 (+ `sun_flare_asked_for`, `sun_events_schedule`) |
 | `npm run verify`, `npm run test:web`, builds WASM et gpui | ok. Touche E et bouton dans les trois éditions, toast « Éruption ». gpui dans un sway isolé : 60 i/s pendant toute l'éruption. Ce sway tombe à 25 i/s dès que le clavier virtuel `wtype` se ferme, éruption ou pas, et un binaire plus ancien fait de même : c'est l'environnement de test |
+
+## SOL7 — Fluidité
+
+- **Constat de départ.** La cible était déjà tenue avant tout changement.
+  Mesuré au chronomètre GPU de l'édition JS (horodatage de chaque passe, la
+  scène étant la première) sur GTX 1070, en 1440 × 810 à l'échelle 0,70
+  (scène 1008 × 567) : au plus 5,39 ms de scène (vue `tache`, Cinéma, au
+  repos) et 5,70 ms pour l'image entière. Le budget était de 8 ms pour la
+  scène et de 16,7 ms pour l'image. Le lot porte donc sur les GPU plus
+  faibles et sur les vérifications demandées.
+- **Livré.**
+  - **Le pilote de qualité règle le détail du Soleil.** Jusqu'ici, le budget
+    de pas (`u.res_time_steps.w`) n'avait aucun effet au Soleil : sur un GPU
+    faible, le pilote ne pouvait que baisser la résolution. `sunDetail()` en
+    tire un facteur qui vaut 1 dès 120 pas (le défaut) et 0 au plancher de
+    48 pas. De 1 à 0, on passe :
+    - de 8 à 4 brins par faisceau de boucles ;
+    - de 64 à 32 fils par arche ;
+    - de 20 à 10 pas dans les rideaux et le filament ;
+    - de 5 à 3 octaves dans le mouchetis.
+    Chaque élément gardé compte pour ceux qu'il remplace, donc la lumière
+    totale ne change pas. Au plancher, le coût baisse de 20 à 30 %
+    (`tache` 5,59 → 4,24 ms, `boucles` 3,58 → 2,48, `limbe` 3,95 → 2,96).
+    L'image reste propre : moins de brins, chacun un peu plus marqué, et
+    l'arche garde sa forme.
+  - **Pas de pas en plus au repos au Soleil** (JS et `camera.rs`). Au repos,
+    le trou noir reçoit jusqu'à 48 pas de plus pour faire converger ses
+    rayons. Au Soleil, ces pas ne servent qu'au détail : ils changeaient le
+    détail à chaque arrêt de la caméra et alourdissaient le repos sur un GPU
+    faible. Test `sun_steps_hold_at_rest`.
+  - **Coupes par vue** : rien à ajouter. Les boucles ne sont dessinées qu'en
+    Cinéma (passe `fsSunAtmosphere`), les spicules seulement hors du disque,
+    et les rideaux, les arches et les boucles seulement dans leurs boîtes.
+  - `tools/bench-sun.js` (banc JS, passe par passe) et `SUN_SIZE=WxH` pour
+    `sun_views` (banc Rust).
+- **Où va le temps** (vue `tache`, Cinéma, une partie coupée à la fois) :
+  - toute l'atmosphère : 3,4 ms sur 5,7, dont 3,3 ms pour les boucles ;
+  - les fibrilles : 1,3 ms ;
+  - le mouchetis : 0,5 ms ;
+  - les arches : 1,7 ms vues de profil (`limbe`), 0,1 à 0,3 ms ailleurs ;
+  - le rideau : 0,1 à 0,3 ms ;
+  - les spicules : rien de mesurable.
+- **Défaut trouvé et corrigé.** Le nombre de brins, devenu variable,
+  empêchait le compilateur de traiter la boucle des brins comme avant :
+  +0,1 ms au détail par défaut sur `tache`. La boucle garde maintenant sa
+  borne constante et s'arrête plus tôt quand il faut. La compensation
+  s'applique une seule fois, à la somme. Reste +0,01 à +0,06 ms dans Chrome,
+  rien de mesurable en Vulkan natif.
+- **Pilote** (édition JS, vue `tache`, Cinéma, 1440 × 810). Le GTX 1070
+  étant trop rapide, un GPU plus lent est simulé en multipliant les temps
+  mesurés :
+  - ×20, en mouvement : l'échelle passe de 0,60 à 0,51 et le pilote reste
+    ensuite dans son budget de 28 ms ;
+  - ×60, en mouvement : l'échelle descend à 0,25, puis le budget de pas de
+    120 à 48. Le Soleil passe alors à son détail minimal ;
+  - temps réels de nouveau : l'échelle remonte à 1,00 en une quinzaine de
+    secondes, et les pas à 200.
+  Le pilote ne corrige qu'une fois par arrêt de la caméra (0,70 → 0,49 au
+  repos), comme ailleurs dans l'application. Je ne l'ai pas changé : les
+  éditions Rust mesurent l'intervalle entre images, qui ne descend pas sous
+  16,7 ms. Corriger sans cesse au repos ferait tomber n'importe quel GPU à
+  0,25.
+- **Accumulation.** L'historique s'efface avec une constante de 45 ms de
+  temps disque, quelle que soit la vitesse : à la vitesse 1, une image en
+  garde environ 3 ; dès la vitesse 4, presque rien.
+  - Image accumulée comparée à une image neuve au même instant : le même
+    écart qu'entre deux images successives. Moyenne et 99ᵉ centile en luma :
+    `granules` 0,30 et 1,0 ; `tache` 0,35 et 1,1 ; `limbe` 0,33 et 1,0. Aucune
+    traînée, ni sur les granules ni ailleurs.
+  - Lissage du tramage, comparé à une référence figée sur 240 images : à la
+    vitesse 1, le pire pixel passe de 14 à 6 de luma sur `rideau`, de 14 à 10
+    sur `limbe` et de 12 à 8 sur `region`. La moyenne ne change pas.
+  - Pas de plafond de `history_weight` en mode Soleil : la constante de 45 ms
+    joue déjà ce rôle.
+
+Coût GPU dans l'édition JS, en ms : 1440 × 810, scène à l'échelle 0,70, cible
+de mouvement à la même taille (l'application la réduit à 0,6 par défaut, ce
+qui coûte encore moins). Chaque valeur est le minimum de deux tours de
+60 images, les versions avant et après étant mesurées en alternance. Les
+colonnes « image » comptent toutes les passes, bloom et sortie comprises.
+
+| Vue (Cinéma) | Scène au repos, avant → après | Image au repos | Scène en mouvement, avant → après | Image en mouvement |
+| --- | --- | --- | --- | --- |
+| disque | 1,84 → 1,86 | 2,17 | 1,84 → 1,86 | 2,09 |
+| limbe | 3,88 → 3,92 | 4,23 | 3,95 → 4,00 | 4,22 |
+| boucles | 3,53 → 3,57 | 3,88 | 2,83 → 2,89 | 3,11 |
+| région | 3,91 → 3,93 | 4,24 | 4,36 → 4,40 | 4,62 |
+| rideau | 3,03 → 3,04 | 3,35 | 2,57 → 2,59 | 2,81 |
+| filament | 3,32 → 3,33 | 3,64 | 3,28 → 3,30 | 3,52 |
+| taches | 3,82 → 3,83 | 4,15 | 4,28 → 4,32 | 4,55 |
+| tache | 5,39 → 5,42 | 5,73 | 2,99 → 3,02 | 3,24 |
+| granules | 1,67 → 1,67 | 1,98 | 1,67 → 1,67 | 1,90 |
+| oblique | 4,25 → 4,28 | 4,60 | 4,87 → 4,90 | 5,13 |
+| ciel | 0,51 → 0,51 | 0,83 | 0,51 → 0,51 | 0,74 |
+| arrivée | 2,93 → 2,96 | 3,28 | 2,93 → 2,96 | 3,18 |
+
+En Physique, rien ne change : de 0,11 ms (`ciel`) à 0,74 ms (`tache`) de
+scène, et au plus 1,05 ms pour l'image entière.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Pire vue, critère scène ≤ 8 ms | `tache` au repos, 5,42 ms de scène (p95 5,77 pour l'image) : tenu |
+| Pendant une éruption, 8 s après | `tache` 5,80 ms de scène (6,11 pour l'image), `oblique` 4,56, `region` 4,12, arrivée 2,98 |
+| Descente, caméra de l'application | 1,06 R☉ 5,50 ms ; 1,12 R☉ 5,59 ; 1,25 R☉ 3,91 ; 2 R☉ 2,73 ; 6 R☉ 1,23 |
+| Édition Rust (`sun_views`, `SUN_SIZE=1008x567`, image entière, temps mur) | au plus 5,94 ms (`tache`, Cinéma), avant comme après, à 0,05 ms près |
+| gpui, sway isolé 1440 × 810 | 61 à 63 i/s : arrivée, rotation, approche à 1,18 R☉, éruption, retour |
+| Édition Rust web (`npm run test:web`) | 60,0 i/s, aucune erreur |
+| Image au détail par défaut | `sun_views` avant et après : 35 images sur 38 identiques à l'octet ; dans les 3 autres, une seule valeur sur 1,5 million diffère d'une unité (un arrondi) |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 9/9, 12/12 (+ `sun_steps_hold_at_rest`) |
+| `npm run verify`, `npm run build:web`, build gpui | ok |

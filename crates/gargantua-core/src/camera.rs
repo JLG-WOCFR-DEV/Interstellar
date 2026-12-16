@@ -918,7 +918,12 @@ impl CameraController {
         } else {
             0.0
         };
-        let eff_steps = if settings.kerr_visual() {
+        // At the Sun the steps only set its detail (sunDetail in sun.wgsl):
+        // no bonus at rest, or the detail would change whenever the camera
+        // stops, and a weak GPU would slow down at rest.
+        let eff_steps = if sun {
+            eff_steps_base
+        } else if settings.kerr_visual() {
             (eff_steps_base + kerr_extra).min(300.0)
         } else {
             (eff_steps_base + extra).min(220.0)
@@ -1767,6 +1772,27 @@ mod tests {
         settings.speed = 2.0;
         cam.step(&settings, now + 16.0, 16.0, 320, 180, 120.0, 0.6);
         assert!((cam.disk_time - t0 - 0.032).abs() < 1e-9, "speed 2: {}", cam.disk_time - t0);
+    }
+
+    /// At the Sun the step budget is its detail: it does not grow at rest,
+    /// as the black hole's does once the image starts to converge.
+    #[test]
+    fn sun_steps_hold_at_rest() {
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let rest = |cam: &mut CameraController, settings: &Settings| {
+            let mut s = cam.step(settings, 0.0, 16.0, 320, 180, 100.0, 0.6);
+            // Past the 7 s arrival, then still.
+            for k in 1..700 {
+                s = cam.step(settings, k as f64 * 16.0, 16.0, 320, 180, 100.0, 0.6);
+            }
+            assert!(!s.moving);
+            s.steps
+        };
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        assert_eq!(rest(&mut cam, &settings), 100.0, "the Sun keeps its detail");
+        cam.travel(&mut settings, &DESTINATIONS[0], 0.0, false);
+        assert!(rest(&mut cam, &settings) > 100.0, "the hole converges at rest");
     }
 
     /// The schedule of sun_events, pinned: the GPU test sun_flares and the

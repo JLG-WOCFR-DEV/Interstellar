@@ -3599,6 +3599,15 @@ fn sunNoise3(x: vec3f) -> vec3f {
              mix(mix(sunHash3(i + vec3i(0, 0, 1)), sunHash3(i + vec3i(1, 0, 1)), f.x),
                  mix(sunHash3(i + vec3i(0, 1, 1)), sunHash3(i + vec3i(1, 1, 1)), f.x), f.y), f.z);
 }
+// Detail from the step budget (u.res_time_steps.w): 1 from 120 steps, the
+// default, down to 0 at the pilot's floor of 48. Below 120 (the Low and
+// Medium presets, or a GPU the pilot has already brought to its smallest
+// picture) fewer strands, threads, curtain steps and octaves are drawn; each
+// one kept counts for those it stands for, so the light stays the same.
+fn sunDetail() -> f32 {
+  return clamp((u.res_time_steps.w - 48.0)/72.0, 0.0, 1.0);
+}
+
 // Fractal noise, mean 0. Each octave fades to its mean before it can alias:
 // foot is the pixel footprint in units of x.
 fn sunFbm(x: vec3f, n: i32, foot: f32) -> f32 {
@@ -3972,7 +3981,7 @@ fn sunChromosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   let b = sunField(n);
   let org = clamp(b.w*1.4, 0.0, 1.0);
   let fib = sunFibrils(n, b.xyz, foot, t);
-  let mottle = sunFbm(n*130.0 + vec3f(0.0, 0.0, t*0.01), 5, foot*130.0);
+  let mottle = sunFbm(n*130.0 + vec3f(0.0, 0.0, t*0.01), 3 + i32(round(2.0*sunDetail())), foot*130.0);
   let s = mix(0.72*(mottle*1.5 + 0.5*fib.x), fib.x, 0.30 + 0.70*org);
   let web = sunWeb(n, foot, 0.2).x;
   let large = sunFbm(n*4.5 + 3.0, 3, foot*4.5);
@@ -4142,6 +4151,9 @@ fn sunArcNear(csQ: vec3f, axQ: vec3f, upQ: vec3f) -> vec4f {
 fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
   let pix = pixAng();
   var sum = vec3f(0.0);
+  let strands = SUN_STRANDS/2 + i32(round(f32(SUN_STRANDS/2)*sunDetail()));
+  let each = f32(SUN_STRANDS)/f32(strands);
+  var lit = vec3f(0.0);
   for (var i = 0; i < 6; i++) {
     let reg = SUN_REGION_C[i];
     let w = reg.w;
@@ -4211,7 +4223,9 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
       // across the ray are sums of the bundle's.
       // Farthest depth of any strand point, for the pixel's footprint.
       let pixFar = 0.71*(length(cBP) + 0.125*w + 1.2*Lb)*pix;
+      // A constant bound: a variable one cost 0.1 ms at full detail.
       for (var k = 0; k < SUN_STRANDS; k++) {
+        if (k == strands) { break; }
         let h = sunHash3(vec3i(k, bi, i*7 + 23));
         let z = sunHash3(vec3i(k, bi, i*7 + 24));
         let L = Lb*(1.0 + 0.4*(h.x - 0.5));
@@ -4264,11 +4278,11 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         // Near the apex both legs find the same crossing: blend to one.
         let same = 1.0 - smoothstep(0.03, 0.15, abs(hitA.z - hitB.z));
         let E = mix(EA + EB, max(EA, EB), same);
-        sum += E*glow*tint;
+        lit += E*glow*tint;
       }
     }
   }
-  return sum;
+  return sum + lit*each;
 }
 
 // Prominences (Cinema): two arches (flux ropes), two curtains (hedgerows)
@@ -4397,7 +4411,9 @@ fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
   let gcore = mix(gc.x + gc.y, max(gc.x, gc.y), 1.0 - smoothstep(0.01, 0.05, abs(cA.y - cB.y)));
   tau += gcore;
   lum += gcore*0.5;
-  for (var k = 0; k < SUN_ROPE_THREADS; k++) {
+  let threads = SUN_ROPE_THREADS/2 + i32(round(f32(SUN_ROPE_THREADS/2)*sunDetail()));
+  let each = f32(SUN_ROPE_THREADS)/f32(threads);
+  for (var k = 0; k < threads; k++) {
     let h = sunHash3(vec3i(k, i, 41));
     let z = sunHash3(vec3i(k, i, 42));
     let sags = z.z > 0.9;
@@ -4462,16 +4478,16 @@ fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
     }
     // Both halves meeting at the apex count once.
     let g = mix(gt.x + gt.y, max(gt.x, gt.y), 1.0 - smoothstep(0.01, 0.05, abs(bA.y - bB.y)));
-    tau += g;
-    lum += g*(0.6 + 0.9*z.x);
+    tau += g*each;
+    lum += g*each*(0.6 + 0.9*z.x);
   }
   return vec2f(tau*lift.y, lum/max(tau, 1e-4));
 }
 
 // Curtain i (also the long filament, i = 4): a thin wavy sheet with vertical
 // striations and arcades open at its foot, marched in 20 steps inside its own
-// box, dithered by j. The sheet fades out well inside the box on every side,
-// so the box never shows.
+// box (10 at the lowest detail), dithered by j. The sheet fades out well
+// inside the box on every side, so the box never shows.
 fn sunHedge(o: vec3f, d: vec3f, far: f32, j: f32, t: f32, i: i32) -> f32 {
   let c = SUN_PROM_C[i].xyz;
   let W = SUN_PROM_C[i].w;
@@ -4493,12 +4509,13 @@ fn sunHedge(o: vec3f, d: vec3f, far: f32, j: f32, t: f32, i: i32) -> f32 {
   let a = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.0);
   let b = min(min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)), far);
   if (b <= a) { return 0.0; }
-  let st = (b - a)/20.0;
+  let steps = 10 + i32(round(10.0*sunDetail()));
+  let st = (b - a)/f32(steps);
   // Seen along the sheet a step crosses several striations: they then melt
   // into their mean (0.15, by Monte Carlo) instead of into dither.
   let fine = 1.0 - smoothstep(0.7, 2.5, st*length(ru*vec3f(210.0, 30.0, 90.0)));
   var tau = 0.0;
-  for (var k = 0; k < 20; k++) {
+  for (var k = 0; k < steps; k++) {
     let tt = a + (f32(k) + j)*st;
     let lp = rl + ru*tt;
     let hgt = length(o + d*tt) - 1.0;
@@ -8578,7 +8595,9 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
   }
   const extra = cacheMode || sampleCount > 8 ? 48 : (sampleCount > 3 ? 16 : 0);
   const kerrExtra = cacheMode || sampleCount > 8 ? 24 : (sampleCount > 3 ? 8 : 0);
-  const effSteps = kerrVisual()
+  // At the Sun the steps only set its detail (sunDetail in sun.wgsl): no
+  // bonus at rest, or the detail would change whenever the camera stops.
+  const effSteps = sunVisible() ? _steps : kerrVisual()
     ? Math.min(300, _steps + kerrExtra)
     : Math.min(220, _steps + extra);
   const focal = 1/Math.tan(settings.fov*Math.PI/360);
