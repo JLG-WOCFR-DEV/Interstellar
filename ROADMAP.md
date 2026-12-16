@@ -180,7 +180,7 @@ Ordre : **SOL0 → SOL8**.
 | ID | Livrable | Effort | Dépendances | Statut |
 | --- | --- | --- | --- | --- |
 | SOL0 | Destination, caméra, pipeline, trois éditions | L | — | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | À faire |
+| SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | À faire |
 | SOL3 | Boucles coronales analytiques | L | SOL2 | À faire |
 | SOL4 | Protubérances, filaments, spicules | L | SOL3 | À faire |

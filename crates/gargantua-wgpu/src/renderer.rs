@@ -21,10 +21,10 @@ const WGSL_BLOOM_DOWN: &str = include_str!("../../../shaders/wgsl/bloom-down.wgs
 const WGSL_BLOOM_UP: &str = include_str!("../../../shaders/wgsl/bloom-up.wgsl");
 const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
-const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
+pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
 /// WGSL_SCENE with a constant naga would not fold without suffixes.
-fn scene_source() -> String {
+pub(crate) fn scene_source() -> String {
     WGSL_SCENE.replace(
         "let restScale = mix(0.82, 1.18, (1.0-0.7)/1.3);",
         "let restScale = mix(0.82f, 1.18f, (1.0f-0.7f)/1.3f);",

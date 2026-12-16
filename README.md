@@ -227,9 +227,14 @@ Le **Soleil** est une scène à part, sans trou noir : `shaders/wgsl/sun.wgsl`,
 ajouté à la suite de `scene.wgsl` dans un même module, point d’entrée `fsSun`,
 pipeline compilé à la première visite. Les longueurs y sont en rayons
 solaires ; le style Cinéma montre la chromosphère en couleurs d’instrument
-(Hα), le style Physique la photosphère en lumière blanche. L’URL de l’édition
+(Hα), le style Physique la photosphère en lumière blanche : granules qui
+naissent et meurent, taches à pénombre filamentaire, ponts de lumière et
+points ombraux, effet Wilson et facules près du bord. Chaque motif s’efface
+vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
-découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md).
+découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md). Captures et temps des
+vues de référence : `SUN_SHOTS=dossier SUN_BENCH=200 cargo test -p
+gargantua-wgpu --release sun_views -- --ignored --nocapture`.
 
 ## Organisation du projet
 

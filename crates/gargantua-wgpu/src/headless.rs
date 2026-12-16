@@ -518,7 +518,292 @@ mod tests {
             "Cinema corona {halo:?} over {space:?}, disc {disc:?}"
         );
 
+        // Both ends of the zoom, granules resolved or not: a NaN would spread
+        // through the accumulation and the bloom and blacken the disc.
+        for style in [ImageStyle::Physics, ImageStyle::Cinema] {
+            settings.style = style;
+            for (dist, y0, y1, r1) in [(12.0, 0, h, 8.0), (1.06, h * 3 / 4, h, f64::MAX)] {
+                cam.sun_dist = dist;
+                cam.reset_accum();
+                let state = cam.step(&settings, 32.0, 16.0, w, h, 120.0, 0.6);
+                let rgba = gpu.render_and_read_rgba(&state).expect("sun render");
+                let (mut sum, mut low, mut n) = (0.0, f64::MAX, 0.0);
+                for y in y0..y1 {
+                    for x in 0..w {
+                        let r = (x as f64 + 0.5 - w as f64 / 2.0).hypot(y as f64 + 0.5 - h as f64 / 2.0);
+                        if r < r1 {
+                            let l = luma(px(&rgba, x, y));
+                            sum += l;
+                            low = low.min(l);
+                            n += 1.0;
+                        }
+                    }
+                }
+                assert!(
+                    sum / n > 60.0 && low > 15.0,
+                    "{style:?} at {dist} solar radii: mean {} darkest {low}",
+                    sum / n
+                );
+            }
+        }
+
         let after = gpu.render_and_read_rgba(&garg).expect("orbit render");
         assert!(before == after, "Gargantua changes after a visit to the Sun");
     }
+
+    /// sun.wgsl's white-light photosphere sampled on a Fibonacci sphere, before
+    /// tone mapping: rows of (mu, footprint), then the umbra of each region.
+    const SUN_PROFILE_WGSL: &str = r#"
+@group(0) @binding(8) var<storage, read_write> sunOut: array<vec4f>;
+const PROFILE_N = 8192u;
+const PROFILE_MU = array<f32, 11>(0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0, 0.0, 0.0001);
+// Resolved granules, half faded, and the whole disc seen from afar.
+const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
+@compute @workgroup_size(64) fn sunProfile(@builtin(global_invocation_id) id: vec3u) {
+  let row = id.x/PROFILE_N;
+  if (row >= 33u) {
+    let i = i32(id.x - 33u*PROFILE_N);
+    if (i >= 12) { return; }
+    let c = SUN_REGION_C[i/2];
+    let e = SUN_REGION_E[i/2].xyz;
+    let at = normalize(c.xyz + e*c.w*select(-0.9, 0.85, i % 2 == 0));
+    // Mean over the umbra core, clear of the light bridges, seen from above.
+    let R = c.w*select(0.23, 0.36, i % 2 == 0)*0.06;
+    let t1 = normalize(cross(at, vec3f(0.0, 1.0, 0.0)));
+    var sum = vec3f(0.0);
+    for (var k = 0; k < 64; k++) {
+      let q = sqrt((f32(k) + 0.5)/64.0)*R;
+      let a = f32(k)*2.3999632;
+      let n = normalize(at + (t1*cos(a) + cross(at, t1)*sin(a))*q);
+      sum += sunPhotosphere(n, n, 1.0, 1e-4, 37.0);
+    }
+    sunOut[id.x] = vec4f(sum/64.0, 1.0);
+    return;
+  }
+  let s = f32(id.x % PROFILE_N);
+  let mu = PROFILE_MU[row % 11u];
+  let foot = PROFILE_FOOT[row/11u];
+  let z = 1.0 - 2.0*(s + 0.5)/f32(PROFILE_N);
+  let r = sqrt(max(1.0 - z*z, 0.0));
+  let ph = s*2.3999632 + f32(row)*0.71;
+  let n = vec3f(r*cos(ph), z, r*sin(ph));
+  let t1 = normalize(cross(n, select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(n.y) > 0.9)));
+  let a = fract(s*0.618034)*6.2832;
+  let v = n*mu + (t1*cos(a) + cross(n, t1)*sin(a))*sqrt(1.0 - mu*mu);
+  var far = 1.0;
+  for (var i = 0; i < 6; i++) {
+    let c = SUN_REGION_C[i];
+    if (length(n - c.xyz) < 4.5*c.w) { far = 0.0; }
+  }
+  sunOut[id.x] = vec4f(sunPhotosphere(n, v, mu, foot, 37.0)/sunLimb(mu), far);
+}
+"#;
+
+    /// Away from the regions the photosphere averages to sunLimb within 2 %
+    /// in each band, granules resolved or not; the granulation has an rms
+    /// contrast near 15 % at disc centre and fades out from afar; umbrae are
+    /// nearly black; nothing is NaN at grazing incidence.
+    #[test]
+    fn sun_photosphere_profile() {
+        const N: usize = 8192;
+        let gpu = HeadlessGpu::new(8, 8).expect("headless GPU init");
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sun_profile"),
+            source: wgpu::ShaderSource::Wgsl(
+                (crate::renderer::scene_source() + crate::renderer::WGSL_SUN + SUN_PROFILE_WGSL).into(),
+            ),
+        });
+        let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("sun_profile"),
+            layout: None,
+            module: &module,
+            entry_point: Some("sunProfile"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        });
+        let count = 33 * N + 64;
+        let size = (count * 16) as u64;
+        let out = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun_profile_out"),
+            size,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+            mapped_at_creation: false,
+        });
+        let readback = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun_profile_read"),
+            size,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("sun_profile"),
+            layout: &pipe.get_bind_group_layout(0),
+            entries: &[wgpu::BindGroupEntry {
+                binding: 8,
+                resource: out.as_entire_binding(),
+            }],
+        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                label: None,
+                timestamp_writes: None,
+            });
+            pass.set_pipeline(&pipe);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups((count / 64) as u32, 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&out, 0, &readback, 0, size);
+        gpu.queue.submit(std::iter::once(enc.finish()));
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        gpu.poll_wait();
+        rx.recv().unwrap().unwrap();
+        let data: Vec<f32> = slice
+            .get_mapped_range()
+            .unwrap()
+            .chunks_exact(4)
+            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+            .collect();
+        let px = |i: usize| [data[i * 4], data[i * 4 + 1], data[i * 4 + 2], data[i * 4 + 3]];
+        let luma = |c: [f32; 4]| 0.2126 * c[0] as f64 + 0.7152 * c[1] as f64 + 0.0722 * c[2] as f64;
+
+        assert!(data.iter().all(|v| v.is_finite()), "NaN or infinity in the photosphere");
+        let mus = [0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0];
+        let mut failures = Vec::new();
+        for foot in 0..3 {
+            for (j, mu) in mus.iter().enumerate() {
+                let row = foot * 11 + j;
+                let (mut sum, mut sq, mut n) = ([0.0f64; 3], 0.0, 0.0);
+                for i in row * N..(row + 1) * N {
+                    let c = px(i);
+                    if c[3] < 0.5 {
+                        continue;
+                    }
+                    (0..3).for_each(|k| sum[k] += c[k] as f64);
+                    sq += luma(c) * luma(c);
+                    n += 1.0;
+                }
+                let mean = sum.map(|v| v / n);
+                let lm = 0.2126 * mean[0] + 0.7152 * mean[1] + 0.0722 * mean[2];
+                let rms = (sq / n - lm * lm).max(0.0).sqrt() / lm;
+                eprintln!("foot {foot} mu {mu}: mean {mean:.4?} rms {rms:.4} ({n} samples)");
+                if mean.iter().any(|m| (m - 1.0).abs() >= 0.02) {
+                    failures.push(format!("mean off sunLimb at mu {mu}, footprint {foot}: {mean:.4?}"));
+                }
+                if *mu == 1.0 && foot == 0 && !(rms > 0.11 && rms < 0.19) {
+                    failures.push(format!("granulation rms {rms:.4} at disc centre"));
+                }
+                if *mu == 1.0 && foot == 2 && rms >= 0.02 {
+                    failures.push(format!("granulation must fade from afar: rms {rms:.4}"));
+                }
+            }
+        }
+        for i in 0..12 {
+            let c = px(33 * N + i);
+            eprintln!("umbra {i}: {:.4}", luma(c));
+            if luma(c) >= 0.06 {
+                failures.push(format!("umbra {i} too bright: {c:?}"));
+            }
+        }
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+
+    /// Captures of the views in docs/roadmap/soleil/vues.json, both looks, as
+    /// PPM files in $SUN_SHOTS: `SUN_SHOTS=dir cargo test -p gargantua-wgpu
+    /// --release sun_views -- --ignored`. With SUN_BENCH=frames, also the wall
+    /// time per frame at 1280 x 720.
+    #[test]
+    #[ignore]
+    fn sun_views() {
+        use gargantua_core::{DESTINATIONS, ImageStyle};
+        let dir = std::env::var("SUN_SHOTS").expect("SUN_SHOTS directory");
+        let (w, h) = if std::env::var("SUN_BENCH").is_ok() { (1280u32, 720u32) } else { (960, 540) };
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        let views: [(&str, [f64; 3], [f64; 3]); 10] = [
+            ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
+            ("limbe", [0.78, 0.62, 1.02], [0.93, 0.56, -0.2]),
+            ("boucles", [1.02, 0.3, 0.75], [1.06, 0.25, 0.0]),
+            ("region", [0.36, 0.4, 1.12], [0.33, 0.275, 0.9]),
+            ("rideau", [-0.86, 0.62, 0.85], [-0.9, 0.54, 0.0]),
+            // Region 0 from 0.35 solar radii up, then its leading spot.
+            ("taches", [0.6499, 0.5257, 1.0601], [0.48143, 0.38942, 0.78523]),
+            ("tache", [0.6005, 0.4222, 0.8459], [0.5362, 0.377, 0.7552]),
+            // Quiet granulation 20 Mm up, and a spot near the limb (mu 0.3).
+            ("granules", [0.2065, -0.5161, 0.8671], [0.2004, -0.5011, 0.8419]),
+            ("oblique", [1.0413, 0.2243, 0.3678], [0.9748, 0.2099, 0.0757]),
+            // Empty sky: the frame graph alone, for timings.
+            ("ciel", [0.0, 0.0, 3.0], [0.0, 0.0, 6.0]),
+        ];
+        for style in [ImageStyle::Physics, ImageStyle::Cinema] {
+            settings.style = style;
+            for (name, pos, at) in views {
+                cam.reset_accum();
+                let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                let f = {
+                    let d = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]];
+                    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+                    d.map(|v| v / l)
+                };
+                let r = {
+                    let c = [-f[2], 0.0, f[0]];
+                    let l = c[0].hypot(c[2]);
+                    c.map(|v| v / l)
+                };
+                let u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+                state.cam_pos = pos.map(|v| v as f32);
+                state.cam_rot = [r, u, f.map(|v| -v)].concat().iter().map(|v| *v as f32).collect::<Vec<_>>().try_into().unwrap();
+                state.focal = 1.0 / (23.0f32).to_radians().tan();
+                state.disk_time = 37.0;
+                if let Ok(frames) = std::env::var("SUN_BENCH") {
+                    // Wall time per frame at this size, the whole frame graph.
+                    let frames: u32 = frames.parse().unwrap();
+                    gpu.render_and_read_rgba(&state).expect("warm-up");
+                    // Best of five batches against the noise of the desktop, each queued
+                    // back to back so the GPU never idles.
+                    let ms = (0..5)
+                        .map(|_| {
+                            let t0 = std::time::Instant::now();
+                            for _ in 0..frames {
+                                gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                            }
+                            gpu.poll_wait();
+                            t0.elapsed().as_secs_f64() * 1e3 / frames as f64
+                        })
+                        .fold(f64::INFINITY, f64::min);
+                    eprintln!("{name} {style:?}: {ms:.2} ms");
+                }
+                let rgba = gpu.render_and_read_rgba(&state).expect("sun view");
+                let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+                rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));
+                let tag = if style == ImageStyle::Physics { "blanc" } else { "cinema" };
+                std::fs::write(format!("{dir}/{name}-{tag}.ppm"), ppm).unwrap();
+            }
+            // The app's own camera on the way down, to look for moire.
+            for dist in [12.0, 6.0, 3.0, 2.0, 1.5, 1.25, 1.12, 1.06] {
+                cam.sun_yaw = 0.55;
+                cam.sun_pitch = 0.3;
+                cam.sun_dist = dist;
+                cam.reset_accum();
+                let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                let rgba = gpu.render_and_read_rgba(&state).expect("sun descent");
+                let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+                rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));
+                let tag = if style == ImageStyle::Physics { "blanc" } else { "cinema" };
+                std::fs::write(format!("{dir}/descente-{dist}-{tag}.ppm"), ppm).unwrap();
+            }
+        }
+    }
+
 }

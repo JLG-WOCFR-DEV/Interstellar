@@ -3518,6 +3518,19 @@ const SUN_REGION_E = array<vec4f, 6>(
   vec4f(0.62359, 0.16755, -0.76359, -1.0)
 );
 
+// Lengths on the surface, in solar radii.
+const SUN_MM = 0.0014374;
+const SUN_GRANULE = 1.5*SUN_MM;
+const SUN_SUPER = 30.0*SUN_MM;
+// Depth of the umbra below the photosphere (Wilson effect).
+const SUN_WILSON = 0.6*SUN_MM;
+// Granulation: mean of the raw cell profile, and the gain that gives an rms
+// contrast of about 15 % at disc centre (measured by sun_photosphere_profile
+// in headless.rs). Network: mean of the lane profile.
+const SUN_GRAN_MEAN = 0.61;
+const SUN_GRAN_GAIN = 0.78;
+const SUN_WEB_MEAN = 0.165;
+
 // Planck radiance in the three bands, relative to the effective temperature.
 fn sunBlackbody(T: f32) -> vec3f {
   return (exp(SKY_BANDS/SUN_TEFF) - 1.0)/(exp(SKY_BANDS/T) - 1.0);
@@ -3533,25 +3546,201 @@ fn sunLimb(mu: f32) -> vec3f {
     + m*(vec3f(-1.56969, -1.47354, -1.13000) + m*vec3f(0.45099, 0.42412, 0.32812)))));
 }
 
-// Spots and plage at surface point n: x = umbra, y = penumbra, z = plage.
-fn sunSpots(n: vec3f) -> vec3f {
-  var o = vec3f(0.0);
+fn sunHash33(q: vec3f) -> vec3f {
+  var p = fract(q*vec3f(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx)*p.zyx);
+}
+// Value noise, 0 to 1, scalar then vector.
+fn sunNoise(x: vec3f) -> f32 {
+  let i = floor(x);
+  var f = x - i;
+  f = f*f*(3.0 - 2.0*f);
+  return mix(mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), f.x),
+                 mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), f.x),
+                 mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+fn sunNoise3(x: vec3f) -> vec3f {
+  let i = floor(x);
+  var f = x - i;
+  f = f*f*(3.0 - 2.0*f);
+  return mix(mix(mix(sunHash33(i), sunHash33(i + vec3f(1.0, 0.0, 0.0)), f.x),
+                 mix(sunHash33(i + vec3f(0.0, 1.0, 0.0)), sunHash33(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y),
+             mix(mix(sunHash33(i + vec3f(0.0, 0.0, 1.0)), sunHash33(i + vec3f(1.0, 0.0, 1.0)), f.x),
+                 mix(sunHash33(i + vec3f(0.0, 1.0, 1.0)), sunHash33(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+}
+fn sunFbm(x: vec3f, n: i32) -> f32 {
+  var s = 0.0;
+  var a = 0.5;
+  var p = x;
+  for (var i = 0; i < n; i++) {
+    s += a*(sunNoise(p) - 0.5);
+    p = p.yzx*2.03 + 7.1;
+    a *= 0.55;
+  }
+  return s;
+}
+
+// Convection cells: a power diagram over the 27 nearest seeds whose weights
+// pulse, so cells are born, swell and die. Eight seeds left seams where a
+// heavy seed outside the block won. x = distance to the border (in squared
+// units), y = cell id, z = squared distance to the seed.
+fn sunCells(x: vec3f, t: f32) -> vec3f {
+  let i = floor(x);
+  let f = x - i;
+  var a = 9.0;
+  var b = 9.0;
+  var id = 0.0;
+  var c = 9.0;
+  for (var k = 0; k < 27; k++) {
+    let g = vec3f(f32(k % 3), f32((k/3) % 3), f32(k/9)) - 1.0;
+    let h = sunHash33(i + g);
+    let d = g + 0.5 + 0.85*(h - 0.5) - f;
+    let q = dot(d, d);
+    let r = q - 0.30*(0.5 + 0.5*sin(t*(0.7 + 0.6*h.y) + 6.2832*h.z));
+    if (r < a) { b = a; a = r; id = h.x; c = q; } else if (r < b) { b = r; }
+  }
+  return vec3f(b - a, id, c);
+}
+
+// White-light granulation, mean 1: bright domed cells, wide dark lanes and a
+// few exploding granules with a dark heart. The contrast fades to the mean
+// once the footprint nears a granule, before it can alias, and drops towards
+// the limb.
+fn sunGranules(n: vec3f, mu: f32, foot: f32, t: f32) -> f32 {
+  let see = 1.0 - smoothstep(0.3, 1.0, foot/SUN_GRANULE);
+  if (see <= 0.0) { return 1.0; }
+  let x = n/SUN_GRANULE;
+  let q = x + 0.50*(sunNoise3(x*0.6 + t*0.004) - 0.5) + 0.18*(sunNoise3(x*2.1) - 0.5)
+    + 0.07*(sunNoise3(x*6.3) - 0.5);
+  let g = sunCells(q, t*0.5);
+  // Soft valleys between the cells, rounded bright cores. Each side of a
+  // lane takes its width from its own cell: both meet at the lane's floor.
+  let wide = 0.03 + 0.05*fract(g.y*3.7);
+  let lane = exp(-g.x*g.x/wide);
+  let core = 1.0 - smoothstep(0.02, 0.30, g.z);
+  let burst = step(0.9, fract(g.y*7.31))*exp(-g.z*10.0);
+  let mott = sunNoise(x*3.7 + g.y*9.0);
+  let raw = 0.80 + 0.10*core + 0.14*(g.y - 0.5) + 0.08*(mott - 0.5) - 0.45*lane - 0.24*burst;
+  return 1.0 + see*(0.45 + 0.55*mu)*SUN_GRAN_GAIN*(raw - SUN_GRAN_MEAN);
+}
+
+// Supergranular network, mean 0: thin ridges of a noise at the 30 Mm scale,
+// as faint at disc centre as the real one; cells would cost as much as the
+// granules for it. Patchy, as the flux gathers in clumps along the lanes.
+fn sunNetwork(n: vec3f, foot: f32) -> f32 {
+  let see = 1.0 - smoothstep(0.3, 1.0, foot/(0.1*SUN_SUPER));
+  if (see <= 0.0) { return 0.0; }
+  let x = n/SUN_SUPER*1.6;
+  let r = (sunNoise(x) - 0.5)/0.05;
+  return see*(exp(-r*r)*(0.4 + 1.2*sunNoise(x*4.0 + 3.0)) - SUN_WEB_MEAN);
+}
+
+// One spot in its tangent plane: d from its centre, du the same for the
+// sunken umbra, axes e and up, radius R; kind 0 leading, 1 following, 2 pore.
+// x = umbra, y = cover, z = intensity under the cover against quiet Sun.
+fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f32, foot: f32, t: f32) -> vec3f {
+  let p = vec2f(dot(d, e), dot(d, up));
+  let pu = vec2f(dot(du, e), dot(du, up));
+  let l = max(length(p), 1e-6);
+  var dir = p/l;
+  // A lumpy outline, the same for umbra and penumbra.
+  let shape = 1.0 + select(0.28, 0.42, kind == 1)*(sunNoise(vec3f(dir*1.3, seed)) - 0.5);
+  let q = l/R*shape;
+  let qu = length(pu)/R*shape;
+  if (kind == 2) {
+    // Pores: dark knots without penumbra.
+    return vec3f(0.0, 1.0 - smoothstep(0.7, 1.0, q), 0.12 + 0.25*q);
+  }
+  // Filaments curve a little as they run outward.
+  let twist = (sunHash33(vec3f(seed, 1.0, 2.0)).x - 0.5)*0.6*q;
+  dir = vec2f(dir.x*cos(twist) - dir.y*sin(twist), dir.x*sin(twist) + dir.y*cos(twist));
+  // Penumbral filaments, a few hundred around a large spot, long and
+  // radial, drifting inward. Each octave fades to its mean with the footprint.
+  let fin = mix(0.5, sunNoise(vec3f(dir*40.0, q*2.6 + t*0.02 + seed)),
+    1.0 - smoothstep(0.4, 1.0, foot*40.0/l));
+  let hair = mix(0.5, sunNoise(vec3f(dir*110.0, q*3.0 + t*0.05 + seed)),
+    1.0 - smoothstep(0.4, 1.0, foot*110.0/l));
+  let f = 0.6*fin + 0.4*hair;
+  // The following spot often has a penumbra on one side only.
+  let half = select(1.0, smoothstep(0.3, 0.6, sunNoise(vec3f(dir*0.9, seed + 7.0))), kind == 1);
+  let inner = 0.45;
+  let outer = mix(inner + 0.17, 1.0, half);
+  let cover = 1.0 - smoothstep(outer - 0.06, outer + 0.03, q*(1.0 + 0.05*(hair - 0.5) + 0.08*(fin - 0.5)));
+  var um = 1.0 - smoothstep(inner - 0.05, inner + 0.04, qu + 0.14*(fin - 0.5));
+
+  // Penumbra: dark and bright filaments, bright heads at their inner ends.
+  var light = mix(0.36, 0.76, smoothstep(0.25, 0.75, f));
+  let head = (qu - inner - 0.06)/0.05;
+  light += 0.25*smoothstep(0.55, 0.75, fin)*exp(-head*head);
+  // Umbra: nearly black, a little lighter at its rim, sparse umbral dots.
+  var umb = 0.022 + 0.05*smoothstep(inner - 0.15, inner, qu);
+  let dots = 1.0 - smoothstep(0.4, 1.0, foot*16.0/R);
+  if (um > 0.0 && dots > 0.0) {
+    // One jittered dot in eight grid cells, kept off the cell borders.
+    let g = pu/R*16.0;
+    let h = sunHash33(vec3f(floor(g), seed));
+    let r = fract(g) - 0.5 - 0.3*(h.xy - 0.5);
+    umb += 0.12*dots*step(0.875, h.z)*exp(-dot(r, r)/0.012);
+  }
+  light = mix(light, umb, um);
+  // A light bridge across some leading umbrae, off their centre.
+  let hb = sunHash33(vec3f(seed, 3.0, 11.0));
+  if (kind == 0 && hb.x > 0.5 && qu < inner + 0.05) {
+    let across = vec2f(cos(hb.y*6.2832), sin(hb.y*6.2832));
+    let bd = abs(dot(pu, across)/R - 0.2) + 0.06*(sunNoise(vec3f(pu/R*4.0, seed)) - 0.5);
+    let bridge = (1.0 - smoothstep(0.03, 0.07, bd))*(1.0 - smoothstep(inner - 0.05, inner + 0.05, qu));
+    if (bridge > 0.0) {
+      um *= 1.0 - bridge;
+      let grains = 0.5 + 0.3*(sunNoise(vec3f(pu/R*30.0, seed)) - 0.5);
+      light = mix(light, grains*(1.0 - 0.4*exp(-bd*bd/1e-4)), bridge);
+    }
+  }
+  return vec3f(um, max(cover, um), light);
+}
+
+struct SunSpots { umbra: f32, cover: f32, light: f32, plage: f32 }
+
+// Spots and plage at surface point n, seen from v (towards the camera) at
+// cosine mu with footprint foot. The plage noise only where it shows.
+fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunSpots {
+  var o = SunSpots(0.0, 0.0, 1.0, 0.0);
+  // The umbra floor lies about 600 km down: seen obliquely it shows shifted
+  // towards the disc centre, and the penumbra there thins near the limb.
+  let vt = v - n*dot(v, n);
+  let wil = vt*(SUN_WILSON/max(mu, 0.15));
   for (var i = 0; i < 6; i++) {
     let c = SUN_REGION_C[i];
     let d0 = (n - c.xyz)/c.w;
     let m = dot(d0, d0);
     if (m > 16.0) { continue; }
-    o.z = max(o.z, exp(-m*0.35));
+    let rk = f32(i);
+    if (plage) {
+      o.plage = max(o.plage, exp(-m*0.30)*smoothstep(-0.16, 0.26, sunFbm(n*48.0 + rk, 4) + 0.20*exp(-m*0.5)));
+    }
     let e = SUN_REGION_E[i].xyz;
-    for (var k = 0; k < 2; k++) {
-      // The leading spot is the larger one.
-      let lead = k == 0;
-      let R = c.w*select(0.23, 0.36, lead);
-      let at = normalize(c.xyz + e*c.w*select(-0.9, 0.85, lead));
-      let q = length(n - at)/R;
-      if (q > 1.2) { continue; }
-      o.x = max(o.x, 1.0 - smoothstep(0.38, 0.48, q));
-      o.y = max(o.y, 1.0 - smoothstep(0.9, 1.05, q));
+    let up = cross(c.xyz, e);
+    for (var k = 0; k < 5; k++) {
+      let h = sunHash33(vec3f(f32(k), rk, 5.0));
+      // The leading spot is the larger one; then three pores between them.
+      var R = c.w*0.36;
+      var at = e*0.85;
+      if (k == 1) {
+        R = c.w*0.23;
+        at = -e*0.9;
+      } else if (k > 1) {
+        R = c.w*(0.025 + 0.035*h.x);
+        at = e*(h.y*2.0 - 1.0) + up*(h.z - 0.5)*0.9;
+      }
+      let dd = n - normalize(c.xyz + at*c.w);
+      if (dot(dd, dd) > 2.25*R*R) { continue; }
+      let s = sunSpot(dd, dd - wil, e, up, R, min(k, 2), rk*5.0 + f32(k)*3.0, foot, t);
+      if (s.y > o.cover) {
+        o.cover = s.y;
+        o.light = s.z;
+      }
+      o.umbra = max(o.umbra, s.x);
     }
   }
   return o;
@@ -3564,20 +3753,39 @@ fn sunRamp(x: f32) -> vec3f {
   return mix(b, vec3f(2.3, 1.35, 0.50), smoothstep(0.75, 1.6, x));
 }
 
-// Surface radiance at point n seen at cosine mu.
-fn sunSurface(n: vec3f, mu: f32) -> vec3f {
-  let sp = sunSpots(n);
-  if (cinemaLook() < 0.5) {
-    let T = mix(mix(SUN_TEFF, SUN_T_PENUMBRA, sp.y), SUN_T_UMBRA, sp.x);
-    // Faculae: bright only towards the limb.
-    let fac = 1.0 + 0.35*sp.z*(1.0 - sp.y)*(1.0 - mu)*(1.0 - mu);
-    return sunBlackbody(T)*sunLimb(mu)*fac*3.0*SUN_GAIN_WHITE;
+// White-light photosphere, relative to the quiet Sun at disc centre.
+fn sunPhotosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
+  let lm = (1.0 - mu)*(1.0 - mu);
+  // Faculae show from mu = 0.8 outward, where (1 - mu)^2 lifts them.
+  let facW = 0.55*lm*smoothstep(0.03, 0.06, lm);
+  let sp = sunSpots(n, v, mu, foot, t, facW > 0.0);
+  // The quiet surface, skipped where a spot covers it.
+  var quiet = 1.0;
+  if (sp.cover < 1.0) {
+    quiet = sunGranules(n, mu, foot, t)*(1.0 + (0.02 + 0.15*lm)*sunNetwork(n, foot));
+    // Faculae: bright only towards the limb, around the regions.
+    if (sp.plage > 0.0) {
+      let see = 1.0 - smoothstep(0.3, 1.0, foot/SUN_GRANULE);
+      quiet *= 1.0 + facW*sp.plage*mix(1.0, 0.3 + 1.4*sunNoise(n/SUN_GRANULE*1.7), see);
+    }
   }
-  var h = 0.62 + 0.55*sp.z;
-  h = mix(h, 0.30, sp.y*0.75);
-  h = mix(h, 0.03, sp.x*0.9);
+  let T = mix(mix(SUN_TEFF, SUN_T_PENUMBRA, sp.cover), SUN_T_UMBRA, sp.umbra);
+  let bb = sunBlackbody(T);
+  return bb/dot(bb, SKY_LUMA)*sunLimb(mu)*mix(quiet, sp.light, sp.cover);
+}
+
+// Surface radiance at point n seen from v at cosine mu, footprint foot.
+fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
+  let t = u.res_time_steps.z;
+  if (cinemaLook() < 0.5) {
+    return sunPhotosphere(n, v, mu, foot, t)*3.0*SUN_GAIN_WHITE;
+  }
+  let sp = sunSpots(n, v, mu, foot, t, true);
+  var h = 0.62 + 0.55*sp.plage;
+  h = mix(h, 0.30 + 0.35*(sp.light - 0.7), sp.cover*0.75);
+  h = mix(h, 0.03, sp.umbra*0.9);
   h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
-  return sunRamp(h)*1.35*SUN_GAIN_CINEMA;
+  return sunRamp(max(h, 0.0))*1.35*SUN_GAIN_CINEMA;
 }
 
 // Corona at impact parameter x (solar radii): Baumbach's K+F profile, in
@@ -3609,8 +3817,11 @@ fn sunCorona(x: f32) -> vec3f {
   var col = vec3f(0.0);
   if (cover > 0.0) {
     let q = max(b*b - dot(camPos, camPos) + 1.0, 0.0);
-    let n = normalize(camPos + d*(-b - sqrt(q)));
-    col = sunSurface(n, max(-dot(n, d), 0.0))*cover;
+    let hit = -b - sqrt(q);
+    let n = normalize(camPos + d*hit);
+    let mu = max(-dot(n, d), 0.0);
+    // Pixel footprint on the surface, stretched by the slant.
+    col = sunSurface(n, -d, mu, hit*pixAng()/sqrt(max(mu, 0.04)))*cover;
   }
   if (cover < 1.0) {
     let rest = 1.0 - cover;

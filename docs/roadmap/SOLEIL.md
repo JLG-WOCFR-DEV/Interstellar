@@ -379,7 +379,7 @@ Cible : **scène ≤ 8 ms** à la résolution interne par défaut (échelle 0,70
 | --- | --- |
 | `gargantua-core` : destinations, `travel`, exclusivité, retour à l'orbite | Le Soleil ne laisse aucun réglage derrière lui |
 | `headless.rs` : `sun_renders_natively` (modèle : `planet_renders_natively`) | naga accepte le shader ; centre plus clair que le bord, bord plus rouge ; coin noir en Physique ; lumière hors du limbe en Cinéma |
-| `tools/test-gpu-sun.js`, ajouté à `test:gpu` et à `verify:gpu` | Profil centre-bord à 2 % ; même temps = même image ; pas de NaN à 1,06 ni à 12 R☉ |
+| `headless.rs` : `sun_photosphere_profile` (calcul sur GPU, avant tone mapping), et les rendus à 1,06 et 12 R☉ de `sun_renders_natively` | Profil centre-bord à 2 % ; même temps = même image ; pas de NaN à 1,06 ni à 12 R☉. Remplace le `tools/test-gpu-sun.js` prévu (SOL1) |
 | `tools/test-navigator.js` : 4 cartes | Menu, clavier et mobile à 390 × 844 |
 | `test-web-wasm.js` : passage par le Soleil | Aucune erreur WebGPU, retour à Gargantua |
 | Image de Gargantua avant/après, au bit près | Aucune régression |
