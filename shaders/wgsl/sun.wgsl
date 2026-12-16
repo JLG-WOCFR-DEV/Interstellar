@@ -22,23 +22,47 @@ const SUN_T_UMBRA = 3900.0;
 // following spot to the leading one and the leading polarity. Latitudes 8 to
 // 23 degrees; Joy's law puts the leading spot nearer the equator, Hale's law
 // flips the polarity across it. Region 0 lies on the horizon of the arrival
-// view (camera.rs: SUN_YAW, SUN_PITCH, SUN_DIST).
-const SUN_REGION_C = array<vec4f, 6>(
+// view (camera.rs: SUN_YAW, SUN_PITCH, SUN_DIST). The last four show only at
+// the maximum of activity (sunRegionOn).
+const SUN_REGION_C = array<vec4f, 10>(
   vec4f(0.48143, 0.38942, 0.78523, 0.075),
   vec4f(-0.55508, -0.29552, 0.77753, 0.055),
   vec4f(0.96482, 0.21823, 0.14660, 0.085),
   vec4f(-0.97761, -0.19867, 0.06933, 0.070),
   vec4f(-0.14776, 0.14944, 0.97767, 0.045),
-  vec4f(0.76127, -0.35227, 0.54440, 0.060)
+  vec4f(0.76127, -0.35227, 0.54440, 0.060),
+  vec4f(-0.72431, 0.32557, 0.60777, 0.060),
+  vec4f(0.20174, -0.24192, 0.94909, 0.050),
+  vec4f(0.90342, -0.22495, -0.36501, 0.065),
+  vec4f(-0.81099, 0.29237, -0.50676, 0.070)
 );
-const SUN_REGION_E = array<vec4f, 6>(
+const SUN_REGION_E = array<vec4f, 10>(
   vec4f(0.87597, -0.18299, -0.44631, 1.0),
   vec4f(0.77908, 0.14276, 0.61045, -1.0),
   vec4f(0.17300, -0.10713, -0.97908, 1.0),
   vec4f(0.05060, 0.09784, 0.99391, -1.0),
   vec4f(0.98432, -0.07409, 0.16009, 1.0),
-  vec4f(0.62359, 0.16755, -0.76359, -1.0)
+  vec4f(0.62359, 0.16755, -0.76359, -1.0),
+  vec4f(0.59281, -0.15606, 0.79008, 1.0),
+  vec4f(0.97699, 0.11825, -0.17752, -1.0),
+  vec4f(-0.34859, 0.11030, -0.93076, -1.0),
+  vec4f(-0.56075, -0.14135, 0.81583, 1.0)
 );
+
+// The options (SOL8), in slots the Sun leaves free: activity in
+// u.rot1_physx.w (0 near the minimum, 1 between, 2 at the maximum), loops
+// and corona in u.jitter_pad.zw (0 or 1).
+fn sunActivity() -> i32 {
+  return i32(round(u.rot1_physx.w));
+}
+
+// Whether region i shows at this activity: regions 0 and 2, which frame the
+// arrival view, near the minimum; the first six between; all ten at the
+// maximum. As SUN_ACTIVE in camera.rs.
+fn sunRegionOn(i: i32) -> bool {
+  let a = sunActivity();
+  return a >= 2 || (i < 6 && (a == 1 || i == 0 || i == 2));
+}
 
 // Lengths on the surface, in solar radii.
 const SUN_MM = 0.0014374;
@@ -273,6 +297,44 @@ fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f3
 
 struct SunSpots { umbra: f32, cover: f32, light: f32, plage: f32 }
 
+// Region i's plage, then its spots and pores k0 to k1 - 1, at surface point
+// n, into o (sunSpots).
+fn sunSpotsOf(o: SunSpots, i: i32, k0: i32, k1: i32, n: vec3f, wil: vec3f, foot: f32, t: f32, plage: bool) -> SunSpots {
+  var r = o;
+  let c = SUN_REGION_C[i];
+  let d0 = (n - c.xyz)/c.w;
+  let m = dot(d0, d0);
+  if (m > 16.0) { return r; }
+  let rk = f32(i);
+  if (plage && k0 == 0) {
+    r.plage = max(r.plage, exp(-m*0.30)*smoothstep(-0.16, 0.26, sunFbm(n*48.0 + rk, 4, foot*48.0) + 0.20*exp(-m*0.5)));
+  }
+  let e = SUN_REGION_E[i].xyz;
+  let up = cross(c.xyz, e);
+  for (var k = k0; k < k1; k++) {
+    let h = sunHash3(vec3i(k, i, 5));
+    // The leading spot is the larger one; then pores between them.
+    var R = c.w*0.36;
+    var at = e*0.85;
+    if (k == 1) {
+      R = c.w*0.23;
+      at = -e*0.9;
+    } else if (k > 1) {
+      R = c.w*(0.025 + 0.035*h.x);
+      at = e*(h.y*2.0 - 1.0) + up*(h.z - 0.5)*0.9;
+    }
+    let dd = n - normalize(c.xyz + at*c.w);
+    if (dot(dd, dd) > 2.25*R*R) { continue; }
+    let s = sunSpot(dd, dd - wil, e, up, R, min(k, 2), rk*5.0 + f32(k)*3.0, foot, t);
+    if (s.y > r.cover) {
+      r.cover = s.y;
+      r.light = s.z;
+    }
+    r.umbra = max(r.umbra, s.x);
+  }
+  return r;
+}
+
 // Spots and plage at surface point n, seen from v (towards the camera) at
 // cosine mu with footprint foot. The plage noise only where it shows.
 fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunSpots {
@@ -281,10 +343,15 @@ fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunS
   // towards the disc centre, and the penumbra there thins near the limb.
   let vt = v - n*dot(v, n);
   let wil = vt*(SUN_WILSON/max(mu, 0.15));
+  // Near the minimum only regions 0 and 2 show: the others fall outside the
+  // bound through the data, not a branch, so the default costs what it did
+  // before the options (any test more in this loop costs 0.1 ms on a GTX
+  // 1070). The maximum's pores and regions come after, in their own branch.
+  let a = sunActivity();
   for (var i = 0; i < 6; i++) {
     let c = SUN_REGION_C[i];
     let d0 = (n - c.xyz)/c.w;
-    let m = dot(d0, d0);
+    let m = dot(d0, d0) + select(0.0, 1e9, a <= 0 && i != 0 && i != 2);
     if (m > 16.0) { continue; }
     let rk = f32(i);
     if (plage) {
@@ -313,6 +380,10 @@ fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunS
       }
       o.umbra = max(o.umbra, s.x);
     }
+  }
+  // At the maximum, three more pores in each region, and four more regions.
+  if (a >= 2) {
+    for (var i = 0; i < 10; i++) { o = sunSpotsOf(o, i, select(5, 0, i >= 6), 8, n, wil, foot, t, plage); }
   }
   return o;
 }
@@ -345,17 +416,35 @@ fn sunPhotosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   return bb/dot(bb, SKY_LUMA)*sunLimb(mu)*mix(quiet, sp.light, sp.cover);
 }
 
-// Horizontal magnetic field at surface point n: the two poles of each region,
-// of opposite polarity, over a weak random field. xyz = the field along the
-// surface, w = nearness to the regions.
+// Region i's two poles, of opposite polarity, added at n to the field
+// acc.xyz and the nearness acc.w (sunField).
+fn sunFieldOf(acc: vec4f, n: vec3f, i: i32) -> vec4f {
+  var r = acc;
+  let c = SUN_REGION_C[i];
+  let e = SUN_REGION_E[i];
+  let d0 = (n - c.xyz)/c.w;
+  if (dot(d0, d0) > 64.0) { return r; }
+  for (var k = 0; k < 2; k++) {
+    let lead = k == 0;
+    let d = (n - normalize(c.xyz + e.xyz*c.w*select(-0.9, 0.85, lead)))/c.w;
+    let q = dot(d, d) + 0.05;
+    r = vec4f(r.xyz + select(-e.w, e.w, lead)*d/(q*sqrt(q))*0.9, r.w + exp(-q*0.35));
+  }
+  return r;
+}
+
+// Horizontal magnetic field at surface point n: the two poles of each region
+// over a weak random field. xyz = the field along the surface, w = nearness
+// to the regions. The activity as in sunSpots.
 fn sunField(n: vec3f) -> vec4f {
   var b = (sunNoise3(n*21.0) - 0.5)*1.1;
   var near = 0.0;
+  let a = sunActivity();
   for (var i = 0; i < 6; i++) {
     let c = SUN_REGION_C[i];
     let e = SUN_REGION_E[i];
     let d0 = (n - c.xyz)/c.w;
-    if (dot(d0, d0) > 64.0) { continue; }
+    if (dot(d0, d0) + select(0.0, 1e9, a <= 0 && i != 0 && i != 2) > 64.0) { continue; }
     for (var k = 0; k < 2; k++) {
       let lead = k == 0;
       let d = (n - normalize(c.xyz + e.xyz*c.w*select(-0.9, 0.85, lead)))/c.w;
@@ -363,6 +452,12 @@ fn sunField(n: vec3f) -> vec4f {
       b += select(-e.w, e.w, lead)*d/(q*sqrt(q))*0.9;
       near += exp(-q*0.35);
     }
+  }
+  if (a >= 2) {
+    var acc = vec4f(b, near);
+    for (var i = 6; i < 10; i++) { acc = sunFieldOf(acc, n, i); }
+    b = acc.xyz;
+    near = acc.w;
   }
   return vec4f(b - n*dot(n, b), near);
 }
@@ -478,11 +573,14 @@ fn sunRibbons(n: vec3f, foot: f32, i: i32, f: vec3f) -> vec3f {
 
 // Every flare's ribbons at n: the scheduled one and one asked for.
 fn sunFlareSurface(n: vec3f, foot: f32) -> vec3f {
+  // Not on a region the activity hides, should it change mid-flare.
   var r = vec3f(0.0);
   let s = u.diskSpin;
-  if (s.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(s.w + 0.5), 0, 5), s.xyz); }
+  let si = clamp(i32(s.w + 0.5), 0, 9);
+  if (s.y > 0.0 && sunRegionOn(si)) { r += sunRibbons(n, foot, si, s.xyz); }
   let m = u.beta_pad;
-  if (m.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(m.w + 0.5), 0, 5), m.xyz); }
+  let mi = clamp(i32(m.w + 0.5), 0, 9);
+  if (m.y > 0.0 && sunRegionOn(mi)) { r += sunRibbons(n, foot, mi, m.xyz); }
   return r;
 }
 
@@ -667,7 +765,13 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
   let strands = SUN_STRANDS/2 + i32(round(f32(SUN_STRANDS/2)*sunDetail()));
   let each = f32(SUN_STRANDS)/f32(strands);
   var lit = vec3f(0.0);
-  for (var i = 0; i < 6; i++) {
+  // The regions of the activity: near the minimum 0 and 2, else the first
+  // six or all ten.
+  let a = sunActivity();
+  let count = select(select(6, 10, a >= 2), 2, a <= 0);
+  for (var j = 0; j < 10; j++) {
+    if (j == count) { break; }
+    let i = select(j, 2*j, a <= 0);
     let reg = SUN_REGION_C[i];
     let w = reg.w;
     // Bounding sphere of all the region's bundles (tallest 4.9w, tilted 1 rad).
@@ -1184,7 +1288,7 @@ fn sunStreamer(o: vec3f, d: vec3f, i: i32) -> vec2f {
 }
 
 fn sunCorona(o: vec3f, d: vec3f, b: f32, x: f32, pix: f32) -> vec3f {
-  if (cinemaLook() < 0.5) { return vec3f(0.0); }
+  if (cinemaLook() < 0.5 || u.jitter_pad.w < 0.5) { return vec3f(0.0); }
   // The ray's closest approach to the centre, or the camera once the Sun is
   // behind it: the nearest gas the ray sees. Both agree side-on.
   let D = length(o);
@@ -1280,7 +1384,8 @@ fn sunRay(uv0: vec2f) -> vec3f {
   let t = u.res_time_steps.z;
   // Everything behind the ball is hidden by it.
   let far = select(1e3, -b - sqrt(max(q, 0.0)), q > 0.0 && b < 0.0);
-  var col = sunLoops(camPos, d, far, t);
+  var col = vec3f(0.0);
+  if (u.jitter_pad.z > 0.5) { col = sunLoops(camPos, d, far, t); }
   // Spicules off the disc, with fsSun's antialiased cover of the limb.
   let x = length(camPos - b*d);
   let cover = select(0.0, clamp((1.0 - x)/(max(-b, 1e-3)*pix) + 0.5, 0.0, 1.0), b < 0.0);

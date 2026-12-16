@@ -1,6 +1,7 @@
 'use strict';
 // Headless check of the destination menu in both web editions, at desktop and
-// phone sizes: cards, steps, keys, and a pill that covers no other control.
+// phone sizes: cards, steps, keys, and a pill that covers no other control;
+// at the Sun, its three options (activity, loops, corona).
 // Build the Rust edition first (npm run build:web).
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
@@ -22,7 +23,29 @@ function serve() {
   return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-async function visit(browser, url, options, [width, height]) {
+// The Sun's options as each edition shows and stores them.
+function sunOptions([edition, set]) {
+  const ids = edition === 'rust' ? ['sunActivity', 'sunLoops', 'sunCorona'] : ['oSunActivity', 'oSunLoops', 'oSunCorona'];
+  const [activity, loops, corona] = ids.map(id => document.getElementById(id));
+  if (set) {
+    activity.value = String(set[0]);
+    loops.checked = set[1];
+    corona.checked = set[2];
+    for (const el of [activity, loops, corona]) el.dispatchEvent(new Event('change'));
+  }
+  const shown = edition === 'rust' ? !activity.hidden && !loops.hidden && !corona.hidden
+    : document.getElementById('sunRow').classList.contains('open');
+  let stored;
+  if (edition === 'rust') {
+    const s = JSON.parse(window.gargantua.settings());
+    stored = [s.sun_activity, s.sun_loops, s.sun_corona];
+  } else {
+    stored = [settings.sunActivity, settings.sunLoops, settings.sunCorona];
+  }
+  return { shown, stored, ui: [Number(activity.value), loops.checked, corona.checked] };
+}
+
+async function visit(browser, url, options, [width, height], edition) {
   const page = await browser.newPage({ viewport: { width, height } });
   const errors = [];
   page.on('pageerror', e => errors.push(e.message));
@@ -62,8 +85,19 @@ async function visit(browser, url, options, [width, height]) {
   // The Sun's own pipeline compiles and draws without a WebGPU error.
   await page.waitForTimeout(2500);
   assert.deepEqual(errors, [], 'errors at the Sun');
+  // Its options show there, start at their defaults, and are stored when set.
+  let o = await page.evaluate(sunOptions, [edition]);
+  assert.deepEqual(o, { shown: true, stored: [1, true, true], ui: [1, true, true] }, 'Sun options at the Sun');
+  o = await page.evaluate(sunOptions, [edition, [2, false, false]]);
+  assert.deepEqual(o.stored, [2, false, false], 'Sun options stored');
+  await page.waitForTimeout(500);
+  o = await page.evaluate(sunOptions, [edition, [0, true, true]]);
+  assert.deepEqual(o.stored, [0, true, true], 'Sun options stored');
+  await page.waitForTimeout(500);
+  assert.deepEqual(errors, [], 'errors with the Sun options');
   await page.click('.nav-step[data-step="1"]');
   await at('gargantua');
+  assert.equal((await page.evaluate(sunOptions, [edition])).shown, false, 'Sun options only at the Sun');
 
   await page.keyboard.press('m');
   await at('planet');
@@ -88,7 +122,7 @@ async function visit(browser, url, options, [width, height]) {
   try {
     for (const [name, url, options] of [['rust', '/web/', '#btnOptions'], ['js', '/?nointro=1', '#gear']]) {
       for (const size of [[1440, 810], [390, 844]]) {
-        await visit(browser, base + url, options, size);
+        await visit(browser, base + url, options, size, name);
         console.log(`ok    navigator ${name} ${size.join('x')}`);
       }
     }

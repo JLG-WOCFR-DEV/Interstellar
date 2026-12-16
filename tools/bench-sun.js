@@ -7,6 +7,7 @@
  * 1440 x 810, scene scale 0.70 (SCALE=), the motion target at the same size
  * (MOTION=, a share of the scene), at rest then moving (REST=1: rest only).
  * STEPS= pins the step budget, which sets the Sun's detail (sunDetail).
+ * OPTIONS=activity,loops,corona sets the Sun's options, e.g. 2,1,1.
  * Prints the median and 95th percentile of the scene pass and of the frame.
  */
 const H = require('./browser-harness');
@@ -33,7 +34,7 @@ for(const n of names) if(!(n in VIEWS)) throw new Error('unknown view: ' + n);
 const styles = (process.argv[3] || 'cinema,physics').split(',');
 const frames = Number(process.argv[4] || 60);
 const opts = {scale: Number(process.env.SCALE || 0.70), motion: Number(process.env.MOTION || 1),
-  steps: Number(process.env.STEPS || 0)};
+  steps: Number(process.env.STEPS || 0), options: (process.env.OPTIONS || '1,1,1').split(',').map(Number)};
 const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.min(s.length - 1, Math.floor(p*s.length))]; };
 
 (async() => {
@@ -84,6 +85,7 @@ const pct = (a, p) => { const s = [...a].sort((x, y) => x - y); return s[Math.mi
         return e;
       };
       enterSun();
+      [settings.sunActivity, settings.sunLoops, settings.sunCorona] = [opts.options[0], !!opts.options[1], !!opts.options[2]];
       window.benchOpts = opts;
       window.benchPose = null;
       const draw = renderer.draw.bind(renderer);

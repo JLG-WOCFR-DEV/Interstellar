@@ -187,7 +187,7 @@ Ordre : **SOL0 → SOL8**.
 | SOL5 | Couronne, exposition, bloom | M | SOL4 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL6 | Éruptions et pluie coronale | M | SOL5 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL8 | Image du menu, options, tests, documentation | S | SOL7 | À faire |
+| SOL8 | Image du menu, options, tests, documentation | S | SOL7 | Fait ([mesures](docs/validation/SOL.md)) |
 
 ## Expériences optionnelles
 

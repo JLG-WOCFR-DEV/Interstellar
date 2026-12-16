@@ -58,7 +58,14 @@ impl SceneUniform {
                 state.cam_rot[3],
                 state.cam_rot[4],
                 state.cam_rot[5],
-                if state.lensing { 1.0 } else { 0.0 },
+                // At the Sun, which never bends light: its activity.
+                if state.sun {
+                    state.sun_options[0]
+                } else if state.lensing {
+                    1.0
+                } else {
+                    0.0
+                },
             ],
             rot2_physy: [
                 state.cam_rot[6],
@@ -66,12 +73,12 @@ impl SceneUniform {
                 state.cam_rot[8],
                 if state.doppler { 1.0 } else { 0.0 },
             ],
-            jitter_pad: [
-                state.jx,
-                state.jy,
-                if state.kerr { 1.0 } else { 0.0 },
-                spin,
-            ],
+            // At the Sun, no metric: its loops and its corona instead.
+            jitter_pad: if state.sun {
+                [state.jx, state.jy, state.sun_options[1], state.sun_options[2]]
+            } else {
+                [state.jx, state.jy, if state.kerr { 1.0 } else { 0.0 }, spin]
+            },
             beta_pad: if state.sun {
                 state.sun_events[1]
             } else {

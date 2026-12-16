@@ -746,13 +746,29 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
+        // The scene uniform: only the Sun's activity is read, at its default.
+        let mut scene = <crate::uniforms::SceneUniform as bytemuck::Zeroable>::zeroed();
+        scene.rot1_physx[3] = 1.0;
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("sun_profile_uniform"),
+            size: std::mem::size_of_val(&scene) as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        gpu.queue.write_buffer(&uniform, 0, bytemuck::bytes_of(&scene));
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("sun_profile"),
             layout: &pipe.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 8,
-                resource: out.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: uniform.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: out.as_entire_binding(),
+                },
+            ],
         });
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {
@@ -915,7 +931,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let mut render = |t: f32, flare: Option<f32>, reduced: bool| {
             let mut s = base.clone();
             s.disk_time = t;
-            s.sun_events = gargantua_core::sun_events(t as f64, flare.map_or(-1.0e9, |v| v as f64), 0, reduced);
+            s.sun_events = gargantua_core::sun_events(t as f64, flare.map_or(-1.0e9, |v| v as f64), 0, reduced, 1);
             gpu.render_and_read_rgba(&s).expect("flare frame")
         };
         let luma = |p: &[u8]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
@@ -951,6 +967,86 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(fast > 0.3 && slow < 0.25 * fast, "reduced motion has no flash ({slow:.2} against {fast:.2})");
     }
 
+    /// SOL8: the Sun's three options. Activity sets how many spots show in
+    /// white light (fewer near the minimum, more at the maximum); loops and
+    /// corona each take their light out of a Cinema view, and change nothing
+    /// in white light, which draws neither.
+    #[test]
+    fn sun_options() {
+        use gargantua_core::{DESTINATIONS, ImageStyle};
+        let (w, h) = (480u32, 270u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        // One state, copied: stepping the camera again would move it on.
+        let base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        let mut render = |style: ImageStyle, options: [f32; 3], pos: [f64; 3], at: [f64; 3]| {
+            let mut s = base.clone();
+            s.style = style;
+            look_at(&mut s, pos, at);
+            s.sun_options = options;
+            gpu.render_and_read_rgba(&s).expect("options frame")
+        };
+        let luma = |p: &[u8]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+        let disc = ([0.0, 0.1, 3.4], [0.0, 0.0, 0.0]);
+        // White light: the disc from its bright pixels, then its dark ones.
+        let white: Vec<Vec<u8>> = (0..3).map(|a| render(ImageStyle::Physics, [a as f32, 1.0, 1.0], disc.0, disc.1)).collect();
+        let (mut n, mut cx, mut cy) = (0.0, 0.0, 0.0);
+        for (i, p) in white[0].chunks_exact(4).enumerate() {
+            if luma(p) > 100.0 {
+                n += 1.0;
+                cx += (i as u32 % w) as f64;
+                cy += (i as u32 / w) as f64;
+            }
+        }
+        let (cx, cy, r) = (cx / n, cy / n, (n / std::f64::consts::PI).sqrt());
+        let spots = |img: &[u8]| {
+            img.chunks_exact(4)
+                .enumerate()
+                .filter(|(i, p)| {
+                    let (x, y) = ((*i as u32 % w) as f64 - cx, (*i as u32 / w) as f64 - cy);
+                    x.hypot(y) < 0.97 * r && luma(p) < 100.0
+                })
+                .count()
+        };
+        let dark: Vec<usize> = white.iter().map(|img| spots(img)).collect();
+        eprintln!("dark pixels on the disc by activity: {dark:?} (disc radius {r:.0} px)");
+        assert!(dark[0] > 0 && dark[0] < dark[1] && dark[1] < dark[2], "spots grow with activity: {dark:?}");
+        for options in [[1.0, 0.0, 1.0], [1.0, 1.0, 0.0]] {
+            assert!(render(ImageStyle::Physics, options, disc.0, disc.1) == white[1], "white light ignores {options:?}");
+        }
+        // Cinema: the loops in profile over the limb, then the corona round
+        // the whole disc. Mean luma of the frame, and of the sky off the disc.
+        let mean = |img: &[u8]| img.chunks_exact(4).map(luma).sum::<f64>() / (w * h) as f64;
+        let side = ([0.9364, 0.9881, 0.0573], [1.0878, 0.2461, 0.1653]);
+        let loops = render(ImageStyle::Cinema, [1.0, 1.0, 1.0], side.0, side.1);
+        let bare = render(ImageStyle::Cinema, [1.0, 0.0, 1.0], side.0, side.1);
+        // Thin strands: the share of pixels they brighten, not the mean.
+        let lit = loops.chunks_exact(4).zip(bare.chunks_exact(4)).filter(|(a, b)| luma(a) > luma(b) + 15.0).count();
+        let share = lit as f64 / (w * h) as f64;
+        eprintln!("loops view, mean luma {:.2}, without loops {:.2}; {:.2} % brighter by 15", mean(&loops), mean(&bare), share * 100.0);
+        assert!(share > 0.01 && mean(&bare) < mean(&loops), "the loops add light ({:.2} %)", share * 100.0);
+        let sky = |img: &[u8]| {
+            let (mut sum, mut k) = (0.0, 0.0);
+            for (i, p) in img.chunks_exact(4).enumerate() {
+                let (x, y) = ((i as u32 % w) as f64 - cx, (i as u32 / w) as f64 - cy);
+                if x.hypot(y) > 1.2 * r {
+                    sum += luma(p);
+                    k += 1.0;
+                }
+            }
+            sum / k
+        };
+        let corona = sky(&render(ImageStyle::Cinema, [1.0, 1.0, 1.0], disc.0, disc.1));
+        let none = sky(&render(ImageStyle::Cinema, [1.0, 1.0, 0.0], disc.0, disc.1));
+        eprintln!("sky round the disc, mean luma {corona:.2}, without the corona {none:.2}");
+        assert!(none < 0.2 * corona, "the corona lights the sky ({none:.2} against {corona:.2})");
+    }
+
     /// SUN_T=t: the Sun at disc time t (else the state's). SUN_FLARE=i or
     /// i@a: a flare asked for on region i, started then or a seconds before.
     /// SUN_REDUCED=1: prefers-reduced-motion. The state is put at `age`
@@ -966,7 +1062,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
         let reduced = env("SUN_REDUCED").is_some_and(|v| v == "1");
         state.disk_time = (t + age) as f32;
-        state.sun_events = gargantua_core::sun_events(t + age, t0, region, reduced);
+        state.sun_events = gargantua_core::sun_events(t + age, t0, region, reduced, state.sun_options[0] as u8);
     }
 
     /// Captures of the views in docs/roadmap/soleil/vues.json, both looks, as
@@ -1001,6 +1097,13 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         settings.hdr_mode = std::env::var("SUN_HDR").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
         // SUN_BLOOM=0: without the bloom, to see what it hides.
         settings.bloom_on = std::env::var("SUN_BLOOM").map_or(true, |v| v != "0");
+        // SUN_OPTIONS=activity,loops,corona: the Sun's options, e.g. 2,1,0.
+        if let Ok(v) = std::env::var("SUN_OPTIONS") {
+            let o: Vec<u8> = v.split(',').map(|x| x.parse().expect("SUN_OPTIONS")).collect();
+            settings.sun_activity = o[0];
+            settings.sun_loops = o[1] != 0;
+            settings.sun_corona = o[2] != 0;
+        }
         let mut cam = CameraController::default();
         cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let views: [(&str, [f64; 3], [f64; 3]); 11] = [

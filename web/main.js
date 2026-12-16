@@ -68,6 +68,11 @@ const ui = {
   sunFlare: document.getElementById('sunFlare'),
   sunFlareLabel: document.getElementById('sunFlareLabel'),
   sunFlareCell: document.getElementById('sunFlareCell'),
+  sunActivity: document.getElementById('sunActivity'),
+  sunLoops: document.getElementById('sunLoops'),
+  sunCorona: document.getElementById('sunCorona'),
+  sunOptions: ['sunActivityLabel', 'sunActivity', 'sunLoopsLabel', 'sunLoops', 'sunCoronaLabel', 'sunCorona']
+    .map(id => document.getElementById(id)),
   probeR: document.getElementById('probeR'),
   probeRValue: document.getElementById('probeRValue'),
   probeRLabel: document.getElementById('probeRLabel'),
@@ -298,6 +303,10 @@ async function boot() {
     ui.wormGoCell.hidden = s.cam !== 'wormhole';
     ui.sunFlareLabel.hidden = s.cam !== 'sun';
     ui.sunFlareCell.hidden = s.cam !== 'sun';
+    for (const el of ui.sunOptions) el.hidden = s.cam !== 'sun';
+    ui.sunActivity.value = String(s.sun_activity);
+    ui.sunLoops.checked = s.sun_loops;
+    ui.sunCorona.checked = s.sun_corona;
     ui.bundles.checked = s.bundles;
     ui.ana.checked = s.ana;
     ui.ghost.checked = s.ghost;
@@ -456,6 +465,9 @@ async function boot() {
   };
   ui.wormGo.onclick = () => { app.worm_traverse(); syncControls(); };
   ui.sunFlare.onclick = () => toast(app.sun_flare());
+  ui.sunActivity.onchange = () => app.set_settings(JSON.stringify({ sun_activity: Number(ui.sunActivity.value) }));
+  ui.sunLoops.onchange = () => app.set_settings(JSON.stringify({ sun_loops: ui.sunLoops.checked }));
+  ui.sunCorona.onchange = () => app.set_settings(JSON.stringify({ sun_corona: ui.sunCorona.checked }));
   // No flash on the Sun under prefers-reduced-motion.
   const still = matchMedia('(prefers-reduced-motion: reduce)');
   app.set_reduced_motion(still.matches);

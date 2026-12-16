@@ -861,6 +861,28 @@ fn render_options_panel(
                                         })),
                                 ),
                             )
+                            // The Sun's options (SOL8): activity, then loops
+                            // and corona, which only Cinema draws.
+                            .child(section_row(
+                                "Activité (régions, taches)",
+                                p.muted,
+                                div()
+                                    .flex()
+                                    .gap(px(4.0))
+                                    .child(sun_activity_btn("Minimum", 0, s.sun_activity, cx))
+                                    .child(sun_activity_btn("Moyenne", 1, s.sun_activity, cx))
+                                    .child(sun_activity_btn("Maximum", 2, s.sun_activity, cx)),
+                            ))
+                            .child(toggle_row("Boucles coronales (Cinéma)", "sw-sun-loops", s.sun_loops, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                                this.settings.sun_loops = *v;
+                                this.camera.reset_accum();
+                                cx.notify();
+                            })))
+                            .child(toggle_row("Couronne (Cinéma)", "sw-sun-corona", s.sun_corona, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                                this.settings.sun_corona = *v;
+                                this.camera.reset_accum();
+                                cx.notify();
+                            })))
                         })
                         .when(s.cam == CameraMode::Geodesic, |this| {
                             this.child(
@@ -1181,6 +1203,18 @@ fn preset_btn(preset: BlackHolePreset, cx: &mut Context<GargantuaApp>) -> Button
         .label(preset.label())
         .on_click(cx.listener(move |this, _, _, cx| {
             this.apply_preset(preset, cx);
+        }))
+}
+
+fn sun_activity_btn(label: &'static str, level: u8, current: u8, cx: &mut Context<GargantuaApp>) -> Button {
+    Button::new(("sun-activity", level as usize))
+        .xsmall()
+        .label(label)
+        .when(current == level, |b| b.primary())
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.settings.sun_activity = level;
+            this.camera.reset_accum();
+            cx.notify();
         }))
 }
 

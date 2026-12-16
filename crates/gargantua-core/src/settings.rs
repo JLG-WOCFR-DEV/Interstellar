@@ -205,6 +205,23 @@ pub struct Settings {
     /// the probe and the planet.
     #[serde(default)]
     pub worm: bool,
+    /// The Sun's activity (SOL8): 0 near the minimum (two regions), 1
+    /// between (six), 2 at the maximum (ten, with more pores).
+    #[serde(default = "sun_activity_default")]
+    pub sun_activity: u8,
+    /// The Sun's coronal loops and its corona; Cinema draws both.
+    #[serde(default = "yes")]
+    pub sun_loops: bool,
+    #[serde(default = "yes")]
+    pub sun_corona: bool,
+}
+
+fn sun_activity_default() -> u8 {
+    1
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for Settings {
@@ -253,6 +270,9 @@ impl Settings {
             probe_inc: 0.0,
             planet: false,
             worm: false,
+            sun_activity: 1,
+            sun_loops: true,
+            sun_corona: true,
         }
     }
 
@@ -396,6 +416,7 @@ impl Settings {
         self.spin = self.spin.clamp(0.0, 0.998);
         self.probe_r = self.probe_r.clamp(4.0, 30.0);
         self.probe_inc = self.probe_inc.clamp(0.0, 89.0);
+        self.sun_activity = self.sun_activity.min(2);
         // One body at a time: they share the probe uniform.
         if self.cam == CameraMode::Planet {
             self.worm = false;

@@ -117,7 +117,7 @@ impl GargantuaApp {
         if self.settings.cam != CameraMode::Sun {
             return;
         }
-        self.camera.sun_flare();
+        self.camera.sun_flare(self.settings.sun_activity);
         let msg = if self.settings.paused { "Éruption — temps arrêté" } else { "Éruption" };
         self.toast(msg, cx);
     }

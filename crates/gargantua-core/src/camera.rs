@@ -67,14 +67,21 @@ const SUN_DIST: f64 = 1.45;
 const SUN_FAR: [f64; 3] = [0.25, 0.05, 9.0];
 const SUN_GLIDE_MS: f64 = 7000.0;
 /// Active-region centres on the unit sphere, as SUN_REGION_C in sun.wgsl.
-const SUN_REGIONS: [[f64; 3]; 6] = [
+const SUN_REGIONS: [[f64; 3]; 10] = [
     [0.48143, 0.38942, 0.78523],
     [-0.55508, -0.29552, 0.77753],
     [0.96482, 0.21823, 0.14660],
     [-0.97761, -0.19867, 0.06933],
     [-0.14776, 0.14944, 0.97767],
     [0.76127, -0.35227, 0.54440],
+    [-0.72431, 0.32557, 0.60777],
+    [0.20174, -0.24192, 0.94909],
+    [0.90342, -0.22495, -0.36501],
+    [-0.81099, 0.29237, -0.50676],
 ];
+/// The regions shown at each activity (Settings::sun_activity), as
+/// sunRegionOn in sun.wgsl: 0 and 2 frame the arrival view.
+const SUN_ACTIVE: [&[u8]; 3] = [&[0, 2], &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]];
 /// No flare asked for: a start long past.
 const SUN_FLARE_NONE: f64 = -1.0e9;
 /// Flares: one slot every SUN_FLARE_SLOT seconds of disc time, each flare
@@ -112,8 +119,15 @@ fn smoothstep(e0: f64, e1: f64, x: f64) -> f64 {
 /// hashed from the slot number. Under reduced motion a flare swells over 8 s,
 /// held lower. Row 2: the arches' eruption, height and density factors of
 /// arch 0 then arch 1: in half of the SUN_LIFT_SLOT slots one arch climbs,
-/// thins and is gone by 20 s, then forms again from 40 to 75 s.
-pub fn sun_events(t: f64, asked_t0: f64, asked_region: u8, reduced: bool) -> [[f32; 4]; 3] {
+/// thins and is gone by 20 s, then forms again from 40 to 75 s. The
+/// scheduled flare picks among the regions of the activity (SUN_ACTIVE).
+pub fn sun_events(
+    t: f64,
+    asked_t0: f64,
+    asked_region: u8,
+    reduced: bool,
+    activity: u8,
+) -> [[f32; 4]; 3] {
     let look = |age: f64, energy: f64, rise: f64, region: f64| -> [f32; 4] {
         let on = (0.0..SUN_FLARE_LIFE).contains(&age);
         let (energy, rise) = if reduced { (energy * 0.6, 8.0) } else { (energy, rise) };
@@ -121,13 +135,14 @@ pub fn sun_events(t: f64, asked_t0: f64, asked_region: u8, reduced: bool) -> [[f
     };
     let k = (t / SUN_FLARE_SLOT).floor();
     let h = sun_hash3(k as i32, 77, 5);
+    let on = SUN_ACTIVE[activity.min(2) as usize];
     let slot = look(
         t - (k * SUN_FLARE_SLOT + 15.0 * h[0]),
         0.35 + 0.65 * h[2],
         1.0 + h[0],
-        ((h[1] * 6.0) as i32).min(5) as f64,
+        on[((h[1] * on.len() as f64) as usize).min(on.len() - 1)] as f64,
     );
-    let asked = look(t - asked_t0, 1.0, 1.5, asked_region.min(5) as f64);
+    let asked = look(t - asked_t0, 1.0, 1.5, asked_region.min(9) as f64);
     let k = (t / SUN_LIFT_SLOT).floor();
     let h = sun_hash3(k as i32, 91, 7);
     let a = t - (k * SUN_LIFT_SLOT + 20.0 + 140.0 * h[2]);
@@ -341,6 +356,8 @@ pub struct RenderState {
     pub t: f32,
     /// At the Sun, the events of sun.wgsl at this disc time (sun_events).
     pub sun_events: [[f32; 4]; 3],
+    /// At the Sun, its options: activity (0 to 2), loops and corona (0 or 1).
+    pub sun_options: [f32; 3],
 }
 
 #[derive(Debug, Clone)]
@@ -464,18 +481,20 @@ impl CameraController {
     }
 
     /// Starts a flare now (disc time) on the active region nearest the
-    /// middle of the view among those facing the camera; returns it.
-    pub fn sun_flare(&mut self) -> u8 {
+    /// middle of the view among those facing the camera, of those shown at
+    /// this activity; returns it.
+    pub fn sun_flare(&mut self, activity: u8) -> u8 {
         let (pos, fwd) = sun_pose(self.sun_yaw, self.sun_pitch, self.sun_dist);
         let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let mut best = (f64::NEG_INFINITY, 0u8);
-        for (i, c) in SUN_REGIONS.iter().enumerate() {
+        for &i in SUN_ACTIVE[activity.min(2) as usize] {
+            let c = &SUN_REGIONS[i as usize];
             // Above the horizon of the camera when c.pos > 1.
             let up = dot3(*c, pos) - 1.0;
             let to = norm3([c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]]);
             let score = if up > 0.0 { 2.0 + dot3(to, fwd) } else { up };
             if score > best.0 {
-                best = (score, i as u8);
+                best = (score, i);
             }
         }
         self.sun_flare_t0 = self.disk_time;
@@ -984,7 +1003,13 @@ impl CameraController {
                 self.sun_flare_t0,
                 self.sun_flare_region,
                 self.reduced_motion,
+                settings.sun_activity,
             ),
+            sun_options: [
+                settings.sun_activity.min(2) as f32,
+                if settings.sun_loops { 1.0 } else { 0.0 },
+                if settings.sun_corona { 1.0 } else { 0.0 },
+            ],
         };
         self.sample_count = self.sample_count.saturating_add(1);
         state
@@ -1755,7 +1780,7 @@ mod tests {
             cam.step(&settings, now, 16.0, 320, 180, 120.0, 0.6);
             now += 16.0;
         }
-        let i = cam.sun_flare() as usize;
+        let i = cam.sun_flare(1) as usize;
         let t0 = cam.disk_time;
         let (pos, _) = sun_pose(cam.sun_yaw, cam.sun_pitch, cam.sun_dist);
         let c = SUN_REGIONS[i];
@@ -1801,29 +1826,63 @@ mod tests {
     /// t = 155.01. Nothing at t = 1000 but slot 13's flare on region 3.
     #[test]
     fn sun_events_schedule() {
-        let e = sun_events(843.5, -1.0e9, 0, false);
+        let e = sun_events(843.5, -1.0e9, 0, false, 1);
         assert!((e[0][0] - 3.57).abs() < 0.01 && (e[0][1] - 0.79).abs() < 0.01, "{:?}", e[0]);
         assert_eq!(e[0][3], 0.0);
         assert_eq!(e[1][1], 0.0);
         assert_eq!(e[2], [1.0; 4]);
-        let e = sun_events(839.5, -1.0e9, 0, false);
+        let e = sun_events(839.5, -1.0e9, 0, false, 1);
         assert_eq!(e[0][1], 0.0, "not yet");
-        let e = sun_events(160.01, 150.0, 4, false);
+        let e = sun_events(160.01, 150.0, 4, false, 1);
         assert!((e[2][0] - 1.35).abs() < 1e-3 && e[2][1] > 0.8 && e[2][2..] == [1.0, 1.0], "{:?}", e[2]);
         assert_eq!(e[1], [10.01, 1.0, 1.5, 4.0]);
         // The same as sunEvents in index.html gives.
-        let e = sun_events(1000.0, -1.0e9, 0, false);
+        let e = sun_events(1000.0, -1.0e9, 0, false, 1);
         let js = [23.2605, 0.8391, 1.116, 3.0];
         assert!(e[0].iter().zip(js).all(|(a, b)| (a - b).abs() < 1e-3), "{:?}", e[0]);
         assert_eq!(e[2], [1.0; 4]);
-        let e = sun_events(999.25, 999.0, 2, true);
+        let e = sun_events(999.25, 999.0, 2, true, 1);
         let js = [[22.5105, 0.5035, 8.0, 3.0], [0.25, 0.6, 8.0, 2.0]];
         assert!((0..2).all(|r| e[r].iter().zip(js[r]).all(|(a, b)| (a - b).abs() < 1e-3)), "{:?}", e);
-        let e = sun_events(176.01, -1.0e9, 0, false);
+        let e = sun_events(176.01, -1.0e9, 0, false, 1);
         assert!((e[2][0] - 3.8141).abs() < 1e-3 && e[2][1] == 0.0, "{:?}", e[2]);
         // Gone by 20 s, formed again by 75 s.
-        assert_eq!(sun_events(155.01 + 21.0, -1.0e9, 0, false)[2][1], 0.0);
-        assert_eq!(sun_events(155.01 + 75.0, -1.0e9, 0, false)[2][..2], [1.0, 1.0]);
+        assert_eq!(sun_events(155.01 + 21.0, -1.0e9, 0, false, 1)[2][1], 0.0);
+        assert_eq!(sun_events(155.01 + 75.0, -1.0e9, 0, false, 1)[2][..2], [1.0, 1.0]);
+    }
+
+    /// SOL8: the activity sets which regions flare, scheduled or asked for;
+    /// the default (1) keeps the six regions and the pinned schedule.
+    #[test]
+    fn sun_activity_regions() {
+        let region = |t: f64, a: u8| sun_events(t, -1.0e9, 0, false, a)[0][3] as u8;
+        let mut seen = [[false; 10]; 3];
+        for k in 0..400 {
+            let t = k as f64 * SUN_FLARE_SLOT + 30.0;
+            for a in 0..3u8 {
+                seen[a as usize][region(t, a) as usize] = true;
+            }
+        }
+        assert_eq!(seen[0], [true, false, true, false, false, false, false, false, false, false]);
+        assert!(seen[1][..6].iter().all(|&v| v) && !seen[1][6..].iter().any(|&v| v));
+        assert!(seen[2].iter().all(|&v| v));
+        let mut settings = Settings::interstellar();
+        settings.sun_activity = 0;
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        let s = cam.step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6);
+        assert_eq!(s.sun_options, [0.0, 1.0, 1.0]);
+        // Region 0 frames the arrival at every activity.
+        for a in 0..3 {
+            assert_eq!(cam.sun_flare(a), 0);
+        }
+        // Turned to region 4, which shows only from the default up: near the
+        // minimum the flare goes to a region the activity keeps.
+        let c = SUN_REGIONS[4];
+        cam.sun_yaw = c[0].atan2(c[2]);
+        cam.sun_pitch = c[1].asin();
+        assert_eq!(cam.sun_flare(1), 4);
+        assert!([0, 2].contains(&cam.sun_flare(0)));
     }
 
     fn det(m: [f32; 9]) -> f64 {

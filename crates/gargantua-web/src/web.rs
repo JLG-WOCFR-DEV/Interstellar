@@ -673,7 +673,7 @@ impl App {
         if self.settings.cam != CameraMode::Sun {
             return None;
         }
-        self.camera.sun_flare();
+        self.camera.sun_flare(self.settings.sun_activity);
         Some(if self.settings.paused { "Éruption — temps arrêté".into() } else { "Éruption".into() })
     }
 

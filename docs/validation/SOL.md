@@ -560,3 +560,105 @@ scène, et au plus 1,05 ms pour l'image entière.
 | Image au détail par défaut | `sun_views` avant et après : 35 images sur 38 identiques à l'octet ; dans les 3 autres, une seule valeur sur 1,5 million diffère d'une unité (un arrondi) |
 | `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 9/9, 12/12 (+ `sun_steps_hold_at_rest`) |
 | `npm run verify`, `npm run build:web`, build gpui | ok |
+
+## SOL8 — Finitions et preuves
+
+- **Image du menu.** Tirée de l'application JS, comme sa capture PNG
+  (`canvas.toBlob` juste après une image) : 960 × 600, échelle 1, style
+  Cinéma, réglages par défaut, le disque entier vu de 3,4 R☉ après l'arrivée.
+  Réduite en Lanczos à 480 × 300, WebP qualité 92 : **12 750 octets**
+  (≤ 25 Ko), 43,6 dB de PSNR contre l'image réduite. Comme les autres cartes,
+  l'objet entier au centre sur fond sombre : couronne, boucles au limbe,
+  taches, filament. `assets/destinations/sun.webp`, intégrée par
+  `npm run embed` dans les deux éditions web, et par `include_bytes!` dans
+  gpui.
+- **Trois options, au Soleil seulement.** Dans le cœur, `Settings` gagne
+  `sun_activity` (0, 1, 2 ; 1 par défaut), `sun_loops` et `sun_corona` (vrais
+  par défaut), avec leurs valeurs par défaut serde : un réglage enregistré
+  avant SOL8 se relit. `RenderState::sun_options` les porte jusqu'au shader,
+  dans des emplacements que le Soleil laisse libres : `u.rot1_physx.w`
+  (lentille, toujours coupée au Soleil) et `u.jitter_pad.zw` (métrique et
+  spin, inutiles au Soleil).
+  - **Activité.** Minimum : régions 0 et 2, qui cadrent l'arrivée. Moyenne :
+    les six régions d'avant. Maximum : quatre régions de plus (deux devant,
+    deux derrière, latitudes 13 à 19°, lois de Joy et de Hale, à plus de 30°
+    de toute région ou protubérance) et trois pores de plus par région. Les
+    éruptions planifiées ne tombent que sur les régions affichées
+    (`SUN_ACTIVE` dans `camera.rs` et `index.html`), et la touche E choisit
+    parmi elles. Si l'activité baisse pendant une éruption, ses rubans
+    disparaissent avec leur région. Les protubérances restent : elles
+    existent aussi au minimum.
+  - **Boucles** et **couronne** : interrupteurs, qui ne changent que le
+    style Cinéma, le seul qui les dessine.
+  - **Interfaces.** JS : menu Avancé, sous « Éruption », plus l'URL (`sact`,
+    `sloops`, `scorona`, écrits hors des valeurs par défaut). Rust web :
+    onglet Scientifique, sous « Éruption ». gpui : menu Options, sous
+    « Éruption ». Les trois n'apparaissent qu'au Soleil.
+- **Coût au défaut.** La première version ajoutait 0,15 à 0,25 ms (`region`,
+  `tache`) : une boucle de 10 régions, un test d'activité par région et une
+  boucle de pores à borne variable. Mesuré variante par variante, en A/B
+  entrelacé sur le shader d'avant :
+  - Ni la boucle des boucles coronales, ni la taille des tableaux ne
+    coûtaient.
+  - Trois branches par activité dans `sunSpots`, chacune à bornes
+    constantes, coûtaient encore 0,10 ms : `sunSpot` y est appelé trois fois.
+  - Le masquage des régions et celui des pores ne coûtent rien chacun seul,
+    mais 0,09 ms ensemble. C'est un effet de seuil, sans doute l'occupation
+    du GPU.
+  - Retenu : la boucle d'avant, inchangée. Au minimum, les régions cachées
+    tombent hors de la borne par les données (`m + 1e9`), sans branche de
+    plus. Le maximum ajoute ses pores et ses régions dans une branche
+    uniforme, après la boucle. Les pores ne baissent plus au minimum : les
+    deux régions suffisent à le marquer.
+  - Reste au défaut : `disque` +0,02 ms, `limbe` +0,04 à 0,05, `region` +0,06,
+    `tache` +0,06. C'est l'ordre de grandeur accepté en SOL7.
+- **Image au défaut identique.** Les 38 vues de `sun_views` sont
+  identiques à l'octet avant et après SOL8, et identiques aux captures
+  finales de SOL7.
+- **Captures de référence, trois éditions.** Mêmes touches partout : N,
+  flèche gauche et Entrée jusqu'au Soleil, capture après l'arrivée ; E, puis
+  capture 8 s plus tard ; six fois « − » (molette équivalente en JS, qui n'a
+  pas de touche de zoom au Soleil), capture à 2,01 R☉ (lu dans le HUD des
+  deux éditions web). Chaque édition capture sa propre scène, sans
+  interface : `canvas.toBlob` (JS), `snapshot()` (Rust web), touche S
+  (gpui, dans un sway isolé). 1440 × 810, Cinéma, réglages par défaut.
+  Cadrage, arche, protubérance, rais de la couronne et éruption concordent.
+  L'heure du disque diffère de quelques secondes d'une édition à l'autre.
+
+![Les trois éditions : arrivée, éruption, recul à 2 R☉](sol8-editions.webp)
+
+*De haut en bas : JS, Rust/WASM, gpui. De gauche à droite : arrivée, 8 s
+après E, recul à 2,01 R☉.*
+
+- **Écart constaté, non corrigé ici.** À 2 R☉, la surface est plus lisse
+  dans les deux éditions Rust : leur pilote a réglé la scène à l'échelle
+  0,54 (774 × 435), contre 0,93 en JS. C'est la limite déjà notée en SOL7 :
+  elles mesurent l'intervalle entre images, qui ne descend pas sous 16,7 ms
+  avec la synchronisation verticale. Cet intervalle dépasse le budget de
+  repos de 14 ms, donc le pilote baisse la résolution, comme près du trou
+  noir. Correctif possible, hors de ce lot : chronométrer le GPU dans les
+  éditions Rust, comme en JS.
+
+| Vue (Cinéma, scène au repos, ms) | Défaut | Minimum | Maximum | Sans boucles | Sans couronne |
+| --- | --- | --- | --- | --- | --- |
+| tache | 5,54 | 5,39 | 5,87 | 2,11 | 5,54 |
+| oblique | 4,36 | 4,31 | 4,94 | 1,60 | 4,17 |
+| région | 3,99 | 3,86 | 4,41 | 1,91 | 3,94 |
+| limbe | 3,97 | 3,00 | 4,16 | 2,85 | 3,76 |
+| boucles | 3,58 | 3,51 | 3,78 | 2,84 | 3,38 |
+| disque | 1,87 | 1,58 | 2,11 | 1,38 | 1,65 |
+
+Édition JS, chronomètre GPU, 1440 × 810 à l'échelle 0,70, GTX 1070 ;
+`OPTIONS=… REST=1 node tools/bench-sun.js`. Le pire cas, `tache` au maximum,
+coûte 5,87 ms de scène et 6,18 ms pour l'image : sous le budget de 8 ms.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Image du menu | 480 × 300, 12 750 octets, tirée de l'application |
+| `sun_options` (nouveau, GPU) | pixels sombres sur le disque en lumière blanche, par activité : 7, 17, 36 ; boucles coupées : 1,4 % des pixels perdent plus de 15 en luma ; couronne coupée : ciel autour du disque de 40,3 à 2,0 ; en lumière blanche, boucles et couronne ne changent pas un octet |
+| `sun_activity_regions` (nouveau, cœur) | éruptions planifiées sur {0, 2} au minimum, les 6 régions par défaut (calendrier épinglé inchangé), les 10 au maximum ; touche E vers une région affichée |
+| `tools/test-navigator.js` | dans les deux éditions web, à 1440 × 810 et 390 × 844 : options visibles au Soleil seulement, valeurs par défaut, enregistrées quand on les change, aucune erreur |
+| Rust natif (`sun_views`, temps mur, `tache`) | ancien et nouveau shader entrelacés : 7,10 / 6,96 ms contre 7,22 / 5,92 ms ; le bruit du temps mur dépasse l'écart |
+| gpui, sway isolé 1440 × 900 | 60 i/s à l'arrivée, menu Options ouvert, options affichées |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 10/10 (+ 1 ignoré), 13/13 |
+| `npm run verify`, `npm run build:web`, `npm run test:web`, build gpui | ok |

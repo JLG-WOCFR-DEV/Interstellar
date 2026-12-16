@@ -263,9 +263,16 @@ moins de fils dans les arches, moins de pas dans les rideaux et moins
 d’octaves dans le mouchetis. Il ne grandit pas au repos, pour que le détail
 ne change pas quand la caméra s’arrête.
 Chaque motif s’efface
-vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
-JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
-découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md). Captures et temps des
+vers sa moyenne quand il devient plus fin que le pixel. Trois options, au
+Soleil seulement : l’**activité** (minimum : deux régions actives ; moyenne,
+par défaut : six ; maximum : dix, avec plus de pores), les **boucles
+coronales** et la **couronne**, ces deux dernières dessinées en Cinéma
+seulement. Elles sont dans le menu Avancé (JS), l’onglet Scientifique (Rust
+web) et le menu Options (gpui), et dans l’URL de l’édition JS, qui garde la
+vue (`?cam=sun&syaw=&spitch=&sdist=`, plus `sact=0|2`, `sloops=0`,
+`scorona=0` hors des valeurs par défaut). Le plan des lots est dans
+[SOLEIL](docs/roadmap/SOLEIL.md) ; les trois éditions côte à côte, dans
+[SOL](docs/validation/SOL.md#sol8--finitions-et-preuves). Captures et temps des
 vues de référence : `SUN_SHOTS=dossier SUN_BENCH=200 cargo test -p
 gargantua-wgpu --release sun_views -- --ignored --nocapture`. `SUN_VIEW=nom`
 limite le banc à une vue ; `SUN_TURN=72` ajoute un tour complet autour d’une
@@ -276,8 +283,9 @@ bloom des captures. `SUN_T=t` fixe le temps disque, `SUN_FLARE=i` ou
 `i@a` demande une éruption sur la région i, partie à cet instant ou a
 secondes plus tôt, `SUN_AGES=a,b,…` capture la vue à ces âges, et
 `SUN_REDUCED=1` imite `prefers-reduced-motion`. `SUN_SIZE=1008x567` change
-la taille du rendu ; `node tools/bench-sun.js` mesure les mêmes vues dans
-l’édition JS, passe par passe, au chronomètre GPU.
+la taille du rendu et `SUN_OPTIONS=2,1,0` les options (activité, boucles,
+couronne) ; `node tools/bench-sun.js` mesure les mêmes vues dans l’édition
+JS, passe par passe, au chronomètre GPU (`OPTIONS=` pour les options).
 
 ## Organisation du projet
 
