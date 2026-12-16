@@ -4,7 +4,8 @@ use std::sync::{
 };
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, Metric, PointSky, QualityPilot, QualityPreset,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, PointSky,
+    QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
 };
@@ -597,19 +598,8 @@ impl App {
                 Some(format!("Caméra : {next:?}"))
             }
             "m" => {
-                if self.settings.cam == CameraMode::Planet {
-                    self.settings.planet = false;
-                    self.camera
-                        .set_mode(&mut self.settings, CameraMode::Orbit, now_ms);
-                    Some("Retour sur Gargantua".into())
-                } else {
-                    self.settings.probe = false;
-                    self.settings.worm = false;
-                    self.settings.planet = true;
-                    self.camera
-                        .set_mode(&mut self.settings, CameraMode::Planet, now_ms);
-                    Some("Planète océan".into())
-                }
+                let on_planet = self.settings.cam == CameraMode::Planet;
+                self.travel(if on_planet { "gargantua" } else { "planet" }, true)
             }
             "v" => {
                 self.worm_traverse();
@@ -644,6 +634,28 @@ impl App {
             }
             _ => None,
         }
+    }
+
+    /// Places of the navigator as JSON: `[{id, name, tagline}]`.
+    pub fn destinations(&self) -> String {
+        let list: Vec<Value> = DESTINATIONS
+            .iter()
+            .map(|d| json!({ "id": d.id, "name": d.name, "tagline": d.tagline }))
+            .collect();
+        Value::from(list).to_string()
+    }
+
+    /// Identifier of the place the camera is at.
+    pub fn destination(&self) -> String {
+        Destination::current(&self.settings).id.into()
+    }
+
+    /// Goes to a place, with a camera move if `glide`; returns its name.
+    pub fn travel(&mut self, id: &str, glide: bool) -> Option<String> {
+        let to = Destination::find(id)?;
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.travel(&mut self.settings, to, now_ms, glide);
+        Some(to.name.into())
     }
 
     /// Flies the wormhole camera through the throat (or switches to it).

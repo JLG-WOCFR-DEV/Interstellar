@@ -4,6 +4,8 @@ pub const RENDER_VER: &str = "v2.1.0-rust";
 pub const DEFAULT_MOTION_SCALE: f32 = 0.60;
 pub const PLUNGE_RACE_SPIN: f32 = 0.975;
 pub const BLOOM_RADII: [f32; 3] = [2.9, 3.5, 6.0];
+/// Tilt of the planet's orbit on the disk plane (degrees).
+pub const PLANET_TILT: f32 = 12.0;
 
 pub const HALTON: [[f32; 2]; 8] = [
     [0.5, 0.333],
@@ -416,6 +418,13 @@ impl Settings {
     /// The planet shows when enabled or when the camera rides it.
     pub fn planet_visible(&self) -> bool {
         self.planet || self.cam == CameraMode::Planet
+    }
+
+    /// Inclination (degrees) of the orbit shared by the probe and the planet:
+    /// probeInclination in scene.wgsl. Kerr keeps the probe equatorial.
+    pub fn orbit_inclination(&self) -> f32 {
+        let set = if self.metric == Metric::Kerr { 0.0 } else { self.probe_inc };
+        if self.planet_visible() { PLANET_TILT + set } else { set }
     }
 }
 

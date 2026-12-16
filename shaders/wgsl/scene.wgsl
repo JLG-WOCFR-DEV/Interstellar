@@ -304,14 +304,18 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
 }
 // E6: a small self-luminous probe on a circular timelike geodesic.
 // u.probe: x on, y orbit radius (Boyer-Lindquist), z inclination, w body radius.
-// Kerr keeps it equatorial: only there does a circular orbit stay a circle.
+// Kerr keeps the probe equatorial: only there does a circular orbit stay a
+// circle. The planet's orbit is tilted in both metrics, so that its sky shows
+// the disk from above, then from below; the drift of its nodes in Kerr, about
+// 1% of a turn per orbit at 12 Rs, is left out.
 const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
 const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
   return !kerrCinemaSingle && !schwarzschildCinemaTable && u.probe.x > 0.5;
 }
+const PLANET_PHASE = 0.6; // at time 0, from the ascending node: above the disk
 fn probeInclination() -> f32 {
-  return select(u.probe.z, 0.0, kerrOn() > 0.5);
+  return select(u.probe.z, 0.0, kerrOn() > 0.5 && !planetOn());
 }
 fn probeNormal() -> vec3f {
   // Angular velocity direction; -y at zero inclination, like the disk.
@@ -324,7 +328,7 @@ fn probeCenter(t: f32) -> vec3f {
   let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
   // Same prograde frequency as the disk (diskG): Omega = sqrt(M)/(r^1.5 + a sqrt(M)).
   let Omega = 1.0 / (pow(r, 1.5)/0.70710678118 + a);
-  let ph = Omega*t;
+  let ph = Omega*t + select(0.0, PLANET_PHASE, planetOn());
   let i = probeInclination();
   // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
   return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
@@ -333,73 +337,78 @@ fn probeCenter(t: f32) -> vec3f {
 // locked to the hole and lit by the disk. The lensed disk seen from the
 // planet is a wide source around the hole: lighting treats it as a sphere of
 // angular radius asin(PLANET_SOURCE/r) centred on the hole, without lensing.
-// Atmosphere: scale height and the radius past which it is not traced, in
-// planet radii. Far thicker than the Earth's (0.0013) so that it reads.
-const PLANET_H = 0.020;
-const PLANET_ATMO = 0.18;
-const PLANET_GLOW = 0.92;
-const PLANET_LIGHT = 21.0;
+// The tracers only record where a ray meets the planet (planetMeet); fs then
+// shades it once per ray (planetApply) along the straight line the ray
+// follows there, in planet-locked coordinates: x towards the hole, y along
+// the orbit normal, lengths in planet radii.
+// Scale heights, cloud tops and the traced shell are several times the
+// Earth's so that they read from orbit; optical depths are close to the Earth's.
+const PLANET_ATMO = 0.062;
+const PLANET_HR = 0.0095;
+const PLANET_HM = 0.0040;
+const PLANET_CLOUD = 0.0090;
+const PLANET_TAU_R = vec3f(0.042, 0.108, 0.280);
+const PLANET_TAU_M = 0.030;
+const PLANET_TAU_O = vec3f(0.020, 0.046, 0.003);
+const PLANET_LIGHT = 31.0;
 const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
-const PLANET_SUN = vec3f(1.00, 0.90, 0.78);
+const PLANET_SUN = vec3f(1.00, 0.94, 0.86);
+const PLANET_STORMS = 6;
 fn planetOn() -> bool { return u.probe.x > 1.5 && u.probe.x < 2.5; }
 fn hash13(p: vec3f) -> f32 {
   var p3 = fract(p*0.1031);
   p3 += dot(p3, p3.zyx + 31.32);
   return fract((p3.x + p3.y)*p3.z);
 }
-fn noise3(p: vec3f) -> f32 {
+// Value noise in x, its gradient in yzw.
+fn noiseD(p: vec3f) -> vec4f {
   let i = floor(p);
-  var f = fract(p);
-  f = f*f*(3.0 - 2.0*f);
-  let a = mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), f.x),
-              mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y);
-  let b = mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), f.x),
-              mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y);
-  return mix(a, b, f.z);
+  let f = p - i;
+  let w = f*f*f*(f*(f*6.0 - 15.0) + 10.0);
+  let dw = 30.0*f*f*(f*(f - 2.0) + 1.0);
+  let a = hash13(i);
+  let b = hash13(i + vec3f(1.0, 0.0, 0.0));
+  let c = hash13(i + vec3f(0.0, 1.0, 0.0));
+  let d = hash13(i + vec3f(1.0, 1.0, 0.0));
+  let e = hash13(i + vec3f(0.0, 0.0, 1.0));
+  let g = hash13(i + vec3f(1.0, 0.0, 1.0));
+  let h = hash13(i + vec3f(0.0, 1.0, 1.0));
+  let k = hash13(i + vec3f(1.0, 1.0, 1.0));
+  let k1 = b - a; let k2 = c - a; let k3 = e - a;
+  let k4 = a - b - c + d; let k5 = a - c - e + h; let k6 = a - b - e + g;
+  let k7 = b + c + e + k - a - d - g - h;
+  return vec4f(
+    a + k1*w.x + k2*w.y + k3*w.z + k4*w.x*w.y + k5*w.y*w.z + k6*w.z*w.x + k7*w.x*w.y*w.z,
+    dw*vec3f(k1 + k4*w.y + k6*w.z + k7*w.y*w.z,
+             k2 + k5*w.z + k4*w.x + k7*w.z*w.x,
+             k3 + k6*w.x + k5*w.y + k7*w.x*w.y));
 }
-// Fractal noise with a fractional octave count, faded like diskNoise.
-fn planetFbm(p: vec3f, octaves: f32) -> f32 {
-  var sum = 0.0;
-  var amp = 0.5;
+// Each octave is turned, which hides the lattice of the value noise.
+const PLANET_OCTAVE = mat3x3f(
+  vec3f(0.00, 1.64, 1.23), vec3f(-1.64, 0.738, -0.984), vec3f(-1.23, -0.984, 1.312));
+// Fractal noise in x and its slope along dir in y; octaves past the second are
+// billows (rounded tops, sharp creases) by the share puff. The octave count is
+// fractional: the last one fades in.
+fn planetFbm(p: vec3f, dir: vec3f, octaves: f32, puff: f32, fall: f32) -> vec2f {
   var q = p;
-  for (var i = 0; i < 7; i++) {
+  var e = dir;
+  var sum = vec2f(0.0);
+  var amp = 0.5;
+  for (var i = 0; i < 8; i++) {
     if (f32(i) >= octaves) { break; }
-    let fade = clamp(octaves - f32(i), 0.0, 1.0);
-    sum += amp*mix(0.5, noise3(q), fade);
-    q = q*2.03 + vec3f(1.7, 9.2, 4.1);
-    amp *= 0.5;
+    let n = noiseD(q);
+    var v = vec2f(n.x - 0.5, dot(n.yzw, e));
+    if (i > 1) {
+      let s = select(-1.0, 1.0, v.x >= 0.0);
+      v = mix(v, vec2f(2.0*s*v.x - 0.36, 2.0*s*v.y), puff);
+    }
+    sum += amp*clamp(octaves - f32(i), 0.0, 1.0)*v;
+    q = PLANET_OCTAVE*q + vec3f(1.7, 9.2, 4.1);
+    // Fine octaves shade less than they slope: light wraps around small puffs.
+    e = PLANET_OCTAVE*e*0.80;
+    amp *= fall;
   }
-  return sum + amp;
-}
-// Swirling cloud field in planet-locked coordinates (q = toHole, up, side),
-// animated slowly by zonal Coriolis winds so cloud decks evolve over time.
-fn planetCloudDensity(q: vec3f, octaves: f32, time: f32) -> f32 {
-  let drift = time * 0.0045;
-  let lat = q.y;
-  let zonal = vec3f(q.x, q.y, q.z) + vec3f(-q.z, 0.0, q.x) * (drift * (0.45 + 0.55 * (1.0 - lat * lat)));
-  let wOct = min(octaves, 3.0);
-  let w1 = planetFbm(zonal * 2.1 + vec3f(3.1, 0.4, 7.7), wOct) - 0.5;
-  let w2 = planetFbm(zonal * 3.8 + vec3f(8.4, -2.1, 1.9) + vec3f(w1 * 1.4, 0.0, -w1 * 1.4), min(octaves, 3.5)) - 0.5;
-  // Cyclonic Coriolis shear bands + wispy high-altitude filaments.
-  let bands = 0.5 + 0.5 * sin(lat * 10.5 + w1 * 6.5 + w2 * 2.4);
-  let p = zonal * 3.2 + vec3f(w1 * 2.4 + w2 * 0.85, w1 * 0.9 - w2 * 0.6, -w1 * 2.1 + w2 * 1.1);
-  let macroC = planetFbm(p, octaves);
-  let wisps = planetFbm(p * 2.4 + vec3f(13.2, -5.7, 4.3), max(octaves - 1.0, 1.0));
-  let density = macroC * (0.76 + 0.34 * bands) + (wisps - 0.5) * 0.22;
-  return smoothstep(0.46, 0.72, density);
-}
-// Ocean swell height field in planet-locked coordinates: long Miller-style
-// tidal wave trains aligned toward Gargantua plus finer wind chop.
-fn planetWaveHeight(q: vec3f, time: f32, detail: f32) -> f32 {
-  let swell = sin(q.x * 46.0 - time * 0.55 + sin(q.z * 14.0 + q.y * 11.0) * 1.35) * 0.55;
-  let crossW = sin((q.x * 29.0 + q.z * 23.0) - time * 0.42) * 0.28;
-  let chop = (noise3(q * 34.0 + vec3f(-time * 0.12, 0.0, time * 0.08)) - 0.5) * 0.65;
-  let micro = (noise3(q * 78.0 + vec3f(time * 0.18, 4.2, -time * 0.14)) - 0.5) * 0.38;
-  return (swell + crossW + chop + micro * detail) * detail;
-}
-// Twilight: the atmosphere stays lit past the geometric terminator.
-fn atmoLit(x: f32, s: f32) -> f32 {
-  return smoothstep(-s - 0.22, s + 0.30, x);
+  return sum;
 }
 // Irradiance from a spherical source of angular radius asin(s) at cos(angle) x.
 fn sphereLight(x: f32, s: f32) -> f32 {
@@ -407,122 +416,364 @@ fn sphereLight(x: f32, s: f32) -> f32 {
   if (x <= -s) { return 0.0; }
   return (x + s)*(x + s)/(4.0*s);
 }
-struct PlanetFrame { toHole: vec3f, up: vec3f, side: vec3f, light: vec3f, size: f32 }
-fn planetFrame(c: vec3f) -> PlanetFrame {
-  var f: PlanetFrame;
-  let r = length(c);
-  f.toHole = -c/max(r, 1e-6);
-  f.up = -probeNormal();
-  f.side = normalize(cross(f.up, f.toHole));
-  // The inner disk carries most of the light.
-  f.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
-  f.light = PLANET_SUN*PLANET_LIGHT*(144.0/max(r*r, 1.0));
-  return f;
+// Sunlight (transmittance times the share of the source above the horizon)
+// reaching altitude h where the source stands at cos(angle) x.
+fn planetSunlight(x: f32, h: f32, s: f32) -> vec3f {
+  // The horizon dips with altitude.
+  let y = x + 0.9*sqrt(2.0*max(h, 0.0));
+  let t = clamp((y + s)/(2.0*s), 0.0, 1.0);
+  let mu = select(s*t*sqrt(t), y, y >= s);
+  let mass = inverseSqrt(mu*mu + 0.0058);
+  let tau = PLANET_TAU_R*exp(-h/PLANET_HR) + PLANET_TAU_O + vec3f(PLANET_TAU_M*exp(-h/PLANET_HM));
+  return exp(-tau*mass)*(t*t*(3.0 - 2.0*t));
 }
-// Rest-frame radiance towards V of the surface with outward normal n.
-fn planetSurface(n: vec3f, V: vec3f, f: PlanetFrame, octaves: f32, time: f32) -> vec3f {
-  // Locked texture coordinates: features keep their place under the hole.
-  let q = vec3f(dot(n, f.toHole), dot(n, f.up), dot(n, f.side));
-  let x = dot(n, f.toHole);
-  let mu = max(dot(n, V), 0.0);
-  let E = sphereLight(x, f.size);
-
-  // Tangent basis in planet-locked frame for wave normals & cloud shadows.
-  let upRef = select(vec3f(0.0, 1.0, 0.0), vec3f(1.0, 0.0, 0.0), abs(q.y) > 0.92);
-  let t1 = normalize(cross(upRef, q));
-  let t2 = cross(q, t1);
-
-  // Multi-layer animated clouds + directional offset for 3D self-shadowing
-  // and cast shadows on the ocean surface below.
-  let cloud = planetCloudDensity(q, octaves, time);
-  let lightTan = vec3f(1.0, 0.0, 0.0) - q * q.x;
-  let ltLen = length(lightTan);
-  let lDir = select(vec3f(0.0), lightTan / ltLen, ltLen > 1e-4);
-  let cloudSun = planetCloudDensity(normalize(q + lDir * 0.022), min(octaves, 4.5), time);
-  let cloudShadowRaw = planetCloudDensity(normalize(q + lDir * 0.048), min(octaves, 4.0), time);
-  let oceanShadow = 1.0 - 0.72 * cloudShadowRaw * smoothstep(-f.size, f.size + 0.15, x);
-
-  // Deep cobalt abyss -> luminous cerulean/turquoise shallows + subtle swell foam.
-  let shallow = planetFbm(q * 4.6 + vec3f(11.0, 2.0, 5.0), min(octaves, 5.0));
-  let reef = smoothstep(0.46, 0.78, shallow);
-  let detail = smoothstep(1.5, 5.0, octaves);
-  let eps = 0.008;
-  let w0 = planetWaveHeight(q, time, detail);
-  let wx = planetWaveHeight(normalize(q + t1 * eps), time, detail);
-  let wy = planetWaveHeight(normalize(q + t2 * eps), time, detail);
-  let grad1 = (wx - w0) / eps;
-  let grad2 = (wy - w0) / eps;
-  // Convert perturbed wave normal back to world space.
-  let bumpAmp = 0.0028 * detail * (1.0 - 0.85 * cloud);
-  let nQ = normalize(q - (t1 * grad1 + t2 * grad2) * bumpAmp);
-  let nWave = normalize(nQ.x * f.toHole + nQ.y * f.up + nQ.z * f.side);
-  let foam = smoothstep(0.68, 1.15, w0) * (0.28 + 0.45 * reef) * detail;
-
-  let deepOcean = vec3f(0.008, 0.044, 0.125);
-  let midOcean = vec3f(0.022, 0.135, 0.260);
-  let shallowOcean = vec3f(0.055, 0.285, 0.360);
-  var oceanAlbedo = mix(deepOcean, midOcean, smoothstep(0.32, 0.65, shallow));
-  oceanAlbedo = mix(oceanAlbedo, shallowOcean, reef * 0.68);
-  oceanAlbedo = mix(oceanAlbedo, vec3f(0.76, 0.88, 0.96), foam * 0.55);
-
-  // Subtle golden sunset tint only right on the terminator; keep day ocean vivid blue.
-  let termWarm = (1.0 - smoothstep(-f.size * 0.6, f.size + 0.18, x)) * smoothstep(-f.size - 0.12, f.size * 0.25, x);
-  let sunTint = mix(vec3f(1.00, 0.99, 0.98), vec3f(1.00, 0.72, 0.44), termWarm * 0.62);
-
-  // Ocean diffuse + vivid azure Fresnel sky reflection + dual-lobe golden disk glitter.
-  let oceanDiff = oceanAlbedo * (E * oceanShadow) * mix(vec3f(1.0), sunTint, 0.45);
-  let muW = max(dot(nWave, V), 0.0);
-  let fres = 0.02 + 0.98 * pow(1.0 - muW, 4.5);
-  let hv = f.toHole + V;
-  let hLen = length(hv);
-  let h = select(nWave, hv / hLen, hLen > 1e-4);
-  let ndh = max(dot(nWave, h), 0.0);
-  let wideGlint = pow(ndh, 24.0) * 0.45;
-  let sharpGlint = pow(ndh, 150.0) * 2.15;
-  let glintVis = (1.0 - cloud) * (0.25 + 0.75 * oceanShadow) * smoothstep(-f.size - 0.04, 0.18, x) * smoothstep(0.02, 0.20, hLen);
-  let diskGlintColor = mix(vec3f(1.00, 0.84, 0.52), vec3f(1.00, 0.64, 0.24), termWarm * 0.65);
-  let oceanSpec = diskGlintColor * (wideGlint + sharpGlint) * (0.26 + 2.4 * fres) * glintVis;
-  // Sky reflection on open water: vivid cobalt-azure in day & twilight so grazing
-  // water stays oceanic blue rather than muddy grey.
-  let skyRefl = mix(vec3f(0.03, 0.12, 0.34), vec3f(0.14, 0.48, 1.00), smoothstep(-0.22, 0.45, x))
-    * fres * (0.26 + 0.58 * atmoLit(x, f.size)) * (1.0 - cloud);
-
-  // Cloud shading: crisp bright tops, cool blue-slate shadowed undersides, warm twilight rim.
-  let selfShade = clamp(0.66 + 0.72 * (cloud - cloudSun), 0.32, 1.22);
-  let cloudLit = mix(vec3f(0.22, 0.34, 0.58), vec3f(0.98, 0.96, 0.94) * sunTint, smoothstep(0.32, 1.02, selfShade));
-  let forward = pow(max(dot(-V, f.toHole), 0.0), 4.0);
-  let silverLining = vec3f(1.00, 0.76, 0.42) * forward * smoothstep(0.15, 0.55, cloud) * (1.0 - 0.55 * cloud) * atmoLit(x, f.size) * 0.55;
-  let cloudRad = cloudLit * (E * 0.96 + 0.022 * atmoLit(x, f.size)) + silverLining;
-
-  var L = mix(oceanDiff + oceanSpec + skyRefl, cloudRad, cloud);
-  // Subtle deep-cobalt twilight/night scatter from the upper atmosphere.
-  let nightAmb = mix(vec3f(0.010, 0.030, 0.078), vec3f(0.045, 0.072, 0.140), cloud);
-  L += nightAmb * (0.18 + 0.38 * atmoLit(x, f.size));
-  // Aerial perspective: blend grazing surface smoothly into vivid azure Rayleigh haze.
-  let limbFade = pow(1.0 - mu, 3.0);
-  let aerialTint = mix(vec3f(0.12, 0.48, 1.00), vec3f(0.38, 0.58, 0.96), termWarm * 0.45);
-  L = mix(L, L * 0.62 + aerialTint * (0.16 * atmoLit(x, f.size)), limbFade * 0.58);
-  return L * f.light;
+struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32 }
+var<private> planetRay: PlanetRay;
+// Parabola of the current step: a + t*segVel + t*t*segBend.
+var<private> segVel: vec3f;
+var<private> segBend: vec3f;
+// vel is the velocity times the step length. On tiny steps the bend is lost
+// in rounding: drop it.
+fn setSegment(a: vec3f, b: vec3f, vel: vec3f) {
+  segVel = vel;
+  segBend = (b - a - vel)*smoothstep(0.015, 0.04, length(vel));
 }
-// Light scattered by an atmosphere column G, in units of the column grazing
-// the whole limb; nb is the surface normal under the column, V points towards
-// the camera. Keeps upper Rayleigh scattering electric azure-blue while adding
-// a golden sunset rim in the lower twilight layer without muddying to grey.
-fn planetGlow(G: f32, nb: vec3f, V: vec3f, f: PlanetFrame) -> vec3f {
-  let x = dot(nb, f.toHole);
-  let lit = atmoLit(x, f.size);
-  let gSoft = 1.0 - exp(-G * 1.35);
-  let termBand = (1.0 - smoothstep(-f.size * 0.4, f.size + 0.18, x)) * smoothstep(-f.size - 0.18, f.size * 0.25, x);
-  let cosTheta = max(dot(-V, f.toHole), 0.0);
-  let mie = pow(cosTheta, 6.0);
-  // Pure vivid sapphire-azure Rayleigh scattering + separate golden sunset rim.
-  let rayleighCol = vec3f(0.11, 0.47, 1.00) * (0.95 - 0.35 * termBand);
-  let sunsetRim = vec3f(1.00, 0.52, 0.16) * (termBand * (0.42 + 0.38 * mie) * smoothstep(0.08, 0.65, gSoft));
-  return (rayleighCol + sunsetRim) * (gSoft * lit * PLANET_GLOW) * f.light;
+// The state of the clouds around a point q0: the map from q to noise space is
+// linearized there (base + turn*(q - q0)), so that marching through the cloud
+// layer does not evaluate the winds and storms again.
+struct PlanetWeather { q0: vec3f, base: vec3f, turn: mat3x3f, drift: mat3x3f, cover: f32, storm: f32 }
+fn planetStorm(i: i32) -> vec4f {
+  // Centre (drifting frame) and radius.
+  switch (i) {
+    case 0: { return vec4f(0.0594, 0.9190, 0.3898, 0.46); }
+    case 1: { return vec4f(0.6667, 0.3333, -0.6667, 0.40); }
+    case 2: { return vec4f(0.7806, -0.4732, 0.4080, 0.50); }
+    case 3: { return vec4f(-0.7004, 0.5003, -0.5092, 0.42); }
+    case 4: { return vec4f(0.2425, 0.3881, 0.8892, 0.34); }
+    default: { return vec4f(-0.5508, -0.6008, 0.5796, 0.44); }
+  }
 }
-fn planetOctaves(dist: f32, R: f32) -> f32 {
-  let pixels = R/max(dist*pixAng(), 1e-6);
-  return clamp(log2(max(pixels, 1.0)) - 1.0, 1.0, 7.0);
+const PLANET_CLOUD_SCALE = 3.1;
+fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
+  var w: PlanetWeather;
+  w.q0 = q;
+  // The whole cloud deck drifts around the orbit normal.
+  let turn = 0.66 + time*0.0022;
+  let ct = cos(turn); let st = sin(turn);
+  let drift = mat3x3f(vec3f(ct, 0.0, st), vec3f(0.0, 1.0, 0.0), vec3f(-st, 0.0, ct));
+  w.drift = drift;
+  var p = drift*q;
+  var m = drift;
+  w.storm = 0.0;
+  var eye = 0.0;
+  for (var i = 0; i < PLANET_STORMS; i++) {
+    let c = planetStorm(i);
+    let e = p - c.xyz;
+    let r = length(e)/c.w;
+    if (r < 1.0) {
+      // Spiral: the turn about the centre grows inwards like a logarithm.
+      let hand = select(-1.0, 1.0, c.y > 0.0);
+      let fall = (1.0 - r)*(1.0 - r);
+      let k = r + 0.10;
+      let ang = hand*(2.1*fall*-log(k) + 1.5*fall);
+      let dAng = hand*(-2.1*fall/k + 4.2*(1.0 - r)*log(k) - 3.0*(1.0 - r));
+      let ca = cos(ang); let sa = sin(ang);
+      let a = c.xyz;
+      let o = 1.0 - ca;
+      let rot = mat3x3f(
+        vec3f(o*a.x*a.x + ca, o*a.x*a.y + a.z*sa, o*a.z*a.x - a.y*sa),
+        vec3f(o*a.x*a.y - a.z*sa, o*a.y*a.y + ca, o*a.y*a.z + a.x*sa),
+        vec3f(o*a.z*a.x + a.y*sa, o*a.y*a.z - a.x*sa, o*a.z*a.z + ca));
+      p = rot*p;
+      // Jacobian of the spiral: the rotation, plus its change with the radius.
+      let sweep = cross(a, p)*(dAng/(c.w*c.w*max(r, 0.02)));
+      m = rot*m;
+      let grad = e*drift;
+      m += mat3x3f(sweep*grad.x, sweep*grad.y, sweep*grad.z);
+      w.storm = (1.0 - smoothstep(0.25, 1.0, r));
+      eye = (1.0 - smoothstep(0.020, 0.075, r + 0.05*(noiseD(p*23.0).x - 0.5)));
+      break;
+    }
+  }
+  // Large-scale winds: curl of a stream function, tangent to the sphere.
+  let calm = 1.0 - 0.75*w.storm;
+  let wind = noiseD(p*1.9 + vec3f(3.1, 0.4, 7.7)).yzw*0.30
+    + noiseD(p*4.3 + vec3f(8.4, 2.1, 1.9)).yzw*0.115;
+  w.base = PLANET_CLOUD_SCALE*p + calm*cross(p, wind)*1.55 + vec3f(0.0, time*0.0016, 0.0);
+  w.turn = mat3x3f(m[0]*PLANET_CLOUD_SCALE, m[1]*PLANET_CLOUD_SCALE, m[2]*PLANET_CLOUD_SCALE);
+  // Wet belts at the equator and mid latitudes, dry ones between them.
+  let lat = q.y*q.y;
+  let belts = 0.045*cos(8.5*lat - 0.4) - 0.015;
+  w.cover = belts + 0.150*w.storm - 0.34*eye;
+  return w;
+}
+// Cloud mass at q (clear below 0, a full tower at 1) and its slope along dir.
+fn planetCloud(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32) -> vec2f {
+  // Winds and storms shape the decks; the puffs on them stay round.
+  let deck = planetFbm(w.base + w.turn*(q - w.q0), w.turn*dir, min(octaves, 4.0), 0.25, 0.5);
+  var n = deck;
+  if (octaves > 2.5) {
+    let puffs = planetFbm(w.drift*q*15.0 + w.base*1.5, w.drift*dir*12.0, octaves - 2.0, 0.80, 0.57);
+    n += puffs*(0.190*smoothstep(-0.16, 0.12, deck.x + w.cover));
+  }
+  return vec2f((n.x + w.cover - 0.015)*3.4, n.y*3.4);
+}
+// Highest octave a feature of base frequency scale may use at pixel size foot.
+fn planetDetail(scale: f32, foot: f32, top: f32) -> f32 {
+  return clamp(log2(0.62/max(scale*foot, 1e-6)), 1.0, top);
+}
+// Sky brightness over the ground, for a white horizontal surface.
+fn planetAmbient(x: f32, s: f32) -> vec3f {
+  let t = smoothstep(-s - 0.30, 0.75, x);
+  return vec3f(0.050, 0.098, 0.180)*t + vec3f(0.0026, 0.0044, 0.0082);
+}
+// The disk mirrored in a rough sea, r the mirrored ray: the lensed ring
+// around the hole and the edge-on disk across it, blurred by the slopes.
+fn planetGlitter(r: vec3f, rough: f32) -> f32 {
+  if (r.x <= 0.0) { return 0.0; }
+  let v2 = r.yz*r.yz;
+  let k = rough*rough;
+  let a = 0.030 + k;
+  let b = 0.0035 + k;
+  let c = 0.160 + k;
+  return 0.060*exp(-0.5*(v2.x + v2.y)/a)/a + 0.030*exp(-0.5*(v2.x/b + v2.y/c))/sqrt(b*c);
+}
+// Radiance of the sea at q towards -d under the cloud shade, as a share of light.
+fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32, time: f32) -> vec3f {
+  let x = q.x;
+  // Shoals: banks of pale sand a few metres down, cut by deeper channels.
+  let oct = planetDetail(2.2, foot, 6.5);
+  let bank = planetFbm(q*2.2 + (w.base - PLANET_CLOUD_SCALE*q)*0.10 + vec3f(11.0, 2.0, 5.0), vec3f(0.0), oct, 0.0, 0.5).x;
+  let ridge = planetFbm(q*7.5 + vec3f(bank*5.0, 4.0, bank*3.0), vec3f(0.0), planetDetail(7.5, foot, 5.0), 1.0, 0.5).x;
+  let vein = abs(planetFbm(q*4.4 + vec3f(2.0, bank*2.0, 9.0), vec3f(0.0), planetDetail(4.4, foot, 5.0), 0.0, 0.55).x);
+  let depth = bank*2.1 + ridge*0.75 - 0.22*(1.0 - smoothstep(0.0, 0.075, vein));
+  var water = mix(vec3f(0.0020, 0.0110, 0.0420), vec3f(0.0030, 0.0360, 0.0960), smoothstep(-0.55, 0.05, depth));
+  water = mix(water, vec3f(0.0080, 0.1900, 0.2500), smoothstep(-0.02, 0.30, depth));
+  water = mix(water, vec3f(0.1500, 0.4700, 0.4200), smoothstep(0.30, 0.72, depth));
+
+  // Tidal waves: steep fronts running around the planet, one behind the
+  // other, broken along their length. Wind waves roughen the rest.
+  var n = q;
+  var foam = 0.0;
+  let fine = (1.0 - smoothstep(0.0025, 0.012, foot));
+  let side = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-4, 0.0, 0.0));
+  let swell = noiseD(q*2.3 + vec3f(0.0, 0.0, 2.0));
+  let train = smoothstep(0.30, 0.52, swell.x)*(1.0 - smoothstep(0.50, 0.92, abs(q.y)));
+  if (fine*train > 0.01) {
+    let along = atan2(q.z, q.x) - 0.55*q.y*q.y + 0.20*noiseD(q*2.6).x + 0.035*noiseD(q*8.0).x + 0.008*noiseD(q*27.0).x;
+    let phase = fract(along*(7.0/6.2831853) - time*0.0016);
+    // A sharp front at phase 1, the foam it leaves thinning out behind.
+    let front = smoothstep(0.978, 0.991, phase)*(1.0 - smoothstep(0.997, 1.0, phase));
+    let wake = smoothstep(0.60, 1.0, phase)*(1.0 - smoothstep(0.997, 1.0, phase));
+    n -= side*(fine*train*(0.22*front + 0.06*wake));
+    let lace = planetFbm(q*26.0 + vec3f(0.0, time*0.01, 0.0), vec3f(0.0), planetDetail(26.0, foot, 6.0), 1.0, 0.62).x;
+    foam = fine*train*(0.95*front*smoothstep(-0.30, 0.22, lace) + 0.46*wake*wake*wake*smoothstep(-0.12, 0.34, lace));
+    // The trough ahead of the front lies in its shade.
+    water *= 1.0 - 0.55*fine*train*(1.0 - smoothstep(0.0, 0.030, phase));
+  }
+  let chop = (1.0 - smoothstep(0.003, 0.011, foot));
+  if (chop > 0.0) {
+    let ripple = noiseD(q*62.0 + vec3f(time*0.10, 0.0, -time*0.07)).yzw
+      + noiseD(q*131.0 + vec3f(0.0, time*0.16, 5.0)).yzw*(1.0 - smoothstep(0.0015, 0.0055, foot));
+    n -= (ripple - q*dot(ripple, q))*(0.030*chop);
+  }
+  n = normalize(n);
+
+  let sun = planetSunlight(x, 0.0, s);
+  let sky = planetAmbient(x, s);
+  let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*shade;
+  var L = water*(lit*sun + sky*1.6);
+  L = mix(L, vec3f(0.80)*(lit*sun + sky), clamp(foam, 0.0, 0.85));
+  let mu = max(-dot(n, d), 0.02);
+  let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
+  let r = reflect(d, n);
+  // Slopes too small for the pixel widen the reflection instead.
+  let rough = mix(0.235, 0.150, chop);
+  let seen = smoothstep(-0.04, 0.10, dot(r, q));
+  L += sun*(planetGlitter(r, rough)*(0.065 + 0.93*fres)*seen*shade*(1.0 - foam));
+  return L + fres*sky*vec3f(1.15, 1.6, 2.0)*(1.0 - 0.6*foam);
+}
+// Northern and southern lights: thin folded sheets over two ovals.
+fn planetAurora(o: vec3f, d: vec3f, t0: f32, to: f32, time: f32) -> vec3f {
+  let axis = vec3f(0.1961, 0.9610, -0.1951);
+  var sum = vec3f(0.0);
+  let B = dot(o, d);
+  let C = dot(o, o);
+  for (var i = 0; i < 6; i++) {
+    let up = f32(i)/5.0;
+    let h = 1.012 + 0.019*up;
+    let disc = B*B - C + h*h;
+    if (disc <= 0.0) { continue; }
+    let root = sqrt(disc);
+    // Sheets are thin: a slanted view crosses more of them, up to a limit.
+    let path = min(h/max(root, 0.12), 4.0)*smoothstep(0.07, 0.24, root);
+    for (var j = 0; j < 2; j++) {
+      let t = -B + select(root, -root, j == 0);
+      if (t < t0 || t > to) { continue; }
+      let n = (o + t*d)/h;
+      let c = dot(n, axis);
+      let a = abs(c);
+      if (a < 0.80 || a > 0.975 || n.x > 0.42) { continue; }
+      let fold = noiseD(n*8.0 + vec3f(time*0.020, 0.0, c));
+      let e = (a - 0.900 - 0.100*(fold.x - 0.5) - 0.040*noiseD(n*19.0).x)/0.0075;
+      let sheet = exp(-e*e) + 0.16*exp(-0.05*e*e);
+      let rays = noiseD(vec3f(n.x*95.0, time*0.11, n.z*95.0)).x;
+      let glow = sheet*(0.22 + 1.7*rays*rays)*(1.0 - smoothstep(0.02, 0.42, n.x))*smoothstep(0.30, 0.62, fold.x + 0.15);
+      let tone = mix(vec3f(0.10, 1.00, 0.42), vec3f(0.48, 0.16, 0.86), smoothstep(0.25, 1.0, up));
+      sum += tone*(glow*path*(1.15 - 0.75*up));
+    }
+  }
+  return sum;
+}
+// Lightning inside the clouds of the night side, for the clouds above p.
+fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
+  let cell = floor(p*1.35);
+  let seed = hash13(cell + vec3f(17.0, 5.0, 31.0));
+  let clock = time*0.45 + seed*37.0;
+  let slot = floor(clock);
+  let chance = hash13(cell + vec3f(slot*1.7, slot*0.9, 3.0));
+  if (chance < 0.62) { return 0.0; }
+  let f = fract(clock);
+  // Two strokes, the second one weaker.
+  let pulse = exp(-f*16.0) + 0.6*exp(-abs(f - 0.16)*38.0);
+  let at = cell + vec3f(0.5) + 0.5*(vec3f(hash13(cell + slot), hash13(cell.yzx + slot), hash13(cell.zxy + slot)) - 0.5);
+  let r = p*1.35 - at;
+  let wall = min(p*1.35 - cell, cell + vec3f(1.0) - p*1.35);
+  let room = smoothstep(0.0, 0.22, min(wall.x, min(wall.y, wall.z)));
+  return pulse*room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
+}
+// Light coming along the recorded ray from the planet and its air, and the
+// share of what lies behind that gets through.
+struct PlanetLook { light: vec3f, through: vec3f }
+fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
+  let o = ray.o;
+  let d = ray.d;
+  let s = ray.size;
+  let B = dot(o, d);
+  let b2 = dot(o, o) - B*B;
+  let shell = 1.0 + PLANET_ATMO;
+  let half = sqrt(max(shell*shell - b2, 0.0));
+  let t0 = max(-B - half, ray.start);
+  var to = -B + half;
+  if (ray.hit) { to = -B - sqrt(max(1.0 - b2, 0.0)); }
+  var ground = vec3f(0.0);
+  var solid = select(0.0, 1.0, ray.hit);
+
+  // Clouds: the height field of their tops, met by marching down the layer.
+  let top = 1.0 + PLANET_CLOUD;
+  let rootTop = sqrt(max(top*top - b2, 0.0));
+  let enter = max(-B - rootTop, ray.start);
+  var cover = 0.0;
+  var tCloud = to;
+  if (b2 < top*top && -B + rootTop > ray.start) {
+    let leave = select(-B + rootTop, to, ray.hit);
+    let q0 = normalize(o + enter*d);
+    let w = planetWeather(q0, time);
+    let slant = max(-dot(q0, d), 0.06);
+    let foot = ray.foot/sqrt(slant);
+    let lean = vec3f(1.0, 0.0, 0.0) - q0*q0.x;
+    let sunward = lean*inverseSqrt(max(dot(lean, lean), 1e-5));
+    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 4.6);
+    let steps = i32(clamp(PLANET_CLOUD/(slant*ray.foot*2.5), 1.0, select(12.0, 7.0, ray.hit)));
+    var tPrev = enter;
+    var gap0 = 1.0;
+    for (var i = 1; i <= steps; i++) {
+      let t = mix(enter, leave, f32(i)/f32(steps));
+      let p = o + t*d;
+      let r = length(p);
+      let level = (r - 1.0)/PLANET_CLOUD;
+      let gap = level - sqrt(clamp(planetCloud(w, p/r, vec3f(0.0), coarse).x, 0.0, 1.0));
+      if (gap < 0.0) {
+        tCloud = mix(tPrev, t, gap0/max(gap0 - gap, 1e-4));
+        break;
+      }
+      tPrev = t; gap0 = gap;
+      tCloud = t;
+    }
+    let pc = o + tCloud*d;
+    let rc = length(pc);
+    let q = pc/rc;
+    let level = clamp((rc - 1.0)/PLANET_CLOUD, 0.0, 1.0);
+    let mass = planetCloud(w, q, sunward, planetDetail(PLANET_CLOUD_SCALE, foot, 9.0));
+    // Thick clouds hide the sea, thin veils surround them.
+    cover = clamp(smoothstep(0.02, 0.34, mass.x)*0.96 + 0.10*smoothstep(-0.34, 0.10, mass.x), 0.0, 1.0);
+    if (!ray.hit) { cover *= smoothstep(-0.02, 0.10, sqrt(clamp(mass.x, 0.0, 1.0)) - level + 0.06); }
+    if (cover > 0.002) {
+      let x = q.x;
+      // The tops lean: lit on the side of the disk, shaded behind.
+      let tilt = clamp(-mass.y*0.105, -1.1, 1.1)*sqrt(max(1.0 - x*x, 0.0));
+      let sun = planetSunlight(x, PLANET_CLOUD*(0.35 + 0.65*level), s);
+      let base = sphereLight(clamp(x + tilt*0.55, -1.0, 1.0), s);
+      let crease = 0.50 + 0.36*smoothstep(0.0, 0.60, mass.x) + 0.16*smoothstep(0.5, 1.5, mass.x);
+      let lit = (0.22*sphereLight(x, s) + 0.78*base)*crease;
+      let sky = planetAmbient(x, s)*(0.70 + 0.30*level);
+      // Edges glow when the disk stands behind them.
+      let ahead = max(d.x, 0.0);
+      let rim = pow(ahead, 6.0)*(1.0 - smoothstep(0.05, 0.75, mass.x))*0.55;
+      ground = cover*(vec3f(0.86)*lit*sun + sky + rim*sun*0.6);
+      let dark = (1.0 - smoothstep(-0.30, 0.05, x));
+      if (dark > 0.0) {
+        let bolt = planetLightning(w.base + w.turn*(q - w.q0), mass.x, time);
+        ground += cover*dark*bolt*vec3f(0.55, 0.66, 1.00)*1.1;
+      }
+    }
+    if (ray.hit && cover < 0.985) {
+      let qs = normalize(o + to*d);
+      // Shadow: the clouds between this point and the disk.
+      let rise = PLANET_CLOUD*0.65/max(qs.x, 0.10);
+      let leanS = vec3f(1.0, 0.0, 0.0) - qs*qs.x;
+      let above = planetCloud(w, normalize(qs + leanS*min(rise, 0.05)), vec3f(0.0), min(coarse, 4.0)).x;
+      let shade = 1.0 - 0.78*smoothstep(-0.05, 0.45, above);
+      ground += (1.0 - cover)*planetSea(w, qs, d, s, foot, shade, time);
+    }
+    solid = max(solid, cover);
+  }
+
+  // Air: single scattering along the line, samples gathered near the ground,
+  // plus a share for the light scattered several times.
+  let end = mix(to, min(tCloud, to), cover);
+  let c = d.x;
+  let rayleigh = 0.1875*(1.0 + c*c);
+  // Henyey-Greenstein lobe, already blurred by the width of the source.
+  let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*c, 1.5);
+  let mid = clamp(-B, t0, end);
+  var depth = vec3f(0.0);
+  var air = vec3f(0.0);
+  const N = 12;
+  var edge0 = t0;
+  for (var i = 0; i < N; i++) {
+    let v = 2.0*f32(i + 1)/f32(N) - 1.0;
+    let g = v*(0.30 + 0.70*v*v);
+    let edge1 = select(mix(mid, end, g), mix(mid, t0, -g), g < 0.0);
+    let dt = edge1 - edge0;
+    let p = o + 0.5*(edge0 + edge1)*d;
+    edge0 = edge1;
+    if (dt <= 0.0) { continue; }
+    let r = length(p);
+    let h = max(r - 1.0, 0.0);
+    let densR = exp(-h/PLANET_HR)*dt/PLANET_HR;
+    let densM = exp(-h/PLANET_HM)*dt/PLANET_HM;
+    let step = PLANET_TAU_R*densR + PLANET_TAU_O*densR + vec3f(1.1*PLANET_TAU_M*densM);
+    let mean = exp(-(depth + 0.5*step));
+    let x = p.x/r;
+    let sun = planetSunlight(x, h, s);
+    let many = 0.075*smoothstep(-s - 0.10, 0.60, x);
+    air += mean*(PLANET_TAU_R*densR*(rayleigh*sun + many*vec3f(0.55, 0.80, 1.0)) + PLANET_TAU_M*densM*(mie*sun + 0.5*many));
+    depth += step;
+  }
+  var out: PlanetLook;
+  out.through = exp(-depth);
+  var light = ground*out.through + air;
+  // Faint green line of the upper air, seen edge-on at night.
+  let lowest = sqrt(max(b2, 0.0)) - 1.0;
+  if (!ray.hit && lowest > 0.0) {
+    let line = (lowest - 0.026)/0.0042;
+    light += vec3f(0.10, 0.24, 0.13)*0.050*exp(-line*line);
+  }
+  light += planetAurora(o, d, t0, select(to, 1e3, !ray.hit), time)*0.050;
+  out.light = light;
+  out.through *= 1.0 - solid;
+  return out;
 }
 // E6: an Ellis wormhole, ds^2 = -dt^2 + dl^2 + (b^2 + l^2) dOmega^2, b the
 // throat radius. Its far mouth rests in the hole's space at wormMouth(); the
@@ -654,13 +905,12 @@ fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
   out.hit = 2.0;
   out.near = false;
   let R = probeRadius();
-  let Rout = select(R, R*(1.0 + PLANET_ATMO), planetOn());
   let d = b - a;
   let len2 = max(dot(d, d), 1e-12);
   var c = probeCenter(segmentTime(0.5));
   let s0 = clamp(dot(c - a, d)/len2, 0.0, 1.0);
   // The orbital speed stays below c: reject segments farther than R + c*duration.
-  if (length(a + s0*d - c) > Rout + abs(segmentDuration) + 1e-3) { return out; }
+  if (length(a + s0*d - c) > R + abs(segmentDuration) + 1e-3) { return out; }
   var s = s0;
   for (var k = 0; k < 3; k++) {
     c = probeCenter(segmentTime(s));
@@ -687,13 +937,113 @@ fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
 // shaded only in front of it.
 fn probeEntry(a: vec3f, b: vec3f) -> f32 {
   if (!probeOn() || rcTrace) { return 2.0; }
+  if (planetOn()) { return planetLocate(a, b).hit; }
   return probeLocate(a, b).hit;
+}
+// The ray around the planet. The chord of a step misses the bent ray by up to
+// a hundredth of a radius, and by different amounts in neighbouring pixels
+// whose steps differ: follow the step's parabola (segBend) to the closest
+// approach and take its tangent there, in coordinates moving with the planet.
+// hit is the entry parameter on the segment (2 on a miss); o + t*d is the
+// line in planet radii from the closest approach, start the segment's origin.
+struct PlanetSeg { hit: f32, s: f32, slack: f32, o: vec3f, d: vec3f, c: vec3f, start: f32, near: bool }
+fn planetLocate(a: vec3f, b: vec3f) -> PlanetSeg {
+  var out: PlanetSeg;
+  out.hit = 2.0;
+  out.near = false;
+  let R = u.probe.w;
+  let Rout = R*(1.0 + PLANET_ATMO);
+  let d = b - a;
+  let len2 = max(dot(d, d), 1e-12);
+  var c = probeCenter(segmentTime(0.5));
+  var s = clamp(dot(c - a, d)/len2, 0.0, 1.0);
+  if (length(a + s*d - c) > Rout + abs(segmentDuration) + length(segBend) + 1e-3) { return out; }
+  var p = a;
+  var w = d;
+  for (var k = 0; k < 3; k++) {
+    c = probeCenter(segmentTime(s));
+    p = a + s*segVel + (s*s)*segBend;
+    w = segVel + (2.0*s)*segBend;
+    if (k < 2) { s = clamp(s + dot(c - p, w)/max(dot(w, w), 1e-12), -0.5, 1.5); }
+  }
+  // Going back along the ray, the planet moves back too.
+  let speed = max(length(w), 1e-6);
+  let a0 = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a0);
+  let D = (w + cross(probeNormal(), c)*(Omega*segmentDuration))/speed;
+  let scale = length(D);
+  let dir = D/scale;
+  let oc = p - c;
+  let B = dot(oc, dir);
+  out.s = s - B/(scale*speed);
+  out.o = (oc - B*dir)/R;
+  out.d = dir;
+  out.c = c;
+  out.start = -out.s*scale*speed/R;
+  out.near = true;
+  // Neighbouring steps overlap slightly: no ray falls between two of them.
+  out.slack = 0.002 + 3e-4/speed;
+  let b2 = dot(out.o, out.o);
+  if (b2 < 1.0) {
+    let entry = out.s - sqrt(1.0 - b2)*R/(scale*speed);
+    if (entry > -out.slack && entry < 1.0 + out.slack) { out.hit = clamp(entry, 0.0, 1.0); }
+  }
+  return out;
+}
+// Longest step at x near the planet, so that the parabola fits the ray there.
+fn planetReach(x: vec3f, elapsed: f32) -> f32 {
+  let c = probeCenter(u.res_time_steps.z - elapsed);
+  return max(0.30, 0.7*(distance(x, c) - u.probe.w));
+}
+// Records the planet (T = 0 past it) or its air on this step, once per ray.
+fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: f32) -> vec4f {
+  if (planetRay.met) { return vec4f(col, T); }
+  let seg = planetLocate(a, b);
+  if (!seg.near) { return vec4f(col, T); }
+  let hit = seg.hit <= 1.0;
+  let first = segmentStart <= traceElapsed0;
+  if (!hit) {
+    let b2 = dot(seg.o, seg.o);
+    let inside = first && seg.start > 0.0 && b2 + seg.start*seg.start < (1.0 + PLANET_ATMO)*(1.0 + PLANET_ATMO);
+    if (b2 >= (1.0 + PLANET_ATMO)*(1.0 + PLANET_ATMO) || (b2 < 1.0 && !inside)) { return vec4f(col, T); }
+    if (!inside && (seg.s < -seg.slack || seg.s > 1.0 + seg.slack)) { return vec4f(col, T); }
+  }
+  let r = length(seg.c);
+  let toHole = -seg.c/max(r, 1e-6);
+  let up = -probeNormal();
+  let axes = mat3x3f(toHole, up, normalize(cross(up, toHole)));
+  planetRay.met = true;
+  planetRay.hit = hit;
+  planetRay.o = seg.o*axes;
+  planetRay.d = seg.d*axes;
+  planetRay.start = select(-1e3, seg.start, first);
+  planetRay.col = col;
+  planetRay.T = T;
+  planetRay.g = diskG(u.probe.y, E, Ln, doppler);
+  planetRay.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
+  let spot = seg.c + (seg.o - select(0.0, sqrt(max(1.0 - dot(seg.o, seg.o), 0.0)), hit)*seg.d)*u.probe.w;
+  planetRay.foot = max(distance(spot, camWorld())*pixAng()/u.probe.w, 1e-6);
+  return vec4f(col, select(T, 0.0, hit));
+}
+// Colour of a finished ray with the recorded planet in front of what it met later.
+fn planetApply(col: vec3f, time: f32) -> vec3f {
+  if (!planetRay.met) { return col; }
+  let look = planetShade(planetRay, time);
+  let r = u.probe.y;
+  let light = look.light*PLANET_SUN*(PLANET_LIGHT*144.0/max(r*r, 1.0));
+  let g2 = planetRay.g*planetRay.g;
+  let seen = skyChroma(vec4f(light, dot(light, SKY_LUMA)*0.5), planetRay.g)*(g2*g2);
+  gSkyW *= dot(look.through, SKY_LUMA);
+  let out = planetRay.col + planetRay.T*seen + look.through*(col - planetRay.col);
+  planetRay.met = false;
+  return out;
 }
 // Ln is the photon angular momentum along the orbit normal (Lz when
 // equatorial), so diskG gives the emitter redshift. The probe emits; the
-// planet reflects the disk, and its atmosphere glows at grazing incidence.
+// planet is recorded, then shaded by planetApply.
 fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, doppler: f32) -> vec4f {
   if (!probeOn() || rcTrace || T <= 0.0) { return vec4f(col, T); }
+  if (planetOn()) { return planetMeet(col, T, a, b, E, Ln, doppler); }
   let seg = probeLocate(a, b);
   if (!seg.near) { return vec4f(col, T); }
   let d = b - a;
@@ -701,42 +1051,12 @@ fn probeHit(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, time: f32, 
     if (seg.hit > 1.0) { return vec4f(col, T); }
     return wormEnter(col, T, a + seg.hit*d, normalize(d), E, segmentStart + seg.hit*segmentDuration);
   }
-  let R = u.probe.w;
-  let len2 = max(dot(d, d), 1e-12);
   let V = -normalize(d);
   let g = diskG(u.probe.y, E, Ln, doppler);
   let g2 = g*g;
-  if (seg.hit > 1.0) {
-    // Rays past the limb: the column along this segment, with the density
-    // exp(-(r-R)/H) ~ exp(-(r^2-R^2)/(2RH)), Gaussian along the chord. The
-    // segments of a ray add up; a ray that goes on to hit takes its whole
-    // column there.
-    // The intersection test moves the sphere to the entry time, so a ray
-    // can pass inside R at its closest approach and still miss: it grazes.
-    let pc = a + seg.s*d - seg.cs;
-    let bRaw = length(pc);
-    let inside = seg.s >= 0.0 && seg.s <= 1.0;
-    let bImpact = max(bRaw, R);
-    if (planetOn() && (bRaw >= R || inside) && bImpact < R*(1.0 + PLANET_ATMO)) {
-      let sigma = R*sqrt(PLANET_H);
-      let len = sqrt(len2);
-      let edgeFade = 1.0 - smoothstep(R*(1.0 + PLANET_ATMO*0.65), R*(1.0 + PLANET_ATMO), bImpact);
-      let G = 0.5*exp(-(bImpact*bImpact - R*R)/(2.0*sigma*sigma))
-        *(gaussianIntegral((1.0 - seg.s)*len/sigma) - gaussianIntegral(-seg.s*len/sigma)) * edgeFade;
-      let rest = planetGlow(G, pc/max(bRaw, 1e-6), V, planetFrame(seg.cs));
-      return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), T);
-    }
-    return vec4f(col, T);
-  }
+  if (seg.hit > 1.0) { return vec4f(col, T); }
   let p = a + seg.hit*d;
-  let n = (p - seg.c)/R;
-  if (planetOn()) {
-    let frame = planetFrame(seg.c);
-    // Column from the surface outwards, H/mu, capped at the grazing half column.
-    let G = min(0.5, sqrt(PLANET_H)/(2.5066283*max(dot(n, V), 1e-3)));
-    let rest = planetSurface(n, V, frame, planetOctaves(distance(p, camWorld()), R), time) + planetGlow(G, n, V, frame);
-    return vec4f(col + T*skyChroma(vec4f(rest, dot(rest, SKY_LUMA)*0.5), g)*(g2*g2), 0.0);
-  }
+  let n = (p - seg.c)/u.probe.w;
   let mu = clamp(dot(n, V), 0.0, 1.0);
   let I = skyChroma(PROBE_REST, g) * (g2*g2) * PROBE_GAIN * (0.35 + 0.65*mu);
   return vec4f(col + T*I, 0.0);
@@ -1459,12 +1779,14 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
     if (h < 1e-7) { invalid = true; break; }
+    if (planetOn()) { h = min(h, planetReach(x, elapsed)/speed); }
     let st = kerrTrial(x,p,pt,a,h,first);
     let error = st.error/tolerance;
     if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if (error > 1.0) { continue; }
     segmentStart = elapsed; segmentDuration = st.delay; elapsed += st.delay;
+    if (planetOn()) { setSegment(x, st.x, h*dxp); }
     accepted += 1.0;
     let crossed = (x.y > 0.0 && st.x.y <= 0.0) || (x.y < 0.0 && st.x.y >= 0.0);
     var fade = 1.0;
@@ -1839,12 +2161,12 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
   let budget=min(640.0,max(96.0,steps*2.0));
   let tolerance=2e-7*pow(130.0/max(steps,48.0),2.0);
   var col=vec3f(0.0); var point=pos;
+  // The foreground chord through the disk, met once the ray is inside its
+  // outer edge: a probe or a planet on the way hides it.
+  var chord=vec4f(0.0,0.0,0.0,1.0);
   if (emission && cinemaLook() > 0.5) {
     let inclination = length(cross(er, ep).xz);
-    if (inclination < 0.055) {
-      let acc = tableGrazingDisk(pos, normalize(vel), inclination, E, Lz, time, doppler);
-      col = acc.xyz; Tr = acc.w;
-    }
+    if (inclination < 0.055) { chord = tableGrazingDisk(pos, normalize(vel), inclination, E, Lz, time, doppler); }
   }
   for (var i=0; i<640; i++) {
     if (f32(i)>=budget) { break; }
@@ -1853,6 +2175,7 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     if (s.x <= 1.0/80.0 && s.y < 0.0) { status=2.0; break; }
     var h=min(nextH,0.16);
     if (emission && s.x>1.0/10.0 && abs(point.y)*s.x<0.20) { h=min(h,0.032); }
+    if (emission && planetOn()) { h=min(h,planetReach(point,elapsed)*s.x*s.x/length(s)); }
     var trial=orbitTrial(s,h);
     let error=trial.z/tolerance;
     if (!all(abs(trial)<vec3f(1e30))) { status=4.0; break; }
@@ -1875,17 +2198,24 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     segmentStart = elapsed;
     segmentDuration = h/(sqrt(e2Table)+abs(mid.y)) + radialSign*(r0-r1+logTerm) + logTerm;
     elapsed += segmentDuration;
+    let s0=s; let phi0=phi;
     phi+=h; s=trial.xy; accepted+=1.0;
     rMin=min(rMin,1.0/max(s.x,1e-8));
     let nextPoint=(er*cos(phi)+ep*sin(phi))/max(s.x,1e-8);
+    if (emission && planetOn()) {
+      let rh=er*cos(phi0)+ep*sin(phi0); let ph=-er*sin(phi0)+ep*cos(phi0);
+      setSegment(point, nextPoint, (ph*s0.x-rh*s0.y)*(h/max(s0.x*s0.x,1e-8)));
+    }
     if (emission) {
       // A body in this step hides the disk behind it.
       var end=nextPoint;
       let full=segmentDuration;
-      if (probeOn()) {
-        let front=probeEntry(point,nextPoint);
-        if (front<1.0) { end=mix(point,nextPoint,front); segmentDuration*=front; }
+      var front=1.0;
+      if (probeOn()) { front=probeEntry(point,nextPoint); }
+      if (chord.w<1.0 && 1.0/s.x<=DISK_OUT && (front>=1.0 || u.probe.y<DISK_OUT)) {
+        col+=Tr*chord.xyz; Tr*=chord.w; chord=vec4f(0.0,0.0,0.0,1.0);
       }
+      if (front<1.0) { end=mix(point,nextPoint,front); segmentDuration*=front; }
       let acc=schDiskHit(col,Tr,point,end,E,Lz,time,doppler,phi);
       segmentDuration=full;
       col=acc.xyz; Tr=acc.w;
@@ -2175,6 +2505,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
         // A body nearer than the disk hides it.
         segmentStart = traceElapsed0; segmentDuration = 120.0;
         var front = 1e30;
+        if (planetOn()) { setSegment(pos, pos + normalize(vel)*120.0, normalize(vel)*120.0); }
         if (probeOn()) { front = probeEntry(pos, pos + normalize(vel)*120.0)*120.0; }
         if (tHit > 0.0 && tHit*length(vel) < front) {
           let hit = pos + vel*tHit;
@@ -2185,6 +2516,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
       }
       // Straight rays: coordinate delay is the distance travelled.
       segmentStart = traceElapsed0; segmentDuration = 120.0;
+      if (planetOn()) { setSegment(pos, pos + normalize(vel)*120.0, normalize(vel)*120.0); }
       let pr = probeHit(c, Tr, pos, pos + normalize(vel)*120.0, E, dot(cross(pos, photon.xyz), probeNormal()), time, doppler);
       c = pr.xyz; Tr = pr.w;
       if (Tr>0.008) { c+=background(normalize(vel),skyGain,length(pos),Tr,E); }
@@ -2195,6 +2527,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     } else {
       c = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
     }
+    if (planetOn()) { c = planetApply(c, time); }
     col += scale*c;
     if (!wormNext || leg == 2) { break; }
     wormNext = false;
@@ -2229,7 +2562,9 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
         var pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
         var subScale = 1.0;
         for (var leg = 0; leg < 3; leg++) {
-          acc += subScale*traceKerrSky(start, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          var c = traceKerrSky(start, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          if (planetOn()) { c = planetApply(c, time); }
+          acc += subScale*c;
           if (!wormNext || leg == 2) { break; }
           wormNext = false;
           subScale *= wormT;

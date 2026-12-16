@@ -7,17 +7,17 @@ use gpui_kit::{
     *,
 };
 
-use crate::{GargantuaApp, OptionsTab};
+use crate::{GargantuaApp, OptionsTab, navigator};
 
-struct GlassPalette {
-    bg: Hsla,
-    bg_strong: Hsla,
-    chip: Hsla,
-    border: Hsla,
-    divider: Hsla,
-    fg: Rgba,
-    fg_soft: Hsla,
-    muted: Hsla,
+pub struct GlassPalette {
+    pub bg: Hsla,
+    pub bg_strong: Hsla,
+    pub chip: Hsla,
+    pub border: Hsla,
+    pub divider: Hsla,
+    pub fg: Rgba,
+    pub fg_soft: Hsla,
+    pub muted: Hsla,
     accent: Hsla,
     accent_border: Hsla,
 }
@@ -40,12 +40,16 @@ impl GlassPalette {
 }
 
 /// Blocks pointer-down & scroll from bubbling down to the camera layer.
-fn block_canvas_input(el: Div) -> Div {
+pub fn block_canvas_input(el: Div) -> Div {
     el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_scroll(|_, _, cx| cx.stop_propagation())
 }
 
-pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> impl IntoElement {
+pub fn render_overlay(
+    app: &GargantuaApp,
+    window: &Window,
+    cx: &mut Context<GargantuaApp>,
+) -> impl IntoElement {
     let s = &app.settings;
     let is_kerr = s.kerr_visual();
     let vp = app.viewport.borrow();
@@ -510,15 +514,6 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                             this.apply_interstellar(cx);
                                         })),
                                 )
-                                .child(
-                                    Button::new("dock-planet")
-                                        .small()
-                                        .label("Planète")
-                                        .when(s.cam == CameraMode::Planet, |b| b.primary())
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.toggle_planet_view(cx);
-                                        })),
-                                )
                                 .child(dock_divider(p.divider))
                                 .child(
                                     Button::new("dock-sch")
@@ -550,10 +545,9 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                 ),
                         )),
                 )
-                // Bottom-right subtle interaction pill
-                .child(
-                    div()
-                        .px(px(12.0))
+                // Bottom-right subtle interaction pill; the other cameras have their HUD card
+                .child(div().when(s.cam == CameraMode::Orbit, |this| {
+                    this.px(px(12.0))
                         .py(px(6.0))
                         .rounded(px(999.0))
                         .bg(p.bg)
@@ -561,9 +555,10 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                         .border_color(p.divider)
                         .text_xs()
                         .text_color(p.muted)
-                        .child("Glisser : orbiter · Molette : zoom · 1-5 : presets · ? : aide"),
-                ),
+                        .child("Glisser : orbiter · Molette : zoom · N : destinations · ? : aide")
+                })),
         )
+        .child(navigator::render(app, &p, window, cx))
         // Shortcuts modal (Liquid Glass dialog)
         .when(app.show_shortcuts, |this| {
             this.child(block_canvas_input(
@@ -621,6 +616,7 @@ pub fn render_overlay(app: &GargantuaApp, cx: &mut Context<GargantuaApp>) -> imp
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
                                          P / C      Lecture géodésique / Circulariser\n\
+                                         N          Destinations (flèches, Entrée)\n\
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
                                          O / H      Options / HUD performance\n\
@@ -1025,7 +1021,7 @@ fn render_options_panel(
                             None,
                         ))
                         .child(stepper_row(
-                            &format!("Inclinaison orbite ({:.0}°)", s.probe_inc),
+                            &format!("Inclinaison orbite ({:.0}°)", s.orbit_inclination()),
                             "probe-inc",
                             p.fg_soft,
                             cx.listener(|this, _, _, cx| {

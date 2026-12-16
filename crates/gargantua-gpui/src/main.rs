@@ -1,12 +1,16 @@
+mod navigator;
 mod ui;
 mod viewport;
 
 use std::{cell::RefCell, rc::Rc};
 
-use gargantua_core::{BlackHolePreset, CameraController, CameraMode, Metric, QualityPilot, Settings};
+use gargantua_core::{
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, QualityPilot,
+    Settings,
+};
 use gpui_kit::{component::Theme, *};
 
-use crate::viewport::GpuViewport;
+use crate::{navigator::Navigator, viewport::GpuViewport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionsTab {
@@ -21,6 +25,7 @@ pub struct GargantuaApp {
     pub viewport: Rc<RefCell<GpuViewport>>,
     pub focus_handle: FocusHandle,
     pub menu_open: bool,
+    pub navigator: Navigator,
     pub options_tab: OptionsTab,
     pub show_perf_hud: bool,
     pub show_sci_hud: bool,
@@ -41,6 +46,7 @@ impl GargantuaApp {
             viewport,
             focus_handle: cx.focus_handle(),
             menu_open: false,
+            navigator: Navigator::new(),
             options_tab: OptionsTab::Essential,
             show_perf_hud: false,
             show_sci_hud: false,
@@ -116,20 +122,16 @@ impl GargantuaApp {
         }
     }
 
-    /// Toggles straight between the ocean planet view and Gargantua orbit.
-    pub fn toggle_planet_view(&mut self, cx: &mut Context<Self>) {
-        if self.settings.cam == CameraMode::Planet {
-            self.leave_planet();
-            self.toast("Retour sur Gargantua", cx);
-        } else {
-            self.leave_wormhole();
-            self.settings.probe = false;
-            self.settings.planet = true;
-            let now_ms = self.viewport.borrow().now_ms();
-            self.camera
-                .set_mode(&mut self.settings, CameraMode::Planet, now_ms);
-            self.toast("Planète océan", cx);
-        }
+    /// Flies to a destination and closes the menu.
+    pub fn travel(&mut self, to: &Destination, cx: &mut Context<Self>) {
+        let now_ms = self.viewport.borrow().now_ms();
+        self.navigator.open = None;
+        self.camera.travel(&mut self.settings, to, now_ms, true);
+        cx.notify();
+    }
+
+    pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {
+        self.navigator.toggle(Destination::current(&self.settings));
         cx.notify();
     }
 
@@ -162,6 +164,18 @@ impl GargantuaApp {
 
         if event.is_held {
             return;
+        }
+        // The open destination menu takes the arrows and Enter.
+        if let Some(i) = self.navigator.open {
+            match key {
+                "left" | "up" | "right" | "down" => {
+                    self.navigator.select(matches!(key, "left" | "up"));
+                    cx.notify();
+                    return;
+                }
+                "enter" => return self.travel(&DESTINATIONS[i], cx),
+                _ => {}
+            }
         }
         let now_ms = self.viewport.borrow().now_ms();
         match key {
@@ -226,7 +240,12 @@ impl GargantuaApp {
                 self.camera.set_mode(&mut self.settings, next, now_ms);
                 cx.notify();
             }
-            "m" => self.toggle_planet_view(cx),
+            "n" => self.toggle_navigator(cx),
+            "m" => {
+                let there = self.settings.cam == CameraMode::Planet;
+                let to = Destination::find(if there { "gargantua" } else { "planet" });
+                self.travel(to.unwrap_or(&DESTINATIONS[0]), cx);
+            }
             "v" => self.worm_traverse(cx),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
@@ -257,6 +276,7 @@ impl GargantuaApp {
             "escape" => {
                 self.menu_open = false;
                 self.show_shortcuts = false;
+                self.navigator.open = None;
                 cx.notify();
             }
             "left" if self.settings.cam != CameraMode::Free => {
@@ -303,7 +323,7 @@ impl GargantuaApp {
 
     fn needs_continuous_frames(&self) -> bool {
         let assets_ready = self.viewport.borrow().assets_ready();
-        if !assets_ready || self.toast_text.is_some() || self.camera.dragging || self.camera.intro {
+        if !assets_ready || self.toast_text.is_some() || self.camera.moving() {
             return true;
         }
         if self.camera.vyaw.abs() > 2e-4 || self.camera.vpitch.abs() > 2e-4 {
@@ -376,6 +396,7 @@ impl Render for GargantuaApp {
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                             window.focus(&this.focus_handle, cx);
+                            this.navigator.open = None;
                             this.camera.dragging = true;
                             this.last_pointer = Some(ev.position);
                             this.camera.last_interact_ms = this.viewport.borrow().now_ms();
@@ -408,12 +429,12 @@ impl Render for GargantuaApp {
                         .size_full(),
                     ),
             )
-            .child(ui::render_overlay(self, cx))
+            .child(ui::render_overlay(self, window, cx))
     }
 }
 
 fn main() {
-    gpui_kit::application().run(|cx| {
+    gpui_kit::application().with_assets(gpui_kit::assets::Assets).run(|cx| {
         gpui_kit::init(cx);
         Theme::change(gpui_kit::component::ThemeMode::Dark, None, cx);
 

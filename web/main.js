@@ -80,7 +80,6 @@ const ui = {
   panelGraphics: document.getElementById('panelGraphics'),
   panelScience: document.getElementById('panelScience'),
   btnShot: document.getElementById('btnShot'),
-  btnPlanet: document.getElementById('btnPlanet'),
   btnSci: document.getElementById('btnSci'),
   btnHud: document.getElementById('btnHud'),
   btnHelp: document.getElementById('btnHelp'),
@@ -230,8 +229,21 @@ async function boot() {
     ui.distance.value = o.dist.toFixed(1);
     ui.distanceValue.textContent = o.dist.toFixed(1);
   };
+  // The planet and the wormhole show their HUD in the science panel.
+  const atBody = () => app.destination() !== 'gargantua';
+  const navigation = createNavigator({
+    places: JSON.parse(app.destinations()),
+    pictures: DESTINATION_PICTURES,
+    at: () => app.destination(),
+    travel: id => {
+      toast(app.travel(id, !matchMedia('(prefers-reduced-motion: reduce)').matches));
+      setSciOpen(atBody());
+      syncControls();
+    },
+  });
   const syncControls = () => {
     const s = settings();
+    navigation.sync();
     const label = s.paused ? 'Reprendre la lecture' : 'Mettre en pause';
     ui.playback.setAttribute('aria-label', label);
     ui.playback.setAttribute('aria-pressed', String(Boolean(s.paused)));
@@ -274,12 +286,6 @@ async function boot() {
     ui.probe.checked = s.probe;
     const planet = s.planet || s.cam === 'planet';
     ui.planet.checked = planet;
-    const onPlanet = s.cam === 'planet';
-    ui.btnPlanet.setAttribute('aria-pressed', String(onPlanet));
-    ui.btnPlanet.textContent = onPlanet ? 'Gargantua' : 'Planète';
-    ui.btnPlanet.title = onPlanet
-      ? 'Revenir sur Gargantua (M)'
-      : 'Aller sur la planète océan (M)';
     ui.probeR.value = s.probe_r;
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
     ui.probeRLabel.hidden = !s.probe && !planet;
@@ -328,22 +334,9 @@ async function boot() {
     else if (hdr_mode === 1) toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
     else toast(hdrScreen ? 'HDR PQ (ST.2084) actif' : 'HDR PQ (écran HDR recommandé)');
   };
-  ui.btnPlanet.onclick = () => {
-    const onPlanet = settings().cam === 'planet';
-    if (onPlanet) {
-      app.set_settings(JSON.stringify({ cam: 'orbit', planet: false }));
-      toast('Retour sur Gargantua');
-    } else {
-      app.set_settings(JSON.stringify({ cam: 'planet', planet: true, probe: false, worm: false }));
-      setSciOpen(true);
-      toast('Planète océan');
-    }
-    syncControls();
-  };
   ui.cam.onchange = () => {
     app.set_settings(JSON.stringify({ cam: ui.cam.value }));
-    // The planet and wormhole views show their HUD in the science panel.
-    if (ui.cam.value === 'planet' || ui.cam.value === 'wormhole') setSciOpen(true);
+    if (atBody()) setSciOpen(true);
     syncControls();
   };
   ui.expo.oninput = () => {
@@ -504,12 +497,13 @@ async function boot() {
         (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
     if (e.key === 'h' && !e.repeat) { setHudOpen(hud.hidden); return; }
     if (e.key === 't' && !e.repeat) { setSciOpen(sciHud.hidden); return; }
+    if (e.key === 'n' && !e.repeat) { navigation.toggle(); return; }
     if (e.key === 'o' && !e.repeat) { setControlsOpen(controls.hidden); return; }
     if (e.key === '?' && !e.repeat) { shortcutsDialog.open ? shortcutsDialog.close() : shortcutsDialog.showModal(); return; }
     if (e.key === 's' && !e.repeat && settings().cam !== 'free') { downloadPng(app); return; }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
-    if (e.key.toLowerCase() === 'm' && settings().cam === 'planet') setSciOpen(true);
+    if (e.key.toLowerCase() === 'm' && !e.repeat) setSciOpen(atBody());
     syncControls();
   });
   addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));
@@ -546,7 +540,7 @@ async function boot() {
     }
   };
   if (params.get('hud') === '1') setHudOpen(true);
-  if (settings().cam === 'planet' || settings().cam === 'wormhole') setSciOpen(true);
+  if (atBody()) setSciOpen(true);
 
   if (params.get('manual') !== '1') {
     const tick = now => {

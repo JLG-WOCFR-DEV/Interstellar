@@ -125,6 +125,10 @@ chute libre ou l'orbite physique d'un observateur.
 
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
+- pastille en haut de l’écran : aller à Gargantua, à la planète océan ou au
+  trou de ver ; les flèches passent à la destination voisine ;
+- `N` : ouvrir les destinations (flèches puis Entrée) ;
+- `M` : aller à la planète océan, revenir à Gargantua ;
 - `F` : caméra libre ;
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
@@ -212,6 +216,13 @@ part et d’autre de l’ombre. Le décalage Doppler et gravitationnel (g⁴) su
 le réglage Doppler. Ce mode coupe les tables de Schwarzschild et le cache de
 rayons : l’image coûte plus cher tant qu’il est actif.
 
+### Destinations
+
+Le menu des destinations est une liste : en ajouter une demande une entrée dans
+`DESTINATIONS` (`crates/gargantua-core/src/camera.rs` et `index.html`), son
+cas dans `travel`, et une image `assets/destinations/<id>.webp` à intégrer
+avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.rs`.
+
 ## Organisation du projet
 
 ```text
@@ -220,14 +231,17 @@ stars-hyg.js           catalogue HYG de la V2
 stars.js               catalogue historique de la V1
 legacy/index.html      V1 figée, seul le chemin de stars.js est adapté
 shaders/wgsl/          sources WebGPU
+web/navigator.*        menu des destinations, commun aux deux éditions web
+assets/destinations/   images de ce menu
 tools/embed-shaders.js synchronisation des shaders avec index.html
+tools/embed-navigator.js idem pour le menu, dans index.html et web/index.html
 tools/check.js         contrôles statiques et identité WGSL source/embarqué
 tools/lint-js.js       règles JavaScript du projet
 tools/build-hyg.py     génération du catalogue HYG (npm run stars)
 ```
 
-Après une modification dans `shaders/`, il faut réintégrer les sources dans la
-page autonome :
+Après une modification dans `shaders/` ou du menu des destinations, il faut
+réintégrer les sources dans les pages :
 
 ```bash
 npm run embed

@@ -19,13 +19,21 @@ pub const PLANET_RADIUS: f32 = 0.22;
 pub const PLANET_DIST_MIN: f64 = 1.2;
 pub const PLANET_DIST_MAX: f64 = 14.0;
 const PLANET_AIM: f64 = 0.45;
+/// Angles between the hole and the planet across which the view turns from
+/// the pair to the planet alone.
+const PLANET_DAY0: f64 = 1.1;
+const PLANET_DAY1: f64 = 2.1;
 const EARTH_RADIUS_KM: f64 = 6371.0;
 const KM_PER_SOLAR_RS: f64 = 2.9532;
-/// Planetrise: above the planet, slightly off the anti-hole meridian so a
-/// sunlit ocean crescent, clouds and golden terminator frame Gargantua.
-const PLANET_YAW: f64 = 0.48;
-const PLANET_PITCH: f64 = 0.88;
-const PLANET_DIST: f64 = 1.65;
+/// Default view: Gargantua rising behind the limb, a storm at dawn on the
+/// right of the disc and the aurora over the night on its left.
+const PLANET_YAW: f64 = -1.0;
+const PLANET_PITCH: f64 = 0.35;
+const PLANET_DIST: f64 = 1.9;
+/// Where an approach to the planet starts: far out on the day side.
+const PLANET_FAR: [f64; 3] = [-2.5, 0.12, 8.5];
+const PLANET_GLIDE_MS: f64 = 7000.0;
+const ORBIT_GLIDE_MS: f64 = 4500.0;
 
 /// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
 /// mouth from the hole (Rs), its azimuth (behind the hole from the default
@@ -100,6 +108,78 @@ pub struct CameraFrame {
     pub worm: u8,
 }
 
+/// A place the navigator leads to. Adding one takes an entry here, its arm in
+/// `CameraController::travel` and its picture in assets/destinations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Destination {
+    pub id: &'static str,
+    pub name: &'static str,
+    pub tagline: &'static str,
+    pub cam: CameraMode,
+}
+
+pub const DESTINATIONS: [Destination; 3] = [
+    Destination {
+        id: "gargantua",
+        name: "Gargantua",
+        tagline: "Le trou noir et son disque",
+        cam: CameraMode::Orbit,
+    },
+    Destination {
+        id: "planet",
+        name: "Planète océan",
+        tagline: "Cyclones, aurores et vagues géantes",
+        cam: CameraMode::Planet,
+    },
+    Destination {
+        id: "wormhole",
+        name: "Trou de ver",
+        tagline: "Un passage vers un autre univers",
+        cam: CameraMode::Wormhole,
+    },
+];
+
+impl Destination {
+    /// Place of the current camera; every camera around the hole is Gargantua.
+    pub fn current(settings: &Settings) -> &'static Destination {
+        DESTINATIONS[1..]
+            .iter()
+            .find(|d| d.cam == settings.cam)
+            .unwrap_or(&DESTINATIONS[0])
+    }
+
+    pub fn find(id: &str) -> Option<&'static Destination> {
+        DESTINATIONS.iter().find(|d| d.id == id)
+    }
+
+    /// The next place in the list, or the previous one, going round.
+    pub fn step(&self, back: bool) -> &'static Destination {
+        let n = DESTINATIONS.len();
+        let i = DESTINATIONS.iter().position(|d| d.id == self.id).unwrap_or(0);
+        &DESTINATIONS[(i + if back { n - 1 } else { 1 }) % n]
+    }
+}
+
+/// Eased move of the orbit or planet camera: yaw, pitch and distance.
+#[derive(Debug, Clone, Copy)]
+struct Glide {
+    from: [f64; 3],
+    to: [f64; 3],
+    t0_ms: f64,
+    ms: f64,
+}
+
+impl Glide {
+    fn at(&self, now_ms: f64) -> ([f64; 3], bool) {
+        let k = ((now_ms - self.t0_ms) / self.ms).clamp(0.0, 1.0);
+        let e = smootherstep(k);
+        let mut p: [f64; 3] = std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * e);
+        // Distances shrink by ratios, or the arrival would rush.
+        p[2] = self.from[2] * (self.to[2] / self.from[2]).powf(e);
+        (p, k >= 1.0)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct RenderState {
     pub disk_time: f32,
@@ -171,6 +251,7 @@ pub struct CameraController {
     pub planet_vyaw: f64,
     pub planet_vpitch: f64,
     pub planet_pos: [f64; 3],
+    glide: Option<Glide>,
     pub worm_yaw: f64,
     pub worm_pitch: f64,
     pub worm_l: f64,
@@ -217,6 +298,7 @@ impl Default for CameraController {
             planet_vyaw: 0.0,
             planet_vpitch: 0.0,
             planet_pos: [0.0, 0.0, 12.0],
+            glide: None,
             worm_yaw: 0.0,
             worm_pitch: 0.0,
             worm_l: WORM_L0,
@@ -261,17 +343,23 @@ impl CameraController {
     }
 
     pub fn reset_interstellar(&mut self) {
+        self.glide = None;
         self.yaw = INTERSTELLAR_YAW;
         self.pitch = INTERSTELLAR_PITCH;
         self.dist = INTERSTELLAR_DIST;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
+        [self.planet_yaw, self.planet_pitch, self.planet_dist] =
+            [PLANET_YAW, PLANET_PITCH, PLANET_DIST];
+        self.planet_vyaw = 0.0;
+        self.planet_vpitch = 0.0;
         self.intro = false;
         self.reset_accum();
     }
 
     pub fn apply_preset(&mut self, preset: BlackHolePreset, settings: &mut Settings, now_ms: f64) {
         settings.apply_preset(preset);
+        self.glide = None;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
         self.intro = false;
@@ -357,6 +445,7 @@ impl CameraController {
             self.set_from_pos(self.worm_pos);
         }
         settings.cam = mode;
+        self.glide = None;
         match mode {
             CameraMode::Free => {
                 self.free_pos = pos_from_orbit(self.yaw, self.pitch, self.dist);
@@ -408,6 +497,66 @@ impl CameraController {
         self.reset_accum();
     }
 
+    /// Goes to a destination, alone or (`glide`) with a camera move: an
+    /// approach to the planet from its day side, or back up to the usual view
+    /// of Gargantua.
+    pub fn travel(&mut self, settings: &mut Settings, to: &Destination, now_ms: f64, glide: bool) {
+        self.set_mode(settings, to.cam, now_ms);
+        self.vyaw = 0.0;
+        self.vpitch = 0.0;
+        match to.cam {
+            CameraMode::Planet => {
+                let view = [PLANET_YAW, PLANET_PITCH, PLANET_DIST];
+                [self.planet_yaw, self.planet_pitch, self.planet_dist] = view;
+                if glide {
+                    self.glide = Some(Glide {
+                        from: PLANET_FAR,
+                        to: view,
+                        t0_ms: now_ms,
+                        ms: PLANET_GLIDE_MS,
+                    });
+                }
+            }
+            CameraMode::Wormhole => {}
+            _ => {
+                settings.planet = false;
+                settings.worm = false;
+                self.intro = false;
+                self.clamp_orbit_dist(settings);
+                let view = [self.yaw + 0.5, INTERSTELLAR_PITCH, INTERSTELLAR_DIST];
+                if glide {
+                    self.glide = Some(Glide {
+                        from: [self.yaw, self.pitch, self.dist],
+                        to: view,
+                        t0_ms: now_ms,
+                        ms: ORBIT_GLIDE_MS,
+                    });
+                } else {
+                    [self.yaw, self.pitch, self.dist] = view;
+                }
+            }
+        }
+        self.reset_accum();
+    }
+
+    /// The camera moves on its own or under the pointer.
+    pub fn moving(&self) -> bool {
+        self.dragging || self.intro || self.glide.is_some()
+    }
+
+    fn step_glide(&mut self, settings: &Settings, now_ms: f64) {
+        let Some(glide) = self.glide else { return };
+        let (p, done) = glide.at(now_ms);
+        match settings.cam {
+            CameraMode::Planet => [self.planet_yaw, self.planet_pitch, self.planet_dist] = p,
+            CameraMode::Orbit => [self.yaw, self.pitch, self.dist] = p,
+            _ => {}
+        }
+        if done {
+            self.glide = None;
+        }
+    }
+
     pub fn set_from_pos(&mut self, p: [f64; 3]) {
         self.dist = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
         self.pitch = (p[1] / self.dist.max(1e-6)).clamp(-1.0, 1.0).asin();
@@ -419,6 +568,7 @@ impl CameraController {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
+        self.glide = None;
         self.last_interact_ms = now_ms;
         if settings.cam == CameraMode::Geodesic {
             self.look_yaw = (self.look_yaw + dx * 0.0055).clamp(-3.0, 3.0);
@@ -447,6 +597,7 @@ impl CameraController {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
+        self.glide = None;
         self.last_interact_ms = now_ms;
         let factor = (1.0 + delta * 0.0012).clamp(0.7, 1.4);
         if settings.cam == CameraMode::Geodesic {
@@ -512,8 +663,11 @@ impl CameraController {
         self.visual_time += dt_f;
         self.disk_time += dt_f * (settings.speed as f64);
 
+        let gliding = self.glide.is_some();
+        self.step_glide(settings, now_ms);
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
+            || gliding
             || (self.vyaw.abs() + self.vpitch.abs()) > 1e-5
             || (self.planet_vyaw.abs() + self.planet_vpitch.abs()) > 1e-5
             || (self.worm_vyaw.abs() + self.worm_vpitch.abs()) > 1e-5
@@ -597,7 +751,7 @@ impl CameraController {
             planet: settings.planet_visible(),
             worm: if settings.worm_visible() { cam.worm } else { 0 },
             probe_r: settings.probe_r,
-            probe_inc: settings.probe_inc,
+            probe_inc: settings.orbit_inclination(),
             beta: cam.beta,
             stars: settings.stars,
             point_stars: settings.point_stars,
@@ -966,6 +1120,8 @@ impl CameraController {
 }
 
 // The ocean planet shares the probe orbit: probeCenter in scene.wgsl.
+const PLANET_PHASE: f64 = 0.6;
+
 fn planet_spin_a(settings: &Settings) -> f64 {
     if settings.metric == Metric::Kerr {
         settings.spin as f64 * GEO_M
@@ -975,11 +1131,7 @@ fn planet_spin_a(settings: &Settings) -> f64 {
 }
 
 fn planet_inclination(settings: &Settings) -> f64 {
-    if settings.metric == Metric::Kerr {
-        0.0
-    } else {
-        (settings.probe_inc as f64).to_radians()
-    }
+    (settings.orbit_inclination() as f64).to_radians()
 }
 
 fn planet_omega(r: f64, a: f64) -> f64 {
@@ -995,7 +1147,7 @@ pub fn planet_center(settings: &Settings, t: f64) -> [f64; 3] {
     let r = settings.probe_r as f64;
     let a = planet_spin_a(settings);
     let i = planet_inclination(settings);
-    let ph = planet_omega(r, a) * t;
+    let ph = planet_omega(r, a) * t + PLANET_PHASE;
     let rho = (r * r + a * a).sqrt();
     [
         rho * ph.cos(),
@@ -1045,7 +1197,10 @@ fn planet_pose(
         .clamp(-1.0, 1.0)
         .acos();
     let half = (settings.fov as f64).to_radians() * 0.5;
-    let turn = (sep - (1.0 / dist).min(1.0).asin() - PLANET_AIM * half).max(0.0);
+    let framed = (sep - (1.0 / dist).min(1.0).asin() - PLANET_AIM * half).max(0.0);
+    // On the day side the hole leaves the view anyway: centre the planet.
+    let day = ((sep - PLANET_DAY0) / (PLANET_DAY1 - PLANET_DAY0)).clamp(0.0, 1.0);
+    let turn = framed + (sep - framed) * day * day * (3.0 - 2.0 * day);
     let k_sin = sep.sin();
     let fwd = if turn <= 0.0 || k_sin < 1e-5 {
         to_h
@@ -1368,6 +1523,42 @@ mod tests {
     }
 
     /// Along the axis, the far side looks straight at the hole.
+    #[test]
+    fn travel_reaches_every_destination() {
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let mut here = Destination::current(&settings);
+        assert_eq!(here.id, "gargantua");
+        for _ in 0..2 * DESTINATIONS.len() {
+            let to = here.step(false);
+            assert_eq!(to.step(true).id, here.id);
+            cam.travel(&mut settings, to, 1000.0, true);
+            assert_eq!(Destination::current(&settings).id, to.id);
+            assert_eq!(settings.planet_visible(), to.id == "planet");
+            assert_eq!(settings.worm_visible(), to.id == "wormhole");
+            // The glide starts where it should, moves evenly and stops.
+            let mut last = cam.step(&settings, 1000.0, 16.0, 64, 36, 120.0, 0.6);
+            for i in 1..500 {
+                let next = cam.step(&settings, 1000.0 + 16.0 * i as f64, 16.0, 64, 36, 120.0, 0.6);
+                let jump: f32 = (0..3)
+                    .map(|k| (next.cam_pos[k] - last.cam_pos[k]).powi(2))
+                    .sum::<f32>()
+                    .sqrt();
+                assert!(jump < 0.15, "{}: {jump} Rs in one frame", to.id);
+                last = next;
+            }
+            assert!(cam.glide.is_none());
+            if to.id == "planet" {
+                assert_eq!(cam.planet_dist, PLANET_DIST);
+            }
+            here = to;
+        }
+        // Grabbing the view ends the move.
+        cam.travel(&mut settings, &DESTINATIONS[1], 0.0, true);
+        cam.on_drag(&mut settings, 4.0, 0.0, 16.0);
+        assert!(cam.glide.is_none());
+    }
+
     #[test]
     fn wormhole_axis_leads_to_the_hole() {
         let (frame, pos) = worm_pose(0.0, 0.0, WORM_L_FLY - 5.0);

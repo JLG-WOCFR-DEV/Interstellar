@@ -3,7 +3,7 @@
   "private": true,
   "description": "Gargantua \u2014 Interstellar visualizer (drop-in index.html, no bundler)",
   "scripts": {
-    "check": "node tools/check.js",
+    "check": "node tools/check.js && node tools/embed-navigator.js --check",
     "lint": "node tools/lint-js.js",
     "verify": "npm test && npm run check && npm run lint",
     "verify:gpu": "node tools/verify-gpu.js",
@@ -16,7 +16,7 @@
     "diagnose:kerr": "node tools/kerr-diagnose.js",
     "test:stats": "node tools/trace-stats.js",
     "benchmark": "node tools/benchmark.js",
-    "embed": "node tools/embed-shaders.js",
+    "embed": "node tools/embed-shaders.js && node tools/embed-navigator.js",
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "python3 tools/build-hyg.py",
     "test:radiometry": "node tools/test-radiometry.js",
@@ -27,7 +27,7 @@
     "test:cache": "node tools/test-ray-cache.js",
     "package": "node tools/package.js",
     "build:web": "bash tools/build-web.sh",
-    "test:web": "node tools/test-web-wasm.js"
+    "test:web": "node tools/test-web-wasm.js && node tools/test-navigator.js"
   },
   "devDependencies": {
     "playwright": "1.62.1"

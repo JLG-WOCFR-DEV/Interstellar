@@ -10,7 +10,7 @@ pub mod sky;
 pub mod tables;
 
 pub use camera::{
-    CameraController, CameraFrame, FreeKeys, PLANET_RADIUS, RenderState, WORM_AZIM, WORM_DIST,
+    CameraController, CameraFrame, DESTINATIONS, Destination, FreeKeys, PLANET_RADIUS, RenderState, WORM_AZIM, WORM_DIST,
     WORM_THROAT,
 };
 pub use physics::{
