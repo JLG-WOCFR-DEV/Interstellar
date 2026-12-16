@@ -397,6 +397,9 @@ impl App {
         if self.settings.cam == CameraMode::Wormhole {
             return self.camera.worm_hud();
         }
+        if self.settings.cam == CameraMode::Sun {
+            return self.camera.sun_hud(&self.settings);
+        }
         format!(
             "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
             self.camera.telemetry(&self.settings).format_hud()

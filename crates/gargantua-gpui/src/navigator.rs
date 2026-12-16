@@ -59,6 +59,7 @@ fn picture(id: &str) -> &'static [u8] {
     match id {
         "planet" => include_bytes!("../../../assets/destinations/planet.webp"),
         "wormhole" => include_bytes!("../../../assets/destinations/wormhole.webp"),
+        "sun" => include_bytes!("../../../assets/destinations/sun.webp"),
         _ => include_bytes!("../../../assets/destinations/gargantua.webp"),
     }
 }
@@ -67,6 +68,7 @@ fn tint(id: &str) -> Hsla {
     match id {
         "planet" => hsla(0.565, 0.94, 0.68, 1.0),
         "wormhole" => hsla(0.719, 1.0, 0.81, 1.0),
+        "sun" => hsla(0.107, 1.0, 0.68, 1.0),
         _ => hsla(0.095, 0.88, 0.67, 1.0),
     }
 }
@@ -161,7 +163,8 @@ pub fn render(
             this.child(block_canvas_input(
                 div()
                     .p(px(10.0))
-                    .max_w(px(3.0 * CARD.width + 44.0))
+                    // One row: cards, gaps of 10, padding and border.
+                    .max_w(px(DESTINATIONS.len() as f32 * (CARD.width + 10.0) + 14.0))
                     .rounded(px(26.0))
                     .bg(p.bg_strong)
                     .border_1()

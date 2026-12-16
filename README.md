@@ -125,8 +125,8 @@ chute libre ou l'orbite physique d'un observateur.
 
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
-- pastille en haut de l’écran : aller à Gargantua, à la planète océan ou au
-  trou de ver ; les flèches passent à la destination voisine ;
+- pastille en haut de l’écran : aller à Gargantua, à la planète océan, au
+  trou de ver ou au Soleil ; les flèches passent à la destination voisine ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `F` : caméra libre ;
@@ -222,6 +222,14 @@ Le menu des destinations est une liste : en ajouter une demande une entrée dans
 `DESTINATIONS` (`crates/gargantua-core/src/camera.rs` et `index.html`), son
 cas dans `travel`, et une image `assets/destinations/<id>.webp` à intégrer
 avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.rs`.
+
+Le **Soleil** est une scène à part, sans trou noir : `shaders/wgsl/sun.wgsl`,
+ajouté à la suite de `scene.wgsl` dans un même module, point d’entrée `fsSun`,
+pipeline compilé à la première visite. Les longueurs y sont en rayons
+solaires ; le style Cinéma montre la chromosphère en couleurs d’instrument
+(Hα), le style Physique la photosphère en lumière blanche. L’URL de l’édition
+JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
+découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md).
 
 ## Organisation du projet
 

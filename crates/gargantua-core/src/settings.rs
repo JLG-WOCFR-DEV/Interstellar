@@ -111,6 +111,8 @@ pub enum CameraMode {
     Planet,
     /// Looks at the Ellis wormhole's throat and flies through it.
     Wormhole,
+    /// Orbits the Sun, a scene of its own (docs/roadmap/SOLEIL.md).
+    Sun,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -408,6 +410,18 @@ impl Settings {
         if self.planet || self.cam == CameraMode::Planet {
             self.probe = false;
         }
+        // The Sun has no hole, no orbiting body and no split screen.
+        if self.sun_visible() {
+            self.probe = false;
+            self.planet = false;
+            self.worm = false;
+            self.compare = false;
+        }
+    }
+
+    /// The Sun replaces the hole's scene while the camera is there.
+    pub fn sun_visible(&self) -> bool {
+        self.cam == CameraMode::Sun
     }
 
     /// The wormhole shows when enabled or when the camera flies through it.

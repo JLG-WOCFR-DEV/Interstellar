@@ -216,7 +216,7 @@ async function boot() {
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
-  if (['orbit', 'flyby', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole'].includes(params.get('cam'))) patch.cam = params.get('cam');
+  if (['orbit', 'flyby', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
 
   const settings = () => JSON.parse(app.settings());
@@ -408,7 +408,13 @@ async function boot() {
   ui.lensing.onchange = () => app.set_settings(JSON.stringify({ lensing: ui.lensing.checked }));
   ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
-  ui.compare.onchange = () => { app.set_settings(JSON.stringify({ compare: ui.compare.checked })); syncControls(); };
+  // The Sun's scene has no split screen, nor probe, planet or wormhole:
+  // asking for one goes back to the hole.
+  const leaveSun = patch => { if (settings().cam === 'sun') patch.cam = 'orbit'; return patch; };
+  ui.compare.onchange = () => {
+    app.set_settings(JSON.stringify(ui.compare.checked ? leaveSun({ compare: true }) : { compare: false }));
+    syncControls();
+  };
   ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
   // Probe, planet and wormhole share one uniform: one at a time.
   ui.probe.onchange = () => {
@@ -416,7 +422,7 @@ async function boot() {
     if (ui.probe.checked) {
       patch.planet = false;
       patch.worm = false;
-      if (settings().cam === 'planet' || settings().cam === 'wormhole') patch.cam = 'orbit';
+      if (['planet', 'wormhole', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
     }
     app.set_settings(JSON.stringify(patch));
     syncControls();
@@ -425,7 +431,7 @@ async function boot() {
     const patch = { planet: ui.planet.checked, probe: false };
     if (ui.planet.checked) {
       patch.worm = false;
-      if (settings().cam === 'wormhole') patch.cam = 'orbit';
+      if (['wormhole', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
     }
     if (!ui.planet.checked && settings().cam === 'planet') patch.cam = 'orbit';
     app.set_settings(JSON.stringify(patch));
@@ -436,7 +442,7 @@ async function boot() {
     if (ui.worm.checked) {
       patch.probe = false;
       patch.planet = false;
-      if (settings().cam === 'planet') patch.cam = 'orbit';
+      if (['planet', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
     } else if (settings().cam === 'wormhole') {
       patch.cam = 'orbit';
     }

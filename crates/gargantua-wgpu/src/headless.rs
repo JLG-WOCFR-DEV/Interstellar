@@ -440,4 +440,85 @@ mod tests {
         let mean = luma(&rgba, 0, w, 0, h);
         assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
     }
+
+    /// The Sun's own pipeline under gpui's limits: a disc darker and redder at
+    /// the limb in white light, the corona past it in Cinema, the same image
+    /// twice, and Gargantua untouched after the visit.
+    #[test]
+    fn sun_renders_natively() {
+        use gargantua_core::{CameraMode, DESTINATIONS, ImageStyle};
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let px = |rgba: &[u8], x: u32, y: u32| {
+            let i = ((y * w + x) * 4) as usize;
+            [rgba[i] as f64, rgba[i + 1] as f64, rgba[i + 2] as f64]
+        };
+        // Mean colour on a ring around the image centre, radii in pixels.
+        let ring = |rgba: &[u8], r0: f64, r1: f64| {
+            let mut sum = [0.0; 3];
+            let mut n = 0.0;
+            for y in 0..h {
+                for x in 0..w {
+                    let r = (x as f64 + 0.5 - w as f64 / 2.0).hypot(y as f64 + 0.5 - h as f64 / 2.0);
+                    if r >= r0 && r < r1 {
+                        let c = px(rgba, x, y);
+                        (0..3).for_each(|k| sum[k] += c[k]);
+                        n += 1.0;
+                    }
+                }
+            }
+            sum.map(|v| v / n)
+        };
+
+        let mut settings = Settings::interstellar();
+        let mut garg_cam = CameraController::default();
+        let garg = garg_cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        let before = gpu.render_and_read_rgba(&garg).expect("orbit render");
+
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        assert_eq!(settings.cam, CameraMode::Sun);
+        // Far enough to frame the whole disc: radius asin(1/4) = 14.5 degrees,
+        // 55 pixels at this field.
+        cam.sun_yaw = 0.0;
+        cam.sun_pitch = 0.0;
+        cam.sun_dist = 4.0;
+        settings.style = ImageStyle::Physics;
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.sun && !state.probe && !state.use_cache);
+        let white = gpu.render_and_read_rgba(&state).expect("sun render");
+        let again = gpu.render_and_read_rgba(&state).expect("sun render");
+        assert!(white == again, "the same state renders the same image");
+        let centre = ring(&white, 0.0, 12.0);
+        // AgX compresses the darkening: 0.45 of the centre at mu = 0.3 shows
+        // as 0.86 of its display value.
+        let limb = ring(&white, 51.0, 54.0);
+        let space = ring(&white, 75.0, 80.0);
+        let luma = |c: [f64; 3]| (c[0] + c[1] + c[2]) / 3.0;
+        assert!(
+            luma(centre) > 150.0 && luma(centre) > 1.1 * luma(limb) && luma(space) < 12.0,
+            "white light centre {centre:?} limb {limb:?} space {space:?}"
+        );
+        assert!(
+            limb[0] / limb[2] > 1.05 * centre[0] / centre[2],
+            "the limb is redder: centre {centre:?} limb {limb:?}"
+        );
+
+        settings.style = ImageStyle::Cinema;
+        cam.reset_accum();
+        let state = cam.step(&settings, 16.0, 16.0, w, h, 120.0, 0.6);
+        let cinema = gpu.render_and_read_rgba(&state).expect("sun render");
+        let halo = ring(&cinema, 58.0, 64.0);
+        let disc = ring(&cinema, 0.0, 30.0);
+        assert!(
+            luma(halo) > luma(space) + 15.0 && disc[0] > 1.6 * disc[2],
+            "Cinema corona {halo:?} over {space:?}, disc {disc:?}"
+        );
+
+        let after = gpu.render_and_read_rgba(&garg).expect("orbit render");
+        assert!(before == after, "Gargantua changes after a visit to the Sun");
+    }
 }

@@ -175,11 +175,11 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 But : une quatrième destination, réaliste de loin comme au ras du limbe, dans
 les trois éditions. Plan détaillé : [SOLEIL](docs/roadmap/SOLEIL.md) ; recettes
 et temps GPU validés par un [prototype](docs/roadmap/soleil/prototype.wgsl).
-Ordre : **SOL0 → SOL8**. Aucun lot commencé.
+Ordre : **SOL0 → SOL8**.
 
 | ID | Livrable | Effort | Dépendances | Statut |
 | --- | --- | --- | --- | --- |
-| SOL0 | Destination, caméra, pipeline, trois éditions | L | — | À faire |
+| SOL0 | Destination, caméra, pipeline, trois éditions | L | — | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | À faire |
 | SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | À faire |
 | SOL3 | Boucles coronales analytiques | L | SOL2 | À faire |

@@ -45,15 +45,23 @@ async function visit(browser, url, options, [width, height]) {
   await page.click('.nav-here');
   const cards = await page.$$eval('.nav-card', els => els.map(el => {
     const r = el.getBoundingClientRect();
-    return { id: el.dataset.id, inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+    return { id: el.dataset.id, top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       picture: getComputedStyle(el.querySelector('.nav-shot')).backgroundImage.startsWith('url("data:image/webp') };
   }));
-  assert.ok(cards.length >= 3 && cards.every(c => c.inside && c.picture), JSON.stringify(cards));
+  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'wormhole', 'sun']);
+  assert.ok(cards.every(c => c.inside && c.picture), JSON.stringify(cards));
+  // On a wide screen the four places fit on one row.
+  if (width >= 1200) assert.equal(new Set(cards.map(c => c.top)).size, 1, JSON.stringify(cards));
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
   assert.equal(await open(), false, 'a choice closes the menu');
   await page.click('.nav-step[data-step="1"]');
   await at('wormhole');
+  await page.click('.nav-step[data-step="1"]');
+  await at('sun');
+  // The Sun's own pipeline compiles and draws without a WebGPU error.
+  await page.waitForTimeout(2500);
+  assert.deepEqual(errors, [], 'errors at the Sun');
   await page.click('.nav-step[data-step="1"]');
   await at('gargantua');
 

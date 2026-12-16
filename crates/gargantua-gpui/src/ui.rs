@@ -369,12 +369,14 @@ pub fn render_overlay(
                             s.cam == CameraMode::Geodesic
                                 || s.cam == CameraMode::Free
                                 || s.cam == CameraMode::Wormhole
-                                || s.cam == CameraMode::Planet,
+                                || s.cam == CameraMode::Planet
+                                || s.cam == CameraMode::Sun,
                             |this| {
                             let hud_text = match s.cam {
                                 CameraMode::Geodesic => app.camera.geodesic_hud(s),
                                 CameraMode::Wormhole => app.camera.worm_hud(),
                                 CameraMode::Planet => app.camera.planet_hud(s),
+                                CameraMode::Sun => app.camera.sun_hud(s),
                                 _ => app.camera.free_hud(s),
                             };
                             this.child(
@@ -831,7 +833,8 @@ fn render_options_panel(
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
                                 .child(cam_btn("Planète", CameraMode::Planet, s.cam, cx))
-                                .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx)),
+                                .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx))
+                                .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx)),
                         ))
                         .when(s.cam == CameraMode::Wormhole, |this| {
                             this.child(

@@ -20,6 +20,16 @@ const WGSL_BLUR: &str = include_str!("../../../shaders/wgsl/blur.wgsl");
 const WGSL_BLOOM_DOWN: &str = include_str!("../../../shaders/wgsl/bloom-down.wgsl");
 const WGSL_BLOOM_UP: &str = include_str!("../../../shaders/wgsl/bloom-up.wgsl");
 const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
+/// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
+const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
+
+/// WGSL_SCENE with a constant naga would not fold without suffixes.
+fn scene_source() -> String {
+    WGSL_SCENE.replace(
+        "let restScale = mix(0.82, 1.18, (1.0-0.7)/1.3);",
+        "let restScale = mix(0.82f, 1.18f, (1.0f-0.7f)/1.3f);",
+    )
+}
 
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const RAY_CACHE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
@@ -314,6 +324,8 @@ pub struct GargantuaRenderer {
     p_scene_general: wgpu::RenderPipeline,
     p_scene_schwarzschild: wgpu::RenderPipeline,
     p_scene_schwarzschild_cinema: OnceLock<wgpu::RenderPipeline>,
+    /// Compiled on the first visit to the Sun.
+    p_scene_sun: OnceLock<wgpu::RenderPipeline>,
     scene_pl: wgpu::PipelineLayout,
     scene_vs: wgpu::ShaderModule,
     scene_mod: wgpu::ShaderModule,
@@ -376,6 +388,7 @@ fn make_scene_pipeline(
     vs_mod: &wgpu::ShaderModule,
     scene_mod: &wgpu::ShaderModule,
     label: &str,
+    entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -389,7 +402,7 @@ fn make_scene_pipeline(
         },
         fragment: Some(wgpu::FragmentState {
             module: scene_mod,
-            entry_point: Some("fs"),
+            entry_point: Some(entry),
             targets: &[Some(HDR_FORMAT.into())],
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants,
@@ -416,10 +429,7 @@ impl GargantuaRenderer {
             label: Some("gargantua_vs"),
             source: wgpu::ShaderSource::Wgsl(WGSL_VS.into()),
         });
-        let scene_wgsl = WGSL_SCENE.replace(
-            "let restScale = mix(0.82, 1.18, (1.0-0.7)/1.3);",
-            "let restScale = mix(0.82f, 1.18f, (1.0f-0.7f)/1.3f);",
-        );
+        let scene_wgsl = scene_source();
         let scene_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gargantua_scene"),
             source: wgpu::ShaderSource::Wgsl(scene_wgsl.into()),
@@ -445,7 +455,7 @@ impl GargantuaRenderer {
         });
 
         let make_scene_pipe = |label: &str, constants: &[(&str, f64)]| {
-            make_scene_pipeline(&device, &scene_pl, &vs_mod, &scene_mod, label, constants)
+            make_scene_pipeline(&device, &scene_pl, &vs_mod, &scene_mod, label, "fs", constants)
         };
 
         let p_scene_general = make_scene_pipe("scene_general", &[]);
@@ -694,6 +704,7 @@ impl GargantuaRenderer {
             p_scene_general,
             p_scene_schwarzschild,
             p_scene_schwarzschild_cinema: OnceLock::new(),
+            p_scene_sun: OnceLock::new(),
             scene_pl,
             scene_vs: vs_mod,
             scene_mod,
@@ -1028,7 +1039,29 @@ impl GargantuaRenderer {
         }
     }
 
+    /// The Sun's pipeline, compiled on first use (about a second).
+    pub fn sun_pipeline(&self) -> &wgpu::RenderPipeline {
+        self.p_scene_sun.get_or_init(|| {
+            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gargantua_sun"),
+                source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
+            });
+            make_scene_pipeline(
+                &self.device,
+                &self.scene_pl,
+                &self.scene_vs,
+                &module,
+                "scene_sun",
+                "fsSun",
+                &[],
+            )
+        })
+    }
+
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
+        if state.sun {
+            return self.sun_pipeline();
+        }
         if state.compare {
             return &self.p_scene_general;
         }
@@ -1045,6 +1078,7 @@ impl GargantuaRenderer {
                         &self.scene_vs,
                         &self.scene_mod,
                         "scene_schwarzschild_cinema",
+                        "fs",
                         &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
                     )
                 });
@@ -1185,6 +1219,7 @@ impl GargantuaRenderer {
         );
 
         let can_cache = state.use_cache
+            && !state.sun
             && !state.jets
             && !state.bundles
             && !state.probe

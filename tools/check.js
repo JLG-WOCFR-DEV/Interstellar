@@ -180,7 +180,7 @@ const shaderList = require('./shaders.json');
       if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
     }
     for(const name of callers){
-      if(!['fs', 'rcTraceRay'].includes(name)){
+      if(!['fs', 'rcTraceRay', 'fsSun'].includes(name)){
         fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
         derOk = false;
       }
