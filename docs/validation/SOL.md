@@ -366,3 +366,87 @@ de la scène.
 | Coût, Cinéma, 1280 × 720 (SOL5 − SOL4, deux tours en alternance) | disque +0,38 ms (2,94), limbe +0,33 (6,14), rideau +0,34 (4,95), boucles +0,38 (5,60), région +0,07, filament ≈ 0, ciel seul +0,39 ; Physique : 0 |
 | `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 8/8, 9/9 |
 | `npm run verify`, `npm run test:web`, builds WASM et gpui | ok ; 60 i/s à l'arrivée, Rust et JS ; gpui dans un sway isolé, couronne visible |
+
+## SOL6 — Éruptions et vie
+
+- **Livré.**
+  - **Éruptions** à heure fixe : un créneau de 75 s de temps disque, une
+    éruption qui démarre entre 0 et 15 s après le début du créneau, donc
+    60 à 90 s d'écart. Le numéro du créneau, haché, donne la région, l'énergie
+    (0,35 à 1) et la montée (1 à 2 s). En Hα, deux rubans clairs naissent de
+    part et d'autre de la ligne d'inversion de la région. Ils sont déchiquetés,
+    avec des noyaux qui scintillent, recourbés à leurs bouts, et s'écartent
+    (0,12 → 0,44 du rayon de la région en une trentaine de secondes) sur une
+    plage qui s'éclaire. Puis l'arcade : les faisceaux bas s'allument blancs
+    les premiers, les hauts jusqu'à 9 s plus tard, et chacun revient à
+    l'orange en 9 s. Les grandes boucles du dessus ne prennent qu'un quart de
+    cet éclat. Tout s'est éteint après 50 s. En lumière blanche, seules les
+    éruptions d'énergie au-dessus de 0,6 montrent des noyaux, à peine
+    visibles et brefs, comme sur le vrai Soleil.
+  - **Pluie coronale** : deux perles par jambe sur un brin sur quatre, en
+    continu, et sur tous les brins de l'arcade une fois refroidis. Une perle
+    se forme au sommet et sa position suit le carré du temps : elle accélère
+    vers le pied.
+  - **Jaillissement** : un créneau de 240 s sur deux, une des deux arches
+    se soulève. Ses pieds restent en place, son sommet monte de plus en plus
+    vite et elle s'amincit (densité en 1/√g). À 20 s elle a disparu, à
+    3,6 fois sa hauteur. Elle se reforme entre 40 et 75 s.
+  - **Touche E et bouton « Éruption »** dans les trois éditions : dans le menu
+    à côté de « Traverser » (JS), dans le panneau de commandes (Rust web),
+    dans le menu Options (gpui). Ils déclenchent tout de suite une éruption
+    d'énergie 1 sur la région active la plus proche du centre de l'image
+    parmi celles tournées vers la caméra (région 0 à l'arrivée). Un toast
+    confirme, ou prévient « temps arrêté » en pause. Le HUD du Soleil et
+    l'aide des raccourcis citent la touche.
+  - **`prefers-reduced-motion`** (JS et Rust web, lu et suivi par
+    `matchMedia`) : montée en 8 s au lieu de 1 à 2, énergie × 0,6, et donc
+    aucun éclair. gpui n'a pas de signal du système pour cette préférence :
+    `CameraController::reduced_motion` reste à faux.
+- **Méthode.** Les événements ne dépendent que du temps disque. `sun_events`
+  (`camera.rs`), recopiée dans `index.html` sous le nom `sunEvents`, les
+  calcule une fois par image en f64 : éruption programmée, éruption
+  demandée (âge, énergie, montée, région), et hauteur et densité des deux
+  arches. Au Soleil ils passent dans trois emplacements uniformes inutilisés
+  là (`diskSpin`, `beta_pad`, `probe`). Le shader ne fait plus que les lire.
+  La première version hachait le calendrier à chaque pixel, et dans les
+  boucles pour chacune des 6 régions : +0,63 ms sur `rideau`, au-dessus du
+  critère. Le même calcul fait par le CPU coûte 0,38 ms de moins. Un test
+  fige le calendrier (`sun_events_schedule`), avec des valeurs relevées
+  dans la version JS : les deux éditions tirent les mêmes éruptions.
+- **Défauts trouvés et corrigés.**
+  1. Les rubans ressemblaient à deux coups de pinceau droits et réguliers. La
+     ligne ondule maintenant (bruit), la largeur et l'éclat varient le long du
+     ruban, avec des tronçons faibles entre les noyaux.
+  2. L'arcade éclairait aussi les grandes boucles, qui formaient des cercles
+     blancs. Ces boucles ne prennent plus qu'un quart de l'éclat.
+  3. Au déclenchement, toutes les boucles de la région passaient au blanc
+     d'un coup : la teinte chaude s'appliquait avant que l'arcade ne
+     s'allume. Le test `sun_flares` l'a vu : +1,6 de luma moyenne dès l'âge
+     0. La chaleur suit maintenant l'allumage : 0 à l'âge 0.
+  4. Jaillissement : au-delà de 4 fois sa hauteur, l'arche montrait des
+     blocs rectangulaires, car ses fils sont des cordes de l'axe. Elle monte
+     maintenant moins haut et disparaît à 3,6 fois sa hauteur.
+- **Images regardées.**
+  - Vue `region` à 0 ; 0,7 ; 1,5 ; 3 ; 6 ; 12 ; 20 ; 30 et 45 s : les rubans
+    s'éclairent puis s'écartent, l'arcade s'allume à 6 s, est blanche à 12 s
+    et redevient orange à 20 s, il reste des perles à 30 s, plus rien à 45 s.
+  - Vue `boucles` de profil : arcade au-dessus du limbe, perles sur les
+    boucles refroidies.
+  - Vue `limbe` : l'arche monte, s'amincit, disparaît, se reforme, sans
+    blocs.
+  - Navigateur, vue d'arrivée en 1280 × 720 après E, JS comme Rust web :
+    lueur des rubans à la base à 2 s, arcade blanche à 6 s, perles à 10 et
+    14 s.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Même temps, même image (`sun_flares`) | rendu à t = 1000, puis à 1500, puis de nouveau à 1000 : octets identiques |
+| Éruption demandée, 3 s après | 2,7 % des pixels gagnent plus de 25 de luma (critère du test > 0,5 %) ; luma moyenne +2,0 |
+| Éruption programmée (créneau 11, région 0, 839,93 s) | 3,5 s après son début : 1,7 % des pixels plus clairs (critère > 0,5 %) |
+| Mouvement réduit, 0,75 s après | luma moyenne +0,04 contre +1,21 sans la préférence (critère < 25 %) ; navigateur : rien de visible avant 2 s, puis une montée lente |
+| Hausse de luminosité globale | vue `region`, éruption d'énergie 1, de 0,25 en 0,25 s : au plus +2,8 de luma moyenne par seconde (+7,7 au total sur 110, au sommet vers 10 s) ; en mouvement réduit +1,1 par seconde au plus, sommet +6,3 vers 16 s |
+| Pause et vitesse (`sun_flare_asked_for`) | en pause le temps disque ne bouge pas et l'éruption non plus ; à la vitesse 2 il avance de 0,032 s en 16 ms |
+| Coût hors éruption, Cinéma, 1280 × 720 (SOL6 − SOL5, deux tours en alternance) | disque +0,06 ms (3,00), limbe +0,07 (6,21), rideau +0,38 (5,32), boucles +0,04 (5,63), région +0,19 (6,80), filament +0,12 (5,92), ciel +0,01 (1,20) ; Physique : disque +0,01, région +0,02. Critère ≤ 0,5 ms : tenu |
+| Coût pendant une éruption, vue `region` | +0,30 à +0,36 ms en plus |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 9/9 (+ `sun_flares`), 11/11 (+ `sun_flare_asked_for`, `sun_events_schedule`) |
+| `npm run verify`, `npm run test:web`, builds WASM et gpui | ok. Touche E et bouton dans les trois éditions, toast « Éruption ». gpui dans un sway isolé : 60 i/s pendant toute l'éruption. Ce sway tombe à 25 i/s dès que le clavier virtuel `wtype` se ferme, éruption ou pas, et un binaire plus ancien fait de même : c'est l'environnement de test |

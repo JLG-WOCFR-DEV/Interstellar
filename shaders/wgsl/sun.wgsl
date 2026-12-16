@@ -401,6 +401,82 @@ fn sunFibrils(n: vec3f, b: vec3f, foot: f32, t: f32) -> vec3f {
   return vec3f((s/4.36 - 0.5)*seeR, (f/4.36 - 0.5)*seeF, (hr/4.36 - 0.5)*seeH);
 }
 
+// Flares (SOL6), worked out once per frame by sun_events (camera.rs,
+// mirrored in index.html) from the disc time: u.diskSpin holds the
+// scheduled flare, u.beta_pad the one asked for, as x = age (s),
+// y = energy (0: none), z = rise time (s), w = region. Everything follows
+// the time: pause and speed hold, and the same time gives the same image.
+const SUN_FLARE_LIFE = 50.0;
+
+// The flare under way on region i (x, y, z as above), the latest if two
+// overlap.
+fn sunFlare(i: i32) -> vec3f {
+  let s = u.diskSpin;
+  let m = u.beta_pad;
+  var f = select(vec3f(0.0), s.xyz, s.y > 0.0 && i32(s.w + 0.5) == i);
+  if (m.y > 0.0 && i32(m.w + 0.5) == i && (f.y == 0.0 || m.x < f.x)) { f = m.xyz; }
+  return f;
+}
+
+// Envelope shared by every part of a flare: nothing left as its life ends.
+fn sunFlareEnd(a: f32) -> f32 {
+  return 1.0 - smoothstep(SUN_FLARE_LIFE - 15.0, SUN_FLARE_LIFE, a);
+}
+
+// The two flare ribbons of region i at surface point n, footprint foot: they
+// run along the line where the polarity reverses, one on each side, offset
+// along it, hooked at their ends, and draw apart as the flare goes on.
+// x = ribbons, y = the region's wider brightening, z = white-light kernels.
+fn sunRibbons(n: vec3f, foot: f32, i: i32, f: vec3f) -> vec3f {
+  let c = SUN_REGION_C[i];
+  let w = c.w;
+  let dn = n - c.xyz;
+  if (dot(dn, dn) > 2.0*w*w) { return vec3f(0.0); }
+  let e = SUN_REGION_E[i].xyz;
+  let side = normalize(cross(c.xyz, e));
+  let ue = dot(dn, e)/w;
+  let vs = dot(dn, side)/w;
+  let a = f.x;
+  let sep = 0.12 + 0.32*(1.0 - exp(-a/10.0));
+  // Width, the pixel's footprint added with the flux kept.
+  let wr = 0.035;
+  var rib = 0.0;
+  var kern = 0.0;
+  for (var k = 0; k < 2; k++) {
+    let sg = f32(k)*2.0 - 1.0;
+    let v = vs - 0.15*sg;
+    // Ragged: the line wanders, the width and the brightness break up.
+    let nq = sunNoise3(vec3f(v*7.0, sg*3.0 + f32(i)*2.0, 0.0)) - 0.5;
+    let line = sg*(sep + 0.25*v*v) + 0.08*sin(2.5*v + 1.3*sg + f32(i)) + 0.05*nq.x;
+    let along = 1.0 - smoothstep(0.45 + 0.2*nq.y, 0.8, abs(v));
+    let wk = wr*(0.75 + 0.9*nq.z);
+    let wk2 = sqrt(wk*wk + (foot/w)*(foot/w));
+    let x = (ue - line)/wk2;
+    let g = exp(-x*x)*wk/wk2*along;
+    // Bright kernels flicker along the ribbon, between dimmer stretches.
+    let kn = sunNoise(vec3f(v*11.0, sg*3.0 + f32(i), a*0.4));
+    let pch = sunNoise(vec3f(v*4.0, sg*5.0 + f32(i), 3.0));
+    rib += g*(0.25 + 1.3*pch*pch + 0.8*kn);
+    kern += g*smoothstep(0.6, 0.85, kn);
+  }
+  let rise = smoothstep(0.0, f.z, a);
+  let fade = rise*exp(-max(a - f.z, 0.0)/10.0)*sunFlareEnd(a)*f.y;
+  let wide = exp(-(ue*ue + vs*vs)/0.45);
+  // White light shows only the strongest flares, and only at their peak.
+  let peak = rise*exp(-max(a - f.z, 0.0)/2.5)*smoothstep(0.6, 0.9, f.y);
+  return vec3f(rib*fade, wide*fade, kern*peak);
+}
+
+// Every flare's ribbons at n: the scheduled one and one asked for.
+fn sunFlareSurface(n: vec3f, foot: f32) -> vec3f {
+  var r = vec3f(0.0);
+  let s = u.diskSpin;
+  if (s.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(s.w + 0.5), 0, 5), s.xyz); }
+  let m = u.beta_pad;
+  if (m.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(m.w + 0.5), 0, 5), m.xyz); }
+  return r;
+}
+
 // H-alpha chromosphere at point n seen from v at cosine mu, footprint foot,
 // as an instrument colour ramp. Long fibrils near the regions, short low
 // mottling elsewhere, the network, bright plage, a slow large-scale swell.
@@ -422,7 +498,9 @@ fn sunChromosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   h = mix(h, 0.03, sp.umbra*0.9);
   // A softer darkening than in white light, and a thin bright rim.
   h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
-  return sunRamp(max(h, 0.0));
+  // Flare ribbons: past the ramp's cream, toward white.
+  let fl = sunFlareSurface(n, foot);
+  return sunRamp(max(h + 0.5*fl.y + 1.2*fl.x, 0.0)) + vec3f(1.5, 1.25, 0.95)*fl.x;
 }
 
 // Surface radiance at point n seen from v at cosine mu, footprint foot.
@@ -434,7 +512,8 @@ fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
     // it is deepened once more here, in luminance only, so the disc reads
     // as a linear photograph would.
     let deep = pow(dot(sunLimb(mu), SKY_LUMA), SUN_LIMB_DEEPEN);
-    return sunPhotosphere(n, v, mu, foot, t)*deep*3.0*SUN_GAIN_WHITE;
+    let kern = sunFlareSurface(n, foot).z;
+    return sunPhotosphere(n, v, mu, foot, t)*deep*(1.0 + 0.35*kern)*3.0*SUN_GAIN_WHITE;
   }
   return sunChromosphere(n, v, mu, foot, t)*1.35*SUN_GAIN_CINEMA;
 }
@@ -492,7 +571,7 @@ fn sunStrandHit(o: vec3f, d: vec3f, c0: vec3f, ax: vec3f, up: vec3f, L: f32, th0
 // flux kept, brighter where the strand runs along the ray, with knots
 // flowing down the legs (flow = time scaled per strand). The feet sink into
 // the surface.
-fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32, w: f32, flow: f32, seed: f32) -> f32 {
+fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32, w: f32, flow: f32, seed: f32, rain: vec2f) -> f32 {
   if (hit.y < 0.0 || hit.y > far) { return 0.0; }
   let fw = hit.y*pix;
   // Tops blur out, flux kept.
@@ -503,7 +582,18 @@ fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32,
   if (x2 > 12.0) { return 0.0; }
   let hgt = length(o + d*hit.y) - 1.0;
   let kn = hit.z*9.0 - flow*0.35 + seed;
-  let knots = 1.0 + 0.3*sin(kn) + 0.15*sin(2.7*kn + 1.3*seed);
+  var knots = 1.0 + 0.3*sin(kn) + 0.15*sin(2.7*kn + 1.3*seed);
+  // Coronal rain: beads that condense near the top and fall down either
+  // leg, slow at first, faster toward the foot (x = how much, y = time).
+  if (rain.x > 0.0) {
+    let leg = select(0.0, 1.0, hit.z > SUN_APEX);
+    let q = abs(hit.z - SUN_APEX)/(SUN_APEX - SUN_TH0);
+    for (var j = 0; j < 2; j++) {
+      let r = fract(rain.y*(0.08 + 0.03*f32(j)) + fract(seed*0.618 + 0.37*f32(j) + 0.5*leg));
+      let x = (q - r*r)/0.03;
+      knots += rain.x*4.5*exp(-x*x)*smoothstep(0.0, 0.15, r);
+    }
+  }
   return exp(-x2)*wide/sqrt(W2)*hit.w*knots*smoothstep(-0.002, 0.004, hgt)*(0.22 + 0.95*exp(-hgt/(0.75*w)));
 }
 
@@ -575,6 +665,7 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
     let c0 = reg.xyz*(1.0 - 0.5*w);
     let e = SUN_REGION_E[i].xyz;
     let side0 = cross(reg.xyz, e);
+    let fl = sunFlare(i);
     for (var bi = 0; bi < SUN_BUNDLES; bi++) {
       let g = sunHash3(vec3i(bi, i, 21));
       let g2 = sunHash3(vec3i(bi, i, 22));
@@ -603,6 +694,21 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
       let cen = vec3f(0.0, 0.6*Lb, 0.0);
       if (!sunSlabs(rl, inv, cen - hb - 3.0*hw, cen + hb + 3.0*hw, far)) { continue; }
       let colour = mix(vec3f(1.45, 0.45, 0.09), vec3f(1.2, 0.68, 0.30), smoothstep(1.3*w, 3.6*w, Lb));
+      // Post-flare arcade: the low bundles light first, the high ones
+      // later, each hot and white, then cooling to orange; rain falls once
+      // they have cooled. The long loops overhead take a little.
+      var flareGlow = 0.0;
+      var tint = colour;
+      var flareRain = 0.0;
+      if (fl.y > 0.0) {
+        let dl = fl.z + 1.5 + 9.0*clamp((Lb/w - 0.7)/3.0, 0.0, 1.0);
+        let end = sunFlareEnd(fl.x);
+        let on = smoothstep(dl - 1.5, dl, fl.x)*exp(-max(fl.x - dl, 0.0)/7.0)*end*fl.y;
+        flareGlow = 2.5*on*(1.0 - 0.75*smoothstep(1.6, 3.2, Lb/w));
+        let heat = smoothstep(dl - 1.5, dl, fl.x)*(1.0 - smoothstep(0.0, 9.0, fl.x - dl));
+        tint = mix(colour, vec3f(1.6, 1.35, 1.05), heat);
+        flareRain = fl.y*smoothstep(dl + 4.0, dl + 8.0, fl.x)*end;
+      }
       // A wide halo round the bundle's middle arch gives it volume.
       let axQB = axB - d*dot(axB, d);
       let upQB = upB - d*dot(upB, d);
@@ -651,7 +757,9 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         let ax = axB + nB*skew;
         let up = upB - nB*phi;
         let life = 0.35 + 0.65*(0.5 + 0.5*sin(t*(0.03 + 0.06*z.y) + 6.2832*z.z));
-        let glow = glowB*(0.25 + 2.2*pow(z.y, 4.0))*life;
+        let glow = glowB*(0.25 + 2.2*pow(z.y, 4.0))*life + flareGlow;
+        // A quiet trickle of rain on one strand in four.
+        let rain = vec2f(max(select(0.0, 0.5, h.x > 0.75), flareRain), t);
         // A leg out of reach gives nothing: only the other is refined.
         let seed = f32(k)*3.1 + f32(bi)*17.0 + f32(i)*41.0;
         var hitA = vec4f(0.0, -1.0, best.y, 1.0);
@@ -660,16 +768,16 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         var EB = 0.0;
         if (best.x <= r2) {
           hitA = sunStrandHit(o, d, cs, ax, up, L, best.y, SUN_TH0 - 0.3, SUN_APEX);
-          EA = sunStrandLight(o, d, hitA, far, pix, wide, w, t*(h.z + 0.4), seed);
+          EA = sunStrandLight(o, d, hitA, far, pix, wide, w, t*(h.z + 0.4), seed, rain);
         }
         if (best.z <= r2) {
           hitB = sunStrandHit(o, d, cs, ax, up, L, best.w, SUN_APEX, SUN_TH1 + 0.3);
-          EB = sunStrandLight(o, d, hitB, far, pix, wide, w, t*(h.z + 0.4), seed);
+          EB = sunStrandLight(o, d, hitB, far, pix, wide, w, t*(h.z + 0.4), seed, rain);
         }
         // Near the apex both legs find the same crossing: blend to one.
         let same = 1.0 - smoothstep(0.03, 0.15, abs(hitA.z - hitB.z));
         let E = mix(EA + EB, max(EA, EB), same);
-        sum += E*glow*colour;
+        sum += E*glow*tint;
       }
     }
   }
@@ -716,16 +824,25 @@ fn sunRopeAxis(x: f32, W: f32, H: f32, ph: vec3f) -> vec3f {
   return vec3f(W*x*(0.78 + 0.35*(1.0 - x2)), y, 0.12*W*sin(3.0*x + ph.z));
 }
 
+// A rare eruption (sun_events): one arch climbs, its feet in place, thinning
+// as it swells, until it is gone; then it forms again. u.probe holds the
+// height and density factors of arch 0 (xy) and arch 1 (zw).
+fn sunLift(i: i32) -> vec2f {
+  return select(u.probe.xy, u.probe.zw, i == 1);
+}
+
 // Arch i: threads wound round an uneven arched axis, a few of them sagging
 // back toward the surface. Returns the optical depth along the ray and its
 // mean brightness. Each thread is a polyline of SUN_ROPE_SEGS chords, tried
 // only on the chords of the axis that pass near the ray; one crossing per
 // half, as a ray seen edge-on meets both legs.
 fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
+  let lift = sunLift(i);
+  if (lift.y <= 0.0) { return vec2f(0.0); }
   let c = SUN_PROM_C[i].xyz;
   let W = SUN_PROM_C[i].w;
   let e = SUN_PROM_E[i].xyz;
-  let H = SUN_PROM_E[i].w;
+  let H = SUN_PROM_E[i].w*lift.x;
   let sd = cross(c, e);
   // The ray in the arch's frame, from its foot centre. Heights above the
   // sphere become y - (x^2 + z^2)/2 in that frame.
@@ -861,7 +978,7 @@ fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
     tau += g;
     lum += g*(0.6 + 0.9*z.x);
   }
-  return vec2f(tau, lum/max(tau, 1e-4));
+  return vec2f(tau*lift.y, lum/max(tau, 1e-4));
 }
 
 // Curtain i (also the long filament, i = 4): a thin wavy sheet with vertical

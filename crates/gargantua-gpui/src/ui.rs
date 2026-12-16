@@ -621,6 +621,7 @@ pub fn render_overlay(
                                          N          Destinations (flèches, Entrée)\n\
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
+                                         E          Éruption sur le Soleil\n\
                                          O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
                                          Échap      Fermer les panneaux",
@@ -845,6 +846,18 @@ fn render_options_panel(
                                         .label("Traverser (V)")
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.worm_traverse(cx);
+                                        })),
+                                ),
+                            )
+                        })
+                        .when(s.cam == CameraMode::Sun, |this| {
+                            this.child(
+                                div().flex().gap(px(6.0)).child(
+                                    Button::new("sun-flare")
+                                        .xsmall()
+                                        .label("Éruption (E)")
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.sun_flare(cx);
                                         })),
                                 ),
                             )

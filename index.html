@@ -186,6 +186,8 @@
   #menu #geoRow.open { display: flex; }
   #menu #wormRow { display: none; gap: 6px; }
   #menu #wormRow.open { display: flex; }
+  #menu #sunRow { display: none; gap: 6px; }
+  #menu #sunRow.open { display: flex; }
   #menu #spinRow, #menu #jetRow, #menu #bundleRow { display: none; }
   #menu #spinRow.open, #menu #jetRow.open, #menu #bundleRow.open { display: flex; }
   #menu select, #menu button {
@@ -496,6 +498,9 @@
     <div class="row" id="wormRow">
       <button id="oWormGo" type="button">Traverser (V)</button>
     </div>
+    <div class="row" id="sunRow">
+      <button id="oSunFlare" type="button">Éruption (E)</button>
+    </div>
     <div class="row" id="geoRow">
       <button id="oPlay" type="button">Lecture (P)</button>
       <button id="oCirc" type="button">Circulariser</button>
@@ -563,7 +568,7 @@
     <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire ou circulariser la géodésique</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd></dt><dd>Destinations, planète / retour Gargantua</dd>
-    <dt><kbd>V</kbd></dt><dd>Traverser le trou de ver</dd>
+    <dt><kbd>V</kbd> · <kbd>E</kbd></dt><dd>Traverser le trou de ver, éruption sur le Soleil</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
     <dt><kbd>I</kbd></dt><dd>Interstellar</dd>
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
@@ -3883,6 +3888,82 @@ fn sunFibrils(n: vec3f, b: vec3f, foot: f32, t: f32) -> vec3f {
   return vec3f((s/4.36 - 0.5)*seeR, (f/4.36 - 0.5)*seeF, (hr/4.36 - 0.5)*seeH);
 }
 
+// Flares (SOL6), worked out once per frame by sun_events (camera.rs,
+// mirrored in index.html) from the disc time: u.diskSpin holds the
+// scheduled flare, u.beta_pad the one asked for, as x = age (s),
+// y = energy (0: none), z = rise time (s), w = region. Everything follows
+// the time: pause and speed hold, and the same time gives the same image.
+const SUN_FLARE_LIFE = 50.0;
+
+// The flare under way on region i (x, y, z as above), the latest if two
+// overlap.
+fn sunFlare(i: i32) -> vec3f {
+  let s = u.diskSpin;
+  let m = u.beta_pad;
+  var f = select(vec3f(0.0), s.xyz, s.y > 0.0 && i32(s.w + 0.5) == i);
+  if (m.y > 0.0 && i32(m.w + 0.5) == i && (f.y == 0.0 || m.x < f.x)) { f = m.xyz; }
+  return f;
+}
+
+// Envelope shared by every part of a flare: nothing left as its life ends.
+fn sunFlareEnd(a: f32) -> f32 {
+  return 1.0 - smoothstep(SUN_FLARE_LIFE - 15.0, SUN_FLARE_LIFE, a);
+}
+
+// The two flare ribbons of region i at surface point n, footprint foot: they
+// run along the line where the polarity reverses, one on each side, offset
+// along it, hooked at their ends, and draw apart as the flare goes on.
+// x = ribbons, y = the region's wider brightening, z = white-light kernels.
+fn sunRibbons(n: vec3f, foot: f32, i: i32, f: vec3f) -> vec3f {
+  let c = SUN_REGION_C[i];
+  let w = c.w;
+  let dn = n - c.xyz;
+  if (dot(dn, dn) > 2.0*w*w) { return vec3f(0.0); }
+  let e = SUN_REGION_E[i].xyz;
+  let side = normalize(cross(c.xyz, e));
+  let ue = dot(dn, e)/w;
+  let vs = dot(dn, side)/w;
+  let a = f.x;
+  let sep = 0.12 + 0.32*(1.0 - exp(-a/10.0));
+  // Width, the pixel's footprint added with the flux kept.
+  let wr = 0.035;
+  var rib = 0.0;
+  var kern = 0.0;
+  for (var k = 0; k < 2; k++) {
+    let sg = f32(k)*2.0 - 1.0;
+    let v = vs - 0.15*sg;
+    // Ragged: the line wanders, the width and the brightness break up.
+    let nq = sunNoise3(vec3f(v*7.0, sg*3.0 + f32(i)*2.0, 0.0)) - 0.5;
+    let line = sg*(sep + 0.25*v*v) + 0.08*sin(2.5*v + 1.3*sg + f32(i)) + 0.05*nq.x;
+    let along = 1.0 - smoothstep(0.45 + 0.2*nq.y, 0.8, abs(v));
+    let wk = wr*(0.75 + 0.9*nq.z);
+    let wk2 = sqrt(wk*wk + (foot/w)*(foot/w));
+    let x = (ue - line)/wk2;
+    let g = exp(-x*x)*wk/wk2*along;
+    // Bright kernels flicker along the ribbon, between dimmer stretches.
+    let kn = sunNoise(vec3f(v*11.0, sg*3.0 + f32(i), a*0.4));
+    let pch = sunNoise(vec3f(v*4.0, sg*5.0 + f32(i), 3.0));
+    rib += g*(0.25 + 1.3*pch*pch + 0.8*kn);
+    kern += g*smoothstep(0.6, 0.85, kn);
+  }
+  let rise = smoothstep(0.0, f.z, a);
+  let fade = rise*exp(-max(a - f.z, 0.0)/10.0)*sunFlareEnd(a)*f.y;
+  let wide = exp(-(ue*ue + vs*vs)/0.45);
+  // White light shows only the strongest flares, and only at their peak.
+  let peak = rise*exp(-max(a - f.z, 0.0)/2.5)*smoothstep(0.6, 0.9, f.y);
+  return vec3f(rib*fade, wide*fade, kern*peak);
+}
+
+// Every flare's ribbons at n: the scheduled one and one asked for.
+fn sunFlareSurface(n: vec3f, foot: f32) -> vec3f {
+  var r = vec3f(0.0);
+  let s = u.diskSpin;
+  if (s.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(s.w + 0.5), 0, 5), s.xyz); }
+  let m = u.beta_pad;
+  if (m.y > 0.0) { r += sunRibbons(n, foot, clamp(i32(m.w + 0.5), 0, 5), m.xyz); }
+  return r;
+}
+
 // H-alpha chromosphere at point n seen from v at cosine mu, footprint foot,
 // as an instrument colour ramp. Long fibrils near the regions, short low
 // mottling elsewhere, the network, bright plage, a slow large-scale swell.
@@ -3904,7 +3985,9 @@ fn sunChromosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   h = mix(h, 0.03, sp.umbra*0.9);
   // A softer darkening than in white light, and a thin bright rim.
   h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
-  return sunRamp(max(h, 0.0));
+  // Flare ribbons: past the ramp's cream, toward white.
+  let fl = sunFlareSurface(n, foot);
+  return sunRamp(max(h + 0.5*fl.y + 1.2*fl.x, 0.0)) + vec3f(1.5, 1.25, 0.95)*fl.x;
 }
 
 // Surface radiance at point n seen from v at cosine mu, footprint foot.
@@ -3916,7 +3999,8 @@ fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
     // it is deepened once more here, in luminance only, so the disc reads
     // as a linear photograph would.
     let deep = pow(dot(sunLimb(mu), SKY_LUMA), SUN_LIMB_DEEPEN);
-    return sunPhotosphere(n, v, mu, foot, t)*deep*3.0*SUN_GAIN_WHITE;
+    let kern = sunFlareSurface(n, foot).z;
+    return sunPhotosphere(n, v, mu, foot, t)*deep*(1.0 + 0.35*kern)*3.0*SUN_GAIN_WHITE;
   }
   return sunChromosphere(n, v, mu, foot, t)*1.35*SUN_GAIN_CINEMA;
 }
@@ -3974,7 +4058,7 @@ fn sunStrandHit(o: vec3f, d: vec3f, c0: vec3f, ax: vec3f, up: vec3f, L: f32, th0
 // flux kept, brighter where the strand runs along the ray, with knots
 // flowing down the legs (flow = time scaled per strand). The feet sink into
 // the surface.
-fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32, w: f32, flow: f32, seed: f32) -> f32 {
+fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32, w: f32, flow: f32, seed: f32, rain: vec2f) -> f32 {
   if (hit.y < 0.0 || hit.y > far) { return 0.0; }
   let fw = hit.y*pix;
   // Tops blur out, flux kept.
@@ -3985,7 +4069,18 @@ fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32,
   if (x2 > 12.0) { return 0.0; }
   let hgt = length(o + d*hit.y) - 1.0;
   let kn = hit.z*9.0 - flow*0.35 + seed;
-  let knots = 1.0 + 0.3*sin(kn) + 0.15*sin(2.7*kn + 1.3*seed);
+  var knots = 1.0 + 0.3*sin(kn) + 0.15*sin(2.7*kn + 1.3*seed);
+  // Coronal rain: beads that condense near the top and fall down either
+  // leg, slow at first, faster toward the foot (x = how much, y = time).
+  if (rain.x > 0.0) {
+    let leg = select(0.0, 1.0, hit.z > SUN_APEX);
+    let q = abs(hit.z - SUN_APEX)/(SUN_APEX - SUN_TH0);
+    for (var j = 0; j < 2; j++) {
+      let r = fract(rain.y*(0.08 + 0.03*f32(j)) + fract(seed*0.618 + 0.37*f32(j) + 0.5*leg));
+      let x = (q - r*r)/0.03;
+      knots += rain.x*4.5*exp(-x*x)*smoothstep(0.0, 0.15, r);
+    }
+  }
   return exp(-x2)*wide/sqrt(W2)*hit.w*knots*smoothstep(-0.002, 0.004, hgt)*(0.22 + 0.95*exp(-hgt/(0.75*w)));
 }
 
@@ -4057,6 +4152,7 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
     let c0 = reg.xyz*(1.0 - 0.5*w);
     let e = SUN_REGION_E[i].xyz;
     let side0 = cross(reg.xyz, e);
+    let fl = sunFlare(i);
     for (var bi = 0; bi < SUN_BUNDLES; bi++) {
       let g = sunHash3(vec3i(bi, i, 21));
       let g2 = sunHash3(vec3i(bi, i, 22));
@@ -4085,6 +4181,21 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
       let cen = vec3f(0.0, 0.6*Lb, 0.0);
       if (!sunSlabs(rl, inv, cen - hb - 3.0*hw, cen + hb + 3.0*hw, far)) { continue; }
       let colour = mix(vec3f(1.45, 0.45, 0.09), vec3f(1.2, 0.68, 0.30), smoothstep(1.3*w, 3.6*w, Lb));
+      // Post-flare arcade: the low bundles light first, the high ones
+      // later, each hot and white, then cooling to orange; rain falls once
+      // they have cooled. The long loops overhead take a little.
+      var flareGlow = 0.0;
+      var tint = colour;
+      var flareRain = 0.0;
+      if (fl.y > 0.0) {
+        let dl = fl.z + 1.5 + 9.0*clamp((Lb/w - 0.7)/3.0, 0.0, 1.0);
+        let end = sunFlareEnd(fl.x);
+        let on = smoothstep(dl - 1.5, dl, fl.x)*exp(-max(fl.x - dl, 0.0)/7.0)*end*fl.y;
+        flareGlow = 2.5*on*(1.0 - 0.75*smoothstep(1.6, 3.2, Lb/w));
+        let heat = smoothstep(dl - 1.5, dl, fl.x)*(1.0 - smoothstep(0.0, 9.0, fl.x - dl));
+        tint = mix(colour, vec3f(1.6, 1.35, 1.05), heat);
+        flareRain = fl.y*smoothstep(dl + 4.0, dl + 8.0, fl.x)*end;
+      }
       // A wide halo round the bundle's middle arch gives it volume.
       let axQB = axB - d*dot(axB, d);
       let upQB = upB - d*dot(upB, d);
@@ -4133,7 +4244,9 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         let ax = axB + nB*skew;
         let up = upB - nB*phi;
         let life = 0.35 + 0.65*(0.5 + 0.5*sin(t*(0.03 + 0.06*z.y) + 6.2832*z.z));
-        let glow = glowB*(0.25 + 2.2*pow(z.y, 4.0))*life;
+        let glow = glowB*(0.25 + 2.2*pow(z.y, 4.0))*life + flareGlow;
+        // A quiet trickle of rain on one strand in four.
+        let rain = vec2f(max(select(0.0, 0.5, h.x > 0.75), flareRain), t);
         // A leg out of reach gives nothing: only the other is refined.
         let seed = f32(k)*3.1 + f32(bi)*17.0 + f32(i)*41.0;
         var hitA = vec4f(0.0, -1.0, best.y, 1.0);
@@ -4142,16 +4255,16 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         var EB = 0.0;
         if (best.x <= r2) {
           hitA = sunStrandHit(o, d, cs, ax, up, L, best.y, SUN_TH0 - 0.3, SUN_APEX);
-          EA = sunStrandLight(o, d, hitA, far, pix, wide, w, t*(h.z + 0.4), seed);
+          EA = sunStrandLight(o, d, hitA, far, pix, wide, w, t*(h.z + 0.4), seed, rain);
         }
         if (best.z <= r2) {
           hitB = sunStrandHit(o, d, cs, ax, up, L, best.w, SUN_APEX, SUN_TH1 + 0.3);
-          EB = sunStrandLight(o, d, hitB, far, pix, wide, w, t*(h.z + 0.4), seed);
+          EB = sunStrandLight(o, d, hitB, far, pix, wide, w, t*(h.z + 0.4), seed, rain);
         }
         // Near the apex both legs find the same crossing: blend to one.
         let same = 1.0 - smoothstep(0.03, 0.15, abs(hitA.z - hitB.z));
         let E = mix(EA + EB, max(EA, EB), same);
-        sum += E*glow*colour;
+        sum += E*glow*tint;
       }
     }
   }
@@ -4198,16 +4311,25 @@ fn sunRopeAxis(x: f32, W: f32, H: f32, ph: vec3f) -> vec3f {
   return vec3f(W*x*(0.78 + 0.35*(1.0 - x2)), y, 0.12*W*sin(3.0*x + ph.z));
 }
 
+// A rare eruption (sun_events): one arch climbs, its feet in place, thinning
+// as it swells, until it is gone; then it forms again. u.probe holds the
+// height and density factors of arch 0 (xy) and arch 1 (zw).
+fn sunLift(i: i32) -> vec2f {
+  return select(u.probe.xy, u.probe.zw, i == 1);
+}
+
 // Arch i: threads wound round an uneven arched axis, a few of them sagging
 // back toward the surface. Returns the optical depth along the ray and its
 // mean brightness. Each thread is a polyline of SUN_ROPE_SEGS chords, tried
 // only on the chords of the axis that pass near the ray; one crossing per
 // half, as a ray seen edge-on meets both legs.
 fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
+  let lift = sunLift(i);
+  if (lift.y <= 0.0) { return vec2f(0.0); }
   let c = SUN_PROM_C[i].xyz;
   let W = SUN_PROM_C[i].w;
   let e = SUN_PROM_E[i].xyz;
-  let H = SUN_PROM_E[i].w;
+  let H = SUN_PROM_E[i].w*lift.x;
   let sd = cross(c, e);
   // The ray in the arch's frame, from its foot centre. Heights above the
   // sphere become y - (x^2 + z^2)/2 in that frame.
@@ -4343,7 +4465,7 @@ fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
     tau += g;
     lum += g*(0.6 + 0.9*z.x);
   }
-  return vec2f(tau, lum/max(tau, 1e-4));
+  return vec2f(tau*lift.y, lum/max(tau, 1e-4));
 }
 
 // Curtain i (also the long filament, i = 4): a thin wavy sheet with vertical
@@ -6121,6 +6243,46 @@ const SUN_EXPO_CINEMA = 0.9, SUN_EXPO_WHITE = 1.8;
 const SUN_VIEW = {yaw: 0.55, pitch: -0.30, dist: 1.45};
 const SUN_FAR = {yaw: 0.25, pitch: 0.05, dist: 9};
 const sunCam = {...SUN_VIEW, vyaw: 0, vpitch: 0, pos: null};
+// Active-region centres, as SUN_REGION_C in sun.wgsl and SUN_REGIONS in
+// camera.rs. A flare asked for: its start (disc time) and its region.
+const SUN_REGIONS = [
+  [0.48143, 0.38942, 0.78523], [-0.55508, -0.29552, 0.77753], [0.96482, 0.21823, 0.14660],
+  [-0.97761, -0.19867, 0.06933], [-0.14776, 0.14944, 0.97767], [0.76127, -0.35227, 0.54440]
+];
+const sunFlareAsked = {t0: -1e9, region: 0};
+// Three values in [0, 1) hashed from a lattice point (sunHash3 in sun.wgsl).
+function sunHash3(x, y, z){
+  const rot = (v, n) => ((v << n) | (v >>> (32 - n))) >>> 0;
+  let h = ((x >>> 0) ^ rot(y >>> 0, 11) ^ rot(z >>> 0, 22)) >>> 0;
+  h ^= h >>> 16; h = Math.imul(h, 0x7feb352d) >>> 0;
+  h ^= h >>> 15; h = Math.imul(h, 0x846ca68b) >>> 0;
+  h = (h ^ (h >>> 16)) >>> 0;
+  return [((h & 0x7ff) + 0.5)/2048, (((h >>> 11) & 0x7ff) + 0.5)/2048, ((h >>> 22) + 0.5)/1024];
+}
+// The Sun's events at disc time t for sun.wgsl, as sun_events in camera.rs:
+// the scheduled flare and the one asked for (age, energy, rise, region),
+// then the arches' eruption (height and density of arch 0, then arch 1).
+function sunEvents(t, askedT0, askedRegion, reduced){
+  const smooth = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a)/(b - a))); return k*k*(3 - 2*k); };
+  const look = (age, energy, rise, region) => {
+    const on = age >= 0 && age < 50;
+    return [age, on ? (reduced ? energy*0.6 : energy) : 0, reduced ? 8 : rise, region];
+  };
+  let k = Math.floor(t/75), h = sunHash3(k, 77, 5);
+  const slot = look(t - (k*75 + 15*h[0]), 0.35 + 0.65*h[2], 1 + h[0], Math.min(Math.trunc(h[1]*6), 5));
+  const asked = look(t - askedT0, 1, 1.5, Math.min(askedRegion, 5));
+  k = Math.floor(t/240); h = sunHash3(k, 91, 7);
+  const a = t - (k*240 + 20 + 140*h[2]);
+  const lift = [1, 1, 1, 1];
+  if(h[1] <= 0.5 && a >= 0 && a <= 75){
+    const g = a > 35 ? 1 : 1 + 0.05*a + 0.004*a*a;
+    const arch = Math.min(Math.trunc(h[0]*2), 1);
+    lift[2*arch] = g;
+    lift[2*arch + 1] = a > 35 ? smooth(40, 75, a) : (1 - smooth(10, 20, a))/Math.sqrt(g);
+  }
+  return [slot, asked, lift];
+}
+const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function sunVisible(){ return settings.cam === 'sun'; }
 function wormVisible(){ return settings.worm || settings.cam === 'wormhole'; }
 const CINEMATIC_PERIOD = 48;
@@ -6492,8 +6654,25 @@ function enterSun(){
   sunCam.vyaw = sunCam.vpitch = 0;
   $('hud').style.display = 'block';
   $('geoRow').classList.remove('open');
+  $('sunRow').classList.add('open');
   intro = false;
   resetAccum();
+}
+
+// Starts a flare now on the active region nearest the middle of the view
+// among those facing the camera (CameraController::sun_flare).
+function sunFlare(){
+  if(settings.cam !== 'sun') return;
+  const {pos, fwd} = sunPose(sunCam.yaw, sunCam.pitch, sunCam.dist);
+  let best = -Infinity;
+  SUN_REGIONS.forEach((c, i) => {
+    const up = c[0]*pos[0] + c[1]*pos[1] + c[2]*pos[2] - 1;
+    const to = vNorm([c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]]);
+    const score = up > 0 ? 2 + to[0]*fwd[0] + to[1]*fwd[1] + to[2]*fwd[2] : up;
+    if(score > best){ best = score; sunFlareAsked.region = i; }
+  });
+  sunFlareAsked.t0 = diskTime;
+  toast(settings.paused ? 'Éruption — temps arrêté' : 'Éruption');
 }
 
 // Places the navigator leads to; the same list as DESTINATIONS in gargantua-core.
@@ -6550,6 +6729,7 @@ function setCameraMode(mode){
   if(settings.cam === 'planet' && mode !== 'planet' && planetCam.pos) setCamFromPos(planetCam.pos);
   if(settings.cam === 'wormhole' && mode !== 'wormhole' && wormCam.pos) setCamFromPos(wormCam.pos);
   if(mode !== 'wormhole') $('wormRow').classList.remove('open');
+  if(mode !== 'sun') $('sunRow').classList.remove('open');
   // Leaving the Sun returns to the last orbit: its positions are in solar radii.
   if(mode === 'planet') enterPlanet();
   else if(mode === 'wormhole') enterWormhole();
@@ -7196,7 +7376,9 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[12]=state.camRot[3]; ub[13]=state.camRot[4]; ub[14]=state.camRot[5]; ub[15]=state.lensing?1:0;
     ub[16]=state.camRot[6]; ub[17]=state.camRot[7]; ub[18]=state.camRot[8]; ub[19]=state.doppler?1:0;
     ub[20]=state.jx; ub[21]=state.jy; ub[22]=state.kerr?1:0; ub[23]=state.spin||0;
-    if(diskSpin !== ub[23]){
+    if(state.sun){
+      diskSpin = undefined;
+    } else if(diskSpin !== ub[23]){
       diskSpin = ub[23];
       ub.set(diskSpinConstants(diskSpin), 40);
     }
@@ -7213,6 +7395,10 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     } else {
       ub[36]=state.planet ? 2 : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
       ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
+    }
+    // At the Sun these slots hold its events (sunEvents, sun.wgsl).
+    if(state.sun){
+      ub.set(state.sunEvents[0], 40); ub.set(state.sunEvents[1], 24); ub.set(state.sunEvents[2], 36);
     }
     // The moving probe is not in the cached rays: trace every frame.
     const usedCache = state.useCache && !state.sun && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
@@ -7618,6 +7804,7 @@ function wireMenu(){
   $('geoRow').classList.toggle('open', settings.cam === 'geodesic');
   $('hud').style.display = ['free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(settings.cam) ? 'block' : 'none';
   $('wormRow').classList.toggle('open', settings.cam === 'wormhole');
+  $('sunRow').classList.toggle('open', settings.cam === 'sun');
 
   $('oQuality').addEventListener('change', e => setQuality(e.target.value));
   const toCustom = () => {
@@ -7679,6 +7866,7 @@ function wireMenu(){
     syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
   });
   $('oWormGo').addEventListener('click', () => wormTraverse());
+  $('oSunFlare').addEventListener('click', () => sunFlare());
   $('oOrbitR').addEventListener('input', e => {
     settings.probeR = clampNum(e.target.value, 4, 30, 12);
     saveSettings(); resetAccum(); syncViewUrl();
@@ -7927,6 +8115,7 @@ addEventListener('keydown', e => {
   if(e.code === 'KeyM' && !e.repeat) travel(settings.cam === 'planet' ? 'gargantua' : 'planet');
   if(e.key === 'n' && !e.repeat) navigation.toggle();
   if(e.code === 'KeyV' && !e.repeat) wormTraverse();
+  if(e.code === 'KeyE' && !e.repeat) sunFlare();
   if(e.code === 'KeyP' && !e.repeat && settings.cam === 'geodesic'){
     geo.playing = !geo.playing;
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
@@ -8157,14 +8346,19 @@ function stepPlanetCamera(state, t, {paused, dragging}){
 }
 // Around the Sun: looks at the centre from afar and rises towards the horizon
 // close in, so the limb crosses the frame (sun_pose in gargantua-core).
-function stepSunCamera(state, {paused, dragging}){
-  const next = stepCameraInertia(state, {paused, dragging});
-  const pos = posFromOrbit(next.yaw, next.pitch, next.dist);
+// Camera around the Sun: it looks at the centre from afar and rises towards
+// the horizon close in (sun_pose in camera.rs).
+function sunPose(y, p, d){
+  const pos = posFromOrbit(y, p, d);
   const base = vNorm([-pos[0], -pos[1], -pos[2]]);
   const up = vNorm([-base[0]*base[1], 1 - base[1]*base[1], -base[2]*base[1]]);
-  const k = Math.max(0, Math.min(1, (next.dist - 1.4)/1.6));
-  const a = 0.85*Math.asin(Math.min(1, 1/next.dist))*(1 - k*k*(3 - 2*k));
-  const fwd = vNorm([0, 1, 2].map(j => base[j]*Math.cos(a) + up[j]*Math.sin(a)));
+  const k = Math.max(0, Math.min(1, (d - 1.4)/1.6));
+  const a = 0.85*Math.asin(Math.min(1, 1/d))*(1 - k*k*(3 - 2*k));
+  return {pos, fwd: vNorm([0, 1, 2].map(j => base[j]*Math.cos(a) + up[j]*Math.sin(a)))};
+}
+function stepSunCamera(state, {paused, dragging}){
+  const next = stepCameraInertia(state, {paused, dragging});
+  const {pos, fwd} = sunPose(next.yaw, next.pitch, next.dist);
   const camMoved = Math.abs(next.vyaw) + Math.abs(next.vpitch) > 1e-5;
   return {...next, pos, camPos:new Float32Array(pos), rot:lookMatrixToward(fwd), beta:[0, 0, 0], camMoved};
 }
@@ -8174,7 +8368,7 @@ function sunHud(){
   const alt = Math.round((d - 1)*SUN_RADIUS_KM).toLocaleString('fr-FR');
   const look = settings.style === 'cinema' ? 'Hα · couleurs d\'instrument' : 'lumière blanche';
   const time = settings.paused || !(settings.speed > 0) ? 'temps arrêté' : `1 s = ${Math.round(SUN_TIME_SCALE*settings.speed)} s solaires`;
-  return `SOLEIL  ${d.toFixed(2)} R☉ du centre, altitude ${alt} km\nRegard : ${look}   ${time}\nglisser : tourner, molette : distance`;
+  return `SOLEIL  ${d.toFixed(2)} R☉ du centre, altitude ${alt} km\nRegard : ${look}   ${time}\nglisser : tourner, molette : distance, E : éruption`;
 }
 function fmtHours(h){
   const m = Math.round(h*60);
@@ -8400,7 +8594,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
-    t
+    t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches)
   };
 }
 

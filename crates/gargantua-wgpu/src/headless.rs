@@ -891,6 +891,84 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// SOL6: flares are a function of the disc time alone. One asked for
+    /// lights its region; the same time gives the same image whatever came
+    /// before; the scheduled flare of slot 11 (region 0, from t = 839.93, as
+    /// sunFlareSlot hashes it) shows; under prefers-reduced-motion the first
+    /// second barely brightens.
+    #[test]
+    fn sun_flares() {
+        use gargantua_core::{DESTINATIONS, ImageStyle};
+        let (w, h) = (480u32, 270u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut settings = Settings::interstellar();
+        settings.style = ImageStyle::Cinema;
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        let mut base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        // Region 0 from above (the "region" view of sun_views).
+        look_at(&mut base, [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]);
+        assert_eq!(base.sun_events[1][1], 0.0, "no flare asked for by default");
+        let mut render = |t: f32, flare: Option<f32>, reduced: bool| {
+            let mut s = base.clone();
+            s.disk_time = t;
+            s.sun_events = gargantua_core::sun_events(t as f64, flare.map_or(-1.0e9, |v| v as f64), 0, reduced);
+            gpu.render_and_read_rgba(&s).expect("flare frame")
+        };
+        let luma = |p: &[u8]| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64;
+        // Share of the pixels brighter by over 25 in luma, and the mean rise.
+        let rise = |a: &[u8], b: &[u8]| {
+            let (mut n, mut sum) = (0usize, 0.0);
+            for (p, q) in a.chunks_exact(4).zip(b.chunks_exact(4)) {
+                let d = luma(q) - luma(p);
+                n += (d > 25.0) as usize;
+                sum += d;
+            }
+            let px = (a.len() / 4) as f64;
+            (n as f64 / px, sum / px)
+        };
+        let quiet = render(1000.0, None, false);
+        let lit = render(1000.0, Some(997.0), false);
+        let (share, mean) = rise(&quiet, &lit);
+        eprintln!("asked for, 3 s in: {:.2} % brighter, mean rise {mean:.2}", share * 100.0);
+        assert!(share > 0.005, "a flare asked for lights its region ({:.2} %)", share * 100.0);
+        // The same time, after other times: the same image.
+        let _ = render(1500.0, Some(1490.0), false);
+        assert!(render(1000.0, Some(997.0), false) == lit, "the same time gives the same image");
+        // Slot 11's flare, 3.5 s in, against just before it starts.
+        let before = render(839.5, None, false);
+        let during = render(843.5, None, false);
+        let (share, _) = rise(&before, &during);
+        eprintln!("scheduled, 3.5 s in: {:.2} % brighter", share * 100.0);
+        assert!(share > 0.005, "the scheduled flare shows ({:.2} %)", share * 100.0);
+        // Reduced motion: 0.75 s in, a fraction of the usual rise.
+        let fast = rise(&quiet, &render(1000.0, Some(999.25), false)).1;
+        let slow = rise(&quiet, &render(1000.0, Some(999.25), true)).1;
+        eprintln!("0.75 s in: mean rise {fast:.2}, reduced motion {slow:.2}");
+        assert!(fast > 0.3 && slow < 0.25 * fast, "reduced motion has no flash ({slow:.2} against {fast:.2})");
+    }
+
+    /// SUN_T=t: the Sun at disc time t (else the state's). SUN_FLARE=i or
+    /// i@a: a flare asked for on region i, started then or a seconds before.
+    /// SUN_REDUCED=1: prefers-reduced-motion. The state is put at `age`
+    /// seconds past that time.
+    fn sun_time_env(state: &mut RenderState, age: f64) {
+        let env = |k: &str| std::env::var(k).ok();
+        let t = env("SUN_T").and_then(|v| v.parse::<f64>().ok()).unwrap_or(state.disk_time as f64);
+        let (mut t0, mut region) = (-1.0e9, 0u8);
+        if let Some(v) = env("SUN_FLARE") {
+            let (i, a) = v.split_once('@').unwrap_or((&v, "0"));
+            t0 = t - a.parse::<f64>().unwrap_or(0.0);
+            region = i.parse().unwrap_or(0);
+        }
+        let reduced = env("SUN_REDUCED").is_some_and(|v| v == "1");
+        state.disk_time = (t + age) as f32;
+        state.sun_events = gargantua_core::sun_events(t + age, t0, region, reduced);
+    }
+
     /// Captures of the views in docs/roadmap/soleil/vues.json, both looks, as
     /// PPM files in $SUN_SHOTS: `SUN_SHOTS=dir cargo test -p gargantua-wgpu
     /// --release sun_views -- --ignored`. With SUN_BENCH=frames, also the wall
@@ -950,6 +1028,18 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 cam.reset_accum();
                 let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
                 look_at(&mut state, pos, at);
+                sun_time_env(&mut state, 0.0);
+                // SUN_AGES=a,b,..: the view at those ages past SUN_T, as the
+                // flare asked for by SUN_FLARE goes on.
+                if let Ok(ages) = std::env::var("SUN_AGES") {
+                    let tag = if style == ImageStyle::Physics { "blanc" } else { "cinema" };
+                    for a in ages.split(',').filter_map(|v| v.trim().parse::<f64>().ok()) {
+                        sun_time_env(&mut state, a);
+                        let rgba = gpu.render_and_read_rgba(&state).expect("flare age");
+                        write_ppm(&format!("{dir}/{name}-{tag}-a{a}.ppm"), w, h, &rgba);
+                    }
+                    continue;
+                }
                 if let Ok(frames) = std::env::var("SUN_BENCH") {
                     // Wall time per frame at this size, the whole frame graph.
                     let frames: u32 = frames.parse().unwrap();

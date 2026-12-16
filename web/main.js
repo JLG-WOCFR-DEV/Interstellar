@@ -65,6 +65,9 @@ const ui = {
   wormGo: document.getElementById('wormGo'),
   wormGoLabel: document.getElementById('wormGoLabel'),
   wormGoCell: document.getElementById('wormGoCell'),
+  sunFlare: document.getElementById('sunFlare'),
+  sunFlareLabel: document.getElementById('sunFlareLabel'),
+  sunFlareCell: document.getElementById('sunFlareCell'),
   probeR: document.getElementById('probeR'),
   probeRValue: document.getElementById('probeRValue'),
   probeRLabel: document.getElementById('probeRLabel'),
@@ -293,6 +296,8 @@ async function boot() {
     ui.worm.checked = s.worm || s.cam === 'wormhole';
     ui.wormGoLabel.hidden = s.cam !== 'wormhole';
     ui.wormGoCell.hidden = s.cam !== 'wormhole';
+    ui.sunFlareLabel.hidden = s.cam !== 'sun';
+    ui.sunFlareCell.hidden = s.cam !== 'sun';
     ui.bundles.checked = s.bundles;
     ui.ana.checked = s.ana;
     ui.ghost.checked = s.ghost;
@@ -450,6 +455,11 @@ async function boot() {
     syncControls();
   };
   ui.wormGo.onclick = () => { app.worm_traverse(); syncControls(); };
+  ui.sunFlare.onclick = () => toast(app.sun_flare());
+  // No flash on the Sun under prefers-reduced-motion.
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
+  app.set_reduced_motion(still.matches);
+  still.addEventListener('change', e => app.set_reduced_motion(e.matches));
   ui.probeR.oninput = () => {
     const probe_r = Number(ui.probeR.value);
     ui.probeRValue.textContent = probe_r.toFixed(1);

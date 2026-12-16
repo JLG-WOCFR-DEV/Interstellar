@@ -244,7 +244,18 @@ hauteur, rais fins ailleurs, et un jet en casque au-dessus de chaque
 protubérance, avec sa cavité sombre et sa tige. En lumière blanche, le
 centre-bord est creusé pour l’écran, comme sur une photo linéaire, et les
 étoiles s’éteignent presque. Le disque moyen reste sous le seuil du bloom ;
-plages, fibrilles claires et boucles le dépassent.
+plages, fibrilles claires et boucles le dépassent. Le Soleil vit à heure
+fixe : toutes les 60 à 90 s de temps disque, une éruption sur une région
+tirée au sort. Deux rubans s’écartent de part et d’autre de la ligne
+d’inversion, puis une arcade de boucles s’allume, blanche, et refroidit en
+une vingtaine de secondes. Ensuite la pluie coronale tombe le long des
+brins, de plus en plus vite vers le pied. De temps en temps une arche se
+soulève et disparaît, puis se reforme. La touche E ou le bouton « Éruption » en
+déclenche une sur la région au centre de l’image. Avec
+`prefers-reduced-motion`, elle monte lentement, sans éclair. Tout dépend du
+seul temps disque (`sun_events` dans `camera.rs`, recopiée dans
+`index.html`) : la pause et la vitesse s’appliquent, et un même instant
+donne la même image.
 Chaque motif s’efface
 vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
@@ -255,7 +266,10 @@ limite le banc à une vue ; `SUN_TURN=72` ajoute un tour complet autour d’une
 région, `SUN_TURN_AT=x,y,z` autour d’un autre point de la surface et
 `SUN_TURN_UP=0` au ras de celle-ci. `SUN_TONE=aces|reinhard|eht`,
 `SUN_HDR=1|2` et `SUN_BLOOM=0` changent la courbe de tons, la sortie et le
-bloom des captures.
+bloom des captures. `SUN_T=t` fixe le temps disque, `SUN_FLARE=i` ou
+`i@a` demande une éruption sur la région i, partie à cet instant ou a
+secondes plus tôt, `SUN_AGES=a,b,…` capture la vue à ces âges, et
+`SUN_REDUCED=1` imite `prefers-reduced-motion`.
 
 ## Organisation du projet
 

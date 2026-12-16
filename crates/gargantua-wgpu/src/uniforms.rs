@@ -72,12 +72,16 @@ impl SceneUniform {
                 if state.kerr { 1.0 } else { 0.0 },
                 spin,
             ],
-            beta_pad: [
-                state.beta[0],
-                state.beta[1],
-                state.beta[2],
-                if state.jets { 1.0 } else { 0.0 },
-            ],
+            beta_pad: if state.sun {
+                state.sun_events[1]
+            } else {
+                [
+                    state.beta[0],
+                    state.beta[1],
+                    state.beta[2],
+                    if state.jets { 1.0 } else { 0.0 },
+                ]
+            },
             flags: [
                 if state.compare { 1.0 } else { 0.0 },
                 if state.bundles { 1.0 } else { 0.0 },
@@ -96,7 +100,9 @@ impl SceneUniform {
             ],
             // Wormhole: camera side (3 the hole's space, 4/5 the chart),
             // mouth distance and azimuth, throat radius.
-            probe: if state.worm != 0 {
+            probe: if state.sun {
+                state.sun_events[2]
+            } else if state.worm != 0 {
                 [state.worm as f32, WORM_DIST, WORM_AZIM, WORM_THROAT]
             } else {
                 [
@@ -113,7 +119,9 @@ impl SceneUniform {
                     if state.planet { PLANET_RADIUS } else { 0.3 },
                 ]
             },
-            disk_spin: disk_spin_constants(spin),
+            // At the Sun: its events (sun_events), the scheduled flare, the
+            // one asked for and the arches' eruption.
+            disk_spin: if state.sun { state.sun_events[0] } else { disk_spin_constants(spin) },
         }
     }
 }

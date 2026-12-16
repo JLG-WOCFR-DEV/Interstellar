@@ -112,6 +112,16 @@ impl GargantuaApp {
         cx.notify();
     }
 
+    /// At the Sun, starts a flare on the active region in view.
+    pub fn sun_flare(&mut self, cx: &mut Context<Self>) {
+        if self.settings.cam != CameraMode::Sun {
+            return;
+        }
+        self.camera.sun_flare();
+        let msg = if self.settings.paused { "Éruption — temps arrêté" } else { "Éruption" };
+        self.toast(msg, cx);
+    }
+
     /// Removes the wormhole, leaving its camera for the orbit camera.
     pub fn leave_wormhole(&mut self) {
         self.settings.worm = false;
@@ -247,6 +257,7 @@ impl GargantuaApp {
                 self.travel(to.unwrap_or(&DESTINATIONS[0]), cx);
             }
             "v" => self.worm_traverse(cx),
+            "e" => self.sun_flare(cx),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();

@@ -608,6 +608,7 @@ impl App {
                 self.worm_traverse();
                 None
             }
+            "e" => self.sun_flare(),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 None
@@ -665,6 +666,20 @@ impl App {
     pub fn worm_traverse(&mut self) {
         let now_ms = self.last_now_ms.unwrap_or(0.0);
         self.camera.worm_traverse(&mut self.settings, now_ms);
+    }
+
+    /// At the Sun, starts a flare on the region in view; returns a toast.
+    pub fn sun_flare(&mut self) -> Option<String> {
+        if self.settings.cam != CameraMode::Sun {
+            return None;
+        }
+        self.camera.sun_flare();
+        Some(if self.settings.paused { "Éruption — temps arrêté".into() } else { "Éruption".into() })
+    }
+
+    /// prefers-reduced-motion: the Sun's flares swell slowly, without flash.
+    pub fn set_reduced_motion(&mut self, on: bool) {
+        self.camera.reduced_motion = on;
     }
 
     pub fn key_up(&mut self, key: &str, shift: bool) {
