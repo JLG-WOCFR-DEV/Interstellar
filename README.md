@@ -229,7 +229,9 @@ pipeline compilé à la première visite. Les longueurs y sont en rayons
 solaires ; le style Cinéma montre la chromosphère en couleurs d’instrument
 (Hα), le style Physique la photosphère en lumière blanche : granules qui
 naissent et meurent, taches à pénombre filamentaire, ponts de lumière et
-points ombraux, effet Wilson et facules près du bord. Chaque motif s’efface
+points ombraux, effet Wilson et facules près du bord. En Cinéma, les
+fibrilles suivent le champ magnétique des régions (longues autour des taches,
+mouchetis court ailleurs), avec le réseau et les plages. Chaque motif s’efface
 vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
 découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md). Captures et temps des

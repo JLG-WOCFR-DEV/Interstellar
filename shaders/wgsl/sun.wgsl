@@ -64,38 +64,62 @@ fn sunLimb(mu: f32) -> vec3f {
     + m*(vec3f(-1.56969, -1.47354, -1.13000) + m*vec3f(0.45099, 0.42412, 0.32812)))));
 }
 
-fn sunHash33(q: vec3f) -> vec3f {
-  var p = fract(q*vec3f(0.1031, 0.1030, 0.0973));
-  p += dot(p, p.yxz + 33.33);
-  return fract((p.xxy + p.yxx)*p.zyx);
+// Integer hashes of lattice points, 0 to 1. The float hash of scene.wgsl
+// left seams along the lattice planes of the finest noises: near 2000 the
+// two sides of a cell face rounded apart by 1e-5, which it amplifies.
+// Two multiplies only: 32-bit integer products are slow on older GPUs. The
+// coordinates are folded by rotation, then mixed (lowbias32 finaliser).
+fn sunHashU(p: vec3i) -> u32 {
+  let q = bitcast<vec3u>(p);
+  var h = q.x ^ ((q.y << 11u) | (q.y >> 21u)) ^ ((q.z << 22u) | (q.z >> 10u));
+  h ^= h >> 16u;
+  h *= 0x7feb352du;
+  h ^= h >> 15u;
+  h *= 0x846ca68bu;
+  return h ^ (h >> 16u);
+}
+fn sunHash1(p: vec3i) -> f32 {
+  return f32(sunHashU(p) >> 8u)*(1.0/16777216.0);
+}
+// Three values from the same word, 11, 11 and 10 bits.
+fn sunHash3(p: vec3i) -> vec3f {
+  let h = sunHashU(p);
+  return (vec3f(vec3u(h & 0x7ffu, (h >> 11u) & 0x7ffu, h >> 22u)) + 0.5)
+    /vec3f(2048.0, 2048.0, 1024.0);
 }
 // Value noise, 0 to 1, scalar then vector.
 fn sunNoise(x: vec3f) -> f32 {
-  let i = floor(x);
-  var f = x - i;
+  let c = floor(x);
+  let i = vec3i(c);
+  var f = x - c;
   f = f*f*(3.0 - 2.0*f);
-  return mix(mix(mix(hash13(i), hash13(i + vec3f(1.0, 0.0, 0.0)), f.x),
-                 mix(hash13(i + vec3f(0.0, 1.0, 0.0)), hash13(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y),
-             mix(mix(hash13(i + vec3f(0.0, 0.0, 1.0)), hash13(i + vec3f(1.0, 0.0, 1.0)), f.x),
-                 mix(hash13(i + vec3f(0.0, 1.0, 1.0)), hash13(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+  return mix(mix(mix(sunHash1(i), sunHash1(i + vec3i(1, 0, 0)), f.x),
+                 mix(sunHash1(i + vec3i(0, 1, 0)), sunHash1(i + vec3i(1, 1, 0)), f.x), f.y),
+             mix(mix(sunHash1(i + vec3i(0, 0, 1)), sunHash1(i + vec3i(1, 0, 1)), f.x),
+                 mix(sunHash1(i + vec3i(0, 1, 1)), sunHash1(i + vec3i(1, 1, 1)), f.x), f.y), f.z);
 }
 fn sunNoise3(x: vec3f) -> vec3f {
-  let i = floor(x);
-  var f = x - i;
+  let c = floor(x);
+  let i = vec3i(c);
+  var f = x - c;
   f = f*f*(3.0 - 2.0*f);
-  return mix(mix(mix(sunHash33(i), sunHash33(i + vec3f(1.0, 0.0, 0.0)), f.x),
-                 mix(sunHash33(i + vec3f(0.0, 1.0, 0.0)), sunHash33(i + vec3f(1.0, 1.0, 0.0)), f.x), f.y),
-             mix(mix(sunHash33(i + vec3f(0.0, 0.0, 1.0)), sunHash33(i + vec3f(1.0, 0.0, 1.0)), f.x),
-                 mix(sunHash33(i + vec3f(0.0, 1.0, 1.0)), sunHash33(i + vec3f(1.0, 1.0, 1.0)), f.x), f.y), f.z);
+  return mix(mix(mix(sunHash3(i), sunHash3(i + vec3i(1, 0, 0)), f.x),
+                 mix(sunHash3(i + vec3i(0, 1, 0)), sunHash3(i + vec3i(1, 1, 0)), f.x), f.y),
+             mix(mix(sunHash3(i + vec3i(0, 0, 1)), sunHash3(i + vec3i(1, 0, 1)), f.x),
+                 mix(sunHash3(i + vec3i(0, 1, 1)), sunHash3(i + vec3i(1, 1, 1)), f.x), f.y), f.z);
 }
-fn sunFbm(x: vec3f, n: i32) -> f32 {
+// Fractal noise, mean 0. Each octave fades to its mean before it can alias:
+// foot is the pixel footprint in units of x.
+fn sunFbm(x: vec3f, n: i32, foot: f32) -> f32 {
   var s = 0.0;
   var a = 0.5;
   var p = x;
+  var fq = foot;
   for (var i = 0; i < n; i++) {
-    s += a*(sunNoise(p) - 0.5);
+    s += a*(sunNoise(p) - 0.5)*(1.0 - smoothstep(0.2, 0.5, fq));
     p = p.yzx*2.03 + 7.1;
     a *= 0.55;
+    fq *= 2.03;
   }
   return s;
 }
@@ -106,18 +130,27 @@ fn sunFbm(x: vec3f, n: i32) -> f32 {
 // units), y = cell id, z = squared distance to the seed.
 fn sunCells(x: vec3f, t: f32) -> vec3f {
   let i = floor(x);
-  let f = x - i;
+  let ii = vec3i(i);
+  let base = 0.5 - (x - i);
+  let tt = t/6.2832;
   var a = 9.0;
   var b = 9.0;
   var id = 0.0;
   var c = 9.0;
-  for (var k = 0; k < 27; k++) {
-    let g = vec3f(f32(k % 3), f32((k/3) % 3), f32(k/9)) - 1.0;
-    let h = sunHash33(i + g);
-    let d = g + 0.5 + 0.85*(h - 0.5) - f;
-    let q = dot(d, d);
-    let r = q - 0.30*(0.5 + 0.5*sin(t*(0.7 + 0.6*h.y) + 6.2832*h.z));
-    if (r < a) { b = a; a = r; id = h.x; c = q; } else if (r < b) { b = r; }
+  // Nested loops: no integer division per seed, one conversion per cell.
+  for (var z = -1; z <= 1; z++) {
+    for (var y = -1; y <= 1; y++) {
+      for (var xx = -1; xx <= 1; xx++) {
+        let gi = vec3i(xx, y, z);
+        let h = sunHash3(ii + gi);
+        let d = vec3f(gi) + base + 0.85*(h - 0.5);
+        let q = dot(d, d);
+        // A smoothed triangle wave rather than a sine, 27 times per pixel.
+        let w = abs(fract(tt*(0.7 + 0.6*h.y) + h.z)*2.0 - 1.0);
+        let r = q - 0.30*w*w*(3.0 - 2.0*w);
+        if (r < a) { b = a; a = r; id = h.x; c = q; } else if (r < b) { b = r; }
+      }
+    }
   }
   return vec3f(b - a, id, c);
 }
@@ -130,8 +163,7 @@ fn sunGranules(n: vec3f, mu: f32, foot: f32, t: f32) -> f32 {
   let see = 1.0 - smoothstep(0.3, 1.0, foot/SUN_GRANULE);
   if (see <= 0.0) { return 1.0; }
   let x = n/SUN_GRANULE;
-  let q = x + 0.50*(sunNoise3(x*0.6 + t*0.004) - 0.5) + 0.18*(sunNoise3(x*2.1) - 0.5)
-    + 0.07*(sunNoise3(x*6.3) - 0.5);
+  let q = x + 0.50*(sunNoise3(x*0.6 + t*0.004) - 0.5) + 0.20*(sunNoise3(x*2.1) - 0.5);
   let g = sunCells(q, t*0.5);
   // Soft valleys between the cells, rounded bright cores. Each side of a
   // lane takes its width from its own cell: both meet at the lane's floor.
@@ -144,15 +176,21 @@ fn sunGranules(n: vec3f, mu: f32, foot: f32, t: f32) -> f32 {
   return 1.0 + see*(0.45 + 0.55*mu)*SUN_GRAN_GAIN*(raw - SUN_GRAN_MEAN);
 }
 
-// Supergranular network, mean 0: thin ridges of a noise at the 30 Mm scale,
-// as faint at disc centre as the real one; cells would cost as much as the
-// granules for it. Patchy, as the flux gathers in clumps along the lanes.
-fn sunNetwork(n: vec3f, foot: f32) -> f32 {
-  let see = 1.0 - smoothstep(0.3, 1.0, foot/(0.1*SUN_SUPER));
-  if (see <= 0.0) { return 0.0; }
+// Supergranular network: ridges of a noise at the 30 Mm scale, of relative
+// width w; cells would cost as much as the granules for it. Patchy, as the
+// flux gathers in clumps along the lanes. x = ridges, y = their fade.
+fn sunWeb(n: vec3f, foot: f32, w: f32) -> vec2f {
+  let see = 1.0 - smoothstep(0.3, 1.0, foot/(2.0*w*SUN_SUPER));
+  if (see <= 0.0) { return vec2f(0.0); }
   let x = n/SUN_SUPER*1.6;
-  let r = (sunNoise(x) - 0.5)/0.05;
-  return see*(exp(-r*r)*(0.4 + 1.2*sunNoise(x*4.0 + 3.0)) - SUN_WEB_MEAN);
+  let r = (sunNoise(x) - 0.5)/w;
+  let clump = mix(1.0, 0.4 + 1.2*sunNoise(x*4.0 + 3.0), 1.0 - smoothstep(0.2, 0.5, foot*6.4/SUN_SUPER));
+  return vec2f(exp(-r*r)*clump*see, see);
+}
+// The white-light network, mean 0, as faint at disc centre as the real one.
+fn sunNetwork(n: vec3f, foot: f32) -> f32 {
+  let web = sunWeb(n, foot, 0.05);
+  return web.x - web.y*SUN_WEB_MEAN;
 }
 
 // One spot in its tangent plane: d from its centre, du the same for the
@@ -163,8 +201,9 @@ fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f3
   let pu = vec2f(dot(du, e), dot(du, up));
   let l = max(length(p), 1e-6);
   var dir = p/l;
-  // A lumpy outline, the same for umbra and penumbra.
-  let shape = 1.0 + select(0.28, 0.42, kind == 1)*(sunNoise(vec3f(dir*1.3, seed)) - 0.5);
+  // A lumpy outline, the same for umbra and penumbra, read on a circle off
+  // the noise lattice's nodes (centred on one, the outline turned square).
+  let shape = 1.0 + select(0.28, 0.42, kind == 1)*(sunNoise(vec3f(dir*1.3 + vec2f(0.37, 0.61), seed + 0.5)) - 0.5);
   let q = l/R*shape;
   let qu = length(pu)/R*shape;
   if (kind == 2) {
@@ -172,7 +211,7 @@ fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f3
     return vec3f(0.0, 1.0 - smoothstep(0.7, 1.0, q), 0.12 + 0.25*q);
   }
   // Filaments curve a little as they run outward.
-  let twist = (sunHash33(vec3f(seed, 1.0, 2.0)).x - 0.5)*0.6*q;
+  let twist = (sunHash3(vec3i(i32(seed), 1, 2)).x - 0.5)*0.6*q;
   dir = vec2f(dir.x*cos(twist) - dir.y*sin(twist), dir.x*sin(twist) + dir.y*cos(twist));
   // Penumbral filaments, a few hundred around a large spot, long and
   // radial, drifting inward. Each octave fades to its mean with the footprint.
@@ -182,7 +221,7 @@ fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f3
     1.0 - smoothstep(0.4, 1.0, foot*110.0/l));
   let f = 0.6*fin + 0.4*hair;
   // The following spot often has a penumbra on one side only.
-  let half = select(1.0, smoothstep(0.3, 0.6, sunNoise(vec3f(dir*0.9, seed + 7.0))), kind == 1);
+  let half = select(1.0, smoothstep(0.3, 0.6, sunNoise(vec3f(dir*0.9 + vec2f(0.61, 0.29), seed + 7.5))), kind == 1);
   let inner = 0.45;
   let outer = mix(inner + 0.17, 1.0, half);
   let cover = 1.0 - smoothstep(outer - 0.06, outer + 0.03, q*(1.0 + 0.05*(hair - 0.5) + 0.08*(fin - 0.5)));
@@ -198,14 +237,15 @@ fn sunSpot(d: vec3f, du: vec3f, e: vec3f, up: vec3f, R: f32, kind: i32, seed: f3
   if (um > 0.0 && dots > 0.0) {
     // One jittered dot in eight grid cells, kept off the cell borders.
     let g = pu/R*16.0;
-    let h = sunHash33(vec3f(floor(g), seed));
+    let h = sunHash3(vec3i(vec2i(floor(g)), i32(seed)));
     let r = fract(g) - 0.5 - 0.3*(h.xy - 0.5);
     umb += 0.12*dots*step(0.875, h.z)*exp(-dot(r, r)/0.012);
   }
   light = mix(light, umb, um);
-  // A light bridge across some leading umbrae, off their centre.
-  let hb = sunHash33(vec3f(seed, 3.0, 11.0));
-  if (kind == 0 && hb.x > 0.5 && qu < inner + 0.05) {
+  // A light bridge across the leading umbra of every other region (seed is
+  // five times the region), off its centre.
+  let hb = sunHash3(vec3i(i32(seed), 3, 11));
+  if (kind == 0 && i32(seed) % 10 == 0 && qu < inner + 0.05) {
     let across = vec2f(cos(hb.y*6.2832), sin(hb.y*6.2832));
     let bd = abs(dot(pu, across)/R - 0.2) + 0.06*(sunNoise(vec3f(pu/R*4.0, seed)) - 0.5);
     let bridge = (1.0 - smoothstep(0.03, 0.07, bd))*(1.0 - smoothstep(inner - 0.05, inner + 0.05, qu));
@@ -235,12 +275,12 @@ fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunS
     if (m > 16.0) { continue; }
     let rk = f32(i);
     if (plage) {
-      o.plage = max(o.plage, exp(-m*0.30)*smoothstep(-0.16, 0.26, sunFbm(n*48.0 + rk, 4) + 0.20*exp(-m*0.5)));
+      o.plage = max(o.plage, exp(-m*0.30)*smoothstep(-0.16, 0.26, sunFbm(n*48.0 + rk, 4, foot*48.0) + 0.20*exp(-m*0.5)));
     }
     let e = SUN_REGION_E[i].xyz;
     let up = cross(c.xyz, e);
     for (var k = 0; k < 5; k++) {
-      let h = sunHash33(vec3f(f32(k), rk, 5.0));
+      let h = sunHash3(vec3i(k, i, 5));
       // The leading spot is the larger one; then three pores between them.
       var R = c.w*0.36;
       var at = e*0.85;
@@ -292,18 +332,102 @@ fn sunPhotosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   return bb/dot(bb, SKY_LUMA)*sunLimb(mu)*mix(quiet, sp.light, sp.cover);
 }
 
+// Horizontal magnetic field at surface point n: the two poles of each region,
+// of opposite polarity, over a weak random field. xyz = the field along the
+// surface, w = nearness to the regions.
+fn sunField(n: vec3f) -> vec4f {
+  var b = (sunNoise3(n*21.0) - 0.5)*1.1;
+  var near = 0.0;
+  for (var i = 0; i < 6; i++) {
+    let c = SUN_REGION_C[i];
+    let e = SUN_REGION_E[i];
+    let d0 = (n - c.xyz)/c.w;
+    if (dot(d0, d0) > 64.0) { continue; }
+    for (var k = 0; k < 2; k++) {
+      let lead = k == 0;
+      let d = (n - normalize(c.xyz + e.xyz*c.w*select(-0.9, 0.85, lead)))/c.w;
+      let q = dot(d, d) + 0.05;
+      b += select(-e.w, e.w, lead)*d/(q*sqrt(q))*0.9;
+      near += exp(-q*0.35);
+    }
+  }
+  return vec4f(b - n*dot(n, b), near);
+}
+
+// Unit direction of field b, turned to agree with the unit vector toward.
+// Where b is nearly across it, the sign would flip from one pixel to the
+// next: blend back to toward there, so the result stays continuous.
+fn sunAlong(b: vec3f, toward: vec3f) -> vec3f {
+  let d = b/max(length(b), 1e-4);
+  let c = dot(d, toward);
+  return normalize(mix(toward, d*sign(c), min(abs(c)*3.0, 1.0)) + toward*1e-4);
+}
+
+// Fibrils: noise smeared along the field over seven taps, coarse (4 Mm),
+// fine (1.2 Mm) and hair (0.4 Mm, for close views), each faded with the
+// footprint. The path bends with the
+// field: its direction is read again 1.5 taps out on each side, which keeps
+// the taps on the field lines where they turn fast near the spots (straight
+// taps left hatching there). The fine octaves step less than half a noise
+// cell per tap: at 0.9 their seven copies showed as ripples across them.
+// x = coarse, y = fine, z = hair, of mean 0.
+fn sunFibrils(n: vec3f, b: vec3f, foot: f32, t: f32) -> vec3f {
+  let fr = 175.0;
+  let ff = 560.0;
+  let fh = 1800.0;
+  let seeR = 1.0 - smoothstep(0.2, 0.5, foot*fr);
+  if (seeR <= 0.0) { return vec3f(0.0); }
+  let seeF = 1.0 - smoothstep(0.2, 0.5, foot*ff);
+  let seeH = 1.0 - smoothstep(0.2, 0.5, foot*fh);
+  let d0 = b/max(length(b), 1e-4);
+  let sr = 0.8/fr;
+  let dp = sunAlong(sunField(n + d0*sr*1.5).xyz, d0);
+  let dm = sunAlong(sunField(n - d0*sr*1.5).xyz, d0);
+  var s = 0.0;
+  var f = 0.0;
+  var hr = 0.0;
+  for (var k = -3; k <= 3; k++) {
+    let a = f32(abs(k));
+    let path = (d0*min(a, 1.0) + select(dm, dp, k > 0)*max(a - 1.0, 0.0))*select(-1.0, 1.0, k > 0);
+    let g = 1.0 - a*0.22;
+    s += g*sunNoise((n + path*sr)*fr + vec3f(0.0, t*0.04, 0.0));
+    if (seeF > 0.0) { f += g*sunNoise((n + path*(0.45/ff))*ff + vec3f(t*0.03, 0.0, 0.0)); }
+    if (seeH > 0.0) { hr += g*sunNoise((n + path*(0.3/fh))*fh + vec3f(0.0, 0.0, t*0.08)); }
+  }
+  return vec3f((s/4.36 - 0.5)*seeR, (f/4.36 - 0.5)*seeF, (hr/4.36 - 0.5)*seeH);
+}
+
+// H-alpha chromosphere at point n seen from v at cosine mu, footprint foot,
+// as an instrument colour ramp. Long fibrils near the regions, short low
+// mottling elsewhere, the network, bright plage, a slow large-scale swell.
+fn sunChromosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
+  let sp = sunSpots(n, v, mu, foot, t, true);
+  let b = sunField(n);
+  let org = clamp(b.w*1.4, 0.0, 1.0);
+  let fib = sunFibrils(n, b.xyz, foot, t);
+  let mottle = sunFbm(n*130.0 + vec3f(0.0, 0.0, t*0.01), 5, foot*130.0);
+  let s = mix(0.72*(mottle*1.5 + 0.5*fib.x), fib.x, 0.30 + 0.70*org);
+  let web = sunWeb(n, foot, 0.2).x;
+  let large = sunFbm(n*4.5 + 3.0, 3, foot*4.5);
+  let f = fib.y + 0.8*fib.z;
+  var h = 0.60 + 1.15*s + f + 0.10*web*(0.7 + 2.0*s) + 0.55*large
+    + 0.55*sp.plage*(0.75 + 1.6*s + 1.2*f);
+  // Spots show through: filamentary penumbrae, dark umbrae.
+  let pen = clamp((sp.light - 0.36)/0.45, 0.0, 1.0);
+  h = mix(h, 0.30 + 0.75*(pen - 0.5), sp.cover*0.55);
+  h = mix(h, 0.03, sp.umbra*0.9);
+  // A softer darkening than in white light, and a thin bright rim.
+  h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
+  return sunRamp(max(h, 0.0));
+}
+
 // Surface radiance at point n seen from v at cosine mu, footprint foot.
 fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
   let t = u.res_time_steps.z;
   if (cinemaLook() < 0.5) {
     return sunPhotosphere(n, v, mu, foot, t)*3.0*SUN_GAIN_WHITE;
   }
-  let sp = sunSpots(n, v, mu, foot, t, true);
-  var h = 0.62 + 0.55*sp.plage;
-  h = mix(h, 0.30 + 0.35*(sp.light - 0.7), sp.cover*0.75);
-  h = mix(h, 0.03, sp.umbra*0.9);
-  h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
-  return sunRamp(max(h, 0.0))*1.35*SUN_GAIN_CINEMA;
+  return sunChromosphere(n, v, mu, foot, t)*1.35*SUN_GAIN_CINEMA;
 }
 
 // Corona at impact parameter x (solar radii): Baumbach's K+F profile, in

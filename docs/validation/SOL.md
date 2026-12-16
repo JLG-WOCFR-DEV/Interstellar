@@ -81,3 +81,57 @@ WebGPU Vulkan matériel ; Chromium headless-shell (Playwright) pour les
 | Photosphère seule, 1280 × 720 (vue − ciel vide, `sun_views` avec `SUN_BENCH`) | gros plan des granules 1,12 ms ; région active 1,37 ; grande tache 1,40 ; groupe de taches 1,44 ; tache près du bord 0,90 ; limbe 0,53 ; disque entier ≈ 0 (budget 1,5) |
 | `cargo test -p gargantua-wgpu` | 7/7 (+ `sun_views` ignoré, outil de capture) |
 | `npm run verify`, `npm run test:web` | ok ; 60 i/s, Rust et JS identiques, aucune erreur |
+
+## SOL2 — Chromosphère
+
+- **Livré.** Style Cinéma (Hα, couleurs d'instrument) dans `sun.wgsl` :
+  - **champ horizontal** `sunField` : les deux pôles de chaque région, de
+    polarités opposées, sur un champ calme aléatoire ;
+  - **fibrilles** : bruit étalé le long du champ sur sept prises, en trois
+    octaves (4 Mm, 1,2 Mm, et 0,4 Mm pour les gros plans) ;
+  - longues fibrilles autour des régions, mouchetis court et peu contrasté
+    ailleurs ;
+  - réseau supergranulaire en taches douces, plages claires entre les
+    taches ;
+  - ombre et pénombre visibles à travers ;
+  - variation lente à grande échelle, assombrissement doux et liseré clair au
+    bord.
+- **Hachures (défaut 2 du prototype).** Le chemin des prises suit la
+  courbure : la direction est relue à 1,5 prise de chaque côté. C'est la
+  variante « courbure » du plan. Le tramage par pixel aurait laissé du bruit
+  dans toute image prise caméra en mouvement, avant que l'accumulation ne le
+  lisse. Aucune hachure visible autour des taches à pleine résolution.
+- **Trois défauts trouvés en gros plan, et corrigés.**
+  - Un arc net, là où le champ tourne de 90° en une prise et demie : le signe
+    de la direction relue y basculait. Elle revient désormais en douceur vers
+    la direction du pixel.
+  - Des ondulations en travers des octaves fines. Leurs prises étaient
+    espacées de 0,9 cellule ; elles le sont maintenant de 0,45 et 0,3.
+  - Des coutures droites le long des plans de la grille du bruit le plus fin.
+    Le hachage flottant de `scene.wgsl` y amplifiait un écart d'arrondi
+    d'environ 1e-5 entre les deux faces d'une cellule. Il est remplacé par un
+    hachage entier, exact. Les plis des granules en lumière blanche, attribués
+    en SOL1 aux 8 germes, avaient la même cause.
+- **Moiré.** Chaque octave (fibrilles, mouchetis, plages, réseau) s'efface
+  avant d'atteindre deux pixels par période. Le disque entier ne garde que
+  les grandes échelles, le réseau et les plages.
+- **Coût.** Le hachage entier et les nouvelles octaves ont d'abord dépassé
+  le budget de SOL1 en Physique. La division entière par germe dans les
+  cellules a été retirée : trois boucles imbriquées, une seule conversion par
+  cellule. Les 27 sinus des pulsations sont remplacés par une onde
+  triangulaire lissée, et la déformation la plus fine des granules
+  (amplitude 0,07) est supprimée. La Physique est maintenant plus rapide
+  qu'en SOL1.
+- **Mesure.** Une autre session faisait tourner des tests GPU en continu. Le
+  banc garde le minimum de vingt lots de 40 images, ce qui retrouve les
+  valeurs de SOL1 mesurées sur un GPU libre.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Cinéma, surface seule à 1280 × 720 (vue − ciel vide) | tache 3,20 ms ; groupe de taches 2,64 ; région 2,48 ; gros plan 2,34 ; tache près du bord 1,82 ; limbe 1,02 ; disque entier 0,26 (budget 4) |
+| Physique, même mesure | 0,85 à 1,17 ms en gros plan (SOL1 : 1,12 à 1,46) |
+| Disque Cinéma jamais uniforme (`sun_renders_natively`) | écart-type de la luminance 6,5 niveaux, seuil 5,5 (SOL1 : 4,2) |
+| Profil de la photosphère après le changement de hachage | écart max 0,23 %, granulation 14,5 % rms |
+| Hachures, arcs et coutures, gros plans agrandis × 2 | aucun |
+| `cargo test -p gargantua-wgpu` | 7/7 |
+| `npm run verify`, `npm run test:web` | ok ; 60 i/s, Rust et JS identiques, aucune erreur |

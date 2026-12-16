@@ -517,6 +517,23 @@ mod tests {
             luma(halo) > luma(space) + 15.0 && disc[0] > 1.6 * disc[2],
             "Cinema corona {halo:?} over {space:?}, disc {disc:?}"
         );
+        // Never a uniform disc in H-alpha: slow large-scale swell, network and
+        // plage. Spread of the luma over the inner disc, in 8-bit levels.
+        let (mut s1, mut s2, mut n) = (0.0, 0.0, 0.0);
+        for y in 0..h {
+            for x in 0..w {
+                let r = (x as f64 + 0.5 - w as f64 / 2.0).hypot(y as f64 + 0.5 - h as f64 / 2.0);
+                if r < 40.0 {
+                    let l = luma(px(&cinema, x, y));
+                    s1 += l;
+                    s2 += l * l;
+                    n += 1.0;
+                }
+            }
+        }
+        let spread = (s2 / n - (s1 / n) * (s1 / n)).sqrt();
+        // 6.5 here; 4.2 with SOL1's smooth disc, darkened limb and spots only.
+        assert!(spread > 5.5, "Cinema disc too uniform: luma spread {spread}");
 
         // Both ends of the zoom, granules resolved or not: a NaN would spread
         // through the accumulation and the bloom and blacken the disc.
@@ -770,9 +787,9 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                     // Wall time per frame at this size, the whole frame graph.
                     let frames: u32 = frames.parse().unwrap();
                     gpu.render_and_read_rgba(&state).expect("warm-up");
-                    // Best of five batches against the noise of the desktop, each queued
-                    // back to back so the GPU never idles.
-                    let ms = (0..5)
+                    // Best of twenty batches against the noise of the desktop and of
+                    // other GPU work, each queued back to back so the GPU never idles.
+                    let ms = (0..20)
                         .map(|_| {
                             let t0 = std::time::Instant::now();
                             for _ in 0..frames {
