@@ -170,6 +170,25 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 | [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
 | [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
 
+## Soleil (16 décembre 2026)
+
+But : une quatrième destination, réaliste de loin comme au ras du limbe, dans
+les trois éditions. Plan détaillé : [SOLEIL](docs/roadmap/SOLEIL.md) ; recettes
+et temps GPU validés par un [prototype](docs/roadmap/soleil/prototype.wgsl).
+Ordre : **SOL0 → SOL8**. Aucun lot commencé.
+
+| ID | Livrable | Effort | Dépendances | Statut |
+| --- | --- | --- | --- | --- |
+| SOL0 | Destination, caméra, pipeline, trois éditions | L | — | À faire |
+| SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | À faire |
+| SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | À faire |
+| SOL3 | Boucles coronales analytiques | L | SOL2 | À faire |
+| SOL4 | Protubérances, filaments, spicules | L | SOL3 | À faire |
+| SOL5 | Couronne, exposition, bloom | M | SOL4 | À faire |
+| SOL6 | Éruptions et pluie coronale | M | SOL5 | À faire |
+| SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | À faire |
+| SOL8 | Image du menu, options, tests, documentation | S | SOL7 | À faire |
+
 ## Expériences optionnelles
 
 X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
