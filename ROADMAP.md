@@ -184,7 +184,7 @@ Ordre : **SOL0 → SOL8**.
 | SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL3 | Boucles coronales analytiques | L | SOL2 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL4 | Protubérances, filaments, spicules | L | SOL3 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL5 | Couronne, exposition, bloom | M | SOL4 | À faire |
+| SOL5 | Couronne, exposition, bloom | M | SOL4 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL6 | Éruptions et pluie coronale | M | SOL5 | À faire |
 | SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | À faire |
 | SOL8 | Image du menu, options, tests, documentation | S | SOL7 | À faire |

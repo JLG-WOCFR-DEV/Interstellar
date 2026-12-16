@@ -238,6 +238,13 @@ régions actives, des faisceaux de boucles coronales suivent des lignes de
 dipôle. Entre les régions, là où la polarité s’inverse, se dressent deux
 arches de brins, deux rideaux striés et un long filament : sombres devant le
 disque, ils brillent au-delà du limbe. Un tapis de spicules borde le limbe.
+Autour, la couronne (Cinéma seulement) suit le profil de Baumbach : trous
+coronaux sombres aux pôles, traversés de plumes qui s’évasent avec la
+hauteur, rais fins ailleurs, et un jet en casque au-dessus de chaque
+protubérance, avec sa cavité sombre et sa tige. En lumière blanche, le
+centre-bord est creusé pour l’écran, comme sur une photo linéaire, et les
+étoiles s’éteignent presque. Le disque moyen reste sous le seuil du bloom ;
+plages, fibrilles claires et boucles le dépassent.
 Chaque motif s’efface
 vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
@@ -246,7 +253,9 @@ vues de référence : `SUN_SHOTS=dossier SUN_BENCH=200 cargo test -p
 gargantua-wgpu --release sun_views -- --ignored --nocapture`. `SUN_VIEW=nom`
 limite le banc à une vue ; `SUN_TURN=72` ajoute un tour complet autour d’une
 région, `SUN_TURN_AT=x,y,z` autour d’un autre point de la surface et
-`SUN_TURN_UP=0` au ras de celle-ci.
+`SUN_TURN_UP=0` au ras de celle-ci. `SUN_TONE=aces|reinhard|eht`,
+`SUN_HDR=1|2` et `SUN_BLOOM=0` changent la courbe de tons, la sortie et le
+bloom des captures.
 
 ## Organisation du projet
 

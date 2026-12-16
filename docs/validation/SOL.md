@@ -26,7 +26,8 @@ WebGPU Vulkan matériel ; Chromium headless-shell (Playwright) pour les
   l'AgX de `final.wgsl` blanchit l'orange (le prototype utilisait un AgX
   différent). En lumière blanche, l'AgX comprime l'assombrissement du bord :
   0,45 du centre à μ = 0,3 s'affiche à 0,86 de sa valeur d'écran. À reprendre
-  en SOL5.
+  en SOL5. *Repris en SOL5 : gain 6,0 compensé par l'exposition, centre-bord
+  creusé pour l'écran.*
 
 | Contrôle | Résultat |
 | --- | --- |
@@ -273,3 +274,95 @@ de la scène.
 | Physique | inchangée : les protubérances ne sont tirées qu'en Cinéma |
 | `cargo test -p gargantua-wgpu` | 7/7 |
 | `npm run verify`, `npm run test:web` | ok ; 60 i/s ; protubérances dans les éditions Rust et JS, aucune erreur |
+
+## SOL5 — Couronne, exposition, éblouissement
+
+- **Livré : la couronne** (Cinéma, dans `fsSun`, `sunCorona`). Profil de
+  Baumbach (K + F), comprimé par une puissance 0,62 comme avant, et porteur
+  d'une structure :
+  - **trous coronaux polaires** : à 0,36 du fond, bord à 31° du pôle au ras
+    de la surface, évasé à 64° vers 2,6 R☉ (champ ouvert super-radial) ;
+  - **plumes** dans les trous et **rais** fins ailleurs : un bruit lu au pied
+    de la ligne de champ, donc constant le long d'elle ; les plumes
+    s'évasent avec les trous ;
+  - **jets en casque**, un au-dessus de chaque protubérance : une nappe le
+    long du canal, en dôme pointu jusqu'à la cuspide (1,74 à 1,97 R☉), puis
+    une tige étroite penchée vers l'équateur. Le gaz pincé dans la tige est
+    plus dense (flux conservé à travers la nappe) et décroît plus lentement
+    que la couronne calme (+0,1 r⁻³) : les tiges ressortent au loin. Une
+    **cavité** sombre entoure la protubérance dans le bas du dôme.
+- **Méthode.** Le fond suit le paramètre d'impact ρ du rayon. Les plumes et
+  les rais sont lus là où le rayon traverse le plan qui passe par le centre
+  et fait face à la caméra : une ligne radiale de ce plan reste droite à
+  l'écran, même de près. Dos au Soleil, ce point file vers l'infini le long
+  du rayon : on voit les structures radiales converger vers leur point de
+  fuite. Les casques sont de vrais objets 3D : intégrale
+  analytique d'une gaussienne anisotrope à travers la nappe, au point du
+  rayon le plus proche de l'axe du casque. Face à la nappe on voit un
+  éventail large et pâle, par la tranche un rai étroit et clair ; la
+  parallaxe est juste quand la caméra tourne.
+- **Défauts trouvés et corrigés.**
+  1. **Couronne fantôme en regardant à l'opposé du Soleil** (déjà dans
+     SOL0) : le profil ne dépendait que de ρ, nul dos au Soleil, donc
+     maximal. La part du rayon devant la caméra vient maintenant d'une forme
+     fermée pour une densité en r⁻⁴, et le profil est lu au rayon du gaz
+     visible le plus proche : la caméra, une fois le Soleil derrière. Luma
+     moyenne dos au Soleil à 3 R☉ : 126 → 5.
+  2. Tiges sortant à l'antipode : la droite de l'axe traversait le Soleil.
+     Rien sous la base.
+  3. Coin lumineux près de la caméra : une tige vue dans sa longueur. La
+     colonne est bornée (sin ψ ≥ 0,3), la coupure à la caméra suit la
+     longueur de la colonne, et une tige vue de bout s'efface.
+  4. Plumes en volutes de près, puis taches de camouflage au-dessus du
+     limbe à 1,06 R☉ : lues au point le plus proche du centre, elles
+     tournaient le long d'un même rayon de l'écran ; le fondu vers le plan
+     face à la caméra mêlait deux directions. Une seule lecture, continue :
+     là où le rayon traverse ce plan, point qui part le long du rayon quand
+     on se détourne du Soleil, vers le point de fuite des structures
+     radiales.
+  5. Plumes en faisceaux de projecteur à l'arrivée : contraste ramené de
+     4 à 2,4 entre plume et inter-plume (1,7 après compression).
+  6. Risque de NaN : la cavité avait une largeur nulle à la cuspide. Elle
+     ne se calcule plus qu'au-dessous, avec une largeur minimale.
+- **Gains et exposition.** Le seuil effectif du bloom est vers 7,95 avant
+  exposition : le genou de `bright.wgsl` ne laisse rien passer sous
+  7,4 + 0,55. Avec le gain 3,0 de SOL0, le disque Cinéma valait 3,3 en médiane :
+  rien ne dépassait. **Gain Cinéma 6,0, exposition Soleil Cinéma 0,9** au
+  lieu de 1,8 (`SUN_EXPO_CINEMA`, Rust et JS) : le produit reste 5,4, l'écran
+  ne change pas, mais la scène double. Le plan proposait de partir de 7,1 :
+  le disque moyen aurait valu 8,6, au-dessus du seuil, et tout le disque
+  aurait diffusé. Physique inchangée (gain 2,2, exposition 1,8).
+
+  | Canal max avant exposition, vue `disque` | moyenne | p50 | p90 | p99 | > 7,95 |
+  | --- | ---: | ---: | ---: | ---: | ---: |
+  | Cinéma | 7,25 | 7,27 | 8,33 | 9,29 | 27 % |
+  | Physique | 5,55 | 5,70 | 6,35 | 6,52 | 0 % |
+
+- **Centre-bord à l'écran** (lumière blanche). Les courbes de tons
+  travaillent sur le logarithme de la lumière et divisaient par deux
+  l'assombrissement : 0,73 du centre à μ = 0,3 au lieu de 0,56. `sunSurface`
+  le creuse une fois de plus, en luminance seulement
+  (`SUN_LIMB_DEEPEN = 0,7`) ; `sunPhotosphere`, testée par
+  `sun_photosphere_profile`, n'a pas changé. Profil mesuré à l'écran (AgX,
+  lumière linéaire) contre la formule à 550 nm :
+
+  | μ | 1 | 0,8 | 0,6 | 0,5 | 0,4 | 0,3 | 0,2 |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Écran | 1 | 0,899 | 0,783 | 0,715 | 0,647 | 0,567 | 0,472 |
+  | Formule | 1 | 0,897 | 0,775 | 0,708 | 0,635 | 0,558 | 0,477 |
+
+- **Ciel.** Physique : étoiles à 0,015 au lieu de 0,06, la plus brillante
+  à 64 sur 255 au lieu de 119, comme sur une vraie pose. Cinéma : 0,35
+  inchangé en scène, donc moitié moins à l'écran avec l'exposition : la plus
+  brillante à 162. L'atténuation par la couronne passe de 0,6 à 0,3, la
+  couronne ayant doublé en scène.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Pixels saturés, vue `disque` | **0 %** en AgX (critère < 1 %) ; 0 % en ACES, Reinhard, HDR étendu et PQ ; aucun blanc plat. En EHT, 22 % du disque Physique a le rouge à 255 : l'orange de la palette, pas du blanc |
+| Fibrilles avec le bloom | détail fin (écart type d'un passe-haut 9 × 9 sur le disque) à 0,98 de sa valeur sans bloom dans `disque` et `region`, 0,99 dans `limbe`, 1,00 dans `boucles` |
+| Soleil ↔ Gargantua (`sun_switch_without_flash`) | aucun pic, ni en moyenne ni sur les 2 % les plus clairs, dans les deux sens et les deux regards : l'image passe directement de l'avant à l'après. Éditions JS et Rust web, 30 captures pendant chaque passage : pas de pic non plus |
+| Structure (`sun_renders_natively`) | à 1,3 R☉ : pôles 43, ceinture 68, écart par angle 0,19 du moyen (halo de SOL4 : aucun) ; dos au Soleil : luma 5 (SOL4 : 126) ; centre-bord 0,52 en lumière linéaire, μ de 0,19 à 0,37 (SOL4 : 0,72) |
+| Coût, Cinéma, 1280 × 720 (SOL5 − SOL4, deux tours en alternance) | disque +0,38 ms (2,94), limbe +0,33 (6,14), rideau +0,34 (4,95), boucles +0,38 (5,60), région +0,07, filament ≈ 0, ciel seul +0,39 ; Physique : 0 |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 8/8, 9/9 |
+| `npm run verify`, `npm run test:web`, builds WASM et gpui | ok ; 60 i/s à l'arrivée, Rust et JS ; gpui dans un sway isolé, couronne visible |

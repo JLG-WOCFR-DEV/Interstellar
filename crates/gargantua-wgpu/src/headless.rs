@@ -493,8 +493,6 @@ mod tests {
         let again = gpu.render_and_read_rgba(&state).expect("sun render");
         assert!(white == again, "the same state renders the same image");
         let centre = ring(&white, 0.0, 12.0);
-        // AgX compresses the darkening: 0.45 of the centre at mu = 0.3 shows
-        // as 0.86 of its display value.
         let limb = ring(&white, 51.0, 54.0);
         let space = ring(&white, 75.0, 80.0);
         let luma = |c: [f64; 3]| (c[0] + c[1] + c[2]) / 3.0;
@@ -506,6 +504,13 @@ mod tests {
             limb[0] / limb[2] > 1.05 * centre[0] / centre[2],
             "the limb is redder: centre {centre:?} limb {limb:?}"
         );
+        // On screen the limb darkens as in a linear photograph: sun.wgsl deepens
+        // it against the log tone curves. Ring at mu 0.19 to 0.37 over the
+        // centre, in linear light: 0.47 to 0.61 at 550 nm (0.52 measured,
+        // 0.72 before SOL5).
+        let lin = |c: [f64; 3]| c.iter().map(|v| (v / 255.0).powf(2.2)).sum::<f64>();
+        let dark = lin(limb) / lin(centre);
+        assert!((0.5..0.7).contains(&dark), "white light limb over centre {dark} (linear)");
 
         settings.style = ImageStyle::Cinema;
         cam.reset_accum();
@@ -532,6 +537,42 @@ mod tests {
             }
         }
         let spread = (s2 / n - (s1 / n) * (s1 / n)).sqrt();
+        // The corona is structured, not a halo of smoke: by position angle at
+        // 1.25 to 1.4 solar radii (69 to 76 pixels), dark polar holes against
+        // the streamer belt, and plumes and rays all round.
+        let (mut sector, mut cells) = ([[0.0f64; 2]; 36], [0.0f64; 36]);
+        for y in 0..h {
+            for x in 0..w {
+                let (dx, dy) = (x as f64 + 0.5 - w as f64 / 2.0, y as f64 + 0.5 - h as f64 / 2.0);
+                let r = dx.hypot(dy);
+                if (69.0..76.0).contains(&r) {
+                    let a = (dy.atan2(dx).to_degrees() + 360.0) % 360.0;
+                    let k = (a / 10.0) as usize % 36;
+                    sector[k][0] += luma(px(&cinema, x, y));
+                    sector[k][1] += 1.0;
+                }
+            }
+        }
+        for k in 0..36 {
+            cells[k] = sector[k][0] / sector[k][1].max(1.0);
+        }
+        // Poles: within 30 degrees of the vertical; belt: within 30 of the
+        // horizontal.
+        let avg = |ks: &[usize]| ks.iter().map(|&k| cells[k]).sum::<f64>() / ks.len() as f64;
+        let poles = avg(&[6, 7, 8, 9, 10, 11, 24, 25, 26, 27, 28, 29]);
+        let belt = avg(&[33, 34, 35, 0, 1, 2, 15, 16, 17, 18, 19, 20]);
+        let m = cells.iter().sum::<f64>() / 36.0;
+        let wiggle = (cells.iter().map(|c| (c - m) * (c - m)).sum::<f64>() / 36.0).sqrt() / m;
+        // Measured: poles 43, belt 68, spread 0.19 (SOL4's halo: none).
+        assert!(poles < 0.92 * belt && wiggle > 0.04, "corona: poles {poles} belt {belt} spread {wiggle}");
+        // Looking away from the Sun from 3 solar radii: no ghost of the
+        // corona, only stars and the faint gas around the camera: luma 5
+        // (SOL4: 126).
+        cam.reset_accum();
+        let mut state = cam.step(&settings, 16.0, 16.0, w, h, 120.0, 0.6);
+        look_at(&mut state, [0.0, 0.0, 3.0], [0.0, 0.0, 6.0]);
+        let away = ring(&gpu.render_and_read_rgba(&state).expect("away"), 0.0, 40.0);
+        assert!(luma(away) < 10.0, "a corona looking away from the Sun: {away:?}");
         // 6.5 here; 4.2 with SOL1's smooth disc, darkened limb and spots only.
         assert!(spread > 5.5, "Cinema disc too uniform: luma spread {spread}");
 
@@ -783,6 +824,73 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     }
 
 
+    /// The trip to the Sun and back, frame by frame through the menu's cut and
+    /// glide: the screen never flares. A flash is a frame brighter than both
+    /// the scene before the cut and the scene after it.
+    #[test]
+    fn sun_switch_without_flash() {
+        use gargantua_core::{DESTINATIONS, ImageStyle};
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        // Mean luma, and the luma of the brightest 2 % of the pixels.
+        let stats = |rgba: &[u8]| {
+            let mut l: Vec<f64> = rgba
+                .chunks_exact(4)
+                .map(|p| 0.2126 * p[0] as f64 + 0.7152 * p[1] as f64 + 0.0722 * p[2] as f64)
+                .collect();
+            let mean = l.iter().sum::<f64>() / l.len() as f64;
+            let k = l.len() * 49 / 50;
+            l.select_nth_unstable_by(k, |a, b| a.total_cmp(b));
+            [mean, l[k]]
+        };
+        for style in [ImageStyle::Cinema, ImageStyle::Physics] {
+            let mut settings = Settings::interstellar();
+            settings.style = style;
+            let mut cam = CameraController::default();
+            let mut now = 0.0;
+            let mut series = Vec::new();
+            let mut frame = |cam: &mut CameraController, settings: &Settings, now: &mut f64| {
+                let state = cam.step(settings, *now, 16.0, w, h, 120.0, 0.6);
+                *now += 16.0;
+                stats(&gpu.render_and_read_rgba(&state).expect("trip frame"))
+            };
+            for _ in 0..20 {
+                series.push(frame(&mut cam, &settings, &mut now));
+            }
+            let cut0 = series.len();
+            cam.travel(&mut settings, &DESTINATIONS[3], now, true);
+            for _ in 0..40 {
+                series.push(frame(&mut cam, &settings, &mut now));
+            }
+            // Through the whole approach, then back.
+            now += 7000.0;
+            for _ in 0..20 {
+                series.push(frame(&mut cam, &settings, &mut now));
+            }
+            let cut1 = series.len();
+            cam.travel(&mut settings, &DESTINATIONS[0], now, true);
+            for _ in 0..40 {
+                series.push(frame(&mut cam, &settings, &mut now));
+            }
+            for (cut, name) in [(cut0, "to the Sun"), (cut1, "back to Gargantua")] {
+                for k in 0..2 {
+                    let before = series[cut - 4..cut].iter().map(|s| s[k]).fold(0.0, f64::max);
+                    let after = series[cut + 12..cut + 16].iter().map(|s| s[k]).fold(0.0, f64::max);
+                    let peak = series[cut..cut + 12].iter().map(|s| s[k]).fold(0.0, f64::max);
+                    eprintln!("{style:?} {name} [{}]: before {before:.1} peak {peak:.1} after {after:.1}", ["mean", "top 2 %"][k]);
+                    assert!(
+                        peak <= before.max(after) * 1.05 + 2.0,
+                        "{style:?}, {name}: a flash ({}) of {peak:.1} between {before:.1} and {after:.1}",
+                        ["mean luma", "top 2 % luma"][k]
+                    );
+                }
+            }
+        }
+    }
+
     /// Captures of the views in docs/roadmap/soleil/vues.json, both looks, as
     /// PPM files in $SUN_SHOTS: `SUN_SHOTS=dir cargo test -p gargantua-wgpu
     /// --release sun_views -- --ignored`. With SUN_BENCH=frames, also the wall
@@ -798,6 +906,17 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
         let mut settings = Settings::interstellar();
+        // SUN_TONE=aces|reinhard|eht and SUN_HDR=1|2: the other tone curves
+        // and output modes, to look for flat white.
+        settings.tonemap = match std::env::var("SUN_TONE").as_deref() {
+            Ok("aces") => gargantua_core::ToneMap::Aces,
+            Ok("reinhard") => gargantua_core::ToneMap::Reinhard,
+            Ok("eht") => gargantua_core::ToneMap::FalseColor,
+            _ => gargantua_core::ToneMap::Agx,
+        };
+        settings.hdr_mode = std::env::var("SUN_HDR").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+        // SUN_BLOOM=0: without the bloom, to see what it hides.
+        settings.bloom_on = std::env::var("SUN_BLOOM").map_or(true, |v| v != "0");
         let mut cam = CameraController::default();
         cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let views: [(&str, [f64; 3], [f64; 3]); 11] = [

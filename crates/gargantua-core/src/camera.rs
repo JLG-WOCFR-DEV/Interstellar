@@ -66,7 +66,11 @@ const SUN_PITCH: f64 = -0.30;
 const SUN_DIST: f64 = 1.45;
 const SUN_FAR: [f64; 3] = [0.25, 0.05, 9.0];
 const SUN_GLIDE_MS: f64 = 7000.0;
-const SUN_EXPO: f64 = 1.8;
+/// Exposure against the hole's, per look: sun.wgsl's scene gains (6.0 in
+/// Cinema, 2.2 in white light) put the bright features over the bloom
+/// threshold, these bring the screen back down.
+const SUN_EXPO_CINEMA: f64 = 0.9;
+const SUN_EXPO_WHITE: f64 = 1.8;
 
 #[derive(Clone, Copy)]
 struct CinematicShot {
@@ -1223,7 +1227,8 @@ impl CameraController {
 
     fn update_exposure(&mut self, settings: &Settings, cam_pos: [f32; 3], dt: f64) -> f32 {
         if settings.sun_visible() {
-            return (settings.expo as f64 * SUN_EXPO) as f32;
+            let look = if settings.style == ImageStyle::Cinema { SUN_EXPO_CINEMA } else { SUN_EXPO_WHITE };
+            return (settings.expo as f64 * look) as f32;
         }
         let cam_r = ((cam_pos[0] as f64).powi(2)
             + (cam_pos[1] as f64).powi(2)
