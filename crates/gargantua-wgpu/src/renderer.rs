@@ -325,7 +325,7 @@ pub struct GargantuaRenderer {
     p_scene_schwarzschild: wgpu::RenderPipeline,
     p_scene_schwarzschild_cinema: OnceLock<wgpu::RenderPipeline>,
     /// Compiled on the first visit to the Sun.
-    /// The Sun, then its loops added on top (Cinema).
+    /// The Sun, then its H-alpha atmosphere blended over it (Cinema).
     p_scene_sun: OnceLock<[wgpu::RenderPipeline; 2]>,
     scene_pl: wgpu::PipelineLayout,
     scene_vs: wgpu::ShaderModule,
@@ -1060,16 +1060,17 @@ impl GargantuaRenderer {
     }
 
     /// The Sun's pipelines, compiled on first use (about a second): its
-    /// surface and sky, then its coronal loops added on top.
+    /// surface and sky, then what only H-alpha shows above it (loops,
+    /// spicules, prominences), blended over: `src + dst (1 - src.a)`.
     pub fn sun_pipelines(&self) -> &[wgpu::RenderPipeline; 2] {
         self.p_scene_sun.get_or_init(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("gargantua_sun"),
                 source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
             });
-            let add = wgpu::BlendComponent {
+            let over = wgpu::BlendComponent {
                 src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
                 operation: wgpu::BlendOperation::Add,
             };
             let keep = wgpu::BlendComponent {
@@ -1092,10 +1093,10 @@ impl GargantuaRenderer {
                     &self.scene_pl,
                     &self.scene_vs,
                     &module,
-                    "scene_sun_loops",
-                    "fsSunLoops",
+                    "scene_sun_atmosphere",
+                    "fsSunAtmosphere",
                     &[],
-                    Some(wgpu::BlendState { color: add, alpha: keep }),
+                    Some(wgpu::BlendState { color: over, alpha: keep }),
                 ),
             ]
         })
@@ -1289,9 +1290,9 @@ impl GargantuaRenderer {
             } else {
                 &self.targets.accum[dest_i].view
             };
-            // The Sun's loops (Cinema) are added in the same pass.
-            let loops = state.sun && state.style != ImageStyle::Physics;
-            let then = loops.then(|| &self.sun_pipelines()[1]);
+            // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
+            let above = state.sun && state.style != ImageStyle::Physics;
+            let then = above.then(|| &self.sun_pipelines()[1]);
             draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg);
 
             if reduced {

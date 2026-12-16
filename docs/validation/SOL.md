@@ -177,7 +177,8 @@ WebGPU Vulkan matériel ; Chromium headless-shell (Playwright) pour les
      le temps. Le coût venait des registres. Dans `fsSun`, le code des
      boucles réduisait l'occupation du GPU pour toute la surface, même là où
      il n'y a pas de boucle.
-  4. Les boucles ont donc leur propre point d'entrée, `fsSunLoops`. Il est
+  4. Les boucles ont donc leur propre point d'entrée, `fsSunLoops` (devenu
+     `fsSunAtmosphere` en SOL4). Il est
      tiré dans la même passe que `fsSun` et ajouté par mélange additif, en
      Cinéma seulement, dans les trois éditions. La demi-résolution est restée
      inutile.
@@ -198,3 +199,77 @@ WebGPU Vulkan matériel ; Chromium headless-shell (Playwright) pour les
 La vue `tache` (0,12 R☉ au-dessus d'une tache, au milieu des boucles) dépasse
 4 ms. Elle n'est pas le critère du lot ; SOL7 devra la ramener dans le budget
 de la scène.
+
+## SOL4 — Protubérances, filaments, spicules
+
+- **Livré.** En Cinéma, dans `fsSunAtmosphere` (l'ancien `fsSunLoops`), après
+  les boucles :
+  - deux **arches** (`sunRope`) : 64 brins autour d'un axe arqué et
+    irrégulier (hauteur, cambrure et dévers modulés), un cœur diffus
+    grumeleux, des nœuds qui glissent le long des brins ; un brin sur dix
+    retombe vers la surface ;
+  - deux **rideaux** (`sunHedge`) : 20 pas dans leur boîte, nappe ondulée,
+    épaisseur et densité qui varient le long de la nappe, stries verticales,
+    arcades ouvertes à la base, sommet déchiqueté ;
+  - un long **filament** : le même objet, plus bas, plus mince et sinueux ;
+  - des **spicules** : cinq couches de jets de 2 à 15 Mm hors du disque.
+- **Placement.** Sur les lignes d'inversion de polarité entre régions : arches
+  entre les régions 2 et 5, puis 0 et 2 ; rideaux entre 1 et 3, puis 0 et 5 ;
+  filament entre 1 et 4.
+- **Transfert.** Chaque objet a une épaisseur optique τ et une fonction
+  source S : `I = I_derrière·e^−τ + S·(1 − e^−τ)`. La sortie porte
+  l'émission en couleur et l'absorption en alpha, mélangée par
+  `One, OneMinusSrcAlpha`. Devant le disque l'objet cache presque tout
+  (absorption 0,9) et paraît sombre, car S est plus faible que la
+  chromosphère. Devant le ciel il ne cache que 0,45 de la couronne : en Hα
+  cette lueur est une stylisation, étalée le long du rayon. Là, son émission
+  est portée à 1,9 S pour se détacher de cette couronne claire. Le passage
+  se fait par la couverture antialiasée du limbe, celle de `fsSun` : continu
+  pendant la rotation.
+- **Couleur.** Brun-rouge où c'est mince, orange clair où c'est épais :
+  `mix((0,75 ; 0,16 ; 0,02), (1 ; 0,36 ; 0,07), a²)`, a étant l'opacité.
+- **Défauts trouvés et corrigés.**
+  1. Arêtes droites au sommet de l'arche : les deux moitiés y trouvaient le
+     même croisement et le comptaient deux fois. Elles se rejoignent
+     maintenant, comme pour les boucles.
+  2. Brins en zigzag : une hélice de 5 à 8 radians échantillonnée en cordes
+     se cassait. Torsion ramenée à 2 à 4,5 radians et retombées élargies : les
+     brins suivent l'arche, comme les brins alignés sur le champ des photos.
+  3. Rideau en carton découpé vu de face : opaque à saturation, ses stries
+     disparaissaient. Épaisseur optique divisée par trois.
+  4. Pointillé du rideau et du filament vus en enfilade : un pas franchissait
+     plusieurs stries. Les stries se fondent vers leur moyenne (0,15, par
+     Monte-Carlo) quand le pas couvre plus de 0,7 à 2,5 radians de leur
+     phase.
+  5. Grain des spicules résolus : des jets de 0,55 Mm faisaient 2 pixels de
+     large. Ils font 1,2 Mm ; le liseré moyen règne sous 14 pixels pour
+     10 Mm, la transition va jusqu'à 40.
+- **Coût, dans l'ordre.**
+  1. Boîtes englobantes dans le repère de chaque objet, au lieu de sphères.
+  2. Masques de cordes : un bit par corde de l'axe proche du rayon.
+  3. Parcours des seuls points utiles, bit après bit
+     (`countTrailingZeros`), au lieu des 25 points de chaque brin :
+     −1,4 ms au limbe.
+  4. Masques par rayon de brin (0,09 ; 0,12 ; 0,15 H) : un brin mince ne
+     visite que les cordes à sa portée (1,4 rad + 0,04 H).
+  5. 16 cordes par brin au lieu de 24, nœuds par deux sinus au lieu d'un
+     bruit 3D.
+  6. Un tableau des points de l'axe partagé par les brins était plus lent
+     (+0,9 ms sur le disque) : abandonné.
+- **Exactitude des tests de rejet.** Boîte de l'arche et tous ses masques
+  désactivés : les 38 images des vues de référence et de la descente sont
+  identiques au bit près. La boîte du rideau sert aussi d'intervalle
+  d'intégration. Agrandie de 20 à 60 %, à 60 pas dans les deux cas, elle ne
+  change l'image que de 0,5 à 0,7 sur 65 535 en moyenne : du bruit
+  d'échantillonnage.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Protubérances et spicules à 1280 × 720 (avec − sans, mesurés en alternance) | **limbe 2,68 ms, rideau 1,46, disque 1,19** (budget 3) ; filament vu de dessus 2,37 ; boucles de profil 2,94 ; région 1,04 |
+| Prototype (arche seule au limbe) | 4,1 ms |
+| Bords artificiels | aucun dans `limbe`, `rideau`, `disque` ; tours de 12 images au ras de la surface autour de l'arche, des deux rideaux et du filament (`SUN_TURN_AT`, `SUN_TURN_UP=0`) sans bord de boîte |
+| Filament au limbe | sombre sur le disque, clair au-delà, sans saut pendant la rotation |
+| Présence (`sun_renders_natively`) | bande du filament à 0,84 du disque autour ; arche 123 contre 93 pour le ciel à la même hauteur ; rien en Physique |
+| Physique | inchangée : les protubérances ne sont tirées qu'en Cinéma |
+| `cargo test -p gargantua-wgpu` | 7/7 |
+| `npm run verify`, `npm run test:web` | ok ; 60 i/s ; protubérances dans les éditions Rust et JS, aucune erreur |

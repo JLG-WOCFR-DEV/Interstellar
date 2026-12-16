@@ -583,6 +583,39 @@ mod tests {
         }
         assert!(bright[0] == 0 && bright[1] > 30, "loops: bright pixels {bright:?} (white light, Cinema)");
 
+        // Prominences (Cinema only): the long filament from above, a dark band
+        // across the H-alpha disc, and the arch between regions 2 and 5 side-on
+        // over the limb, brighter than the sky beside it.
+        let mean = |rgba: &[u8], xs: std::ops::Range<u32>, ys: std::ops::Range<u32>| {
+            let n = (xs.len() * ys.len()) as f64;
+            ys.flat_map(|y| xs.clone().map(move |x| (x, y))).map(|(x, y)| luma(px(rgba, x, y))).sum::<f64>() / n
+        };
+        settings.style = ImageStyle::Cinema;
+        cam.reset_accum();
+        let mut state = cam.step(&settings, 48.0, 16.0, w, h, 120.0, 0.6);
+        look_at(&mut state, [-0.4785, -0.1088, 1.3644], [-0.33, -0.075, 0.941]);
+        let rgba = gpu.render_and_read_rgba(&state).expect("sun filament");
+        let band = mean(&rgba, 152..166, 86..94);
+        let disc = ring(&rgba, 40.0, 70.0);
+        let disc = (disc[0] + disc[1] + disc[2]) / 3.0;
+        let mut arch = [[0.0; 2]; 2];
+        for (k, style) in [ImageStyle::Physics, ImageStyle::Cinema].into_iter().enumerate() {
+            settings.style = style;
+            cam.reset_accum();
+            let mut state = cam.step(&settings, 48.0, 16.0, w, h, 120.0, 0.6);
+            look_at(&mut state, [0.7914, -0.7655, 0.8679], [1.0188, -0.0774, 0.3342]);
+            let rgba = gpu.render_and_read_rgba(&state).expect("sun arch");
+            // The arch, then the sky at the same height above the limb.
+            arch[k] = [mean(&rgba, 160..176, 72..100), mean(&rgba, 160..176, 24..52)];
+        }
+        // Measured: band 0.84 of the disc around it; arch 123 over a sky of 93,
+        // and nothing but stars in white light.
+        assert!(band < 0.9 * disc, "filament: band {band} against the disc {disc}");
+        assert!(
+            arch[0][0] < 5.0 && arch[1][0] > 1.15 * arch[1][1],
+            "arch: {arch:?} ([arch, sky] in white light, Cinema)"
+        );
+
         let after = gpu.render_and_read_rgba(&garg).expect("orbit render");
         assert!(before == after, "Gargantua changes after a visit to the Sun");
     }
@@ -767,13 +800,17 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
         cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
-        let views: [(&str, [f64; 3], [f64; 3]); 10] = [
+        let views: [(&str, [f64; 3], [f64; 3]); 11] = [
             ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
-            ("limbe", [0.78, 0.62, 1.02], [0.93, 0.56, -0.2]),
+            // The arch between regions 2 and 5 side-on over the limb.
+            ("limbe", [0.7914, -0.7655, 0.8679], [1.0188, -0.0774, 0.3342]),
             // Region 2's loops in profile over the limb, region 0 from above.
             ("boucles", [0.9364, 0.9881, 0.0573], [1.0878, 0.2461, 0.1653]),
             ("region", [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]),
-            ("rideau", [-0.86, 0.62, 0.85], [-0.9, 0.54, 0.0]),
+            // The curtain between regions 1 and 3 side-on over the limb, and the
+            // long filament from above.
+            ("rideau", [-0.5153, -0.3816, 1.0797], [-0.8775, -0.2772, 0.4898]),
+            ("filament", [-0.4785, -0.1088, 1.3644], [-0.33, -0.075, 0.941]),
             // Region 0 from 0.35 solar radii up, then its leading spot.
             ("taches", [0.6499, 0.5257, 1.0601], [0.48143, 0.38942, 0.78523]),
             ("tache", [0.6005, 0.4222, 0.8459], [0.5362, 0.377, 0.7552]),
@@ -833,8 +870,20 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
         // SUN_TURN=n: n Cinema frames of a full turn round region 2's loops, to
         // look for strands that jump or blink as the view swings round.
+        // SUN_TURN_AT=x,y,z turns round another point of the surface instead
+        // (a prominence, to look for the edges of its box).
         if let Some(n) = std::env::var("SUN_TURN").ok().and_then(|v| v.parse::<u32>().ok()) {
-            let c = [0.96482f64, 0.21823, 0.14660];
+            let mut c = [0.96482f64, 0.21823, 0.14660];
+            if let Ok(v) = std::env::var("SUN_TURN_AT") {
+                let p: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+                if p.len() == 3 {
+                    let l = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                    c = [p[0] / l, p[1] / l, p[2] / l];
+                }
+            }
+            // SUN_TURN_UP: how far the orbit sits above the point (0 grazes the
+            // surface, prominences then stand against the sky).
+            let up = std::env::var("SUN_TURN_UP").ok().and_then(|v| v.parse::<f64>().ok()).unwrap_or(0.2);
             let at = c.map(|v| v * 1.12);
             // Two tangents at the region.
             let t1 = {
@@ -845,7 +894,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             let t2 = [c[1] * t1[2] - c[2] * t1[1], c[2] * t1[0] - c[0] * t1[2], c[0] * t1[1] - c[1] * t1[0]];
             for k in 0..n {
                 let a = std::f64::consts::TAU * k as f64 / n as f64;
-                let pos = std::array::from_fn(|i| at[i] + 0.2 * c[i] + 0.55 * (a.cos() * t1[i] + a.sin() * t2[i]));
+                let pos = std::array::from_fn(|i| at[i] + up * c[i] + 0.55 * (a.cos() * t1[i] + a.sin() * t2[i]));
                 cam.reset_accum();
                 let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
                 look_at(&mut state, pos, at);

@@ -667,6 +667,285 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
   return sum;
 }
 
+// Prominences (Cinema): two arches (flux ropes), two curtains (hedgerows)
+// and a long filament. Each stands on a line where the polarity reverses
+// between two regions: at the midpoint of two opposite poles, its axis
+// across the line joining them. xyz = foot centre, w = half length; then the
+// axis along it, and the height.
+const SUN_PROM_C = array<vec4f, 5>(
+  vec4f(0.94771, -0.07198, 0.31091, 0.16),   // arch, regions 2 and 5
+  vec4f(0.79135, 0.32114, 0.52023, 0.12),    // arch, regions 0 and 2
+  vec4f(-0.84174, -0.26592, 0.46985, 0.17),  // curtain, regions 1 and 3
+  vec4f(0.63401, 0.02200, 0.77301, 0.12),    // curtain, regions 0 and 5
+  vec4f(-0.33000, -0.07500, 0.94100, 0.26)   // filament, regions 1 and 4
+);
+const SUN_PROM_E = array<vec4f, 5>(
+  vec4f(0.19503, -0.64051, -0.74278, 0.15),
+  vec4f(-0.13392, 0.92132, -0.36503, 0.10),
+  vec4f(0.15402, -0.95240, -0.26309, 0.085),
+  vec4f(0.68534, 0.44708, -0.57483, 0.06),
+  vec4f(-0.67928, 0.71107, -0.18154, 0.045)
+);
+const SUN_ROPE_THREADS = 64;
+// Colour of the prominences' source function, red-brown where thin and
+// light orange where thick.
+fn sunPromColour(a: f32) -> vec3f {
+  return mix(vec3f(0.75, 0.16, 0.02), vec3f(1.0, 0.36, 0.07), a*a);
+}
+
+// Source function of the prominences, before the Cinema gain: well below
+// the disc, so that filaments show dark.
+const SUN_PROM_S = 0.55;
+
+const SUN_ROPE_SEGS = 16;
+
+// Axis of an arch at x in [-1, 1] from foot to foot, in its frame (along,
+// up, across), uneven by the phases ph.
+fn sunRopeAxis(x: f32, W: f32, H: f32, ph: vec3f) -> vec3f {
+  let x2 = x*x;
+  let y = H*(1.0 - x2)*(1.0 + 0.3*x2)*(0.92 + 0.10*sin(4.0*x + ph.x)) + H*0.06*sin(9.0*x + ph.y)*(1.0 - x2);
+  return vec3f(W*x*(0.78 + 0.35*(1.0 - x2)), y, 0.12*W*sin(3.0*x + ph.z));
+}
+
+// Arch i: threads wound round an uneven arched axis, a few of them sagging
+// back toward the surface. Returns the optical depth along the ray and its
+// mean brightness. Each thread is a polyline of SUN_ROPE_SEGS chords, tried
+// only on the chords of the axis that pass near the ray; one crossing per
+// half, as a ray seen edge-on meets both legs.
+fn sunRope(o: vec3f, d: vec3f, far: f32, pix: f32, t: f32, i: i32) -> vec2f {
+  let c = SUN_PROM_C[i].xyz;
+  let W = SUN_PROM_C[i].w;
+  let e = SUN_PROM_E[i].xyz;
+  let H = SUN_PROM_E[i].w;
+  let sd = cross(c, e);
+  // The ray in the arch's frame, from its foot centre. Heights above the
+  // sphere become y - (x^2 + z^2)/2 in that frame.
+  let oc = o - c;
+  let rl = vec3f(dot(oc, e), dot(oc, c), dot(oc, sd));
+  let ru = vec3f(dot(d, e), dot(d, c), dot(d, sd));
+  let rd = select(ru, vec3f(1e-7), abs(ru) < vec3f(1e-7));
+  // A thread of radius rad strays at most 1.4 rad + 0.04 H from the axis:
+  // 0.30 H for the widest, sagging ones 0.7 H more.
+  let blur = 3.0*(0.033*H + 0.71*(length(oc) + 1.2*W)*pix);
+  let RN = 0.30*H + blur + 0.02*H;
+  // Narrower threads, rad up to 0.09, 0.12 and 0.15 H, stay closer.
+  let R3 = vec3f(0.186, 0.228, 0.27)*H + blur;
+  let RD = RN + 0.7*H;
+  let xm = 1.13*W + RN;
+  let zm = 0.12*W + RN;
+  let lo = vec3f(-xm, -0.5*(xm*xm + zm*zm) - blur, -zm);
+  let hi = vec3f(xm, 1.13*H + RN, zm);
+  if (!sunSlabs(rl, 1.0/rd, lo - vec3f(0.0, RD - RN, 0.0), hi, far)) { return vec2f(0.0); }
+  let ph = sunHash3(vec3i(i, 31, 0))*6.2832;
+  // Chords of the axis near the ray, for ordinary and sagging threads.
+  var maskN = 0u;
+  var maskD = 0u;
+  var mask3 = vec3u(0u);
+  var prev = vec3f(0.0);
+  var pv = vec3f(0.0);
+  // Nearest point of the axis per half: squared distance, along, depth.
+  var cA = vec3f(1e9, 0.0, 0.0);
+  var cB = vec3f(1e9, 0.0, 0.0);
+  for (var j = 0; j <= SUN_ROPE_SEGS; j++) {
+    let a = sunRopeAxis(2.0*f32(j)/f32(SUN_ROPE_SEGS) - 1.0, W, H, ph);
+    let v = vec3f(a.x, a.y - 0.5*(a.x*a.x + a.z*a.z), a.z) - rl;
+    let m = v - ru*dot(v, ru);
+    if (j > 0) {
+      let sg = m - prev;
+      let f = clamp(-dot(prev, sg)/max(dot(sg, sg), 1e-14), 0.0, 1.0);
+      let q = prev + sg*f;
+      let q2 = dot(q, q);
+      let bit = 1u << u32(j - 1);
+      if (q2 < RN*RN) { maskN |= bit; }
+      mask3 |= select(vec3u(0u), vec3u(bit), vec3f(q2) < R3*R3);
+      if (q2 < RD*RD) { maskD |= bit; }
+      let cand = vec3f(q2, (f32(j) - 1.0 + f)/f32(SUN_ROPE_SEGS), dot(mix(pv, v, f), ru));
+      if (j <= SUN_ROPE_SEGS/2) {
+        if (cand.x < cA.x) { cA = cand; }
+      } else if (cand.x < cB.x) { cB = cand; }
+    }
+    prev = m;
+    pv = v;
+  }
+  if (maskD == 0u) { return vec2f(0.0); }
+  let half = SUN_ROPE_SEGS/2;
+  var tau = 0.0;
+  var lum = 0.0;
+  // A diffuse core round the axis gives the arch its body, clumpy along it.
+  // Near the apex both halves find the same crossing: blend to one.
+  let cw = 0.16*H;
+  var gc = vec2f(0.0);
+  for (var leg = 0; leg < 2; leg++) {
+    let cc = select(cA, cB, leg == 1);
+    if (cc.z < 0.0 || cc.z > far) { continue; }
+    let clump = sunNoise(vec3f(cc.y*9.0 - t*0.02, f32(i)*5.0, 1.5));
+    gc[leg] = 0.35*exp(-cc.x/(cw*cw))*(0.3 + clump);
+  }
+  let gcore = mix(gc.x + gc.y, max(gc.x, gc.y), 1.0 - smoothstep(0.01, 0.05, abs(cA.y - cB.y)));
+  tau += gcore;
+  lum += gcore*0.5;
+  for (var k = 0; k < SUN_ROPE_THREADS; k++) {
+    let h = sunHash3(vec3i(k, i, 41));
+    let z = sunHash3(vec3i(k, i, 42));
+    let sags = z.z > 0.9;
+    // rad = H (0.03 + 0.15 sqrt(h.z)): 0.09 H at h.z 0.16, 0.12 H at 0.36,
+    // 0.15 H at 0.64.
+    var mask = select(maskN, maskD, sags);
+    if (!sags) {
+      mask = select(mask, mask3.z, h.z <= 0.64);
+      mask = select(mask, mask3.y, h.z <= 0.36);
+      mask = select(mask, mask3.x, h.z <= 0.16);
+    }
+    if (mask == 0u) { continue; }
+    let tw = 2.0 + 2.5*h.x;
+    let a0 = 6.2832*h.y + t*0.03;
+    let rad = H*(0.03 + 0.15*sqrt(h.z));
+    let sag = select(0.0, H*(0.3 + 0.4*h.x), sags);
+    let s0 = 0.25 + 0.5*z.x;
+    // Per half: squared distance, position along, depth, height.
+    var bA = vec4f(1e9, 0.0, 0.0, 0.0);
+    var bB = vec4f(1e9, 0.0, 0.0, 0.0);
+    var pm = vec3f(0.0);
+    var pv = vec3f(0.0);
+    // Only the ends of the chords near the ray, in order: bit j of todo is
+    // point j, needed by chord j or chord j - 1.
+    var todo = mask | (mask << 1u);
+    var last = -2;
+    while (todo != 0u) {
+      let j = i32(countTrailingZeros(todo));
+      todo &= todo - 1u;
+      let s = f32(j)/f32(SUN_ROPE_SEGS);
+      let x = 2.0*s - 1.0;
+      let ax = sunRopeAxis(x, W, H, ph);
+      let env = rad*(0.35 + 0.9*(1.0 - x*x));
+      let a = tw*s + a0;
+      let ds = (s - s0)/0.2;
+      let q = ax + vec3f(env*0.5*cos(1.3*a), env*sin(a) + H*0.04*sin(7.0*s + z.y*6.0) - sag*exp(-ds*ds), env*cos(a));
+      let v = vec3f(q.x, q.y - 0.5*(q.x*q.x + q.z*q.z), q.z) - rl;
+      let m = v - ru*dot(v, ru);
+      if (last == j - 1 && ((mask >> u32(j - 1)) & 1u) == 1u) {
+        let sg = m - pm;
+        let f = clamp(-dot(pm, sg)/max(dot(sg, sg), 1e-14), 0.0, 1.0);
+        let w = pm + sg*f;
+        let vv = mix(pv, v, f);
+        let cand = vec4f(dot(w, w), s - (1.0 - f)/f32(SUN_ROPE_SEGS), dot(vv, ru), q.y);
+        if (j <= half) {
+          if (cand.x < bA.x) { bA = cand; }
+        } else if (cand.x < bB.x) { bB = cand; }
+      }
+      pm = m;
+      pv = v;
+      last = j;
+    }
+    let wide = H*(0.006 + 0.016*z.y*z.y);
+    var gt = vec2f(0.0);
+    for (var leg = 0; leg < 2; leg++) {
+      let b = select(bA, bB, leg == 1);
+      let W2 = wide*wide + 0.5*(b.z*pix)*(b.z*pix);
+      let x2 = b.x/W2;
+      if (x2 > 9.0 || b.z < 0.0 || b.z > far || b.w < -0.002) { continue; }
+      let knot = 0.5 + 0.3*sin(b.y*22.0 - t*0.12*(z.z - 0.3) + 6.2832*z.y) + 0.2*sin(b.y*37.0 + t*0.04 + 6.2832*h.y);
+      gt[leg] = exp(-x2)*wide/sqrt(W2)*(0.3 + 6.0*knot*knot*sqrt(knot))*smoothstep(-0.002, 0.003, b.w);
+    }
+    // Both halves meeting at the apex count once.
+    let g = mix(gt.x + gt.y, max(gt.x, gt.y), 1.0 - smoothstep(0.01, 0.05, abs(bA.y - bB.y)));
+    tau += g;
+    lum += g*(0.6 + 0.9*z.x);
+  }
+  return vec2f(tau, lum/max(tau, 1e-4));
+}
+
+// Curtain i (also the long filament, i = 4): a thin wavy sheet with vertical
+// striations and arcades open at its foot, marched in 20 steps inside its own
+// box, dithered by j. The sheet fades out well inside the box on every side,
+// so the box never shows.
+fn sunHedge(o: vec3f, d: vec3f, far: f32, j: f32, t: f32, i: i32) -> f32 {
+  let c = SUN_PROM_C[i].xyz;
+  let W = SUN_PROM_C[i].w;
+  let e = SUN_PROM_E[i].xyz;
+  let H = SUN_PROM_E[i].w;
+  let sd = cross(c, e);
+  // The filament winds gently along its length.
+  let bend = select(0.0, 0.06*W, i == 4);
+  let sig = 0.006;
+  let zm = 0.010 + bend + 0.004 + 4.0*1.45*sig;
+  let oc = o - c;
+  let rl = vec3f(dot(oc, e), dot(oc, c), dot(oc, sd));
+  let ru = vec3f(dot(d, e), dot(d, c), dot(d, sd));
+  let rd = select(ru, vec3f(1e-7), abs(ru) < vec3f(1e-7));
+  let lo = vec3f(-W, -0.5*(W*W + zm*zm) - 0.002, -zm);
+  let hi = vec3f(W, 0.95*H + 0.006, zm);
+  let ta = (lo - rl)/rd;
+  let tb = (hi - rl)/rd;
+  let a = max(max(max(min(ta.x, tb.x), min(ta.y, tb.y)), min(ta.z, tb.z)), 0.0);
+  let b = min(min(min(max(ta.x, tb.x), max(ta.y, tb.y)), max(ta.z, tb.z)), far);
+  if (b <= a) { return 0.0; }
+  let st = (b - a)/20.0;
+  // Seen along the sheet a step crosses several striations: they then melt
+  // into their mean (0.15, by Monte Carlo) instead of into dither.
+  let fine = 1.0 - smoothstep(0.7, 2.5, st*length(ru*vec3f(210.0, 30.0, 90.0)));
+  var tau = 0.0;
+  for (var k = 0; k < 20; k++) {
+    let tt = a + (f32(k) + j)*st;
+    let lp = rl + ru*tt;
+    let hgt = length(o + d*tt) - 1.0;
+    if (hgt < 0.0) { continue; }
+    let x = lp.x;
+    let k1 = x/W;
+    let w = sunNoise3(vec3f(x*40.0, hgt*34.0 - t*0.03, t*0.03 + f32(i)*7.0)) - 0.5;
+    let zc = 0.010*sin(x*34.0) + 0.008*w.z + bend*sin(k1*2.6 + 0.5);
+    let z = lp.z - zc;
+    // Thickness and opacity drift along the sheet, so a filament seen from
+    // above is ragged, not a ribbon.
+    let along = sunNoise(vec3f(x*14.0, 2.0 + f32(i)*3.0, t*0.01));
+    let sg = sig*(0.55 + 0.9*along);
+    let top = H*(0.40 + 0.55*sunNoise(vec3f(x*22.0, 4.0 + f32(i), t*0.015)))*sqrt(max(1.0 - k1*k1*k1*k1, 0.0));
+    // Arcades open at the foot.
+    let arc = smoothstep(-0.25, 0.25, hgt/H - 0.34*abs(sin(x*46.0 + 2.0*w.x)) + 0.10);
+    let y = vec3f(x*210.0 + 5.0*w.x, hgt*30.0 + 3.0*w.y + t*0.15, z*90.0);
+    var sv3 = 0.15;
+    if (fine > 0.0) {
+      let sv = 0.6*sunNoise(y) + 0.4*sunNoise(y*2.3);
+      sv3 = mix(0.15, sv*sv*sv, fine);
+    }
+    tau += sv3*9.0*arc*(1.0 - smoothstep(0.72*top, top, hgt + 0.010*w.y))*exp(-z*z/(sg*sg))*(sig/sg)*(0.4 + 1.2*along)*st;
+  }
+  // The filament is lower and thinner: mostly translucent, so its threads
+  // and gaps show from above.
+  return tau*select(120.0, 140.0, i == 4);
+}
+
+// Spicules: a carpet of jets 5 to 10 Mm high beyond the limb, five deep
+// along the line of sight, 1.2 Mm across. Where 10 Mm spans fewer than
+// forty pixels the jets start to melt into their mean, under fourteen into a
+// plain rim: thinner, they would only shimmer.
+fn sunSpicules(o: vec3f, d: vec3f, pix: f32, t: f32) -> vec3f {
+  let tc = -dot(o, d);
+  if (tc <= 0.0) { return vec3f(0.0); }
+  let p = o + d*tc;
+  let h = (length(p) - 1.0)/SUN_MM;
+  if (h < 0.0 || h > 15.0) { return vec3f(0.0); }
+  let px10 = 10.0*SUN_MM/max(tc*pix, 1e-9);
+  let detail = smoothstep(14.0, 40.0, px10);
+  var s = 0.0;
+  if (detail > 0.0) {
+    let n = normalize(p);
+    let ta = cross(n, d);
+    for (var k = 0; k < 5; k++) {
+      let lean = (sunNoise(n*60.0 + f32(k)*5.0) - 0.5)*1.5;
+      let n1 = normalize(n + ta*lean*h*SUN_MM + d*(f32(k) - 2.0)*0.02);
+      let q = n1/(SUN_MM*1.2);
+      let g = sunNoise(q + f32(k)*17.0);
+      let life = sunNoise(q*0.23 + vec3f(0.0, t*0.10, f32(k)*3.0));
+      let top = 2.0 + 13.0*g*life;
+      s += smoothstep(0.46 + 0.02*h, 0.80, g)*(1.0 - smoothstep(0.30*top, top, h));
+    }
+  }
+  // The jets' mean, measured on this noise by Monte Carlo (within 0.03).
+  let mean = 1.35*exp(-(h*h)/(4.3*4.3));
+  return vec3f(1.15, 0.22, 0.030)*(mix(mean, s, detail)*0.55 + 1.6*exp(-h/1.6));
+}
+
 // Corona at impact parameter x (solar radii): Baumbach's K+F profile, in
 // units of the disc centre once divided by 1e6. Cinema compresses it to show
 // it; in white light it is a million times fainter than the disc.
@@ -717,16 +996,50 @@ fn sunRay(uv0: vec2f) -> vec3f {
   return vec4f(min(col + skyQuadStars(1.0), vec3f(65504.0)), 1.0);
 }
 
-// Coronal loops, Cinema only, drawn after fsSun and added to it by the
-// blender: optically thin, they add up in front of whatever is behind. Their
-// own pass keeps their registers from slowing the whole surface down.
-@fragment fn fsSunLoops(inp: FSIn) -> @location(0) vec4f {
+// Everything above the surface that only H-alpha shows (Cinema): coronal
+// loops, spicules and prominences, drawn after fsSun in the same pass. The
+// blender adds the light and dims what lies behind by the alpha:
+// out = src + dst (1 - a). Prominences follow I = I_behind e^-tau +
+// S (1 - e^-tau) with one source function S below the disc's brightness: in
+// front of the disc they show dark (filaments), over the sky bright, and the
+// change across the limb is continuous. Their own pass also keeps their
+// registers from slowing the whole surface down.
+@fragment fn fsSunAtmosphere(inp: FSIn) -> @location(0) vec4f {
   let camPos = u.camPos_focal.xyz;
   let d = sunRay(inp.uv);
   let b = dot(camPos, d);
   let q = b*b - dot(camPos, camPos) + 1.0;
-  // Loops behind the ball are hidden by it.
+  let pix = pixAng();
+  let t = u.res_time_steps.z;
+  // Everything behind the ball is hidden by it.
   let far = select(1e3, -b - sqrt(max(q, 0.0)), q > 0.0 && b < 0.0);
-  let col = sunLoops(camPos, d, far, u.res_time_steps.z)*SUN_GAIN_CINEMA;
-  return vec4f(min(col, vec3f(65504.0)), 0.0);
+  var col = sunLoops(camPos, d, far, t);
+  // Spicules off the disc, with fsSun's antialiased cover of the limb.
+  let x = length(camPos - b*d);
+  let cover = select(0.0, clamp((1.0 - x)/(max(-b, 1e-3)*pix) + 0.5, 0.0, 1.0), b < 0.0);
+  if (cover < 1.0) { col += sunSpicules(camPos, d, pix, t)*(1.0 - cover); }
+  // Prominences: each an opacity and a brightness; red-brown where thin,
+  // light orange where thick.
+  let fp = inp.uv*u.res_time_steps.xy;
+  let j = fract(52.9829189*fract(0.06711056*fp.x + 0.00583715*fp.y) + fract(dot(u.jitter_pad.xy, vec2f(97.3, 61.7))));
+  var keep = 1.0;
+  // Against the sky the stylised corona is bright: the same gas glows harder
+  // there so it still reads as a flame, not as a stain.
+  let glow = SUN_PROM_S*mix(1.9, 1.0, cover);
+  for (var i = 0; i < 2; i++) {
+    let r = sunRope(camPos, d, far, pix, t, i);
+    let a = 1.0 - exp(-0.95*r.x);
+    col = col*(1.0 - a) + glow*sunPromColour(a)*(0.55 + 0.55*r.y)*a;
+    keep *= 1.0 - a;
+  }
+  for (var i = 2; i < 5; i++) {
+    let a = 1.0 - exp(-sunHedge(camPos, d, far, j, t, i));
+    col = col*(1.0 - a) + glow*sunPromColour(a)*a;
+    keep *= 1.0 - a;
+  }
+  // Opaque, they hide nearly all of the disc behind them, but little of the
+  // corona: in H-alpha that glow is a stylisation, thin and spread along the
+  // whole ray, mostly not behind them. cover blends the two within the
+  // limb's own pixel.
+  return vec4f(min(col*SUN_GAIN_CINEMA, vec3f(65504.0)), (1.0 - keep)*mix(0.45, 0.9, cover));
 }

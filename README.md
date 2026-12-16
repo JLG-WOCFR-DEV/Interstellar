@@ -226,7 +226,8 @@ avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.r
 Le **Soleil** est une scène à part, sans trou noir : `shaders/wgsl/sun.wgsl`,
 ajouté à la suite de `scene.wgsl` dans un même module, point d’entrée `fsSun`,
 pipeline compilé à la première visite. En Cinéma, un second point d’entrée,
-`fsSunLoops`, ajoute les boucles coronales dans la même passe. Les longueurs y sont en rayons
+`fsSunAtmosphere`, ajoute dans la même passe les boucles coronales, les
+protubérances et les spicules. Les longueurs y sont en rayons
 solaires ; le style Cinéma montre la chromosphère en couleurs d’instrument
 (Hα), le style Physique la photosphère en lumière blanche : granules qui
 naissent et meurent, taches à pénombre filamentaire, ponts de lumière et
@@ -234,14 +235,18 @@ points ombraux, effet Wilson et facules près du bord. En Cinéma, les
 fibrilles suivent le champ magnétique des régions (longues autour des taches,
 mouchetis court ailleurs), avec le réseau et les plages. Au-dessus des
 régions actives, des faisceaux de boucles coronales suivent des lignes de
-dipôle. Chaque motif s’efface
+dipôle. Entre les régions, là où la polarité s’inverse, se dressent deux
+arches de brins, deux rideaux striés et un long filament : sombres devant le
+disque, ils brillent au-delà du limbe. Un tapis de spicules borde le limbe.
+Chaque motif s’efface
 vers sa moyenne quand il devient plus fin que le pixel. L’URL de l’édition
 JS garde la vue (`?cam=sun&syaw=&spitch=&sdist=`). Le travail restant est
 découpé en lots dans [SOLEIL](docs/roadmap/SOLEIL.md). Captures et temps des
 vues de référence : `SUN_SHOTS=dossier SUN_BENCH=200 cargo test -p
 gargantua-wgpu --release sun_views -- --ignored --nocapture`. `SUN_VIEW=nom`
 limite le banc à une vue ; `SUN_TURN=72` ajoute un tour complet autour d’une
-région.
+région, `SUN_TURN_AT=x,y,z` autour d’un autre point de la surface et
+`SUN_TURN_UP=0` au ras de celle-ci.
 
 ## Organisation du projet
 
