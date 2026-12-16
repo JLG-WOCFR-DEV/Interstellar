@@ -170,6 +170,36 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 | [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
 | [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
 
+## Étalonner les solveurs contre PhysStudio
+
+[PhysStudio](https://github.com/zju3dv/PhysStudio) (Apache-2.0, révision `70338d9`) sert d’**étalon hors ligne**, jamais de dépendance : aucun code ni aucune image de PhysStudio n’entre dans ce dépôt.
+Son module `black_holes` intègre les géodésiques de Kerr dans `geodesic.cu`. Il tourne sur le PC Windows (RTX 4080, WSL2, environnement `physstudio-bh`), vérifié le 16 décembre 2026.
+Commande : `python -m black_holes.harness --output outputs/lensing --gpu 0` (corona 9 s, caustic 8 s, binary 12 s, 1920 × 1080 à 24 i/s, 0,03 à 0,06 s par image).
+
+Côté Gargantua, les grandeurs comparées viennent de `shaders/wgsl/scene.wgsl` : intégration Kerr (`kerrFlow`, `kerrRK4`, `kerrTrial`, `launchPhoton`, `kerrCarterQ`), rayons analytiques (`rHorizon`, `rPhoton`, `iscoR`) et décalage spectral du disque (`diskG`). La vue scientifique d’ordre d’image (`scienceView`, `u.fx.x = 2`, `?view=order`) n’existe que sur la branche `perf/ray-cache` (commit `f3fb0c2`) : la porter sur `main` avant PS2. L’oracle double précision `tools/physics-reference.js` tranche quand les deux rendus divergent. Les scènes passent par `tools/fixtures.js` et `tools/browser-harness.js`.
+
+**Alignement des paramètres.** Gargantua travaille en `Rs = 2M = 1` (`a = a★/2`, voir [CONTEXTE](docs/roadmap/CONTEXTE.md)), avec y pour axe de spin et `DISK_IN = 3`, `DISK_OUT = 9` en Rs. Relever dans la configuration du harness PhysStudio le spin a★, l’inclinaison, les rayons du disque, la distance et le champ de la caméra de la scène `corona`, puis convertir les longueurs (`r[Rs] = r[M] / 2` si PhysStudio travaille en unités de M, à vérifier). Rendre Gargantua en style Physique : le style Cinéma borne g à [0,18 ; 2,15] dans `diskG`. Couper bloom, tone mapping filmique et post-traitements, et fixer l’exposition linéaire, comme pour `tools/compare-table-image.js`.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| PS0 | Fiche d’alignement `corona` : paramètres PhysStudio, conversion d’unités, fixture Gargantua équivalente | S | — | Très élevé | À faire |
+| PS1 | Ombre : diamètre horizontal et vertical, décalage du centre (asymétrie Kerr) | M | PS0 | Très élevé | À faire |
+| PS2 | Anneau de photons secondaire : rayon et épaisseur de l’image d’ordre 1, isolée par la vue ordre d’image, une fois portée sur `main` | M | PS1 | Élevé | À faire |
+| PS3 | Disque : rapport de luminance côtés approchant/fuyant (beaming) et g extrêmes, en style Physique | M | PS0 | Élevé | À faire |
+| PS4 | Lentille du fond : déviation des étoiles repérées sur un anneau de rayons d’impact | M | PS0 | Moyen | À faire |
+| PS5 | Extension à `caustic` et `binary` si `corona` passe | S–M | PS1–PS4 | Moyen | Conditionnel |
+
+**Protocole.**
+
+1. PC : lancer le harness à la révision `70338d9`, extraire une image fixe de `corona` (instant noté), relever la somme SHA-256 de la séquence. Les images restent dans `outputs/lensing` sur le PC.
+2. Mac : rendre la fixture alignée en 1920 × 1080 par `tools/browser-harness.js`, au temps et au nombre de pas fixés, style Physique, exposition linéaire.
+3. Mesures, des deux côtés avec le même script : profils radiaux depuis le centre de l’ombre, bord de l’ombre au seuil de 50 % du plateau, rayon de l’anneau d’ordre 1, rapport des flux intégrés dans deux secteurs symétriques du disque, position des étoiles repérées. Différence d’images normalisée en complément visuel, jamais comme seul critère.
+4. Contrôle analytique à a★ = 0 : rayon apparent de l’ombre `3√3 M` (≈ 2,598 Rs) pour un observateur lointain. Un écart des deux rendus à cette valeur désigne le fautif.
+
+**Critère de sortie (tolérances proposées, à calibrer en PS0).** Sur `corona` : diamètre de l’ombre à 1 % ou 2 px près, décalage du centre à 2 px près, rayon de l’anneau secondaire à 2 px près, rapport de beaming à 10 % près, médiane de déviation des étoiles ≤ 2 px. Un écart hors tolérance se ferme par une cause identifiée et documentée, par exemple un modèle d’émission ou une convention de caméra différents. On ne relâche pas un seuil pour faire passer la mesure.
+
+**Résultats.** `docs/validation/PS.md` (une ligne par mesure : valeur PhysStudio, valeur Gargantua, écart, tolérance, verdict) et `docs/validation/ps.json`. Y noter la révision PhysStudio, le commit Gargantua, le matériel des deux côtés et les sommes SHA-256 des images de référence, sans les images elles-mêmes.
+
 ## Expériences optionnelles
 
 X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
