@@ -182,7 +182,7 @@ Ordre : **SOL0 → SOL8**.
 | SOL0 | Destination, caméra, pipeline, trois éditions | L | — | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL3 | Boucles coronales analytiques | L | SOL2 | À faire |
+| SOL3 | Boucles coronales analytiques | L | SOL2 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL4 | Protubérances, filaments, spicules | L | SOL3 | À faire |
 | SOL5 | Couronne, exposition, bloom | M | SOL4 | À faire |
 | SOL6 | Éruptions et pluie coronale | M | SOL5 | À faire |

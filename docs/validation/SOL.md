@@ -135,3 +135,66 @@ WebGPU Vulkan matériel ; Chromium headless-shell (Playwright) pour les
 | Hachures, arcs et coutures, gros plans agrandis × 2 | aucun |
 | `cargo test -p gargantua-wgpu` | 7/7 |
 | `npm run verify`, `npm run test:web` | ok ; 60 i/s, Rust et JS identiques, aucune erreur |
+
+## SOL3 — Boucles coronales
+
+- **Livré.** Boucles analytiques en Cinéma, `sunLoops` dans `sun.wgsl` :
+  - six faisceaux par région, huit brins chacun (48 par région) ;
+  - chaque brin est une ligne de dipôle enfoui, `r = L sin²θ`, de θ = 0,42 à
+    2,72 ;
+  - longueurs et éclats très inégaux, quelques brins dominants ;
+  - balancement et cisaillement lents par faisceau ;
+  - pieds répartis sur la région, pour que les faisceaux ne s'emboîtent pas ;
+  - sommets élargis et flous, à flux constant, et nœuds qui descendent le
+    long des jambes ;
+  - halo large par faisceau, autour de son arche médiane ;
+  - couleur de l'orange au crème selon la taille.
+- **Méthode.** Recherche grossière sur 8 cordes projetées en travers du
+  rayon, puis deux pas de Newton et la distance à la vraie courbe, pas à sa
+  tangente. Gaussienne élargie au pixel, flux conservé, coupée à e⁻¹². Les
+  points des cordes viennent d'une table de 9 constantes (sin²θ cos θ,
+  sin³θ) : ni sinus ni cosinus avant le raffinement.
+- **Deux branches.** Un minimum par jambe. Chaque jambe est raffinée dans sa
+  moitié seulement. Sinon le pas de Newton d'une jambe franchit le sommet,
+  prend le croisement de l'autre et le compte deux fois. Au sommet, les deux
+  se rejoignent et ne comptent qu'une fois. Plus de tirets ni de couture au
+  sommet.
+- **Profondeur.** Les boucles derrière la boule sont masquées par elle. Les
+  pieds s'enfoncent sous la surface avec un fondu de quelques Mm.
+- **Défaut trouvé et corrigé.** Des traits droits prolongeaient les brins au
+  sommet et aux bords des faisceaux. La distance était mesurée à la tangente
+  du point de Newton : elle l'est maintenant à la courbe.
+- **Coût, dans l'ordre du plan.**
+  1. 48 brins par région.
+  2. Boîtes ajustées au lieu de sphères, à trois niveaux : la région, le
+     faisceau (et son halo), puis chaque brin. Chaque brin est un petit
+     tournant du repère de son faisceau (`ax = axB + nB·skew`,
+     `up = upB − nB·phi`). Le rayon passe une fois dans ce repère, et la
+     boîte d'un brin se teste alors en quelques multiplications-additions.
+     S'y ajoutent une portée par jambe (flou le plus large plus la flèche des
+     cordes, 0,031 L) et le raffinement de la seule jambe à portée.
+  3. La texture CPU n'a pas servi : retirer l'arithmétique ne changeait plus
+     le temps. Le coût venait des registres. Dans `fsSun`, le code des
+     boucles réduisait l'occupation du GPU pour toute la surface, même là où
+     il n'y a pas de boucle.
+  4. Les boucles ont donc leur propre point d'entrée, `fsSunLoops`. Il est
+     tiré dans la même passe que `fsSun` et ajouté par mélange additif, en
+     Cinéma seulement, dans les trois éditions. La demi-résolution est restée
+     inutile.
+- **Exactitude des tests de rejet.** Images rendues avec les tests désactivés,
+  y compris le tri par jambe : identiques au bit près sur les 82 images (vues
+  de référence, descente, tour complet).
+
+| Contrôle | Résultat |
+| --- | --- |
+| Boucles seules à 1280 × 720 (SOL3 − SOL2, mesurés en alternance) | **région 2,59 ms** (budget 4) ; boucles de profil 1,14 ; limbe 0,88 ; disque entier 0,61 ; groupe de taches 2,83 ; tache près du bord 3,65 ; tache vue de près, au milieu des boucles, 4,75 |
+| Physique | inchangée (0,52 à 1,65 ms par vue) |
+| Tour complet autour d'une région, 72 images (`SUN_TURN=72`) | aucun brin qui saute ou clignote ; écart entre images voisines continu, sans pic |
+| Segments | invisibles, gros plans agrandis × 3 |
+| Présence (`sun_renders_natively`) | 81 pixels clairs au sommet de l'arcade en Cinéma, 0 en Physique et 0 sans boucles |
+| `cargo test -p gargantua-wgpu` | 7/7 |
+| `npm run verify`, `npm run test:web` | ok ; 60 i/s ; boucles dans les éditions Rust et JS, aucune erreur |
+
+La vue `tache` (0,12 R☉ au-dessus d'une tache, au milieu des boucles) dépasse
+4 ms. Elle n'est pas le critère du lot ; SOL7 devra la ramener dans le budget
+de la scène.

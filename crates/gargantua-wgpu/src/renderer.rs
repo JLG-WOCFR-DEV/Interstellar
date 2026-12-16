@@ -325,7 +325,8 @@ pub struct GargantuaRenderer {
     p_scene_schwarzschild: wgpu::RenderPipeline,
     p_scene_schwarzschild_cinema: OnceLock<wgpu::RenderPipeline>,
     /// Compiled on the first visit to the Sun.
-    p_scene_sun: OnceLock<wgpu::RenderPipeline>,
+    /// The Sun, then its loops added on top (Cinema).
+    p_scene_sun: OnceLock<[wgpu::RenderPipeline; 2]>,
     scene_pl: wgpu::PipelineLayout,
     scene_vs: wgpu::ShaderModule,
     scene_mod: wgpu::ShaderModule,
@@ -391,6 +392,21 @@ fn make_scene_pipeline(
     entry: &str,
     constants: &[(&str, f64)],
 ) -> wgpu::RenderPipeline {
+    make_scene_pipeline_blend(device, layout, vs_mod, scene_mod, label, entry, constants, None)
+}
+
+/// A scene pipeline whose output is blended with `blend` into the target.
+#[allow(clippy::too_many_arguments)]
+fn make_scene_pipeline_blend(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+    label: &str,
+    entry: &str,
+    constants: &[(&str, f64)],
+    blend: Option<wgpu::BlendState>,
+) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -403,7 +419,11 @@ fn make_scene_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: scene_mod,
             entry_point: Some(entry),
-            targets: &[Some(HDR_FORMAT.into())],
+            targets: &[Some(wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend,
+                write_mask: wgpu::ColorWrites::ALL,
+            })],
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants,
                 ..Default::default()
@@ -1039,28 +1059,51 @@ impl GargantuaRenderer {
         }
     }
 
-    /// The Sun's pipeline, compiled on first use (about a second).
-    pub fn sun_pipeline(&self) -> &wgpu::RenderPipeline {
+    /// The Sun's pipelines, compiled on first use (about a second): its
+    /// surface and sky, then its coronal loops added on top.
+    pub fn sun_pipelines(&self) -> &[wgpu::RenderPipeline; 2] {
         self.p_scene_sun.get_or_init(|| {
             let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("gargantua_sun"),
                 source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
             });
-            make_scene_pipeline(
-                &self.device,
-                &self.scene_pl,
-                &self.scene_vs,
-                &module,
-                "scene_sun",
-                "fsSun",
-                &[],
-            )
+            let add = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::One,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            let keep = wgpu::BlendComponent {
+                src_factor: wgpu::BlendFactor::Zero,
+                dst_factor: wgpu::BlendFactor::One,
+                operation: wgpu::BlendOperation::Add,
+            };
+            [
+                make_scene_pipeline(
+                    &self.device,
+                    &self.scene_pl,
+                    &self.scene_vs,
+                    &module,
+                    "scene_sun",
+                    "fsSun",
+                    &[],
+                ),
+                make_scene_pipeline_blend(
+                    &self.device,
+                    &self.scene_pl,
+                    &self.scene_vs,
+                    &module,
+                    "scene_sun_loops",
+                    "fsSunLoops",
+                    &[],
+                    Some(wgpu::BlendState { color: add, alpha: keep }),
+                ),
+            ]
         })
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
         if state.sun {
-            return self.sun_pipeline();
+            return &self.sun_pipelines()[0];
         }
         if state.compare {
             return &self.p_scene_general;
@@ -1246,7 +1289,10 @@ impl GargantuaRenderer {
             } else {
                 &self.targets.accum[dest_i].view
             };
-            draw_fullscreen(encoder, pipeline, target_view, scene_bg, None);
+            // The Sun's loops (Cinema) are added in the same pass.
+            let loops = state.sun && state.style != ImageStyle::Physics;
+            let then = loops.then(|| &self.sun_pipelines()[1]);
+            draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg);
 
             if reduced {
                 let src_view = &self.targets.motion.as_ref().unwrap().view;
@@ -1784,6 +1830,40 @@ fn draw_fullscreen(
     bg1: Option<&wgpu::BindGroup>,
 ) {
     draw_fullscreen_groups(encoder, pipeline, target, &[Some(bg0), bg1]);
+}
+
+/// One full-screen pass drawing `pipeline`, then `then` blended over it.
+fn draw_fullscreen_then(
+    encoder: &mut wgpu::CommandEncoder,
+    pipeline: &wgpu::RenderPipeline,
+    then: Option<&wgpu::RenderPipeline>,
+    target: &wgpu::TextureView,
+    bg0: &wgpu::BindGroup,
+) {
+    let Some(then) = then else {
+        return draw_fullscreen(encoder, pipeline, target, bg0, None);
+    };
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("fullscreen_pass_then"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_bind_group(0, bg0, &[]);
+    pass.set_pipeline(pipeline);
+    pass.draw(0..3, 0..1);
+    pass.set_pipeline(then);
+    pass.draw(0..3, 0..1);
 }
 
 fn draw_fullscreen_groups(

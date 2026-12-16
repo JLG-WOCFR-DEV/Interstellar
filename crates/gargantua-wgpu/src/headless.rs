@@ -564,6 +564,25 @@ mod tests {
             }
         }
 
+        // Region 2's loops in profile over the limb (the `boucles` view): bright
+        // strands over the sky in Cinema, in their own blended draw; none in
+        // white light.
+        let mut bright = [0usize; 2];
+        for (k, style) in [ImageStyle::Physics, ImageStyle::Cinema].into_iter().enumerate() {
+            settings.style = style;
+            cam.reset_accum();
+            let mut state = cam.step(&settings, 48.0, 16.0, w, h, 120.0, 0.6);
+            look_at(&mut state, [0.9364, 0.9881, 0.0573], [1.0878, 0.2461, 0.1653]);
+            let rgba = gpu.render_and_read_rgba(&state).expect("sun loops");
+            // The top of the arcade, clear of the disc: 81 pixels, none without
+            // the loops (the sky peaks at 109).
+            bright[k] = (50..95)
+                .flat_map(|y| (130..205).map(move |x| (x, y)))
+                .filter(|&(x, y)| luma(px(&rgba, x, y)) > 120.0)
+                .count();
+        }
+        assert!(bright[0] == 0 && bright[1] > 30, "loops: bright pixels {bright:?} (white light, Cinema)");
+
         let after = gpu.render_and_read_rgba(&garg).expect("orbit render");
         assert!(before == after, "Gargantua changes after a visit to the Sun");
     }
@@ -751,8 +770,9 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let views: [(&str, [f64; 3], [f64; 3]); 10] = [
             ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
             ("limbe", [0.78, 0.62, 1.02], [0.93, 0.56, -0.2]),
-            ("boucles", [1.02, 0.3, 0.75], [1.06, 0.25, 0.0]),
-            ("region", [0.36, 0.4, 1.12], [0.33, 0.275, 0.9]),
+            // Region 2's loops in profile over the limb, region 0 from above.
+            ("boucles", [0.9364, 0.9881, 0.0573], [1.0878, 0.2461, 0.1653]),
+            ("region", [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]),
             ("rideau", [-0.86, 0.62, 0.85], [-0.9, 0.54, 0.0]),
             // Region 0 from 0.35 solar radii up, then its leading spot.
             ("taches", [0.6499, 0.5257, 1.0601], [0.48143, 0.38942, 0.78523]),
@@ -765,24 +785,15 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         ];
         for style in [ImageStyle::Physics, ImageStyle::Cinema] {
             settings.style = style;
+            // SUN_VIEW=name: that view alone, for quick timings.
+            let only = std::env::var("SUN_VIEW").ok();
             for (name, pos, at) in views {
+                if only.as_deref().is_some_and(|v| v != name) {
+                    continue;
+                }
                 cam.reset_accum();
                 let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
-                let f = {
-                    let d = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]];
-                    let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-                    d.map(|v| v / l)
-                };
-                let r = {
-                    let c = [-f[2], 0.0, f[0]];
-                    let l = c[0].hypot(c[2]);
-                    c.map(|v| v / l)
-                };
-                let u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
-                state.cam_pos = pos.map(|v| v as f32);
-                state.cam_rot = [r, u, f.map(|v| -v)].concat().iter().map(|v| *v as f32).collect::<Vec<_>>().try_into().unwrap();
-                state.focal = 1.0 / (23.0f32).to_radians().tan();
-                state.disk_time = 37.0;
+                look_at(&mut state, pos, at);
                 if let Ok(frames) = std::env::var("SUN_BENCH") {
                     // Wall time per frame at this size, the whole frame graph.
                     let frames: u32 = frames.parse().unwrap();
@@ -802,25 +813,72 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                     eprintln!("{name} {style:?}: {ms:.2} ms");
                 }
                 let rgba = gpu.render_and_read_rgba(&state).expect("sun view");
-                let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
-                rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));
                 let tag = if style == ImageStyle::Physics { "blanc" } else { "cinema" };
-                std::fs::write(format!("{dir}/{name}-{tag}.ppm"), ppm).unwrap();
+                write_ppm(&format!("{dir}/{name}-{tag}.ppm"), w, h, &rgba);
             }
             // The app's own camera on the way down, to look for moire.
             for dist in [12.0, 6.0, 3.0, 2.0, 1.5, 1.25, 1.12, 1.06] {
+                if only.is_some() {
+                    break;
+                }
                 cam.sun_yaw = 0.55;
                 cam.sun_pitch = 0.3;
                 cam.sun_dist = dist;
                 cam.reset_accum();
                 let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
                 let rgba = gpu.render_and_read_rgba(&state).expect("sun descent");
-                let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
-                rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));
                 let tag = if style == ImageStyle::Physics { "blanc" } else { "cinema" };
-                std::fs::write(format!("{dir}/descente-{dist}-{tag}.ppm"), ppm).unwrap();
+                write_ppm(&format!("{dir}/descente-{dist}-{tag}.ppm"), w, h, &rgba);
             }
         }
+        // SUN_TURN=n: n Cinema frames of a full turn round region 2's loops, to
+        // look for strands that jump or blink as the view swings round.
+        if let Some(n) = std::env::var("SUN_TURN").ok().and_then(|v| v.parse::<u32>().ok()) {
+            let c = [0.96482f64, 0.21823, 0.14660];
+            let at = c.map(|v| v * 1.12);
+            // Two tangents at the region.
+            let t1 = {
+                let v = [-c[1], c[0], 0.0];
+                let l = v[0].hypot(v[1]);
+                v.map(|x| x / l)
+            };
+            let t2 = [c[1] * t1[2] - c[2] * t1[1], c[2] * t1[0] - c[0] * t1[2], c[0] * t1[1] - c[1] * t1[0]];
+            for k in 0..n {
+                let a = std::f64::consts::TAU * k as f64 / n as f64;
+                let pos = std::array::from_fn(|i| at[i] + 0.2 * c[i] + 0.55 * (a.cos() * t1[i] + a.sin() * t2[i]));
+                cam.reset_accum();
+                let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                look_at(&mut state, pos, at);
+                let rgba = gpu.render_and_read_rgba(&state).expect("sun turn");
+                write_ppm(&format!("{dir}/tour-{k:03}.ppm"), w, h, &rgba);
+            }
+        }
+    }
+
+    /// Writes RGBA8 pixels as a binary PPM.
+    fn write_ppm(path: &str, w: u32, h: u32, rgba: &[u8]) {
+        let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
+        rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));
+        std::fs::write(path, ppm).unwrap();
+    }
+
+    /// Points the camera of `state` from `pos` at `at`, 46 degrees high.
+    fn look_at(state: &mut gargantua_core::RenderState, pos: [f64; 3], at: [f64; 3]) {
+        let f = {
+            let d = [at[0] - pos[0], at[1] - pos[1], at[2] - pos[2]];
+            let l = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+            d.map(|v| v / l)
+        };
+        let r = {
+            let c = [-f[2], 0.0, f[0]];
+            let l = c[0].hypot(c[2]);
+            c.map(|v| v / l)
+        };
+        let u = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];
+        state.cam_pos = pos.map(|v| v as f32);
+        state.cam_rot = [r, u, f.map(|v| -v)].concat().iter().map(|v| *v as f32).collect::<Vec<_>>().try_into().unwrap();
+        state.focal = 1.0 / (23.0f32).to_radians().tan();
+        state.disk_time = 37.0;
     }
 
 }

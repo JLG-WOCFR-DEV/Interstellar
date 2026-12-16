@@ -3912,6 +3912,243 @@ fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
   return sunChromosphere(n, v, mu, foot, t)*1.35*SUN_GAIN_CINEMA;
 }
 
+// Coronal loops (Cinema): each strand is a field line of a dipole buried
+// under its region, r = L sin^2(theta) in a tilted plane. The ray's closest
+// approach is found on 8 chords, one minimum per leg, then two Newton steps
+// and the distance to the true curve, so the segments never show. No
+// marching; the width is widened to the pixel with the flux kept. Boxes for
+// the region, each bundle and each strand skip what the light cannot reach.
+const SUN_BUNDLES = 6;
+const SUN_STRANDS = 8;
+const SUN_TH0 = 0.42;
+const SUN_TH1 = 2.72;
+const SUN_APEX = 0.5*(SUN_TH0 + SUN_TH1);
+// (sin² cos, sin³) at the 9 coarse angles from SUN_TH0 to SUN_TH1.
+const SUN_ARC = array<vec2f, 9>(
+  vec2f(0.151818, 0.067798), vec2f(0.321032, 0.274544), vec2f(0.383067, 0.590081),
+  vec2f(0.261336, 0.881228), vec2f(0.000796, 0.999999), vec2f(-0.260177, 0.882474),
+  vec2f(-0.382916, 0.591911), vec2f(-0.321789, 0.276079), vec2f(-0.152793, 0.068525)
+);
+
+// Point of a strand at angle th: c0 the dipole, ax its
+// axis, up the plane's other direction, L the strand's size.
+fn sunStrandPoint(c0: vec3f, ax: vec3f, up: vec3f, L: f32, th: f32) -> vec3f {
+  let s = sin(th);
+  return c0 + L*s*s*(ax*cos(th) + up*s);
+}
+
+// Closest approach of the ray (o, d) to a strand near angle th0, kept within
+// the leg from lo to hi: x = squared distance across the ray, y = depth along
+// it, z = angle, w = how much the strand runs along the ray (1 across, up to
+// 2 along). A leg never takes the other's crossing, which it would count twice.
+fn sunStrandHit(o: vec3f, d: vec3f, c0: vec3f, ax: vec3f, up: vec3f, L: f32, th0: f32, lo: f32, hi: f32) -> vec4f {
+  var th = th0;
+  var T = vec3f(0.0);
+  for (var n = 0; n < 2; n++) {
+    let s = sin(th);
+    let c = cos(th);
+    T = L*(ax*(2.0*s*c*c - s*s*s) + up*3.0*s*s*c);
+    let p = c0 + L*s*s*(ax*c + up*s) - o;
+    let Tp = T - d*dot(T, d);
+    let m = p - d*dot(p, d);
+    th = clamp(th + clamp(-dot(m, Tp)/max(dot(Tp, Tp), 1e-12), -0.15, 0.15), lo, hi);
+  }
+  // Distance to the true curve, not to its tangent.
+  let p = sunStrandPoint(c0, ax, up, L, th) - o;
+  let m = p - d*dot(p, d);
+  let Tp = T - d*dot(T, d);
+  let along = 1.0/max(length(Tp)/max(length(T), 1e-9), 0.5);
+  return vec4f(dot(m, m), dot(p, d), th, along);
+}
+
+// Light of a strand hit: a Gaussian across it widened to the pixel with its
+// flux kept, brighter where the strand runs along the ray, with knots
+// flowing down the legs (flow = time scaled per strand). The feet sink into
+// the surface.
+fn sunStrandLight(o: vec3f, d: vec3f, hit: vec4f, far: f32, pix: f32, wide: f32, w: f32, flow: f32, seed: f32) -> f32 {
+  if (hit.y < 0.0 || hit.y > far) { return 0.0; }
+  let fw = hit.y*pix;
+  // Tops blur out, flux kept.
+  let s2 = sin(hit.z)*sin(hit.z);
+  let wd = wide*(1.0 + 1.5*s2*s2*s2);
+  let W2 = wd*wd + 0.5*fw*fw;
+  let x2 = hit.x/W2;
+  if (x2 > 12.0) { return 0.0; }
+  let hgt = length(o + d*hit.y) - 1.0;
+  let kn = hit.z*9.0 - flow*0.35 + seed;
+  let knots = 1.0 + 0.3*sin(kn) + 0.15*sin(2.7*kn + 1.3*seed);
+  return exp(-x2)*wide/sqrt(W2)*hit.w*knots*smoothstep(-0.002, 0.004, hgt)*(0.22 + 0.95*exp(-hgt/(0.75*w)));
+}
+
+// Whether a ray, at rl with inverse direction inv in some frame, meets the
+// box from lo to hi of that frame between depths 0 and far.
+fn sunSlabs(rl: vec3f, inv: vec3f, lo: vec3f, hi: vec3f, far: f32) -> bool {
+  let ta = (lo - rl)*inv;
+  let tb = (hi - rl)*inv;
+  let tn = min(ta, tb);
+  let tf = max(ta, tb);
+  let t0 = max(max(tn.x, tn.y), tn.z);
+  let t1 = min(min(tf.x, tf.y), tf.z);
+  return t1 >= max(t0, 0.0) && t0 <= far;
+}
+
+// One chord of the coarse search, from prev to cur ending at angle th, kept
+// in best.xy (first leg) or best.zw.
+fn sunArcSeg(best: vec4f, prev: vec3f, cur: vec3f, th: f32, leg: bool) -> vec4f {
+  let sg = cur - prev;
+  let a = clamp(-dot(prev, sg)/max(dot(sg, sg), 1e-14), 0.0, 1.0);
+  let q = prev + sg*a;
+  let q2 = dot(q, q);
+  let tq = th - (SUN_TH1 - SUN_TH0)/8.0*(1.0 - a);
+  var r = best;
+  if (!leg && q2 < r.x) { r.x = q2; r.y = tq; }
+  if (leg && q2 < r.z) { r.z = q2; r.w = tq; }
+  return r;
+}
+
+// Coarse search on the 8 chords of an arch already projected across the ray
+// (foot csQ, frame axQ, upQ scaled by its size), one minimum per leg: seen
+// edge-on the ray crosses both, and keeping one made half a strand jump.
+// Returns (squared distance, angle) for each leg. Unrolled: a table indexed
+// in a loop would be copied to slow local memory.
+fn sunArcNear(csQ: vec3f, axQ: vec3f, upQ: vec3f) -> vec4f {
+  let st = (SUN_TH1 - SUN_TH0)/8.0;
+  let p0 = csQ + axQ*SUN_ARC[0].x + upQ*SUN_ARC[0].y;
+  let p1 = csQ + axQ*SUN_ARC[1].x + upQ*SUN_ARC[1].y;
+  let p2 = csQ + axQ*SUN_ARC[2].x + upQ*SUN_ARC[2].y;
+  let p3 = csQ + axQ*SUN_ARC[3].x + upQ*SUN_ARC[3].y;
+  let p4 = csQ + axQ*SUN_ARC[4].x + upQ*SUN_ARC[4].y;
+  let p5 = csQ + axQ*SUN_ARC[5].x + upQ*SUN_ARC[5].y;
+  let p6 = csQ + axQ*SUN_ARC[6].x + upQ*SUN_ARC[6].y;
+  let p7 = csQ + axQ*SUN_ARC[7].x + upQ*SUN_ARC[7].y;
+  let p8 = csQ + axQ*SUN_ARC[8].x + upQ*SUN_ARC[8].y;
+  var b = vec4f(1e9, SUN_TH0, 1e9, SUN_TH0 + 4.0*st);
+  b = sunArcSeg(b, p0, p1, SUN_TH0 + st, false);
+  b = sunArcSeg(b, p1, p2, SUN_TH0 + 2.0*st, false);
+  b = sunArcSeg(b, p2, p3, SUN_TH0 + 3.0*st, false);
+  b = sunArcSeg(b, p3, p4, SUN_TH0 + 4.0*st, false);
+  b = sunArcSeg(b, p4, p5, SUN_TH0 + 5.0*st, true);
+  b = sunArcSeg(b, p5, p6, SUN_TH0 + 6.0*st, true);
+  b = sunArcSeg(b, p6, p7, SUN_TH0 + 7.0*st, true);
+  b = sunArcSeg(b, p7, p8, SUN_TH0 + 8.0*st, true);
+  return b;
+}
+
+// Loops of every region along the ray (o, d), up to depth far.
+fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
+  let pix = pixAng();
+  var sum = vec3f(0.0);
+  for (var i = 0; i < 6; i++) {
+    let reg = SUN_REGION_C[i];
+    let w = reg.w;
+    // Bounding sphere of all the region's bundles (tallest 4.9w, tilted 1 rad).
+    let top = reg.xyz*(1.0 + 1.6*w) - o;
+    let off = top - d*dot(top, d);
+    if (dot(off, off) > 34.0*w*w || dot(top, d) < -5.9*w) { continue; }
+    let c0 = reg.xyz*(1.0 - 0.5*w);
+    let e = SUN_REGION_E[i].xyz;
+    let side0 = cross(reg.xyz, e);
+    for (var bi = 0; bi < SUN_BUNDLES; bi++) {
+      let g = sunHash3(vec3i(bi, i, 21));
+      let g2 = sunHash3(vec3i(bi, i, 22));
+      // Very unequal bundles, a few dominant; each sways and shears slowly.
+      let Lb = w*(0.9 + 2.4*pow(g.x, 1.7));
+      let phiB = (g.y - 0.5)*2.0 + 0.06*sin(t*(0.02 + 0.03*g2.x) + 6.2832*g2.y);
+      let skewB = (g.z - 0.5)*0.7 + 0.05*sin(t*(0.015 + 0.02*g2.y) + 6.2832*g2.z);
+      let glowB = 0.25 + 1.6*pow(g2.x, 3.0);
+      let axB = normalize(e + side0*skewB);
+      let upB = reg.xyz*cos(phiB) + cross(reg.xyz, axB)*sin(phiB);
+      // Feet spread over the region, so the bundles don't nest.
+      let cB = c0 + side0*(g2.z - 0.5)*1.4*w + e*(g2.y - 0.5)*0.5*w;
+      let cBP = cB - o;
+      let mid = cBP + upB*Lb*0.6;
+      // The ray in the bundle's frame (axis, up, across), from its foot.
+      let nB = cross(axB, upB);
+      let rl = -vec3f(dot(cBP, axB), dot(cBP, upB), dot(cBP, nB));
+      var rd = vec3f(dot(d, axB), dot(d, upB), dot(d, nB));
+      rd = select(rd, vec3f(1e-7), abs(rd) < vec3f(1e-7));
+      let inv = 1.0/rd;
+      // The box round the bundle's arches: along its axis, up, and across
+      // (strand tilts and spread), grown by the widest blur (the light is
+      // cut at e^-12), and for the halo by three of its widths.
+      let hw = Lb*0.09;
+      let hb = vec3f(0.49*Lb, 0.62*Lb, 0.16*Lb + 0.125*w) + 3.5*(0.053*w + 0.71*(length(mid) + 1.9*Lb)*pix);
+      let cen = vec3f(0.0, 0.6*Lb, 0.0);
+      if (!sunSlabs(rl, inv, cen - hb - 3.0*hw, cen + hb + 3.0*hw, far)) { continue; }
+      let colour = mix(vec3f(1.45, 0.45, 0.09), vec3f(1.2, 0.68, 0.30), smoothstep(1.3*w, 3.6*w, Lb));
+      // A wide halo round the bundle's middle arch gives it volume.
+      let axQB = axB - d*dot(axB, d);
+      let upQB = upB - d*dot(upB, d);
+      let nQB = nB - d*dot(nB, d);
+      let cBQ = cBP - d*dot(cBP, d);
+      let arc = sunArcNear(cBQ, axQB*Lb, upQB*Lb);
+      let near = min(arc.x, arc.z);
+      sum += 0.05*glowB*exp(-near/(hw*hw))*colour*select(0.0, 1.0, dot(mid, d) < far && dot(mid, d) > -Lb);
+      if (!sunSlabs(rl, inv, cen - hb, cen + hb, far)) { continue; }
+      // Strands are small turns of the bundle's frame: ax = axB + nB skew,
+      // up = upB - nB phi, foot cB + nB z0. The ray goes into that frame once;
+      // per strand, its box is then a few multiply-adds and the projections
+      // across the ray are sums of the bundle's.
+      // Farthest depth of any strand point, for the pixel's footprint.
+      let pixFar = 0.71*(length(cBP) + 0.125*w + 1.2*Lb)*pix;
+      for (var k = 0; k < SUN_STRANDS; k++) {
+        let h = sunHash3(vec3i(k, bi, i*7 + 23));
+        let z = sunHash3(vec3i(k, bi, i*7 + 24));
+        let L = Lb*(1.0 + 0.4*(h.x - 0.5));
+        let phi = (h.y - 0.5)*0.22;
+        let skew = (h.z - 0.5)*0.10;
+        // Strands fill the bundle's cross-section.
+        let z0 = (z.z - 0.5)*0.25*w;
+        let wide = w*(0.005 + 0.016*z.x*z.x);
+        // The strand's box: x = a L within the arch's half width, y = b L up
+        // to its top, and its plane z = z0 + skew x - phi y, all grown by the
+        // widest blur (tops 2.5x, the pixel at the far end).
+        let blur = 3.5*(2.5*wide + pixFar);
+        let xa = (vec2f(-0.386*L, 0.386*L) + vec2f(-blur, blur) - rl.x)*inv.x;
+        let ya = (vec2f(0.0, L) + vec2f(-blur, blur) - rl.y)*inv.y;
+        let f0 = rl.z - z0 - skew*rl.x + phi*rl.y;
+        var f1 = rd.z - skew*rd.x + phi*rd.y;
+        f1 = select(f1, 1e-7, abs(f1) < 1e-7);
+        let za = (vec2f(-1.01*blur, 1.01*blur) - f0)/f1;
+        let t0 = max(max(min(xa.x, xa.y), min(ya.x, ya.y)), min(za.x, za.y));
+        let t1 = min(min(max(xa.x, xa.y), max(ya.x, ya.y)), max(za.x, za.y));
+        if (t1 < max(t0, 0.0) || t0 > far) { continue; }
+        let axQ = (axQB + nQB*skew)*L;
+        let upQ = (upQB - nQB*phi)*L;
+        let best = sunArcNear(cBQ + nQB*z0, axQ, upQ);
+        // Out of reach of the blur, the chords' sag added: nothing to refine.
+        let reach = blur + 0.031*L;
+        let r2 = reach*reach;
+        if (min(best.x, best.z) > r2) { continue; }
+        let cs = cB + nB*z0;
+        let ax = axB + nB*skew;
+        let up = upB - nB*phi;
+        let life = 0.35 + 0.65*(0.5 + 0.5*sin(t*(0.03 + 0.06*z.y) + 6.2832*z.z));
+        let glow = glowB*(0.25 + 2.2*pow(z.y, 4.0))*life;
+        // A leg out of reach gives nothing: only the other is refined.
+        let seed = f32(k)*3.1 + f32(bi)*17.0 + f32(i)*41.0;
+        var hitA = vec4f(0.0, -1.0, best.y, 1.0);
+        var hitB = vec4f(0.0, -1.0, best.w + 1.0, 1.0);
+        var EA = 0.0;
+        var EB = 0.0;
+        if (best.x <= r2) {
+          hitA = sunStrandHit(o, d, cs, ax, up, L, best.y, SUN_TH0 - 0.3, SUN_APEX);
+          EA = sunStrandLight(o, d, hitA, far, pix, wide, w, t*(h.z + 0.4), seed);
+        }
+        if (best.z <= r2) {
+          hitB = sunStrandHit(o, d, cs, ax, up, L, best.w, SUN_APEX, SUN_TH1 + 0.3);
+          EB = sunStrandLight(o, d, hitB, far, pix, wide, w, t*(h.z + 0.4), seed);
+        }
+        // Near the apex both legs find the same crossing: blend to one.
+        let same = 1.0 - smoothstep(0.03, 0.15, abs(hitA.z - hitB.z));
+        let E = mix(EA + EB, max(EA, EB), same);
+        sum += E*glow*colour;
+      }
+    }
+  }
+  return sum;
+}
+
 // Corona at impact parameter x (solar radii): Baumbach's K+F profile, in
 // units of the disc centre once divided by 1e6. Cinema compresses it to show
 // it; in white light it is a million times fainter than the disc.
@@ -3922,14 +4159,19 @@ fn sunCorona(x: f32) -> vec3f {
   return vec3f(1.0, 0.66, 0.42)*pow(K/4.05, 0.62)*0.85*SUN_GAIN_CINEMA*look;
 }
 
-@fragment fn fsSun(inp: FSIn) -> @location(0) vec4f {
+// The pixel's ray direction.
+fn sunRay(uv0: vec2f) -> vec3f {
   let res = u.res_time_steps.xy;
-  let camPos = u.camPos_focal.xyz;
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   // Camera coordinates point upward, unlike top-left texture coordinates.
-  var uv = (vec2f(inp.uv.x, 1.0 - inp.uv.y)*2.0 - 1.0) + u.jitter_pad.xy;
+  var uv = (vec2f(uv0.x, 1.0 - uv0.y)*2.0 - 1.0) + u.jitter_pad.xy;
   uv.x *= res.x/res.y;
-  let d = normalize(camRot*normalize(vec3f(uv, -u.camPos_focal.w)));
+  return normalize(camRot*normalize(vec3f(uv, -u.camPos_focal.w)));
+}
+
+@fragment fn fsSun(inp: FSIn) -> @location(0) vec4f {
+  let camPos = u.camPos_focal.xyz;
+  let d = sunRay(inp.uv);
 
   // Closest approach of the ray to the centre, and the pixel's width there:
   // the limb is filtered analytically, also while the camera moves.
@@ -3955,6 +4197,20 @@ fn sunCorona(x: f32) -> vec3f {
     col += corona*rest + background(d, u.rot0_sky.w*stars, 1e3, rest, 1.0);
   }
   return vec4f(min(col + skyQuadStars(1.0), vec3f(65504.0)), 1.0);
+}
+
+// Coronal loops, Cinema only, drawn after fsSun and added to it by the
+// blender: optically thin, they add up in front of whatever is behind. Their
+// own pass keeps their registers from slowing the whole surface down.
+@fragment fn fsSunLoops(inp: FSIn) -> @location(0) vec4f {
+  let camPos = u.camPos_focal.xyz;
+  let d = sunRay(inp.uv);
+  let b = dot(camPos, d);
+  let q = b*b - dot(camPos, camPos) + 1.0;
+  // Loops behind the ball are hidden by it.
+  let far = select(1e3, -b - sqrt(max(q, 0.0)), q > 0.0 && b < 0.0);
+  let col = sunLoops(camPos, d, far, u.res_time_steps.z)*SUN_GAIN_CINEMA;
+  return vec4f(min(col, vec3f(65504.0)), 0.0);
 }
 `;
 const WGSL_UPSCALE = `// Separable Catmull–Rom with the two positive middle taps combined by the
@@ -6241,7 +6497,8 @@ async function createBloomChain(device, hdr, makePipe2, makeModule){
   return attach;
 }
 
-function pass(encoder, pipeline, view, bind){
+// One full-screen pass; `then`, if given, is drawn after and blended over.
+function pass(encoder, pipeline, view, bind, then){
   const p = encoder.beginRenderPass({
     colorAttachments: [{
       view, loadOp: 'clear', storeOp: 'store',
@@ -6251,6 +6508,7 @@ function pass(encoder, pipeline, view, bind){
   p.setPipeline(pipeline);
   p.setBindGroup(0, bind);
   p.draw(3);
+  if(then){ p.setPipeline(then); p.draw(3); }
   p.end();
 }
 
@@ -6512,8 +6770,9 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     const usedCache = state.useCache && !state.sun && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
-      const {pipeline, layout} = sceneFor(state);
-      pass(enc, pipeline, viewOf(color), sceneBG(!!state.stars, layout));
+      const {pipeline, loops, layout} = sceneFor(state);
+      const then = state.sun && state.style !== 'physics' ? loops : null;
+      pass(enc, pipeline, viewOf(color), sceneBG(!!state.stars, layout), then);
       if(reduced) upscale(enc, color, current);
     }
 
@@ -6597,7 +6856,9 @@ async function createGPURenderer(canvas){
     const kerrCinemaPlungeScene = lazyScene('scene Kerr Cinema near-extremal', {kerrCinemaSingle: 1});
     // The Sun (sun.wgsl after scene.wgsl, entry fsSun) uses few of the scene
     // bindings: an explicit layout keeps the bind group of sceneBG valid. It
-    // compiles on the way there; until then the last image stays.
+    // compiles on the way there; until then the last image stays. Its coronal
+    // loops (fsSunLoops, Cinema) are added over it in the same pass: in their
+    // own pipeline their registers do not slow the whole surface down.
     let sunScene = null, sunRequested = false;
     function prepareSun(){
       if(sunRequested) return;
@@ -6613,13 +6874,26 @@ async function createGPURenderer(canvas){
         {binding: 6, visibility: F, texture: {viewDimension: 'cube'}},
         {binding: 7, visibility: F, texture: {sampleType: 'uint', viewDimension: '2d-array'}}
       ]});
-      device.createRenderPipelineAsync({
-        label: 'scene Sun', layout: device.createPipelineLayout({bindGroupLayouts: [layout]}),
-        vertex: {module: vsMod, entryPoint: 'vs'},
-        fragment: {module: makeModule(WGSL_SCENE + WGSL_SUN), entryPoint: 'fsSun', targets: [{format: hdr}]},
-        primitive: {topology: 'triangle-list'}
-      }).then(pipeline => {
-        if(!unavailable()) sunScene = {pipeline, layout};
+      const pipelineLayout = device.createPipelineLayout({bindGroupLayouts: [layout]});
+      const module = makeModule(WGSL_SCENE + WGSL_SUN);
+      const add = {srcFactor: 'one', dstFactor: 'one', operation: 'add'};
+      const keep = {srcFactor: 'zero', dstFactor: 'one', operation: 'add'};
+      Promise.all([
+        device.createRenderPipelineAsync({
+          label: 'scene Sun', layout: pipelineLayout,
+          vertex: {module: vsMod, entryPoint: 'vs'},
+          fragment: {module, entryPoint: 'fsSun', targets: [{format: hdr}]},
+          primitive: {topology: 'triangle-list'}
+        }),
+        device.createRenderPipelineAsync({
+          label: 'scene Sun loops', layout: pipelineLayout,
+          vertex: {module: vsMod, entryPoint: 'vs'},
+          fragment: {module, entryPoint: 'fsSunLoops',
+            targets: [{format: hdr, blend: {color: add, alpha: keep}}]},
+          primitive: {topology: 'triangle-list'}
+        })
+      ]).then(([pipeline, loops]) => {
+        if(!unavailable()) sunScene = {pipeline, loops, layout};
       }).catch(e => {
         if(!unavailable()) console.warn('scene Sun', e.message);
       });
