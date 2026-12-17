@@ -11,7 +11,6 @@
     max-width: calc(100vw - 24px); box-sizing: border-box;
   }
   .nav[data-at="planet"], .nav-card[data-id="planet"] { --tint: 96, 190, 250; }
-  .nav[data-at="wormhole"], .nav-card[data-id="wormhole"] { --tint: 190, 160, 255; }
   .nav[data-at="sun"], .nav-card[data-id="sun"] { --tint: 255, 196, 90; }
   .nav button, .nav-card {
     appearance: none; border: 0; margin: 0; font: inherit; color: inherit;

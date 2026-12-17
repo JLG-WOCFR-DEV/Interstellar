@@ -27,7 +27,10 @@ fn agxContrast(x: vec3f) -> vec3f {
        + 0.1191 * x
        - 0.00232;
 }
-fn agx(colorIn: vec3f) -> vec3f {
+// punchy: Blender's AgX "Punchy" look (power 1.35, saturation 1.4) in the
+// encoded domain, for the Sun in Cinema: plain AgX cannot show a saturated
+// orange or deep red at any exposure.
+fn agx(colorIn: vec3f, punchy: bool) -> vec3f {
   const toRec2020 = mat3x3f(
     vec3f(0.6274, 0.0691, 0.0164),
     vec3f(0.3293, 0.9195, 0.0880),
@@ -55,7 +58,12 @@ fn agx(colorIn: vec3f) -> vec3f {
   color = max(color, vec3f(1e-10));
   color = log2(color);
   color = clamp((color - minEv) / (maxEv - minEv), vec3f(0.0), vec3f(1.0));
-  color = outset * agxContrast(color);
+  color = agxContrast(color);
+  if (punchy) {
+    let l = dot(color, vec3f(0.2126, 0.7152, 0.0722));
+    color = vec3f(l) + 1.4*(pow(max(color, vec3f(0.0)), vec3f(1.35)) - vec3f(l));
+  }
+  color = outset * color;
   color = pow(max(color, vec3f(0.0)), vec3f(2.2));
   color = clamp(fromRec2020 * color, vec3f(0.0), vec3f(1.0));
   color = pow(color, vec3f(1.0/2.2));
@@ -133,10 +141,13 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  let tm = floor((u.w + 0.5) / 4.0);
-  let hdr = u.w - tm * 4.0;
+  // u.w = hdr + 4 tone curve + 16 punchy look.
+  let look = floor((u.w + 0.5) / 16.0);
+  let word = u.w - look * 16.0;
+  let tm = floor((word + 0.5) / 4.0);
+  let hdr = word - tm * 4.0;
   if (tm < 0.5) {
-    col = agx(col*u.x);
+    col = agx(col*u.x, look > 0.5);
   } else if (tm < 1.5) {
     col = acesFilmic(col*u.x);
   } else if (tm < 2.5) {

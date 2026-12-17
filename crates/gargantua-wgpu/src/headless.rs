@@ -552,7 +552,7 @@ mod tests {
         let before = gpu.render_and_read_rgba(&garg).expect("orbit render");
 
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         assert_eq!(settings.cam, CameraMode::Sun);
         // Far enough to frame the whole disc: radius asin(1/4) = 14.5 degrees,
         // 55 pixels at this field.
@@ -680,7 +680,8 @@ mod tests {
 
         // Region 2's loops in profile over the limb (the `boucles` view): bright
         // strands over the sky in Cinema, in their own blended draw; none in
-        // white light.
+        // white light. Golden strands over a dark sky: counted by what they add
+        // to the frame without them, not by an absolute level.
         let mut bright = [0usize; 2];
         for (k, style) in [ImageStyle::Physics, ImageStyle::Cinema].into_iter().enumerate() {
             settings.style = style;
@@ -688,14 +689,17 @@ mod tests {
             let mut state = cam.step(&settings, 48.0, 16.0, w, h, 120.0, 0.6);
             look_at(&mut state, [0.9364, 0.9881, 0.0573], [1.0878, 0.2461, 0.1653]);
             let rgba = gpu.render_and_read_rgba(&state).expect("sun loops");
-            // The top of the arcade, clear of the disc: 81 pixels, none without
-            // the loops (the sky peaks at 109).
+            state.sun_options[1] = 0.0;
+            let bare = gpu.render_and_read_rgba(&state).expect("sun without loops");
+            // The top of the arcade, clear of the disc (75 by 45 pixels): 655
+            // brighter by 15 levels, the strands at 71 over a sky at 46.
             bright[k] = (50..95)
                 .flat_map(|y| (130..205).map(move |x| (x, y)))
-                .filter(|&(x, y)| luma(px(&rgba, x, y)) > 120.0)
+                .filter(|&(x, y)| luma(px(&rgba, x, y)) > luma(px(&bare, x, y)) + 15.0)
                 .count();
         }
-        assert!(bright[0] == 0 && bright[1] > 30, "loops: bright pixels {bright:?} (white light, Cinema)");
+        eprintln!("loops over the limb, brightened pixels: {bright:?} (white light, Cinema)");
+        assert!(bright[0] == 0 && bright[1] > 400, "loops: brightened pixels {bright:?} (white light, Cinema)");
 
         // Prominences (Cinema only): the long filament from above, a dark band
         // across the H-alpha disc, and the arch between regions 2 and 5 side-on
@@ -950,7 +954,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 series.push(frame(&mut cam, &settings, &mut now));
             }
             let cut0 = series.len();
-            cam.travel(&mut settings, &DESTINATIONS[3], now, true);
+            cam.travel(&mut settings, &DESTINATIONS[2], now, true);
             for _ in 0..40 {
                 series.push(frame(&mut cam, &settings, &mut now));
             }
@@ -996,7 +1000,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let mut settings = Settings::interstellar();
         settings.style = ImageStyle::Cinema;
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         let mut base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         // Region 0 from above (the "region" view of sun_views).
         look_at(&mut base, [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]);
@@ -1054,7 +1058,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_tables(&tables);
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         // One state, copied: stepping the camera again would move it on.
         let base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         let mut render = |style: ImageStyle, options: [f32; 3], pos: [f64; 3], at: [f64; 3]| {
@@ -1178,7 +1182,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             settings.sun_corona = o[2] != 0;
         }
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         let views: [(&str, [f64; 3], [f64; 3]); 11] = [
             ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
             // The arch between regions 2 and 5 side-on over the limb.

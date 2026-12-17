@@ -234,7 +234,7 @@ pub struct Destination {
     pub cam: CameraMode,
 }
 
-pub const DESTINATIONS: [Destination; 4] = [
+pub const DESTINATIONS: [Destination; 3] = [
     Destination {
         id: "gargantua",
         name: "Gargantua",
@@ -246,12 +246,6 @@ pub const DESTINATIONS: [Destination; 4] = [
         name: "Planète océan",
         tagline: "Cyclones, aurores et vagues géantes",
         cam: CameraMode::Planet,
-    },
-    Destination {
-        id: "wormhole",
-        name: "Trou de ver",
-        tagline: "Un passage vers un autre univers",
-        cam: CameraMode::Wormhole,
     },
     Destination {
         id: "sun",
@@ -1076,7 +1070,7 @@ impl CameraController {
         let d = self.sun_dist;
         let alt = group_thousands(((d - 1.0) * SUN_RADIUS_KM).round());
         let look = if settings.style == ImageStyle::Cinema {
-            "Hα · couleurs d'instrument"
+            "feu et couronne"
         } else {
             "lumière blanche"
         };
@@ -1772,7 +1766,7 @@ mod tests {
     fn sun_flare_asked_for() {
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         let s = cam.step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6);
         assert_eq!(s.sun_events[1][1], 0.0, "no flare asked for");
         let mut now = 16.0;
@@ -1814,7 +1808,7 @@ mod tests {
             assert!(!s.moving);
             s.steps
         };
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         assert_eq!(rest(&mut cam, &settings), 100.0, "the Sun keeps its detail");
         cam.travel(&mut settings, &DESTINATIONS[0], 0.0, false);
         assert!(rest(&mut cam, &settings) > 100.0, "the hole converges at rest");
@@ -1869,7 +1863,7 @@ mod tests {
         let mut settings = Settings::interstellar();
         settings.sun_activity = 0;
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
         let s = cam.step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6);
         assert_eq!(s.sun_options, [0.0, 1.0, 1.0]);
         // Region 0 frames the arrival at every activity.
@@ -1945,7 +1939,7 @@ mod tests {
             cam.travel(&mut settings, to, 1000.0, true);
             assert_eq!(Destination::current(&settings).id, to.id);
             assert_eq!(settings.planet_visible(), to.id == "planet");
-            assert_eq!(settings.worm_visible(), to.id == "wormhole");
+            assert!(!settings.worm_visible());
             assert_eq!(settings.sun_visible(), to.id == "sun");
             // The glide starts where it should, moves evenly and stops.
             let mut last = cam.step(&settings, 1000.0, 16.0, 64, 36, 120.0, 0.6);

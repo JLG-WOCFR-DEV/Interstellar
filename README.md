@@ -125,8 +125,9 @@ chute libre ou l'orbite physique d'un observateur.
 
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
-- pastille en haut de l’écran : aller à Gargantua, à la planète océan, au
-  trou de ver ou au Soleil ; les flèches passent à la destination voisine ;
+- pastille en haut de l’écran : aller à Gargantua, à la planète océan ou au
+  Soleil ; les flèches passent à la destination voisine (le trou de ver reste
+  dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `F` : caméra libre ;
@@ -231,12 +232,14 @@ ajouté à la suite de `scene.wgsl` dans un même module, point d’entrée `fsS
 pipeline compilé à la première visite. En Cinéma, un second point d’entrée,
 `fsSunAtmosphere`, ajoute dans la même passe les boucles coronales, les
 protubérances et les spicules. Les longueurs y sont en rayons
-solaires ; le style Cinéma montre la chromosphère en couleurs d’instrument
-(Hα), le style Physique la photosphère en lumière blanche : granules qui
-naissent et meurent, taches à pénombre filamentaire, ponts de lumière et
-points ombraux, effet Wilson et facules près du bord. En Cinéma, les
-fibrilles suivent le champ magnétique des régions (longues autour des taches,
-mouchetis court ailleurs), avec le réseau et les plages. Au-dessus des
+solaires ; le style Physique montre la photosphère en lumière blanche :
+granules qui naissent et meurent, taches à pénombre filamentaire, ponts de
+lumière et points ombraux, effet Wilson et facules près du bord. Le style
+Cinéma montre la même surface en feu : cœur or, orange puis limbe rouge
+sombre, granules incandescents, taches noires à pénombre rouge, plages
+dorées. Pour garder ces couleurs saturées, le rendu du Soleil en Cinéma passe
+par le look « Punchy » d’AgX (`final.wgsl`), et sa rampe de couleurs a été
+résolue à rebours à travers lui. Au-dessus des
 régions actives, des faisceaux de boucles coronales suivent des lignes de
 dipôle. Entre les régions, là où la polarité s’inverse, se dressent deux
 arches de brins, deux rideaux striés et un long filament : sombres devant le
@@ -246,8 +249,7 @@ coronaux sombres aux pôles, traversés de plumes qui s’évasent avec la
 hauteur, rais fins ailleurs, et un jet en casque au-dessus de chaque
 protubérance, avec sa cavité sombre et sa tige. En lumière blanche, le
 centre-bord est creusé pour l’écran, comme sur une photo linéaire, et les
-étoiles s’éteignent presque. Le disque moyen reste sous le seuil du bloom ;
-plages, fibrilles claires et boucles le dépassent. Le Soleil vit à heure
+étoiles s’éteignent presque. Le Soleil vit à heure
 fixe : toutes les 60 à 90 s de temps disque, une éruption sur une région
 tirée au sort. Deux rubans s’écartent de part et d’autre de la ligne
 d’inversion, puis une arcade de boucles s’allume, blanche, et refroidit en

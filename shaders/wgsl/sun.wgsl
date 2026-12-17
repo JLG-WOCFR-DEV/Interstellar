@@ -1,14 +1,16 @@
 // The Sun (docs/roadmap/SOLEIL.md). Appended to scene.wgsl in one module:
 // it reuses U, the sky and the star atlas, with its own entry point fsSun.
 // No hole here: rays are straight, the Sun sits at the origin and lengths are
-// in solar radii. u.flags.z picks the look: Cinema shows the chromosphere in
-// instrument colours (H-alpha), Physics the white-light photosphere.
+// in solar radii. u.flags.z picks the look: Cinema shows the photosphere as
+// fire, with its atmosphere (loops, prominences, corona) glowing over it;
+// Physics shows the white-light photosphere alone.
 
 // Scene gains. The bloom (bright.wgsl) takes what lies above about 8 before
 // exposure: the mean disc stays just under it, plage, loops and flares go
 // over. The exposure on screen is settings.expo x SUN_EXPO_CINEMA or
-// SUN_EXPO_WHITE (camera.rs): gain x exposure 5.4 in Cinema, past which the
-// app's AgX shoulder bleaches the orange.
+// SUN_EXPO_WHITE (camera.rs). Cinema is tone-mapped with AgX's Punchy look
+// (final.wgsl), without which no orange or deep red survives on screen; its
+// colours were solved through that curve (sunFireRamp).
 const SUN_GAIN_CINEMA = 6.0;
 const SUN_GAIN_WHITE = 2.2;
 // Extra limb darkening of the white-light look, for the screen only.
@@ -388,13 +390,6 @@ fn sunSpots(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32, plage: bool) -> SunS
   return o;
 }
 
-// Instrument colours of the H-alpha look: dark red, orange, cream.
-fn sunRamp(x: f32) -> vec3f {
-  let a = mix(vec3f(0.030, 0.0015, 0.0002), vec3f(0.42, 0.045, 0.004), smoothstep(0.0, 0.35, x));
-  let b = mix(a, vec3f(1.05, 0.26, 0.030), smoothstep(0.25, 0.75, x));
-  return mix(b, vec3f(2.3, 1.35, 0.50), smoothstep(0.75, 1.6, x));
-}
-
 // White-light photosphere, relative to the quiet Sun at disc centre.
 fn sunPhotosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   let lm = (1.0 - mu)*(1.0 - mu);
@@ -414,95 +409,6 @@ fn sunPhotosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   let T = mix(mix(SUN_TEFF, SUN_T_PENUMBRA, sp.cover), SUN_T_UMBRA, sp.umbra);
   let bb = sunBlackbody(T);
   return bb/dot(bb, SKY_LUMA)*sunLimb(mu)*mix(quiet, sp.light, sp.cover);
-}
-
-// Region i's two poles, of opposite polarity, added at n to the field
-// acc.xyz and the nearness acc.w (sunField).
-fn sunFieldOf(acc: vec4f, n: vec3f, i: i32) -> vec4f {
-  var r = acc;
-  let c = SUN_REGION_C[i];
-  let e = SUN_REGION_E[i];
-  let d0 = (n - c.xyz)/c.w;
-  if (dot(d0, d0) > 64.0) { return r; }
-  for (var k = 0; k < 2; k++) {
-    let lead = k == 0;
-    let d = (n - normalize(c.xyz + e.xyz*c.w*select(-0.9, 0.85, lead)))/c.w;
-    let q = dot(d, d) + 0.05;
-    r = vec4f(r.xyz + select(-e.w, e.w, lead)*d/(q*sqrt(q))*0.9, r.w + exp(-q*0.35));
-  }
-  return r;
-}
-
-// Horizontal magnetic field at surface point n: the two poles of each region
-// over a weak random field. xyz = the field along the surface, w = nearness
-// to the regions. The activity as in sunSpots.
-fn sunField(n: vec3f) -> vec4f {
-  var b = (sunNoise3(n*21.0) - 0.5)*1.1;
-  var near = 0.0;
-  let a = sunActivity();
-  for (var i = 0; i < 6; i++) {
-    let c = SUN_REGION_C[i];
-    let e = SUN_REGION_E[i];
-    let d0 = (n - c.xyz)/c.w;
-    if (dot(d0, d0) + select(0.0, 1e9, a <= 0 && i != 0 && i != 2) > 64.0) { continue; }
-    for (var k = 0; k < 2; k++) {
-      let lead = k == 0;
-      let d = (n - normalize(c.xyz + e.xyz*c.w*select(-0.9, 0.85, lead)))/c.w;
-      let q = dot(d, d) + 0.05;
-      b += select(-e.w, e.w, lead)*d/(q*sqrt(q))*0.9;
-      near += exp(-q*0.35);
-    }
-  }
-  if (a >= 2) {
-    var acc = vec4f(b, near);
-    for (var i = 6; i < 10; i++) { acc = sunFieldOf(acc, n, i); }
-    b = acc.xyz;
-    near = acc.w;
-  }
-  return vec4f(b - n*dot(n, b), near);
-}
-
-// Unit direction of field b, turned to agree with the unit vector toward.
-// Where b is nearly across it, the sign would flip from one pixel to the
-// next: blend back to toward there, so the result stays continuous.
-fn sunAlong(b: vec3f, toward: vec3f) -> vec3f {
-  let d = b/max(length(b), 1e-4);
-  let c = dot(d, toward);
-  return normalize(mix(toward, d*sign(c), min(abs(c)*3.0, 1.0)) + toward*1e-4);
-}
-
-// Fibrils: noise smeared along the field over seven taps, coarse (4 Mm),
-// fine (1.2 Mm) and hair (0.4 Mm, for close views), each faded with the
-// footprint. The path bends with the
-// field: its direction is read again 1.5 taps out on each side, which keeps
-// the taps on the field lines where they turn fast near the spots (straight
-// taps left hatching there). The fine octaves step less than half a noise
-// cell per tap: at 0.9 their seven copies showed as ripples across them.
-// x = coarse, y = fine, z = hair, of mean 0.
-fn sunFibrils(n: vec3f, b: vec3f, foot: f32, t: f32) -> vec3f {
-  let fr = 175.0;
-  let ff = 560.0;
-  let fh = 1800.0;
-  let seeR = 1.0 - smoothstep(0.2, 0.5, foot*fr);
-  if (seeR <= 0.0) { return vec3f(0.0); }
-  let seeF = 1.0 - smoothstep(0.2, 0.5, foot*ff);
-  let seeH = 1.0 - smoothstep(0.2, 0.5, foot*fh);
-  let d0 = b/max(length(b), 1e-4);
-  let sr = 0.8/fr;
-  let dp = sunAlong(sunField(n + d0*sr*1.5).xyz, d0);
-  let dm = sunAlong(sunField(n - d0*sr*1.5).xyz, d0);
-  var s = 0.0;
-  var f = 0.0;
-  var hr = 0.0;
-  for (var k = -3; k <= 3; k++) {
-    let a = f32(abs(k));
-    let path = (d0*min(a, 1.0) + select(dm, dp, k > 0)*max(a - 1.0, 0.0))*select(-1.0, 1.0, k > 0);
-    let g = 1.0 - a*0.22;
-    s += g*sunNoise((n + path*sr)*fr + vec3f(0.0, t*0.04, 0.0));
-    if (seeF > 0.0) { f += g*sunNoise((n + path*(0.45/ff))*ff + vec3f(t*0.03, 0.0, 0.0)); }
-    if (seeH > 0.0) { hr += g*sunNoise((n + path*(0.3/fh))*fh + vec3f(0.0, 0.0, t*0.08)); }
-  }
-  return vec3f((s/4.36 - 0.5)*seeR, (f/4.36 - 0.5)*seeF, (hr/4.36 - 0.5)*seeH);
 }
 
 // Flares (SOL6), worked out once per frame by sun_events (camera.rs,
@@ -584,30 +490,42 @@ fn sunFlareSurface(n: vec3f, foot: f32) -> vec3f {
   return r;
 }
 
-// H-alpha chromosphere at point n seen from v at cosine mu, footprint foot,
-// as an instrument colour ramp. Long fibrils near the regions, short low
-// mottling elsewhere, the network, bright plage, a slow large-scale swell.
-fn sunChromosphere(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
+// Cinema palette: an intensity relative to the quiet centre as fire, from
+// the dark umbrae through deep red at the limb and orange to a white-gold
+// centre that blooms.
+fn sunFireRamp(x: f32) -> vec3f {
+  // Solved through final.wgsl's Punchy AgX at the default exposure for, on
+  // screen: umbra (22, 4, 0), limb (125, 18, 0), red-orange (178, 62, 4),
+  // orange (205, 118, 16), centre gold (218, 168, 62), white heat
+  // (236, 214, 160).
+  let a = mix(vec3f(0.026, 0.013, 0.002), vec3f(0.26, 0.047, 0.002), smoothstep(0.0, 0.25, x));
+  let b = mix(a, vec3f(0.61, 0.11, 0.004), smoothstep(0.25, 0.5, x));
+  let c = mix(b, vec3f(1.10, 0.33, 0.004), smoothstep(0.5, 0.75, x));
+  let e = mix(c, vec3f(1.50, 0.85, 0.006), smoothstep(0.75, 1.0, x));
+  return mix(e, vec3f(3.65, 2.49, 0.30), smoothstep(1.0, 1.35, x));
+}
+
+// The Cinema surface: the white-light photosphere, its contrasts heightened
+// and coloured as fire. Boiling granules, a mid-scale swell that still reads
+// from afar, faculae glowing around the regions, spots with their penumbrae,
+// and flare ribbons past the white.
+fn sunFire(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
+  let lm = (1.0 - mu)*(1.0 - mu);
   let sp = sunSpots(n, v, mu, foot, t, true);
-  let b = sunField(n);
-  let org = clamp(b.w*1.4, 0.0, 1.0);
-  let fib = sunFibrils(n, b.xyz, foot, t);
-  let mottle = sunFbm(n*130.0 + vec3f(0.0, 0.0, t*0.01), 3 + i32(round(2.0*sunDetail())), foot*130.0);
-  let s = mix(0.72*(mottle*1.5 + 0.5*fib.x), fib.x, 0.30 + 0.70*org);
-  let web = sunWeb(n, foot, 0.2).x;
-  let large = sunFbm(n*4.5 + 3.0, 3, foot*4.5);
-  let f = fib.y + 0.8*fib.z;
-  var h = 0.60 + 1.15*s + f + 0.10*web*(0.7 + 2.0*s) + 0.55*large
-    + 0.55*sp.plage*(0.75 + 1.6*s + 1.2*f);
-  // Spots show through: filamentary penumbrae, dark umbrae.
-  let pen = clamp((sp.light - 0.36)/0.45, 0.0, 1.0);
-  h = mix(h, 0.30 + 0.75*(pen - 0.5), sp.cover*0.55);
-  h = mix(h, 0.03, sp.umbra*0.9);
-  // A softer darkening than in white light, and a thin bright rim.
-  h *= 0.66 + 0.34*mu + 0.55*pow(1.0 - mu, 5.0);
-  // Flare ribbons: past the ramp's cream, toward white.
+  var quiet = 1.0;
+  if (sp.cover < 1.0) {
+    quiet = 1.0 + 1.5*(sunGranules(n, mu, foot, t) - 1.0);
+    quiet *= 1.0 + 0.10*sunNetwork(n, foot);
+    let swell = sunFbm(n*34.0 + vec3f(0.0, 0.0, t*0.004), 4, foot*34.0);
+    quiet *= 0.90 + 0.20*swell;
+    quiet *= 1.0 + 0.30*sp.plage*(0.5 + 2.5*lm);
+  }
+  let T = mix(mix(SUN_TEFF, SUN_T_PENUMBRA, sp.cover), SUN_T_UMBRA, sp.umbra);
+  let I = mix(quiet, sp.light, sp.cover)*dot(sunBlackbody(T), SKY_LUMA);
+  let x = 1.12*I*pow(dot(sunLimb(mu), SKY_LUMA), 1.6);
   let fl = sunFlareSurface(n, foot);
-  return sunRamp(max(h + 0.5*fl.y + 1.2*fl.x, 0.0)) + vec3f(1.5, 1.25, 0.95)*fl.x;
+  // A flare heats its whole region, then its ribbons burn white past the bloom.
+  return sunFireRamp(max(x*(1.0 + 0.8*fl.y) + 1.2*fl.x, 0.0)) + vec3f(4.0, 3.2, 2.2)*fl.x + vec3f(1.2, 0.5, 0.06)*fl.y;
 }
 
 // Surface radiance at point n seen from v at cosine mu, footprint foot.
@@ -622,7 +540,7 @@ fn sunSurface(n: vec3f, v: vec3f, mu: f32, foot: f32) -> vec3f {
     let kern = sunFlareSurface(n, foot).z;
     return sunPhotosphere(n, v, mu, foot, t)*deep*(1.0 + 0.35*kern)*3.0*SUN_GAIN_WHITE;
   }
-  return sunChromosphere(n, v, mu, foot, t)*1.35*SUN_GAIN_CINEMA;
+  return sunFire(n, v, mu, foot, t)*3.0*SUN_GAIN_CINEMA;
 }
 
 // Coronal loops (Cinema): each strand is a field line of a dipole buried
@@ -820,7 +738,7 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         let dl = fl.z + 1.5 + 9.0*clamp((Lb/w - 0.7)/3.0, 0.0, 1.0);
         let end = sunFlareEnd(fl.x);
         let on = smoothstep(dl - 1.5, dl, fl.x)*exp(-max(fl.x - dl, 0.0)/7.0)*end*fl.y;
-        flareGlow = 2.5*on*(1.0 - 0.75*smoothstep(1.6, 3.2, Lb/w));
+        flareGlow = 4.0*on*(1.0 - 0.75*smoothstep(1.6, 3.2, Lb/w));
         let heat = smoothstep(dl - 1.5, dl, fl.x)*(1.0 - smoothstep(0.0, 9.0, fl.x - dl));
         tint = mix(colour, vec3f(1.6, 1.35, 1.05), heat);
         flareRain = fl.y*smoothstep(dl + 4.0, dl + 8.0, fl.x)*end;
@@ -922,10 +840,11 @@ const SUN_PROM_E = array<vec4f, 5>(
   vec4f(-0.67928, 0.71107, -0.18154, 0.045)
 );
 const SUN_ROPE_THREADS = 64;
-// Colour of the prominences' source function, red-brown where thin and
-// light orange where thick.
+// Colour of the prominences' source function, deep red where thin and hot
+// orange where thick; kept under the tone curve's shoulder, which would turn
+// a brighter red to salmon.
 fn sunPromColour(a: f32) -> vec3f {
-  return mix(vec3f(0.75, 0.16, 0.02), vec3f(1.0, 0.36, 0.07), a*a);
+  return mix(vec3f(0.8, 0.05, 0.006), vec3f(1.9, 0.48, 0.05), a*a);
 }
 
 // Source function of the prominences, before the Cinema gain: well below
@@ -1323,7 +1242,9 @@ fn sunCorona(o: vec3f, d: vec3f, b: f32, x: f32, pix: f32) -> vec3f {
     hollow = max(hollow, st.y);
   }
   K = K*(1.0 - hollow) + add;
-  return vec3f(1.0, 0.66, 0.42)*pow(max(K, 0.0)/4.05, 0.62)*0.85*SUN_GAIN_CINEMA;
+  // Pearly white falling to black, warmer by the limb.
+  let tone = mix(vec3f(1.0, 0.60, 0.22), vec3f(0.92, 0.90, 1.0), smoothstep(1.0, 1.6, r));
+  return tone*pow(max(K, 0.0)/4.05, 1.1)*2.2*SUN_GAIN_CINEMA;
 }
 
 // The pixel's ray direction.
@@ -1367,8 +1288,8 @@ fn sunRay(uv0: vec2f) -> vec3f {
   return vec4f(min(col + skyQuadStars(1.0), vec3f(65504.0)), 1.0);
 }
 
-// Everything above the surface that only H-alpha shows (Cinema): coronal
-// loops, spicules and prominences, drawn after fsSun in the same pass. The
+// Everything above the surface (Cinema): coronal loops, spicules and
+// prominences, drawn after fsSun in the same pass. The
 // blender adds the light and dims what lies behind by the alpha:
 // out = src + dst (1 - a). Prominences follow I = I_behind e^-tau +
 // S (1 - e^-tau) with one source function S below the disc's brightness: in
@@ -1385,13 +1306,13 @@ fn sunRay(uv0: vec2f) -> vec3f {
   // Everything behind the ball is hidden by it.
   let far = select(1e3, -b - sqrt(max(q, 0.0)), q > 0.0 && b < 0.0);
   var col = vec3f(0.0);
-  if (u.jitter_pad.z > 0.5) { col = sunLoops(camPos, d, far, t); }
+  // Golden-orange strands; flare-heated ones still reach yellow-white.
+  if (u.jitter_pad.z > 0.5) { col = sunLoops(camPos, d, far, t)*vec3f(2.8, 2.0, 1.2); }
   // Spicules off the disc, with fsSun's antialiased cover of the limb.
   let x = length(camPos - b*d);
   let cover = select(0.0, clamp((1.0 - x)/(max(-b, 1e-3)*pix) + 0.5, 0.0, 1.0), b < 0.0);
   if (cover < 1.0) { col += sunSpicules(camPos, d, pix, t)*(1.0 - cover); }
-  // Prominences: each an opacity and a brightness; red-brown where thin,
-  // light orange where thick.
+  // Prominences: each an opacity and a brightness, their threads bright.
   let fp = inp.uv*u.res_time_steps.xy;
   let j = fract(52.9829189*fract(0.06711056*fp.x + 0.00583715*fp.y) + fract(dot(u.jitter_pad.xy, vec2f(97.3, 61.7))));
   var keep = 1.0;
@@ -1401,7 +1322,7 @@ fn sunRay(uv0: vec2f) -> vec3f {
   for (var i = 0; i < 2; i++) {
     let r = sunRope(camPos, d, far, pix, t, i);
     let a = 1.0 - exp(-0.95*r.x);
-    col = col*(1.0 - a) + glow*sunPromColour(a)*(0.55 + 0.55*r.y)*a;
+    col = col*(1.0 - a) + glow*sunPromColour(a)*(0.25 + 1.1*r.y)*a;
     keep *= 1.0 - a;
   }
   for (var i = 2; i < 5; i++) {
@@ -1409,9 +1330,8 @@ fn sunRay(uv0: vec2f) -> vec3f {
     col = col*(1.0 - a) + glow*sunPromColour(a)*a;
     keep *= 1.0 - a;
   }
-  // Opaque, they hide nearly all of the disc behind them, but little of the
-  // corona: in H-alpha that glow is a stylisation, thin and spread along the
-  // whole ray, mostly not behind them. cover blends the two within the
-  // limb's own pixel.
-  return vec4f(min(col*SUN_GAIN_CINEMA, vec3f(65504.0)), (1.0 - keep)*mix(0.45, 0.9, cover));
+  // Opaque, they hide nearly all of the disc behind them and most of the
+  // corona: its warm glow seen through them would turn their red to salmon.
+  // cover blends the two within the limb's own pixel.
+  return vec4f(min(col*SUN_GAIN_CINEMA, vec3f(65504.0)), (1.0 - keep)*mix(0.8, 0.9, cover));
 }

@@ -664,3 +664,77 @@ coûte 5,87 ms de scène et 6,18 ms pour l'image : sous le budget de 8 ms.
 | gpui, sway isolé 1440 × 900 | 60 i/s à l'arrivée, menu Options ouvert, options affichées |
 | `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 10/10 (+ 1 ignoré), 13/13 |
 | `npm run verify`, `npm run build:web`, `npm run test:web`, build gpui | ok |
+
+## Après SOL8 — Soleil en feu et menu à trois destinations
+
+Retour d'usage : le Soleil Cinéma (chromosphère Hα, rampe brun-rouge →
+crème) paraissait terne, et le trou de ver faisait doublon avec Gargantua
+dans le menu.
+
+- **Pourquoi l'orange était terne.** L'AgX minimal de `final.wgsl` ne sait pas
+  afficher un orange saturé : son meilleur orange est environ
+  srgb(181, 98, 53), et tout ce qui brille tourne au crème ou au saumon.
+  Monter le gain ne fait que blanchir. Un émulateur Python de la chaîne
+  (exposition, AgX, sRGB) l'a montré avant toute retouche du shader.
+- **Look « Punchy » d'AgX, au Soleil Cinéma seulement.** Après le contraste
+  d'AgX et avant l'outset : puissance 1,35 et saturation 1,4 autour de la
+  luminance, comme le look du même nom dans Blender. Il est porté par le mot
+  de mode de `final.wgsl` (`u.w` = hdr + 4 × tonemap + 16 × punchy), activé
+  par `renderer.rs` et `index.html` quand `state.sun` et le style Cinéma.
+  Le trou noir, la planète et la lumière blanche gardent l'AgX d'avant.
+- **Rampe de feu résolue à rebours.** `sunFireRamp` part de couleurs d'écran
+  visées : ombre (22, 4, 0), limbe (125, 18, 0), rouge-orange (178, 62, 4),
+  orange (205, 118, 16), cœur or (218, 168, 62), blanc chaud
+  (236, 214, 160). Chaque nœud est l'entrée qui, à travers exposition,
+  Punchy, AgX et sRGB, donne cette couleur.
+- **Surface.** `sunFire` remplace la chromosphère Hα : granules contrastés
+  (× 1,5), réseau, houle lente, plages, taches à ombre noire et pénombre
+  rouge (température tirée du recouvrement des taches), centre-bord en
+  puissance 1,6. Les éruptions chauffent toute la région et posent des
+  rubans blanc chaud au-delà du blanc d'écran. Code mort retiré :
+  `sunRamp`, `sunField*`, `sunAlong`, `sunFibrils`, `sunChromosphere`.
+- **Atmosphère.** Couronne dorée près du disque, plus froide et nacrée
+  au-delà de 1,6 R☉, en puissance 1,1 : un halo serré qui s'éteint dans le
+  noir, au lieu d'une brume brun moutarde. Boucles or-orange, × 2,8 sur
+  l'ancien blanc, encore blanches quand une éruption les chauffe.
+  Protubérances rouge à orange vif, plus opaques hors du disque (alpha 0,8),
+  pour que la couronne ne les délave pas en saumon. Libellé HUD :
+  « feu et couronne ».
+- **Lumière blanche inchangée.** Les 19 vues Physique de `sun_views` sont
+  identiques à l'octet avant et après.
+- **Trou de ver hors du menu.** `DESTINATIONS` passe à trois entrées
+  (Gargantua, Planète océan, Soleil) dans le cœur et en JS. Les cartes, la
+  teinte et l'image `wormhole.webp` sont retirées des trois éditions. La
+  scène reste accessible par la caméra « Trou de ver » des options, comme
+  avant le menu.
+- **Image du menu** refaite par le même script qu'en SOL8 (application JS,
+  960 × 600, disque entier à 3,4 R☉, Lanczos vers 480 × 300, WebP 92) :
+  13 418 octets.
+
+| Vue (Cinéma, scène au repos, ms) | SOL7 | Après |
+| --- | --- | --- |
+| tache | 5,42 | 4,54 |
+| oblique | 4,28 | 3,80 |
+| région | 3,93 | 3,40 |
+| limbe | 3,92 | 3,63 |
+| taches | 3,83 | 3,24 |
+| boucles | 3,57 | 3,44 |
+| filament | 3,33 | 2,81 |
+| rideau | 3,04 | 2,67 |
+| arrivée | 2,96 | 2,72 |
+| disque | 1,86 | 2,00 |
+| granules | 1,67 | 0,94 |
+| ciel | 0,51 | 0,54 |
+
+Édition JS, chronomètre GPU, scène 1008 × 567, GTX 1070 ;
+`REST=1 node tools/bench-sun.js <vues> cinema 60`. Sans les fibrilles, le
+Cinéma coûte moins cher partout sauf `disque` (+0,14 ms, p95 2,22) et `ciel`.
+
+| Contrôle | Résultat |
+| --- | --- |
+| `sun_renders_natively` | boucles au-dessus du limbe : 654 pixels éclaircis de plus de 15 contre la même image sans boucles (seuil 400), 0 en lumière blanche. L'ancien critère, un niveau absolu de 120, supposait des boucles blanches sur une couronne grise à 109 ; le ciel est désormais à 46 et les boucles dorées à 71 |
+| `sun_options` | boucles : 2,74 % des pixels éclaircis de plus de 15 ; couronne : ciel autour du disque de 10,6 à 0,2 (40,3 à 2,0 en SOL8 : la couronne s'éteint plus vite) |
+| `tools/test-navigator.js` | trois cartes, flèche droite planète → Soleil → Gargantua, dans les deux éditions web, 1440 × 810 et 390 × 844 |
+| gpui, sway isolé 1440 × 810 | menu à trois cartes ; Soleil à 61 i/s, HUD « feu et couronne » |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 11/11 (+ 1 ignoré), 14/14 |
+| `npm run verify`, `npm run build:web`, `npm run test:web`, build gpui | ok |

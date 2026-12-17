@@ -80,12 +80,15 @@ accumulation, bloom, `final.wgsl`.
 
 | | Cinéma (défaut) | Physique |
 | --- | --- | --- |
-| Ce qu'on voit | Chromosphère orange, fibrilles, boucles, protubérances, couronne | Photosphère en lumière blanche |
-| Équivalent réel | Filtre Hα ou 304 Å : **fausses couleurs assumées** | Télescope à filtre neutre |
-| Couleur | Rampe brun-rouge → orange → crème | Corps noir et assombrissement centre-bord |
-| Couronne | Comprimée pour être visible | Absente : un million de fois plus faible que le disque |
+| Ce qu'on voit | Photosphère en feu (granules, taches, plages), boucles, protubérances, couronne | Photosphère en lumière blanche |
+| Équivalent réel | Aucun : **image de cinéma assumée**, à la manière des vues composites | Télescope à filtre neutre |
+| Couleur | Rampe rouge sombre → orange → or → blanc chaud, vue par le look « Punchy » d'AgX | Corps noir et assombrissement centre-bord |
+| Couronne | Comprimée pour être visible, dorée près du disque | Absente : un million de fois plus faible que le disque |
 
-Le HUD le dit : « Hα · couleurs d'instrument » ou « Lumière blanche ».
+Le HUD le dit : « feu et couronne » ou « Lumière blanche ». *Jusqu'à SOL8,
+le Cinéma montrait la chromosphère en Hα (fibrilles, rampe brun-rouge →
+crème) : jugé terne, il a été refait après SOL8, voir
+[SOL](../validation/SOL.md#après-sol8--soleil-en-feu-et-menu-à-trois-destinations).*
 Ne pas peindre la photosphère en jaune en Physique : elle est blanche, un peu
 plus chaude au bord.
 

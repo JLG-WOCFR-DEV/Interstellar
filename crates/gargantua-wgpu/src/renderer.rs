@@ -1843,7 +1843,11 @@ impl GargantuaRenderer {
         state: &RenderState,
     ) {
         let bloom_gain = if state.bloom_on { state.bloom } else { 0.0 };
-        let mode_word = (state.hdr_mode as f32) + 4.0 * (state.tonemap.id() as f32);
+        // The Sun in Cinema takes AgX's Punchy look (final.wgsl).
+        let punchy = state.sun && state.style == ImageStyle::Cinema;
+        let mode_word = (state.hdr_mode as f32)
+            + 4.0 * (state.tonemap.id() as f32)
+            + if punchy { 16.0 } else { 0.0 };
         self.queue.write_buffer(
             &self.final_ub,
             0,
