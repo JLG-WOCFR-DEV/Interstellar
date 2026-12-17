@@ -516,9 +516,15 @@ fn sunFire(n: vec3f, v: vec3f, mu: f32, foot: f32, t: f32) -> vec3f {
   if (sp.cover < 1.0) {
     quiet = 1.0 + 1.5*(sunGranules(n, mu, foot, t) - 1.0);
     quiet *= 1.0 + 0.10*sunNetwork(n, foot);
-    let swell = sunFbm(n*34.0 + vec3f(0.0, 0.0, t*0.004), 4, foot*34.0);
-    quiet *= 0.90 + 0.20*swell;
-    quiet *= 1.0 + 0.30*sp.plage*(0.5 + 2.5*lm);
+    // Fold the convection pattern around slowly evolving upwellings.
+    // Work on the sphere so the hot ridges follow the rotating surface.
+    let drift = vec3f(0.0, 0.0, t*0.004);
+    let flow = sunNoise3(n*8.0 + drift) - 0.5;
+    let swell = sunFbm(n*27.0 + 2.4*flow + drift, 4, foot*36.0);
+    let ridge = 1.0 - smoothstep(0.012, 0.085, abs(swell - 0.065));
+    let resolved = 1.0 - smoothstep(0.002, 0.009, foot);
+    quiet *= 0.91 + resolved*(0.47*swell + 0.085*(ridge - 0.3));
+    quiet *= 1.0 + 0.46*sp.plage*(0.5 + 2.5*lm);
   }
   let T = mix(mix(SUN_TEFF, SUN_T_PENUMBRA, sp.cover), SUN_T_UMBRA, sp.umbra);
   let I = mix(quiet, sp.light, sp.cover)*dot(sunBlackbody(T), SKY_LUMA);
@@ -813,7 +819,9 @@ fn sunLoops(o: vec3f, d: vec3f, far: f32, t: f32) -> vec3f {
         // Near the apex both legs find the same crossing: blend to one.
         let same = 1.0 - smoothstep(0.03, 0.15, abs(hitA.z - hitB.z));
         let E = mix(EA + EB, max(EA, EB), same);
-        lit += E*glow*tint;
+        // Hot compact knots stand out against cooler diffuse strands.
+        let core = smoothstep(0.22, 0.95, E);
+        lit += E*glow*tint*mix(vec3f(1.1, 0.82, 0.65), vec3f(1.9, 1.8, 1.6), core);
       }
     }
   }
@@ -1243,7 +1251,12 @@ fn sunCorona(o: vec3f, d: vec3f, b: f32, x: f32, pix: f32) -> vec3f {
   }
   K = K*(1.0 - hollow) + add;
   // Pearly white falling to black, warmer by the limb.
-  let tone = mix(vec3f(1.0, 0.60, 0.22), vec3f(0.92, 0.90, 1.0), smoothstep(1.0, 1.6, r));
+  // Narrow streamers fan out from the magnetic footpoints. Fade subpixel
+  // strands toward their mean before the camera pulls back.
+  let fibres = sunNoise(f0*105.0 + vec3f(0.0, r*0.7, 0.0));
+  let contrast = (fibres - 0.5)*(1.0 - smoothstep(0.003, 0.011, foot));
+  K *= max(0.12, 0.96 + 0.35*ray + 0.39*contrast);
+  let tone = mix(vec3f(1.0, 0.42, 0.10), vec3f(0.92, 0.90, 1.0), smoothstep(1.0, 1.6, r));
   return tone*pow(max(K, 0.0)/4.05, 1.1)*2.2*SUN_GAIN_CINEMA;
 }
 

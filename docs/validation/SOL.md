@@ -747,3 +747,41 @@ Cinéma coûte moins cher partout sauf `disque` (+0,14 ms, p95 2,22) et `ciel`.
 | gpui, sway isolé 1440 × 810 | menu à trois cartes ; Soleil à 61 i/s, HUD « feu et couronne » |
 | `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 11/11 (+ 1 ignoré), 14/14 |
 | `npm run verify`, `npm run build:web`, `npm run test:web`, build gpui | ok |
+
+### Retouche : volutes, rais fins, nœuds chauds
+
+- **Surface.** La houle lente est déformée par un second bruit à grande
+  échelle : de grandes volutes de convection aux crêtes incandescentes, qui
+  tournent avec le Soleil. Elles s'effacent quand la surface n'est plus
+  résolue. Plages plus marquées (× 0,46 au lieu de 0,30).
+- **Couronne.** Rais plus fins et plus contrastés, fondus vers leur moyenne
+  quand ils passent sous le pixel ; ton plus orange près du limbe.
+- **Boucles.** Les nœuds compacts et brillants tirent vers le blanc chaud, les
+  brins diffus restent plus froids.
+- **Lumière blanche inchangée** : les 19 vues Physique de `sun_views` sont
+  identiques à l'octet.
+- **Image du menu** refaite par le même script : 19 036 octets.
+
+| Vue (Cinéma, scène au repos, ms) | Avant | Après |
+| --- | --- | --- |
+| tache | 4,54 | 4,68 |
+| oblique | 3,80 | 3,93 |
+| limbe | 3,63 | 3,71 |
+| région | 3,40 | 3,51 |
+| boucles | 3,44 | 3,50 |
+| taches | 3,24 | 3,34 |
+| filament | 2,81 | 2,88 |
+| arrivée | 2,72 | 2,79 |
+| rideau | 2,67 | 2,78 |
+| disque | 2,00 | 2,09 |
+| granules | 0,94 | 1,00 |
+| ciel | 0,54 | 0,58 |
+
+Même banc qu'au-dessus : +0,04 à +0,14 ms, le pire cas (`tache`) à 4,68 ms.
+
+| Contrôle | Résultat |
+| --- | --- |
+| `sun_renders_natively` | boucles au-dessus du limbe : 729 pixels éclaircis (seuil 400), 0 en lumière blanche |
+| `sun_options` | boucles : 3,17 % des pixels éclaircis de plus de 15 ; couronne : ciel autour du disque de 9,5 à 0,2 |
+| `cargo test -p gargantua-wgpu`, `-p gargantua-core` | 11/11 (+ 1 ignoré), 14/14 |
+| `npm run verify`, `npm run build:web`, `npm run test:web`, build gpui | ok |
