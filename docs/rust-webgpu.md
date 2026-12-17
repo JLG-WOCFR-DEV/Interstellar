@@ -50,6 +50,8 @@ Paramètres d’URL : `cache=storage`, `metric=kerr`, `spin=0.9`, `quality=high`
 
 API exposée par `window.gargantua` : `frame(t)`, `settings()`, `set_settings(json)`, `stats()`, `snapshot()`, `pointer_*`, `wheel`, `key_down`, `key_up`.
 
+Le pilote de qualité reçoit le temps GPU des images, comme dans `index.html` (`crates/gargantua-wgpu/src/timer.rs`). Le device demande `timestamp-query` quand l’adaptateur l’offre. Chaque passe d’une image mesurée écrit alors deux horodatages. Les trois tampons de lecture tournent et ne bloquent jamais le rendu : un tampon encore occupé fait sauter la mesure. L’application native partage le device de GPUI, créé sans cette extension. Elle mesure donc le temps entre la soumission d’une image et l’appel de fin de travail du GPU, déclenché par un fil qui interroge le device sans bloquer. Une attente bloquante garderait le verrou des ressources de wgpu et retarderait la présentation de GPUI. Chaque image porte l’époque du pilote : une mesure prise avant un changement d’échelle est ignorée. Le HUD affiche « GPU » et `stats()` donne `gpuTiming` (`timestamps`, `completion` ou `null`) et `pilotSource` (`gpu` ou `frame`). Sans mesure GPU, l’intervalle entre images reste le repli.
+
 `tools/test-web-wasm.js` vérifie, sur l’adaptateur matériel :
 
 - démarrage WebGPU, cuisson et téléversement des assets, aucune erreur de validation ;

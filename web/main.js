@@ -556,6 +556,7 @@ async function boot() {
     if (!hud.hidden) {
       hud.textContent = [
         `${s.fps.toFixed(1)} img/s · ${s.frameMs.toFixed(1)} ms`,
+        `GPU ${s.pilotSource === 'gpu' && s.pilotMedianMs ? s.pilotMedianMs.toFixed(1) + ' ms' : '—'}`,
         `sortie ${s.out.join('×')} · scène ${s.scene.join('×')}`,
         `pas ${s.steps?.toFixed(0) ?? '–'} · échantillons ${s.sampleCount}`,
         `cache ${s.cache.enabled ? (s.cache.used ? 'actif' : 'prêt') : 'désactivé'} (${s.cache.layout})`,

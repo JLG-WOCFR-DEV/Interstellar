@@ -40,6 +40,29 @@ impl QualityPilot {
         self.tuned_at_rest = false;
     }
 
+    /// Tags a frame whose GPU time `report` receives a few frames later
+    /// (index.html `track`). A change of motion or mode restarts the samples.
+    pub fn track(&mut self, moving: bool, auto_quality: bool) -> u64 {
+        if self.motion != Some(moving) || self.auto_mode != Some(auto_quality) {
+            self.motion = Some(moving);
+            self.auto_mode = Some(auto_quality);
+            self.reset();
+        }
+        self.epoch
+    }
+
+    /// Observes the GPU time of a frame tagged by `track`. A frame tagged before
+    /// the last change or restart is ignored: it ran at the old settings.
+    pub fn report(&mut self, tag: u64, ms: f32, now_ms: f64, kerr_visual: bool) -> (bool, bool) {
+        let (Some(moving), Some(auto_quality)) = (self.motion, self.auto_mode) else {
+            return (false, false);
+        };
+        if tag != self.epoch {
+            return (false, false);
+        }
+        self.observe(ms, now_ms, moving, auto_quality, kerr_visual, true)
+    }
+
     /// Observes one GPU (or frame) timing in milliseconds.
     /// Returns `(scale_changed, changed)` so the host knows whether to resize targets.
     pub fn observe(
@@ -124,5 +147,40 @@ impl QualityPilot {
             self.calibrated = true;
         }
         (scale_changed && !moving, changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gpu_reports_tune_at_rest_and_drop_stale_frames() {
+        let mut pilot = QualityPilot::new(false);
+        // Thirty 7 ms frames at rest: half the 14 ms budget, so the scale grows.
+        let mut tags = Vec::new();
+        for _ in 0..30 {
+            tags.push(pilot.track(false, true));
+        }
+        let start = pilot.scale;
+        let mut resized = false;
+        for (i, tag) in tags.iter().enumerate() {
+            resized |= pilot.report(*tag, 7.0, 5000.0 + i as f64, false).0;
+        }
+        assert!(resized && pilot.scale > start && pilot.source_gpu);
+
+        // Frames tagged before that change ran at the old scale: ignored.
+        let scale = pilot.scale;
+        let stale = tags[0];
+        for i in 0..40 {
+            assert_eq!(pilot.report(stale, 50.0, 9000.0 + i as f64, false), (false, false));
+        }
+        assert_eq!(pilot.scale, scale);
+
+        // Starting to move restarts the samples: rest frames still in flight are ignored.
+        let rest = pilot.track(false, true);
+        let moving = pilot.track(true, true);
+        assert_ne!(rest, moving);
+        assert_eq!(pilot.report(rest, 7.0, 9100.0, false), (false, false));
     }
 }

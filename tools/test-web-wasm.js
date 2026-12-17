@@ -152,6 +152,14 @@ async function main() {
     const ls = JSON.parse(await live.evaluate(() => window.gargantua.stats()));
     console.log(`rAF loop: ${ls.frames} frames, ${ls.fps.toFixed(1)} img/s, scene ${ls.scene.join('x')}, ${ls.adapter}`);
     assert(ls.frames > 30, 'rAF loop stalled');
+    // The quality pilot times frames on the GPU whenever the adapter can.
+    const stamps = await live.evaluate(async () =>
+      (await navigator.gpu.requestAdapter({powerPreference:'high-performance'}))?.features.has('timestamp-query'));
+    console.log(`GPU timing: ${ls.gpuTiming ?? 'none'}, pilot ${ls.pilotSource} ${ls.pilotMedianMs?.toFixed(2) ?? '–'} ms`);
+    if (stamps) {
+      assert.equal(ls.gpuTiming, 'timestamps', 'timestamp-query not used');
+      assert(ls.pilotSource === 'gpu' && ls.pilotMedianMs > 0, 'pilot not fed GPU times');
+    }
     const playback = live.getByRole('button', {name:'Mettre en pause'});
     await playback.click();
     assert.equal(await live.evaluate(() => JSON.parse(window.gargantua.settings()).paused), true);

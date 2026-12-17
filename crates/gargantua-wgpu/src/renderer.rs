@@ -9,6 +9,9 @@ use gargantua_core::{
     RenderState, SchwarzschildTables, Table2D, bloom_filter_mix,
 };
 
+#[cfg(not(target_family = "wasm"))]
+use crate::timer::CompletionTimer;
+use crate::timer::{GpuTimingSource, TimestampTimer};
 use crate::uniforms::{SceneUniform, Vec4Uniform};
 
 const WGSL_VS: &str = include_str!("../../../shaders/wgsl/vs.wgsl");
@@ -381,6 +384,16 @@ pub struct GargantuaRenderer {
     held_ana: bool,
     motion_pose: Option<[f32; 13]>,
     transition_ms: f32,
+
+    // GPU frame timing for the quality pilot.
+    ts_timer: Option<TimestampTimer>,
+    #[cfg(not(target_family = "wasm"))]
+    done_timer: Option<CompletionTimer>,
+    /// Tag of the next frame to time, from `time_next_frame`.
+    timed_frame: Option<u64>,
+    /// Whether the frame being encoded only re-presented the converged image.
+    frame_reused: bool,
+    gpu_samples: Vec<(f32, u64)>,
 }
 
 fn make_scene_pipeline(
@@ -716,6 +729,13 @@ impl GargantuaRenderer {
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
         let targets = RenderTargets::new(&device, scene_w, scene_h);
+        let ts_timer = TimestampTimer::new(&device, &queue);
+        #[cfg(not(target_family = "wasm"))]
+        let done_timer = if ts_timer.is_none() {
+            CompletionTimer::new(&device)
+        } else {
+            None
+        };
 
         let mut renderer = Self {
             device,
@@ -789,6 +809,12 @@ impl GargantuaRenderer {
             held_ana: false,
             motion_pose: None,
             transition_ms: 0.0,
+            ts_timer,
+            #[cfg(not(target_family = "wasm"))]
+            done_timer,
+            timed_frame: None,
+            frame_reused: false,
+            gpu_samples: Vec::new(),
         };
         renderer.rebuild_scene_bind_groups();
         Ok(renderer)
@@ -804,6 +830,42 @@ impl GargantuaRenderer {
 
     pub fn cache_stats(&self) -> CacheStats {
         self.ray_cache.stats()
+    }
+
+    /// How frames are timed on the GPU, if they can be.
+    pub fn gpu_timing(&self) -> Option<GpuTimingSource> {
+        if self.ts_timer.is_some() {
+            return Some(GpuTimingSource::Timestamps);
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if self.done_timer.is_some() {
+            return Some(GpuTimingSource::Completion);
+        }
+        None
+    }
+
+    /// Times the next `render_to_view` frame on the GPU. Its time comes back
+    /// with `tag` from `take_gpu_times` a few frames later, unless the frame
+    /// reuses a converged image, builds the ray cache or finds its slot busy.
+    pub fn time_next_frame(&mut self, tag: u64) {
+        self.timed_frame = Some(tag);
+    }
+
+    /// GPU frame times (ms) read back since the last call, with their tags.
+    pub fn take_gpu_times(&mut self) -> Vec<(f32, u64)> {
+        if let Some(t) = self.ts_timer.as_mut() {
+            t.take(&mut self.gpu_samples);
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if let Some(t) = self.done_timer.as_mut() {
+            t.take(&mut self.gpu_samples);
+        }
+        std::mem::take(&mut self.gpu_samples)
+    }
+
+    /// Timestamp writes for the next render pass of a timed frame.
+    fn pass_ts(&self) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        self.ts_timer.as_ref()?.pass_writes()
     }
 
     /// Falls back from attachment ray cache to storage cache on GPU error or
@@ -1157,9 +1219,38 @@ impl GargantuaRenderer {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("gargantua_frame"),
             });
+        let tag = self.timed_frame.take();
+        if let Some(tag) = tag {
+            if let Some(t) = self.ts_timer.as_mut() {
+                t.begin(tag);
+            }
+            #[cfg(not(target_family = "wasm"))]
+            if let Some(t) = self.done_timer.as_mut() {
+                t.begin(tag);
+            }
+        }
+        let builds = self.ray_cache.builds;
+        self.frame_reused = false;
         let used_cache =
             self.encode_frame_inner(&mut encoder, output_view, out_w, out_h, state, true);
+        // As in index.html: a converged image or a cache build says nothing of the frame cost.
+        let keep = !self.frame_reused && self.ray_cache.builds == builds;
+        if let Some(t) = self.ts_timer.as_mut() {
+            t.finish(&mut encoder, keep);
+        }
+        #[cfg(not(target_family = "wasm"))]
+        let done_tag = self.done_timer.as_mut().and_then(|t| t.finish(keep));
         self.queue.submit(std::iter::once(encoder.finish()));
+        // The GPU starts once submit returns: its CPU cost is not the frame's.
+        #[cfg(not(target_family = "wasm"))]
+        let start = std::time::Instant::now();
+        if let Some(t) = self.ts_timer.as_mut() {
+            t.after_submit();
+        }
+        #[cfg(not(target_family = "wasm"))]
+        if let (Some(t), Some(tag)) = (self.done_timer.as_ref(), done_tag) {
+            t.submitted(&self.queue, start, tag);
+        }
         if self.ray_cache.probe_needs_map {
             self.ray_cache.probe_needs_map = false;
             if let Some(buf) = self.ray_cache.probe_buf.as_ref() {
@@ -1202,6 +1293,7 @@ impl GargantuaRenderer {
             && self.held_bloom == state.bloom_on
             && self.held_ana == state.ana
         {
+            self.frame_reused = true;
             self.encode_final(encoder, output_view, self.accum_i, state);
             return false;
         }
@@ -1293,7 +1385,7 @@ impl GargantuaRenderer {
             // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
             let above = state.sun && state.style != ImageStyle::Physics;
             let then = above.then(|| &self.sun_pipelines()[1]);
-            draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg);
+            draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
 
             if reduced {
                 let src_view = &self.targets.motion.as_ref().unwrap().view;
@@ -1316,7 +1408,7 @@ impl GargantuaRenderer {
                         },
                     ],
                 });
-                draw_fullscreen(encoder, &self.p_upscale, dst_view, &up_bg, None);
+                draw_fullscreen(encoder, &self.p_upscale, dst_view, &up_bg, None, self.pass_ts());
             }
         }
 
@@ -1353,6 +1445,7 @@ impl GargantuaRenderer {
                 &self.targets.accum[dest_i].view,
                 &accum_bg,
                 None,
+                self.pass_ts(),
             );
         }
         self.accum_i = dest_i;
@@ -1517,7 +1610,7 @@ impl GargantuaRenderer {
                 label: Some("ray_cache_trace"),
                 color_attachments: &attachments,
                 depth_stencil_attachment: None,
-                timestamp_writes: None,
+                timestamp_writes: self.pass_ts(),
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
@@ -1548,6 +1641,7 @@ impl GargantuaRenderer {
                 Some(shade_tex_bg),
                 self.ray_cache.store_read_bg.as_ref(),
             ],
+                self.pass_ts(),
         );
         self.ray_cache.shades += 1;
 
@@ -1650,7 +1744,7 @@ impl GargantuaRenderer {
                 },
             ],
         });
-        draw_fullscreen(encoder, &self.p_bright, &self.targets.bloom_a.view, &bright_bg, None);
+        draw_fullscreen(encoder, &self.p_bright, &self.targets.bloom_a.view, &bright_bg, None, self.pass_ts());
 
         let filter_to = |encoder: &mut wgpu::CommandEncoder,
                          src: &wgpu::TextureView,
@@ -1695,7 +1789,7 @@ impl GargantuaRenderer {
                 layout: &pipe.get_bind_group_layout(0),
                 entries: &entries,
             });
-            draw_fullscreen(encoder, pipe, dst, &bg, None);
+            draw_fullscreen(encoder, pipe, dst, &bg, None, self.pass_ts());
         };
 
         filter_to(encoder, &self.targets.bloom_a.view, &self.targets.down_q.view, None, 0, BLOOM_RADII[0], 1.0);
@@ -1736,7 +1830,7 @@ impl GargantuaRenderer {
                         },
                     ],
                 });
-                draw_fullscreen(encoder, &self.p_blur, dst, &bg, None);
+                draw_fullscreen(encoder, &self.p_blur, dst, &bg, None, self.pass_ts());
             }
         }
     }
@@ -1819,7 +1913,7 @@ impl GargantuaRenderer {
                 },
             ],
         });
-        draw_fullscreen(encoder, &self.p_final, output_view, &bg, None);
+        draw_fullscreen(encoder, &self.p_final, output_view, &bg, None, self.pass_ts());
     }
 }
 
@@ -1829,8 +1923,9 @@ fn draw_fullscreen(
     target: &wgpu::TextureView,
     bg0: &wgpu::BindGroup,
     bg1: Option<&wgpu::BindGroup>,
+    ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) {
-    draw_fullscreen_groups(encoder, pipeline, target, &[Some(bg0), bg1]);
+    draw_fullscreen_groups(encoder, pipeline, target, &[Some(bg0), bg1], ts);
 }
 
 /// One full-screen pass drawing `pipeline`, then `then` blended over it.
@@ -1840,9 +1935,10 @@ fn draw_fullscreen_then(
     then: Option<&wgpu::RenderPipeline>,
     target: &wgpu::TextureView,
     bg0: &wgpu::BindGroup,
+    ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) {
     let Some(then) = then else {
-        return draw_fullscreen(encoder, pipeline, target, bg0, None);
+        return draw_fullscreen(encoder, pipeline, target, bg0, None, ts);
     };
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("fullscreen_pass_then"),
@@ -1856,7 +1952,7 @@ fn draw_fullscreen_then(
             },
         })],
         depth_stencil_attachment: None,
-        timestamp_writes: None,
+        timestamp_writes: ts,
         occlusion_query_set: None,
         multiview_mask: None,
     });
@@ -1872,6 +1968,7 @@ fn draw_fullscreen_groups(
     pipeline: &wgpu::RenderPipeline,
     target: &wgpu::TextureView,
     groups: &[Option<&wgpu::BindGroup>],
+    ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) {
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some("fullscreen_pass"),
@@ -1885,7 +1982,7 @@ fn draw_fullscreen_groups(
             },
         })],
         depth_stencil_attachment: None,
-        timestamp_writes: None,
+        timestamp_writes: ts,
         occlusion_query_set: None,
         multiview_mask: None,
     });

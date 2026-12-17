@@ -21,8 +21,9 @@ impl HeadlessGpu {
         pollster::block_on(Self::new_async(width, height, false))
     }
 
-    /// Same adapter with the limits GPUI Fast requests for its shared device
-    /// (`downlevel_defaults`: 32 color bytes per sample, 4 storage buffers).
+    /// Same adapter with the limits and features GPUI Fast requests for its
+    /// shared device (`downlevel_defaults`: 32 color bytes per sample, 4 storage
+    /// buffers; no timestamp queries).
     pub fn new_gpui_limits(width: u32, height: u32) -> Result<Self> {
         pollster::block_on(Self::new_async(width, height, true))
     }
@@ -54,7 +55,7 @@ impl HeadlessGpu {
             .using_alignment(adapter_limits);
 
         let mut features = wgpu::Features::empty();
-        if adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+        if !gpui_limits && adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             features |= wgpu::Features::TIMESTAMP_QUERY;
         }
 
@@ -236,6 +237,78 @@ mod tests {
         if gpu.renderer.cache_stats().supported {
             assert!(gpu.renderer.cache_stats().builds >= 1);
         }
+    }
+
+    /// GPU times read back once the frame is done (the completion thread sends
+    /// its own shortly after the GPU finishes).
+    fn next_gpu_times(gpu: &mut HeadlessGpu) -> Vec<(f32, u64)> {
+        gpu.poll_wait();
+        for _ in 0..1000 {
+            let got = gpu.renderer.take_gpu_times();
+            if !got.is_empty() {
+                return got;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        Vec::new()
+    }
+
+    /// Frames timed on the GPU come back with their tags; converged images do not.
+    fn timed_frames(gpu: &mut HeadlessGpu) -> Vec<f32> {
+        let (assets, tables) = baked();
+        gpu.renderer.upload_sky_assets(&assets);
+        gpu.renderer.upload_tables(&tables);
+        let (w, h) = (gpu.width, gpu.height);
+        let settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        state.use_cache = false;
+        state.reuse_scene = false;
+        let mut times = Vec::new();
+        for i in 0..12_u64 {
+            gpu.renderer.time_next_frame(100 + i);
+            gpu.render_and_read_rgba(&state).expect("timed render");
+            let got = next_gpu_times(gpu);
+            assert_eq!(got.len(), 1, "frame {i}: {got:?}");
+            assert_eq!(got[0].1, 100 + i);
+            times.push(got[0].0);
+        }
+        // A converged image is only re-presented: not a measure of the frame.
+        state.reuse_scene = true;
+        gpu.renderer.time_next_frame(999);
+        gpu.render_and_read_rgba(&state).expect("reused render");
+        gpu.poll_wait();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(gpu.renderer.take_gpu_times().is_empty());
+        // Untimed frames report nothing.
+        state.reuse_scene = false;
+        gpu.render_and_read_rgba(&state).expect("untimed render");
+        gpu.poll_wait();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(gpu.renderer.take_gpu_times().is_empty());
+        times.sort_by(f32::total_cmp);
+        assert!(times[0] > 0.01 && times[times.len() - 1] < 2000.0, "{times:?}");
+        times
+    }
+
+    #[test]
+    fn gpu_frame_timing() {
+        use crate::GpuTimingSource;
+        let mut gpu = HeadlessGpu::new(640, 360).expect("headless GPU init");
+        let stamps = gpu.device.features().contains(wgpu::Features::TIMESTAMP_QUERY);
+        let source = gpu.renderer.gpu_timing();
+        assert_eq!(
+            source,
+            Some(if stamps { GpuTimingSource::Timestamps } else { GpuTimingSource::Completion })
+        );
+        let first = timed_frames(&mut gpu);
+        eprintln!("{source:?}: median {:.2} ms {first:?}", first[first.len() / 2]);
+
+        // GPUI's device has no timestamp queries: completion time stands in.
+        let mut gpu = HeadlessGpu::new_gpui_limits(640, 360).expect("headless GPU init");
+        assert_eq!(gpu.renderer.gpu_timing(), Some(GpuTimingSource::Completion));
+        let done = timed_frames(&mut gpu);
+        eprintln!("Completion: median {:.2} ms {done:?}", done[done.len() / 2]);
     }
 
     fn baked() -> (gargantua_core::BakedAssets, gargantua_core::SchwarzschildTables) {

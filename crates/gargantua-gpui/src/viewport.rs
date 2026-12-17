@@ -429,6 +429,17 @@ impl GpuViewport {
         self.last_frame_time = now;
         let now_ms = self.now_ms();
 
+        // GPU times of earlier frames, measured since the last frame.
+        let mut resized = false;
+        if let Some(r) = self.renderer.as_mut() {
+            for (ms, tag) in r.take_gpu_times() {
+                resized |= pilot.report(tag, ms, now_ms, settings.kerr_visual()).0;
+            }
+        }
+        if resized {
+            camera.reset_accum();
+        }
+
         let (sw, sh) = self.scene_size();
         let eff_motion_scale = if settings.quality == QualityPreset::Auto {
             pilot.motion_scale
@@ -444,6 +455,17 @@ impl GpuViewport {
             base_steps,
             eff_motion_scale,
         );
+
+        let gpu_timed = self
+            .renderer
+            .as_ref()
+            .is_some_and(|r| r.gpu_timing().is_some());
+        if gpu_timed && self.assets_ready() {
+            let tag = pilot.track(state.moving, settings.quality == QualityPreset::Auto);
+            if let Some(r) = self.renderer.as_mut() {
+                r.time_next_frame(tag);
+            }
+        }
 
         let frame_start = Instant::now();
         if let (Some(tex), Some(renderer)) = (self.dynamic_tex.as_ref(), self.renderer.as_mut()) {
@@ -464,8 +486,8 @@ impl GpuViewport {
         let cpu_encode_ms = frame_start.elapsed().as_secs_f32() * 1000.0;
         self.last_frame_ms = delta_ms as f32;
 
-        // Feed auto-quality pilot when assets are ready.
-        if self.assets_ready() {
+        // Without a GPU timer, the frame interval stands in (never below vsync).
+        if !gpu_timed && self.assets_ready() {
             let (resized, _) = pilot.observe(
                 delta_ms as f32,
                 now_ms,

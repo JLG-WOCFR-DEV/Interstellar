@@ -8,8 +8,10 @@
 #[cfg(not(target_family = "wasm"))]
 pub mod headless;
 pub mod renderer;
+mod timer;
 pub mod uniforms;
 
 pub use renderer::{CacheLayout, CachePreference, CacheStats, GargantuaRenderer};
+pub use timer::GpuTimingSource;
 pub use uniforms::{SceneUniform, Vec4Uniform};
 pub use wgpu;

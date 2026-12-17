@@ -106,7 +106,8 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
     let (device, queue) = adapter
         .request_device(&wgpu::DeviceDescriptor {
             label: Some("gargantua_web"),
-            required_features: wgpu::Features::empty(),
+            // Times frames on the GPU for the quality pilot, as index.html does.
+            required_features: adapter.features() & wgpu::Features::TIMESTAMP_QUERY,
             required_limits: limits,
             memory_hints: wgpu::MemoryHints::Performance,
             trace: wgpu::Trace::Off,
@@ -269,6 +270,13 @@ impl App {
             self.surface.configure(&self.device, &self.config);
         }
 
+        // GPU times of earlier frames, read back since the last frame.
+        for (ms, tag) in self.renderer.take_gpu_times() {
+            if self.pilot.report(tag, ms, now_ms, self.settings.kerr_visual()).0 {
+                self.camera.reset_accum();
+            }
+        }
+
         let (scale, base_steps) = match self.settings.quality {
             QualityPreset::Auto => (self.pilot.scale, self.pilot.steps),
             QualityPreset::Custom => (self.settings.scale, self.settings.steps),
@@ -306,11 +314,18 @@ impl App {
             _ => return,
         };
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
+        let gpu_timed = self.renderer.gpu_timing().is_some();
+        if gpu_timed && self.renderer.assets_ready() {
+            let auto = self.settings.quality == QualityPreset::Auto;
+            let tag = self.pilot.track(state.moving, auto);
+            self.renderer.time_next_frame(tag);
+        }
         self.used_cache = self.renderer.render_to_view(&view, out_w, out_h, &state);
         self.queue.present(frame);
         self.frames += 1;
 
-        if self.renderer.assets_ready() {
+        // Without timestamps, the frame interval stands in (never below vsync).
+        if !gpu_timed && self.renderer.assets_ready() {
             let (resized, _) = self.pilot.observe(
                 delta_ms as f32,
                 now_ms,
@@ -487,6 +502,8 @@ impl App {
             "scene": [sw, sh],
             "steps": self.last_state.as_ref().map(|s| s.steps),
             "pilotMedianMs": self.pilot.median_ms,
+            "pilotSource": if self.pilot.source_gpu { "gpu" } else { "frame" },
+            "gpuTiming": self.renderer.gpu_timing().map(|t| format!("{t:?}").to_lowercase()),
             "sampleCount": self.camera.sample_count,
             "assets": {
                 "tables": self.renderer.tables_ready(),

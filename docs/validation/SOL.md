@@ -509,9 +509,11 @@ de la scène.
     secondes, et les pas à 200.
   Le pilote ne corrige qu'une fois par arrêt de la caméra (0,70 → 0,49 au
   repos), comme ailleurs dans l'application. Je ne l'ai pas changé : les
-  éditions Rust mesurent l'intervalle entre images, qui ne descend pas sous
-  16,7 ms. Corriger sans cesse au repos ferait tomber n'importe quel GPU à
-  0,25.
+  éditions Rust mesuraient alors l'intervalle entre images, qui ne descend
+  pas sous 16,7 ms. Corriger sans cesse au repos ferait tomber n'importe quel
+  GPU à 0,25. Elles mesurent depuis le temps GPU
+  ([F3, éditions Rust](F3.md#éditions-rust)) : au Soleil, la scène Rust
+  passe de 0,54 à 0,85, comme en JS.
 - **Accumulation.** L'historique s'efface avec une constante de 45 ms de
   temps disque, quelle que soit la vitesse : à la vitesse 1, une image en
   garde environ 3 ; dès la vitesse 4, presque rien.

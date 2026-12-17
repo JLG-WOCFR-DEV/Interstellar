@@ -184,7 +184,10 @@ validation CPU afin de contrôler la convergence de cette intégration.
 
 Le nombre de pas et la résolution interne changent selon le preset de qualité.
 Le mode Auto s’appuie sur le temps GPU, avec l’intervalle entre images
-en repli. En mouvement, le tracé utilise une scène réduite puis un upscale
+en repli. Les trois éditions le mesurent : horodatage de chaque passe en
+WebGPU (JS et Rust/WASM), temps de la soumission à sa fin dans l’application
+native, dont le device partagé avec GPUI n’offre pas les timestamps
+([F3](docs/validation/F3.md#éditions-rust)). En mouvement, le tracé utilise une scène réduite puis un upscale
 Catmull–Rom. Au repos, caméra fixe et disque animé, le cache permet de
 ré-ombrer les trajectoires. Schwarzschild utilise un cache compact dans les
 configurations à faible qualité ou au-delà de 48 Mio pour le format complet.

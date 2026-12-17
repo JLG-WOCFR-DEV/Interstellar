@@ -342,6 +342,7 @@ pub fn render_overlay(
                                 }
                                 _ => "Préparation…".into(),
                             };
+                            let med_label = if app.pilot.source_gpu { "GPU       " } else { "Intervalle" };
                             let med_str = app
                                 .pilot
                                 .median_ms
@@ -359,7 +360,7 @@ pub fn render_overlay(
                                     .text_xs()
                                     .text_color(p.fg_soft)
                                     .child(format!(
-                                        "FPS         {fps:.1}\nScène       {sw} × {sh} ({:.2}×)\nIntervalle  {med_str}\nÉchant.     {}\nCache       {cache_status}\nCuisson     {bake_str}",
+                                        "FPS         {fps:.1}\nScène       {sw} × {sh} ({:.2}×)\n{med_label}  {med_str}\nÉchant.     {}\nCache       {cache_status}\nCuisson     {bake_str}",
                                         app.pilot.scale,
                                         app.camera.sample_count
                                     )),
