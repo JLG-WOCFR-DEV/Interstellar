@@ -630,7 +630,8 @@ scène, et au plus 1,05 ms pour l'image entière.
 ![Les trois éditions : arrivée, éruption, recul à 2 R☉](sol8-editions.webp)
 
 *De haut en bas : JS, Rust/WASM, gpui. De gauche à droite : arrivée, 8 s
-après E, recul à 2,01 R☉.*
+après E, recul à 2,01 R☉. Image refaite après SOL8, avec le Soleil en feu :
+voir plus bas.*
 
 - **Écart constaté, non corrigé ici.** À 2 R☉, la surface est plus lisse
   dans les deux éditions Rust : leur pilote a réglé la scène à l'échelle
@@ -639,7 +640,9 @@ après E, recul à 2,01 R☉.*
   avec la synchronisation verticale. Cet intervalle dépasse le budget de
   repos de 14 ms, donc le pilote baisse la résolution, comme près du trou
   noir. Correctif possible, hors de ce lot : chronométrer le GPU dans les
-  éditions Rust, comme en JS.
+  éditions Rust, comme en JS. *Corrigé ensuite (chronomètre GPU des éditions
+  Rust) : à 2,01 R☉, l'édition Rust web règle sa scène à 1342 × 755, comme
+  le JS.*
 
 | Vue (Cinéma, scène au repos, ms) | Défaut | Minimum | Maximum | Sans boucles | Sans couronne |
 | --- | --- | --- | --- | --- | --- |
@@ -707,6 +710,12 @@ dans le menu.
   teinte et l'image `wormhole.webp` sont retirées des trois éditions. La
   scène reste accessible par la caméra « Trou de ver » des options, comme
   avant le menu.
+- **Captures des trois éditions refaites** par les scripts de SOL8 (mêmes
+  touches, 1440 × 810, Cinéma, réglages par défaut) :
+  [`sol8-editions.webp`](sol8-editions.webp), 111 454 octets. Les trois
+  éditions concordent : surface, boucles, éruption, couronne. À 2,01 R☉, le
+  pilote de l'édition Rust web, désormais réglé sur le chronomètre GPU, garde
+  la scène à 1342 × 755, comme le JS : la surface y garde son détail.
 - **Image du menu** refaite par le même script qu'en SOL8 (application JS,
   960 × 600, disque entier à 3,4 R☉, Lanczos vers 480 × 300, WebP 92) :
   13 418 octets.
