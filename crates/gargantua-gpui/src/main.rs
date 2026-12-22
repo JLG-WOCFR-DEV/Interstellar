@@ -136,7 +136,7 @@ impl GargantuaApp {
     pub fn travel(&mut self, to: &Destination, cx: &mut Context<Self>) {
         let now_ms = self.viewport.borrow().now_ms();
         self.navigator.open = None;
-        self.navigator.shot = None;
+        (self.navigator.shot, self.navigator.last) = (None, None);
         self.camera.travel(&mut self.settings, to, now_ms, true);
         cx.notify();
     }
@@ -144,16 +144,14 @@ impl GargantuaApp {
     /// Glides to a shot of the place.
     pub fn shoot(&mut self, shot: &'static Shot, cx: &mut Context<Self>) {
         let now_ms = self.viewport.borrow().now_ms();
-        self.navigator.shot = Some(shot);
+        (self.navigator.shot, self.navigator.last) = (Some(shot), Some(shot));
         self.camera.shoot(&mut self.settings, shot, now_ms, true);
         cx.notify();
     }
 
     /// The shot after the last one taken.
     fn next_shot(&mut self, cx: &mut Context<Self>) {
-        let here: Vec<_> = Shot::here(&self.settings).collect();
-        let last = here.iter().position(|s| self.navigator.shot == Some(*s));
-        self.shoot(here[last.map_or(0, |i| (i + 1) % here.len())], cx);
+        self.shoot(Shot::after(&self.settings, self.navigator.last), cx);
     }
 
     pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {

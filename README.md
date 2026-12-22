@@ -232,11 +232,22 @@ avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.r
 
 **Gargantua de près.** En Kerr et en Cinéma, le disque n'est plus une nappe à
 moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep` dans
-`scene.wgsl`), avec des volutes, des trouées et des cœurs incandescents, porté
-et cisaillé par l'orbite. Entre 4,8 et 7 Rs, il laisse la place à la nappe
-filamentaire. La caméra libre et les plans « Dans le gaz », « Au bord » et
-« Survol » y entrent ; ces plans passent en Kerr s'il le faut. Le volume est un
-choix artistique : en Physique, le disque reste une nappe grise.
+`scene.wgsl`), des bancs de magma crémeux, blancs au bord interne, orange puis
+fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Entre
+4,8 et 7 Rs, il laisse la place à la nappe filamentaire. La caméra libre et les plans « Dans le
+gaz », « Au bord » et « Survol » y entrent ; ces plans passent en Kerr s'il le
+faut. Le volume est un choix artistique : en Physique, le disque reste une
+nappe grise.
+
+Dans le gaz, l'image prend un rendu de pellicule (`film` dans `final.wgsl`) :
+halo chaud et large autour des zones brûlées, voile clair, blancs crème. Le
+temps du disque y est ralenti de moitié, pour que la matière paraisse immense.
+Les vues proches et la planète sont tracées en deux passes : une à
+demi-résolution, puis une en pleine résolution là seulement où l'image change
+vite ([détails](docs/rust-webgpu.md#vues-proches-en-deux-échelles)).
+
+`J` passe au plan suivant et part de celui qui est à l'écran : depuis la vue
+d'ouverture, le premier appui mène dans le gaz.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

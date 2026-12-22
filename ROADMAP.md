@@ -205,7 +205,7 @@ indépendants et peuvent passer devant.
 | MA4 | Plans à choisir et survol filmé | M | MA1, MA3 | Élevé | Fait |
 | MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
 | MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
-| [MA7](docs/roadmap/MATIERE.md#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | À faire |
+| [MA7](docs/roadmap/MATIERE.md#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | En partie : 1,3 à 2 fois plus rapide, 16,6 ms dans une partie des vues |
 | [MA8](docs/roadmap/MATIERE.md#ma8) | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | À faire |
 | [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
 | [MA10](docs/roadmap/MATIERE.md#ma10) | Vaisseau à l'échelle | M | — | Très élevé | À faire |
@@ -297,12 +297,13 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA6 faits ; branche feat/rust-gpui
-Prochaine action : MA7 (coût du gaz), ou MA10 / MA15, indépendants
+Lot : chantier Matière, MA1–MA6 faits, MA7 en partie ; branche feat/rust-gpui
+Prochaine action : MA8 (ombres du gaz), ou MA10 / MA15, indépendants
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Kerr Cinéma seulement ; 30 à 50 ms par image à
+Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 30 ms par image à
   1280 × 720 dans le gaz et sur la planète (le pilote baisse la résolution) ;
+  vitesse de la matière jamais comparée au film ;
   HDR du web actif, mais jamais vu sur un écran HDR
 Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
   attaché au bout d'un pas d'intégration dessine des plumes ou des briques

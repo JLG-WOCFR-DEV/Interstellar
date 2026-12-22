@@ -484,6 +484,8 @@ mod tests {
         let rgba = gpu.render_and_read_rgba(&state).expect("planet render");
         // Same view without the planet: the left of the frame changes
         // (planet body and atmosphere), Gargantua on its right barely does.
+        // Planet views never take the film's glare, the bare one would.
+        gpu.renderer.set_film_look(false);
         let mut bare = state.clone();
         bare.planet = false;
         bare.probe = false;
@@ -498,7 +500,11 @@ mod tests {
             sum / ((x1 - x0) * h * 4) as f64
         };
         let (right, left) = (diff(2 * w / 3, w), diff(0, w / 3));
-        let disk = luma(&rgba, 2 * w / 3, w, h / 3, h / 2);
+        // Its rim is brown smoke: the disk is judged on its hottest patch.
+        let disk = (0..54)
+            .map(|k| (w / 2 + k % 6 * (w / 12), k / 6 * (h / 9)))
+            .map(|(x, y)| luma(&rgba, x, x + w / 12, y, y + h / 9))
+            .fold(0.0, f64::max);
         let ground = luma(&rgba, 0, w / 3, 0, h);
         assert!(
             left > 10.0 && left > 4.0 * right && disk > 1.5 * ground,
@@ -1299,12 +1305,59 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// Among the gas the burnt rim passes the white of an SDR screen in HDR
+    /// only, and the two scales draw what a single pass does.
+    #[test]
+    fn near_gas_hdr_and_two_scales() {
+        use gargantua_core::Shot;
+        let (w, h) = (320, 180);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.reset_interstellar();
+        cam.shoot(&mut settings, Shot::find("gas").unwrap(), 0.0, false);
+        cam.disk_time = 37.0;
+        let mut state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+        state.moving = false;
+        assert!(state.near_disk() && state.gas_depth() == 1.0);
+        let two = gpu.render_and_read_rgba(&state).expect("two scales");
+        gpu.renderer.set_two_scales(false);
+        let one = gpu.render_and_read_rgba(&state).expect("one pass");
+        gpu.renderer.set_two_scales(true);
+        let gap = two.iter().zip(&one).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / two.len() as f64;
+        assert!(gap > 0.0 && gap < 2.5, "mean difference {gap}");
+
+        // One float channel reads back like four bytes.
+        let format = wgpu::TextureFormat::R32Float;
+        gpu.renderer.set_output_format(format);
+        gpu.output_tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("float_output"),
+            size: gpu.output_tex.size(),
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format,
+            usage: gpu.output_tex.usage(),
+            view_formats: &[],
+        });
+        gpu.output_view = gpu.output_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let mut peak = |hdr| {
+            state.hdr_mode = hdr;
+            let bytes = gpu.render_and_read_rgba(&state).expect("float view");
+            bytes.as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes(*b)).fold(0.0, f32::max)
+        };
+        let (sdr, hdr) = (peak(0), peak(1));
+        assert!(sdr <= 1.01 && sdr > 0.9, "SDR peak {sdr}");
+        assert!(hdr > 1.3 && hdr < 1.9, "HDR peak {hdr}");
+    }
+
     /// Captures of Gargantua and of the ocean planet from far to very near,
     /// as PPM files in $SHOTS, with the GPU time of each when BENCH=1:
     /// `SHOTS=dir cargo test -p gargantua-wgpu --release scene_views --
     /// --ignored --nocapture`. VIEW=a,b keeps those views, SIZE=WxH sets the
-    /// size, FRAMES accumulates that many frames, STYLE=physics the other look,
-    /// DIRECT=1 traces without the ray cache.
+    /// size, FOV the field in degrees,
+    /// FRAMES accumulates that many frames, STYLE=physics the other look,
+    /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -1331,6 +1384,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.disk_time = cam.disk_time as f32;
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
+            gpu.renderer.set_two_scales(env("ONE").is_none());
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
                 let ms = (0..8)
@@ -1364,6 +1418,9 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         if env("STYLE").as_deref() == Some("physics") {
             settings.style = ImageStyle::Physics;
         }
+        if let Some(fov) = env("FOV") {
+            settings.fov = fov.parse().unwrap();
+        }
         // Gargantua: the opening view, then positions and targets of a pass
         // over the disk, down to a few scale heights.
         let hole: [(&str, [f64; 3], [f64; 3]); 9] = [
@@ -1381,6 +1438,12 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             if kept(name) {
                 shot(name, &mut CameraController::default(), &settings, Some([pos, at]));
             }
+        }
+        // AIM=x,y,z,x,y,z;… adds positions with their targets.
+        for (k, v) in env("AIM").iter().flat_map(|v| v.split(';')).enumerate() {
+            let v: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+            let aim = [[v[0], v[1], v[2]], [v[3], v[4], v[5]]];
+            shot(&format!("vise-{k}"), &mut CameraController::default(), &settings, Some(aim));
         }
         // ORBIT=yaw,pitch,distance;… adds views of the orbit camera.
         for (k, v) in env("ORBIT").iter().flat_map(|v| v.split(';')).enumerate() {

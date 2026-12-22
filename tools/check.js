@@ -180,10 +180,17 @@ const shaderList = require('./shaders.json');
       if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
     }
     for(const name of callers){
-      if(!['fs', 'rcTraceRay', 'fsSun'].includes(name)){
+      if(!['sceneLight', 'fsFill', 'rcTraceRay', 'fsSun'].includes(name)){
         fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
         derOk = false;
       }
+    }
+    // sceneLight is the body shared by fs and fsHalf: nothing else may enter it.
+    for(const chunk of fns){
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(!name || ['sceneLight', 'fs', 'fsHalf'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
+      fail(s.name + ': ' + name + ' calls sceneLight (fs and fsHalf only)');
+      derOk = false;
     }
   }
   if(derOk) ok('WGSL derivatives confined to skyQuadStars at entry level');

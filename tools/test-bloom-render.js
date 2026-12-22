@@ -90,6 +90,9 @@ function adaptSceneContract(html){
         for(const api of o.apis){
           const page = await H.openApp(run, options, api, true, o.table, context);
           report.runs.at(-1).hardware = page.testHardware;
+          // Later than the reference: the film's glare among the gas (checked by
+          // near_gas_hdr_and_two_scales) and the two scales of the scene itself.
+          if(phase === 'after') await page.evaluate(()=>{ filmLook = false; twoScales = false; });
           for(const ana of [false,true]) for(const v of o.views){
             await H.prepare(page, options, {...v,ana});
             const r = await H.render(page, o.samples, true), pixels = Buffer.from(r.b64, 'base64');

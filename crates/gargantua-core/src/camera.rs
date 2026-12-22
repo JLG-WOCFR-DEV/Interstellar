@@ -13,6 +13,8 @@ pub const INTERSTELLAR_DIST: f64 = 17.5;
 /// DISK_OUT and VOLUME_FAR in scene.wgsl (Rs).
 const DISK_OUTER: f32 = 9.0;
 const VOLUME_FAR: f32 = 7.0;
+/// Share of its pace that the material loses once the camera is among it.
+const GAS_SLOWNESS: f64 = 0.5;
 
 const CINEMATIC_PERIOD: f64 = 48.0;
 pub const FLYBY_PERIOD: f64 = 34.0;
@@ -226,9 +228,9 @@ struct FlybyShot {
 /// the disk, along it, then a climb over the disk.
 const FLYBY_SHOTS: [FlybyShot; 6] = [
     FlybyShot { at: 0.0, yaw: 0.00, pitch: 0.085, dist: 17.5, aim_x: 0.00, aim_y: 0.00 },
-    FlybyShot { at: 7.0, yaw: -0.22, pitch: 0.050, dist: 11.2, aim_x: 0.60, aim_y: 0.05 },
-    FlybyShot { at: 13.0, yaw: -0.16, pitch: 0.058, dist: 7.6, aim_x: 1.90, aim_y: 0.02 },
-    FlybyShot { at: 18.5, yaw: 0.06, pitch: 0.095, dist: 6.1, aim_x: 2.10, aim_y: -0.05 },
+    FlybyShot { at: 7.0, yaw: -0.22, pitch: 0.068, dist: 11.2, aim_x: 0.60, aim_y: 0.05 },
+    FlybyShot { at: 13.0, yaw: -0.16, pitch: 0.086, dist: 7.6, aim_x: 1.90, aim_y: 0.02 },
+    FlybyShot { at: 18.5, yaw: 0.06, pitch: 0.118, dist: 6.1, aim_x: 2.10, aim_y: -0.05 },
     FlybyShot { at: 24.0, yaw: 0.16, pitch: 0.280, dist: 8.4, aim_x: 0.90, aim_y: -0.05 },
     FlybyShot { at: 28.0, yaw: 0.10, pitch: 0.420, dist: 12.6, aim_x: 0.22, aim_y: 0.00 },
 ];
@@ -331,6 +333,21 @@ pub const SHOTS: [Shot; 10] = [
 ];
 
 impl Shot {
+    /// The view its place opens on.
+    pub fn is_home(&self) -> bool {
+        matches!(self.id, "wide" | "arrival" | "surface")
+    }
+
+    /// The one after `last`, or after the view the place opens on.
+    pub fn after(settings: &Settings, last: Option<&'static Shot>) -> &'static Shot {
+        let here: Vec<_> = Shot::here(settings).collect();
+        let at = here
+            .iter()
+            .position(|s| last == Some(*s))
+            .or_else(|| here.iter().position(|s| s.is_home()));
+        here[at.map_or(0, |i| (i + 1) % here.len())]
+    }
+
     pub fn find(id: &str) -> Option<&'static Shot> {
         SHOTS.iter().find(|s| s.id == id)
     }
@@ -441,13 +458,24 @@ impl RenderState {
     /// The camera is close enough for the disk to be drawn as a volume of gas
     /// (volumeOn in scene.wgsl): VOLUME_FAR from the ring of gas.
     pub fn near_disk(&self) -> bool {
+        self.gas_distance() < VOLUME_FAR
+    }
+
+    /// 1 among the gas, 0 from where it is drawn as a sheet (volumeDepth in
+    /// scene.wgsl).
+    pub fn gas_depth(&self) -> f32 {
+        let t = ((self.gas_distance() - 3.0) / (VOLUME_FAR - 3.0)).clamp(0.0, 1.0);
+        1.0 - t * t * (3.0 - 2.0 * t)
+    }
+
+    fn gas_distance(&self) -> f32 {
         if self.sun || !self.kerr || !self.lensing || self.style != ImageStyle::Cinema {
-            return false;
+            return f32::INFINITY;
         }
         let [x, y, z] = self.cam_pos;
         let rho = x.hypot(z);
         let out = (rho - DISK_OUTER).max(disk_spin_constants(self.spin)[0] - rho).max(0.0);
-        out.hypot(y) < VOLUME_FAR
+        out.hypot(y)
     }
 }
 
@@ -504,6 +532,8 @@ pub struct CameraController {
     pub flyby_dist0: f64,
     pub visual_time: f64,
     pub disk_time: f64,
+    /// How deep in the gas the last frame was (RenderState::gas_depth).
+    among: f64,
     pub sample_count: u32,
     pub was_moving: bool,
     pub expo_adapt: f64,
@@ -561,6 +591,7 @@ impl Default for CameraController {
             flyby_dist0: INTERSTELLAR_DIST,
             visual_time: 0.0,
             disk_time: 0.0,
+            among: 0.0,
             sample_count: 1,
             was_moving: false,
             expo_adapt: 0.0,
@@ -801,7 +832,7 @@ impl CameraController {
         let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
         let (to, ground) = match shot.id {
             "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
-            "gas" => ([self.yaw, 0.05, 8.0], 0.0),
+            "gas" => ([self.yaw, 0.09, 7.5], 0.0),
             "edge" => ([self.yaw, 0.12, 4.6], 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
             "sea" => (sea_view(self.disk_time + ms / 1000.0 * settings.speed as f64), 1.0),
@@ -1096,7 +1127,9 @@ impl CameraController {
             }
         }
         self.visual_time += dt_f;
-        self.disk_time += dt_f * (settings.speed as f64);
+        // Among the gas time drags, as it does this deep: at the pace of the
+        // wide view the banks would boil past the camera.
+        self.disk_time += dt_f * settings.speed as f64 * (1.0 - GAS_SLOWNESS * self.among);
 
         let gliding = self.glide.is_some();
         self.step_glide(settings, now_ms);
@@ -1235,6 +1268,7 @@ impl CameraController {
             ],
         };
         self.sample_count = self.sample_count.saturating_add(1);
+        self.among = if state.planet { 0.0 } else { state.gas_depth() as f64 };
         state
     }
 
@@ -2210,6 +2244,20 @@ mod tests {
     }
 
     /// Every shot is reached from every other, at once and in a glide.
+    #[test]
+    fn next_shot_leaves_the_opening_view() {
+        let mut settings = Settings::interstellar();
+        let next = |settings: &Settings, last: Option<&str>| {
+            Shot::after(settings, last.and_then(Shot::find)).id
+        };
+        assert_eq!(next(&settings, None), "gas");
+        assert_eq!(next(&settings, Some("gas")), "edge");
+        assert_eq!(next(&settings, Some("flyby")), "wide");
+        settings.cam = CameraMode::Sun;
+        assert_eq!(next(&settings, None), "flare");
+        assert_eq!(next(&settings, Some("gas")), "flare");
+    }
+
     #[test]
     fn shots_are_reached() {
         let mut settings = Settings::interstellar();

@@ -21,7 +21,7 @@ pub use physics::{
 };
 pub use quality::QualityPilot;
 pub use settings::{
-    BLOOM_RADII, BlackHolePreset, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric,
+    BLOOM_RADII, VEIL_RADII, BlackHolePreset, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric,
     PLUNGE_RACE_SPIN, QualityPreset, RENDER_VER, Settings, ToneMap, bloom_filter_mix,
     history_weight,
 };

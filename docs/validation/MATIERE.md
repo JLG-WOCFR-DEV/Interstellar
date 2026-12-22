@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA6
+# MATIERE — MA1 à MA7
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -7,10 +7,109 @@ Chromium headless-shell pour le web, sway headless isolé pour gpui.
 ![Vues rapprochées](matiere.webp)
 
 De gauche à droite : dans le gaz, survol (13 s), au bord, survol (21 s),
-arrivée à la planète, ras des vagues, mer de nuages, vue large. Images du
-moteur Rust, 16 images accumulées, sans retouche.
+arrivée à la planète, descente vers les vagues, mer de nuages, vue large.
+Images du moteur Rust, 16 images accumulées, sans retouche. Les quatre
+premières sont celles de MA7.
 
-## Coût
+## MA7 — deux échelles et rendu de film
+
+### Coût
+
+Temps GPU à 1280 × 720, une seule passe contre deux échelles, même image, même
+moment, pilote de qualité arrêté (`BENCH=1 FRAMES=1`, `ONE=1` pour la passe
+unique) :
+
+| Vue | Une passe | Deux échelles | Gain |
+| --- | ---: | ---: | ---: |
+| Globe entier | 8,6 ms | **5,0 ms** | 1,7 × |
+| Au bord | 23,1 ms | **14,9 ms** | 1,6 × |
+| Survol, 21 s | 25,4 ms | **15,8 ms** | 1,6 × |
+| Survol, 18 s | 26,7 ms | 17,2 ms | 1,6 × |
+| Descente vers les vagues | 30,4 ms | 17,3 ms | 1,8 × |
+| Survol, 7 s | 35,9 ms | 21,3 ms | 1,7 × |
+| Ras des vagues | 44,7 ms | 22,8 ms | 2,0 × |
+| Dans le gaz | 39,1 ms | 23,1 ms | 1,7 × |
+| Survol, 13 s | 40,3 ms | 23,1 ms | 1,7 × |
+| Mer de nuages | 38,5 ms | 24,7 ms | 1,6 × |
+| Arrivée à la planète | 40,0 ms | 30,2 ms | 1,3 × |
+
+En gras, les vues sous 16,6 ms. Ce sont les plus petites valeurs de cinq séries
+alternées, chaque valeur étant une moyenne de douze images : d'autres programmes
+occupaient le GPU. Le p95 demandé par la fiche n'a pas été mesuré.
+
+L'objectif de 16,6 ms est atteint au bord, en fin de survol et sur le globe
+entier, **pas dans les autres vues**. Le pilote de qualité comble le reste
+en baissant la résolution en mouvement ; les applications affichent 40 à 60 i/s
+dans le gaz, et environ 30 à l'arrivée à la planète. MA7 reste donc ouvert sur ce point.
+
+### Écart avec la passe unique
+
+Une image, sans accumulation, écart moyen sur 255 :
+
+| Vue | Moyen | 99ᵉ centile |
+| --- | ---: | ---: |
+| Globe entier | 0,16 | 3 |
+| Ras des vagues | 0,58 | 7 |
+| Descente vers les vagues | 0,70 | 9 |
+| Au bord | 1,07 | 10 |
+| Mer de nuages | 1,04 | 11 |
+| Dans le gaz | 1,48 | 15 |
+| Arrivée à la planète | 1,61 | 20 |
+| Survol (7, 13, 18, 21 s) | 1,66 à 2,35 | 15 à 18 |
+
+La cible de 1 sur 255 n'est donc tenue que dans trois vues. Les contrastes de la
+fumée l'ont creusé, et la tolérance du remplissage est passée de 0,11 à 0,15 pour
+ne pas payer ces contrastes en temps. Le reste vient du filtrage plus doux de la demi-passe, voulu : sans lui, les brins de l'arche se
+changent en pointillés.
+
+### Grain
+
+Le pas de marche était décalé au hasard par pixel contre les peignes, ce qui
+tissait une trame en mouvement. Il suit maintenant quatre niveaux sur 2 × 2
+rayons, que le remplissage moyenne, avec des pas plus courts dans les bancs.
+Contre une référence à pas quatre fois plus fins : grain 1,58 → 0,94 et écart
+moyen 1,98 → 1,40 au survol (13 s) ; 1,34 → 0,65 et 1,03 → 0,68 en approche.
+
+### Comparaison avec le film
+
+Six images fixes du film, vues au même cadrage côte à côte. Elles servent de
+référence et ne sont pas dans le dépôt.
+
+| Couleur moyenne, six images (sRGB) | Film | Rendu |
+| --- | --- | --- |
+| Tons moyens hauts | 238/193/141 | 246/194/130 |
+| Zones brûlées | 243/231/190 | 253/232/191 |
+
+- **Texture** : bancs crémeux, bords adoucis, comme dans le film.
+- **Fumée** (`smokeAt`) : en s'éloignant du trou, des bancs entiers passent à
+  l'orange, au brun puis presque au noir ; l'arche se défait en fils orange sur
+  du noir. Près du trou, le gaz reste blanc. Nos bruns sont plus rouges que
+  ceux du film (130/69/37 contre 98/73/51 sur l'image de l'arche).
+- **Vue large** (`diskAtG`) : la nappe lointaine suit les mêmes teintes, du blanc
+  à l'orange puis au brun, pour passer de loin à près sans saut de couleur.
+- **Déformation** : le repli entre le disque et l'arche est là, avec ses
+  volutes. L'arche du film monte plus droit et ses brins extérieurs sont plus
+  séparés et plus sombres.
+- **Lumière** : halo chaud, voile et blancs crème. En HDR, la crête monte entre
+  1,3 et 1,9 fois le blanc codé ; en SDR, elle reste à 1.
+- **Vitesse : non vérifiée.** La vidéo n'a pas pu être lue, et des images fixes
+  n'en disent rien. La matière est ralentie de moitié dans le gaz, au jugé.
+
+### Défauts trouvés en route
+
+- Bornes de `smoothstep` inversées dans deux bruits : résultat non défini en
+  WGSL, juste par chance sur ce pilote.
+- Le banc des rayons (`trace-runner.js`) donnait au gaz un bruit nul, que la
+  nouvelle densité lit comme un trou partout : plus aucun rayon ne touchait de
+  matière, et des tests passaient à vide. Il reçoit un bruit moyen.
+- La texture de profondeur au repos naissait à la demande ; elle est allouée
+  avec les autres.
+- `warmUp` lisait les réglages de la page depuis le moteur.
+- `J` depuis la vue d'ouverture rejouait la vue large au lieu d'aller dans le
+  gaz.
+
+
+## Coût avant MA7
 
 Temps GPU à 1280 × 720, `scene_views` (`BENCH=1 FRAMES=16`), pilote de qualité
 arrêté :
@@ -73,8 +172,8 @@ on y va avant.
 | Contrôle | Résultat |
 | --- | --- |
 | `npm run verify` | ok |
-| `cargo test -p gargantua-core` | 19/19, dont les parcours tirés au hasard |
-| `cargo test -p gargantua-wgpu --release` | 11/11 |
+| `cargo test -p gargantua-core` | 20/20, dont les parcours tirés au hasard |
+| `cargo test -p gargantua-wgpu --release` | 12/12 |
 | Tests GPU JS (17 scripts), `test-web-wasm`, `test-navigator` | tous ok |
 | Référence Kerr | écart maximal 0,00297 rad, limite 0,003 inchangée |
 | Style Physique | aucune matière en volume, nappe grise |
@@ -83,3 +182,11 @@ Tests adaptés, sans changement de seuil : `test-ray-cache` (une vue proche ne
 doit pas construire le cache) ; `test-gpu-kerr` (cible du rayon témoin et place
 de la sonde, le gaz proche étant opaque plus tôt) ; `test-webgpu-startup`
 (pipelines compilés à la demande).
+
+Pour MA7, seuils inchangés aussi : `test-bloom-render` et le test natif de la
+planète coupent le rendu de film (`filmLook`, `set_film_look`), que leur
+référence n'a pas ; ce dernier juge aussi le disque sur sa zone la plus chaude,
+son bord étant désormais brun ; `trace-instrumentation` suit la nouvelle ligne de densité ;
+`check.js` autorise les dérivées dans `sceneLight` et `fsFill`, et vérifie que
+seuls `fs` et `fsHalf` appellent `sceneLight`. `near_gas_hdr_and_two_scales`
+est nouveau.

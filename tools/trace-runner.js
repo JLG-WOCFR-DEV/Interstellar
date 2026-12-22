@@ -53,9 +53,12 @@ async function trace(page,o,api,view,inputs,variant={}){
       // E2 sky is a cube; replayed baselines still declare a 2D sky.
       const cube=src.includes('skyTex: texture_cube'),layers=cube?6:1;
       const sky=device.createTexture({size:[1,1,layers],format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:sky},new Uint8Array(4*layers).fill(255),{bytesPerRow:4,rowsPerImage:1},{width:1,height:1,depthOrArrayLayers:layers});const samp=device.createSampler(),ts=['defl','apsis','inv'].map(k=>tex(tables[k].w,tables[k].h,new Float32Array(tables[k].data)));
+      // Even noise, at its mean and without slope: a disk of plain gas. Zeros
+      // would be a hole everywhere, and no ray would meet matter.
+      const noise=device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:noise},new Uint8Array([128,0,0,0]),{bytesPerRow:4},[1,1,1]);
       const bg=device.createBindGroup({layout:pipe.getBindGroupLayout(0),entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:cube?'cube':'2d'})},{binding:2,resource:samp},...ts.map((t,i)=>({binding:i+3,resource:t.createView()})),{binding:6,resource:{buffer:out}},{binding:7,resource:{buffer:ib}},
         // The gas volume near the disk (older revisions have none).
-        ...(src.includes('noiseTex')?[{binding:8,resource:device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView()}]:[])]});
+        ...(src.includes('noiseTex')?[{binding:8,resource:noise.createView()}]:[])]});
       const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(Math.ceil(inputs.length/32));pass.end();enc.copyBufferToBuffer(out,0,read,0,N*144);device.queue.submit([enc.finish()]);
       await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
     }finally{device.destroy();}

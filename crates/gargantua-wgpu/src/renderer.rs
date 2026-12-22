@@ -5,7 +5,7 @@ use std::sync::{
 
 use anyhow::Result;
 use gargantua_core::{
-    BLOOM_RADII, BakedAssets, CubeMipLevel, ImageStyle, PLUNGE_RACE_SPIN, PointSky, QualityPreset,
+    BLOOM_RADII, VEIL_RADII, BakedAssets, CubeMipLevel, ImageStyle, PLUNGE_RACE_SPIN, PointSky, QualityPreset,
     RenderState, SchwarzschildTables, Table2D, bloom_filter_mix,
 };
 
@@ -100,9 +100,13 @@ impl Tex2D {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC,
+            usage: if format == DEPTH_FORMAT {
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+            } else {
+                wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING
+                    | wgpu::TextureUsages::COPY_SRC
+            },
             view_formats: &[],
         });
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
@@ -119,6 +123,11 @@ struct RenderTargets {
     scene: Tex2D,
     accum: [Tex2D; 2],
     motion: Option<Tex2D>,
+    /// Half of the traced size, for the first of two scales: light and sky.
+    half: Option<[Tex2D; 2]>,
+    /// Depth buffers of the scene pass, by size: fsFill closes in them the
+    /// pixels that need no ray.
+    depth: Vec<Tex2D>,
     bloom_a: Tex2D,
     bloom_b: Tex2D,
     down_q: Tex2D,
@@ -128,6 +137,8 @@ struct RenderTargets {
     down_e: Tex2D,
     up_e: Tex2D,
     down_s: Tex2D,
+    /// Glare of the whole field, for the views among the gas.
+    veil: [Tex2D; 2],
 }
 
 impl RenderTargets {
@@ -141,6 +152,8 @@ impl RenderTargets {
                 Tex2D::new(device, "accumB", sw, sh, HDR_FORMAT),
             ],
             motion: None,
+            half: None,
+            depth: Vec::new(),
             bloom_a: Tex2D::new(device, "bloomA", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
             bloom_b: Tex2D::new(device, "bloomB", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
             down_q: Tex2D::new(device, "downQ", (sw >> 2).max(1), (sh >> 2).max(1), HDR_FORMAT),
@@ -150,6 +163,8 @@ impl RenderTargets {
             down_e: Tex2D::new(device, "downE", (sw >> 3).max(1), (sh >> 3).max(1), HDR_FORMAT),
             up_e: Tex2D::new(device, "upE", (sw >> 3).max(1), (sh >> 3).max(1), HDR_FORMAT),
             down_s: Tex2D::new(device, "downS", (sw >> 4).max(1), (sh >> 4).max(1), HDR_FORMAT),
+            veil: ["veilA", "veilB"]
+                .map(|name| Tex2D::new(device, name, (sw >> 5).max(1), (sh >> 5).max(1), HDR_FORMAT)),
         }
     }
 
@@ -167,6 +182,33 @@ impl RenderTargets {
             self.motion = Some(Tex2D::new(device, "motion", w, h, HDR_FORMAT));
         }
         Some((w, h))
+    }
+}
+
+impl RenderTargets {
+    fn ensure_half(&mut self, device: &wgpu::Device, w: u32, h: u32) -> (u32, u32) {
+        let (w, h) = (w.div_ceil(2), h.div_ceil(2));
+        if self.half.as_ref().is_none_or(|t| t[0].width != w || t[0].height != h) {
+            self.half = Some([
+                Tex2D::new(device, "half", w, h, HDR_FORMAT),
+                Tex2D::new(device, "half_sky", w, h, wgpu::TextureFormat::Rgba32Uint),
+            ]);
+        }
+        (w, h)
+    }
+
+    fn ensure_depth(&mut self, device: &wgpu::Device, w: u32, h: u32) {
+        if self.depth_of(w, h).is_none() {
+            // The full size, the reduced one and the half of each.
+            if self.depth.len() >= 4 {
+                self.depth.remove(0);
+            }
+            self.depth.push(Tex2D::new(device, "scene_depth", w, h, DEPTH_FORMAT));
+        }
+    }
+
+    fn depth_of(&self, w: u32, h: u32) -> Option<&wgpu::TextureView> {
+        self.depth.iter().find(|t| t.width == w && t.height == h).map(|t| &t.view)
     }
 }
 
@@ -335,6 +377,13 @@ pub struct GargantuaRenderer {
     scene_vs: wgpu::ShaderModule,
     p_accum: wgpu::RenderPipeline,
     p_upscale: wgpu::RenderPipeline,
+    /// The first of two scales, in the order of `HALF_SCENES`.
+    p_halves: [LazyPipeline; HALF_SCENES.len()],
+    p_fill: LazyPipeline,
+    fill_bgl: wgpu::BindGroupLayout,
+    /// Trace the smooth parts of near views at half the size.
+    two_scales: bool,
+    film_look: bool,
     p_bright: wgpu::RenderPipeline,
     p_blur: wgpu::RenderPipeline,
     p_down: wgpu::RenderPipeline,
@@ -353,7 +402,7 @@ pub struct GargantuaRenderer {
     fx_ub: wgpu::Buffer,
     bright_ub: wgpu::Buffer,
     blur_ubs: [wgpu::Buffer; 4],
-    bloom_ubs: [wgpu::Buffer; 6],
+    bloom_ubs: [wgpu::Buffer; 8],
 
     // Static / uploaded assets
     black_tex: Tex2D,
@@ -406,7 +455,16 @@ fn make_scene_pipeline(
     entry: &str,
     constants: &[(&str, f64)],
     blend: Option<wgpu::BlendState>,
+    depth: Option<wgpu::DepthStencilState>,
 ) -> wgpu::RenderPipeline {
+    let mut targets = vec![Some(wgpu::ColorTargetState {
+        format: HDR_FORMAT,
+        blend,
+        write_mask: wgpu::ColorWrites::ALL,
+    })];
+    if entry == "fsHalf" {
+        targets.push(Some(wgpu::TextureFormat::Rgba32Uint.into()));
+    }
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
@@ -419,23 +477,21 @@ fn make_scene_pipeline(
         fragment: Some(wgpu::FragmentState {
             module: scene_mod,
             entry_point: Some(entry),
-            targets: &[Some(wgpu::ColorTargetState {
-                format: HDR_FORMAT,
-                blend,
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            targets: &targets,
             compilation_options: wgpu::PipelineCompilationOptions {
                 constants,
                 ..Default::default()
             },
         }),
         primitive: wgpu::PrimitiveState::default(),
-        depth_stencil: None,
+        depth_stencil: depth,
         multisample: wgpu::MultisampleState::default(),
         multiview_mask: None,
         cache: None,
     })
 }
+
+const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 
 /// Pipelines of the scene pass.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -458,6 +514,54 @@ impl Scene {
     const COUNT: usize = 8;
 }
 
+/// The scene draws where the depth is still clear; `closes` marks a pixel done.
+fn scene_depth(closes: bool) -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState {
+        format: DEPTH_FORMAT,
+        depth_write_enabled: Some(closes),
+        depth_compare: Some(wgpu::CompareFunction::Less),
+        stencil: wgpu::StencilState::default(),
+        bias: wgpu::DepthBiasState::default(),
+    }
+}
+
+/// Scenes with smooth near views, and what their half-size pipelines leave out.
+const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 3] = [
+    (
+        Scene::KerrCinema,
+        "half_kerr_cinema",
+        &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("skyApart", 1.0)],
+    ),
+    (Scene::KerrPlunge, "half_kerr_plunge", &[("kerrCinemaSingle", 1.0), ("skyApart", 1.0)]),
+    (
+        Scene::Planet,
+        "half_planet",
+        &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("skyApart", 1.0)],
+    ),
+];
+
+/// The two scales of near views: the halves, then the pass that fills from them.
+fn half_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    fill_layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+) -> ([LazyPipeline; HALF_SCENES.len()], LazyPipeline) {
+    let make = |layout: &wgpu::PipelineLayout, label, entry, constants, closes| {
+        let (device, layout, vs, module) =
+            (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
+        LazyPipeline::new(move || {
+            let depth = Some(scene_depth(closes));
+            make_scene_pipeline(&device, &layout, &vs, &module, label, entry, constants, None, depth)
+        })
+    };
+    (
+        HALF_SCENES.map(|(_, label, constants)| make(layout, label, "fsHalf", constants, false)),
+        make(fill_layout, "fill", "fsFill", &[], true),
+    )
+}
+
 /// In the order of `Scene`.
 fn scene_pipelines(
     device: &wgpu::Device,
@@ -469,7 +573,7 @@ fn scene_pipelines(
         let (device, layout, vs, module) =
             (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
         LazyPipeline::new(move || {
-            make_scene_pipeline(&device, &layout, &vs, &module, label, "fs", constants, None)
+            make_scene_pipeline(&device, &layout, &vs, &module, label, "fs", constants, None, Some(scene_depth(false)))
         })
     };
     #[allow(clippy::arc_with_non_send_sync)]
@@ -484,7 +588,7 @@ fn scene_pipelines(
                     source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
                 })
             });
-            make_scene_pipeline(&device, &layout, &vs, module, label, entry, &[], blend)
+            make_scene_pipeline(&device, &layout, &vs, module, label, entry, &[], blend, None)
         })
     };
     let over = wgpu::BlendComponent {
@@ -590,6 +694,16 @@ impl GargantuaRenderer {
         });
 
         let p_scenes = scene_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
+        let fill_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_fill_bgl"),
+            entries: &[bgl_tex_2d_unfilterable_f32(4), bgl_tex_2d_u32(5)],
+        });
+        let fill_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_fill_pl"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&fill_bgl)],
+            immediate_size: 0,
+        });
+        let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
             make_simple_pipeline(&device, &vs_mod, label, wgsl, format)
@@ -822,6 +936,11 @@ impl GargantuaRenderer {
             scene_vs: vs_mod,
             p_accum,
             p_upscale,
+            p_halves,
+            p_fill,
+            fill_bgl,
+            two_scales: true,
+            film_look: true,
             p_bright,
             p_blur,
             p_down,
@@ -1233,9 +1352,22 @@ impl GargantuaRenderer {
 
     /// After the first image, compiles the other places one by one, then the
     /// pipeline that draws everything, before anyone asks for them.
-    fn warm_up(&self) {
-        for scene in [Scene::Planet, Scene::Sun, Scene::SunAbove, Scene::General] {
-            let pipeline = &self.p_scenes[scene as usize];
+    fn warm_up(&self, state: &RenderState) {
+        let wanted = self.wanted_scene(state);
+        let half = |scene| {
+            HALF_SCENES.iter().position(|(s, ..)| *s == scene).map(|i| &self.p_halves[i])
+        };
+        let scene = |scene: Scene| Some(&self.p_scenes[scene as usize]);
+        let order = [
+            Some(&self.p_fill),
+            half(wanted),
+            scene(Scene::Planet),
+            half(Scene::Planet),
+            scene(Scene::Sun),
+            scene(Scene::SunAbove),
+            scene(Scene::General),
+        ];
+        for pipeline in order.into_iter().flatten() {
             if pipeline.ready().is_none() {
                 return pipeline.start(&self.device);
             }
@@ -1273,6 +1405,37 @@ impl GargantuaRenderer {
         } else {
             Scene::General
         }
+    }
+
+    /// The half-size pipeline and the fill of a view among the gas or by the
+    /// planet, once compiled. They are asked for here.
+    fn two_scales_for(&self, state: &RenderState) -> Option<(&wgpu::RenderPipeline, &wgpu::RenderPipeline)> {
+        if !self.two_scales || !(state.planet || state.near_disk()) {
+            return None;
+        }
+        let wanted = self.wanted_scene(state);
+        let half = &self.p_halves[HALF_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        if !self.background {
+            return Some((half.get(), self.p_fill.get()));
+        }
+        self.p_fill.start(&self.device);
+        half.start(&self.device);
+        Some((half.ready()?, self.p_fill.ready()?))
+    }
+
+    /// Whether near views are traced at two scales; on by default.
+    pub fn set_two_scales(&mut self, on: bool) {
+        self.two_scales = on;
+    }
+
+    /// Whether views among the gas take the film's glare; on by default.
+    pub fn set_film_look(&mut self, on: bool) {
+        self.film_look = on;
+    }
+
+    /// How much of the film's glare and highlights the image takes (final.wgsl).
+    fn film_of(&self, state: &RenderState) -> f32 {
+        if state.planet || !self.film_look { 0.0 } else { state.gas_depth() }
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
@@ -1320,7 +1483,7 @@ impl GargantuaRenderer {
         let done_tag = self.done_timer.as_mut().and_then(|t| t.finish(keep));
         self.queue.submit(std::iter::once(encoder.finish()));
         if self.background {
-            self.warm_up();
+            self.warm_up(state);
         }
         // The GPU starts once submit returns: its CPU cost is not the frame's.
         #[cfg(not(target_family = "wasm"))]
@@ -1455,6 +1618,13 @@ impl GargantuaRenderer {
 
         if !used_cache {
             self.queue.write_buffer(&self.scene_ub, 0, bytemuck::bytes_of(&ub));
+            if self.two_scales_for(state).is_some() {
+                let (w, h) = self.targets.ensure_half(&self.device, color_w, color_h);
+                self.targets.ensure_depth(&self.device, w, h);
+            }
+            if !state.sun {
+                self.targets.ensure_depth(&self.device, color_w, color_h);
+            }
             let scene_bg = self.scene_bgs[usize::from(state.stars)]
                 .as_ref()
                 .expect("scene bind group initialized");
@@ -1466,10 +1636,38 @@ impl GargantuaRenderer {
             } else {
                 &self.targets.accum[dest_i].view
             };
-            // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
-            let above = state.sun && state.style != ImageStyle::Physics;
-            let then = above.then(|| self.p_scenes[Scene::SunAbove as usize].get());
-            draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
+            if state.sun {
+                // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
+                let above = state.style != ImageStyle::Physics;
+                let then = above.then(|| self.p_scenes[Scene::SunAbove as usize].get());
+                draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
+            } else {
+                let depth = |w, h| self.targets.depth_of(w, h).expect("scene depth");
+                let fill = self.two_scales_for(state).map(|(first, fill)| {
+                    let [light, sky] = self.targets.half.as_ref().expect("half targets");
+                    draw_scene(
+                        encoder,
+                        None,
+                        (first, scene_bg),
+                        &[&light.view, &sky.view],
+                        depth(light.width, light.height),
+                        self.pass_ts(),
+                    );
+                    let read = |binding, view| wgpu::BindGroupEntry {
+                        binding,
+                        resource: wgpu::BindingResource::TextureView(view),
+                    };
+                    let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                        label: Some("fill_bg"),
+                        layout: &self.fill_bgl,
+                        entries: &[read(4, &light.view), read(5, &sky.view)],
+                    });
+                    (fill, bg)
+                });
+                let fill = fill.as_ref().map(|(p, bg)| (*p, bg));
+                let depth = depth(color_w, color_h);
+                draw_scene(encoder, fill, (pipeline, scene_bg), &[target_view], depth, self.pass_ts());
+            }
 
             if reduced {
                 let src_view = &self.targets.motion.as_ref().unwrap().view;
@@ -1536,7 +1734,8 @@ impl GargantuaRenderer {
 
         if state.bloom_on {
             let aspect = (out_w.max(1) as f32) / (out_h.max(1) as f32);
-            self.encode_bloom(encoder, self.accum_i, aspect, state.ana);
+            let film = self.film_of(state) > 0.0;
+            self.encode_bloom(encoder, self.accum_i, aspect, state.ana, film);
         }
 
         self.scene_held = true;
@@ -1804,6 +2003,7 @@ impl GargantuaRenderer {
         acc_i: usize,
         aspect: f32,
         ana: bool,
+        veil: bool,
     ) {
         let acc = &self.targets.accum[acc_i];
         let sc_h = self.targets.scene.height;
@@ -1891,6 +2091,12 @@ impl GargantuaRenderer {
         filter_to(encoder, &self.targets.up_e.view, &self.targets.wide_b.view, Some(&self.targets.down_q.view), 4, BLOOM_RADII[1], bloom_filter_mix(sc_h, true));
         filter_to(encoder, &self.targets.down_q.view, &self.targets.bloom_b.view, Some(&self.targets.bloom_a.view), 5, BLOOM_RADII[0], bloom_filter_mix(sc_h, false));
 
+        if veil {
+            let [a, b] = &self.targets.veil;
+            filter_to(encoder, &self.targets.down_s.view, &a.view, None, 6, VEIL_RADII[0], 1.0);
+            filter_to(encoder, &a.view, &b.view, None, 7, VEIL_RADII[1], 1.0);
+        }
+
         if ana {
             let steps: [(&wgpu::TextureView, &wgpu::TextureView, f32); 4] = [
                 (&self.targets.bloom_b.view, &self.targets.anam_a.view, 1.4),
@@ -1939,7 +2145,8 @@ impl GargantuaRenderer {
         let punchy = state.sun && state.style == ImageStyle::Cinema;
         let mode_word = (state.hdr_mode as f32)
             + 4.0 * (state.tonemap.id() as f32)
-            + if punchy { 16.0 } else { 0.0 };
+            + if punchy { 16.0 } else { 0.0 }
+            + 32.0 * (self.film_of(state) * 100.0).round();
         self.queue.write_buffer(
             &self.final_ub,
             0,
@@ -1962,6 +2169,11 @@ impl GargantuaRenderer {
         };
         let wide_view = if state.bloom_on {
             &self.targets.wide_b.view
+        } else {
+            &self.black_tex.view
+        };
+        let veil_view = if state.bloom_on && self.film_of(state) > 0.0 {
+            &self.targets.veil[1].view
         } else {
             &self.black_tex.view
         };
@@ -2007,6 +2219,10 @@ impl GargantuaRenderer {
                     binding: 7,
                     resource: self.fx_ub.as_entire_binding(),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: wgpu::BindingResource::TextureView(veil_view),
+                },
             ],
         });
         draw_fullscreen(encoder, &self.p_final, output_view, &bg, None, self.pass_ts());
@@ -2022,6 +2238,50 @@ fn draw_fullscreen(
     ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) {
     draw_fullscreen_groups(encoder, pipeline, target, &[Some(bg0), bg1], ts);
+}
+
+/// The scene pass: `fill` first closes the pixels it can do without a ray.
+fn draw_scene(
+    encoder: &mut wgpu::CommandEncoder,
+    fill: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)>,
+    scene: (&wgpu::RenderPipeline, &wgpu::BindGroup),
+    targets: &[&wgpu::TextureView],
+    depth: &wgpu::TextureView,
+    ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) {
+    let clear = wgpu::Operations {
+        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+        store: wgpu::StoreOp::Store,
+    };
+    let colors: Vec<_> = targets
+        .iter()
+        .map(|&view| {
+            Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: clear })
+        })
+        .collect();
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("scene_pass"),
+        color_attachments: &colors,
+        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+            view: depth,
+            depth_ops: Some(wgpu::Operations {
+                load: wgpu::LoadOp::Clear(1.0),
+                store: wgpu::StoreOp::Discard,
+            }),
+            stencil_ops: None,
+        }),
+        timestamp_writes: ts,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_bind_group(0, scene.1, &[]);
+    if let Some((pipeline, half)) = fill {
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(1, half, &[]);
+        pass.draw(0..3, 0..1);
+    }
+    pass.set_pipeline(scene.0);
+    pass.draw(0..3, 0..1);
 }
 
 /// One full-screen pass drawing `pipeline`, then `then` blended over it.

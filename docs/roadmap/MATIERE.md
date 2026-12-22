@@ -30,12 +30,13 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA4 | Plans à choisir (touche `J`, rangée du menu) et survol filmé de 34 s |
 | MA5 | Première image en 3,3 s à froid : les pipelines se compilent un par un, les autres scènes en arrière-plan |
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
+| MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
 
 ## À faire, dans l'ordre
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA7](#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé |
+| [MA7](#ma7) | Finir les 60 i/s sans baisse de résolution | M | — | Élevé |
 | [MA8](#ma8) | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé |
 | [MA9](#ma9) | Planète de glace | L | MA7 | Très élevé |
 | [MA10](#ma10) | Vaisseau à l'échelle | M | — | Très élevé |
@@ -48,9 +49,13 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 
 ### MA7
 
-**60 i/s dans le gaz et au ras de l'eau.** C'est la condition des lots
-suivants : le gaz coûte aujourd'hui 30 à 45 ms à 1280 × 720, et le pilote de
-qualité baisse la résolution pour suivre.
+**60 i/s dans le gaz et au ras de l'eau.** Fait en partie : le point 2 est
+livré (`fsHalf`, `fsFill`), les vues proches passent de 23–47 ms à 15–30 ms à
+1280 × 720. La cible n'est tenue qu'au bord, en fin de survol et sur le globe entier ; ailleurs, le
+pilote de qualité baisse encore la résolution en mouvement.
+
+Reste : la demi-passe coûte 12 à 14 ms à elle seule. Pistes : point 1, ou une
+troisième passe au quart pour les bancs lisses, sans perdre l'anneau fin.
 
 1. Séparer la géodésique (≈ 12 ms, lisse, presque la même d'une image à
    l'autre) de l'ombrage du gaz. Ranger les positions du rayon dans le gaz,

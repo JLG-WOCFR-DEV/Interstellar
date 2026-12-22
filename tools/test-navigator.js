@@ -74,6 +74,8 @@ async function visit(browser, url, options, [width, height], edition) {
   const seen = await shots();
   assert.deepEqual(seen.map(s => s.id), ['wide', 'gas', 'edge', 'flyby']);
   assert.ok(seen.every(s => s.hit && !s.on), JSON.stringify(seen));
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['gas'], 'J first leaves the view the place opens on');
   await page.click('.nav-shots [data-shot="edge"]');
   await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.camera_orbit()).dist : dist) < 4.7, edition, { timeout: 20000 });
   assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['edge']);

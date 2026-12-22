@@ -727,11 +727,11 @@ impl App {
         Some(to.name.into())
     }
 
-    /// Views of the places as JSON: `[{id, place, name, hint}]`.
+    /// Views of the places as JSON: `[{id, place, name, hint, home}]`.
     pub fn shots(&self) -> String {
         let list: Vec<Value> = SHOTS
             .iter()
-            .map(|s| json!({ "id": s.id, "place": s.place, "name": s.name, "hint": s.hint }))
+            .map(|s| json!({ "id": s.id, "place": s.place, "name": s.name, "hint": s.hint, "home": s.is_home() }))
             .collect();
         Value::from(list).to_string()
     }

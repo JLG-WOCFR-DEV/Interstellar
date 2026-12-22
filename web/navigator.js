@@ -38,7 +38,9 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
   document.body.append(nav, panel, row);
   const here = nav.querySelector('.nav-here');
   const [prev, next] = nav.querySelectorAll('.nav-step');
-  let current = null, shot = -1;
+  // The view the camera is at: the one a place opens on, then the last taken.
+  let current = null, shot = 0, placed = [];
+  const home = () => Math.max(0, placed.findIndex(s => s.home));
   const index = () => Math.max(0, places.findIndex(p => p.id === current));
   const neighbour = step => places[(index() + step + places.length) % places.length];
 
@@ -48,8 +50,9 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
     current = id;
     const place = places[index()];
     nav.dataset.at = row.dataset.at = place.id;
-    shot = -1;
-    row.replaceChildren(...shots.filter(s => s.place === place.id).map((s, i) => {
+    placed = shots.filter(s => s.place === place.id);
+    shot = home();
+    row.replaceChildren(...placed.map((s, i) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.dataset.shot = s.id;
@@ -88,7 +91,6 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
     row.children[i].scrollIntoView({ block: 'nearest', inline: 'center' });
   }
   function release() {
-    if (shot < 0) return;
     row.children[shot].removeAttribute('aria-current');
   }
   function open(show, focus = true) {
@@ -105,6 +107,8 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
     open(false, !pointer);
     travel(id);
     sync();
+    release();
+    shot = home();
     if (pointer) document.activeElement?.blur();
   }
   here.onclick = event => {

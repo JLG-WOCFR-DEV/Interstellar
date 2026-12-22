@@ -26,8 +26,10 @@ const CARD: Size<f32> = Size {
 pub struct Navigator {
     /// Card under the keyboard while the panel is open.
     pub open: Option<usize>,
-    /// Shot taken last at this place.
+    /// Shot the camera is at, until it is moved by hand.
     pub shot: Option<&'static Shot>,
+    /// Shot taken last at this place.
+    pub last: Option<&'static Shot>,
     pictures: Vec<Arc<Image>>,
 }
 
@@ -36,6 +38,7 @@ impl Navigator {
         Self {
             open: None,
             shot: None,
+            last: None,
             pictures: DESTINATIONS
                 .iter()
                 .map(|d| Arc::new(Image::from_bytes(ImageFormat::Webp, picture(d.id).to_vec())))
@@ -201,7 +204,7 @@ fn shot(
         .rounded(px(999.0))
         .border_1()
         .border_color(if current { tint } else { hsla(0.0, 0.0, 0.0, 0.0) })
-        .bg(hsla(0.64, 0.27, 0.04, 0.42))
+        .bg(hsla(0.64, 0.27, 0.04, 0.66))
         .cursor_pointer()
         .flex()
         .items_center()

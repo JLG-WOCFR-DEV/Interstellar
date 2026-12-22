@@ -4,6 +4,8 @@ pub const RENDER_VER: &str = "v2.1.0-rust";
 pub const DEFAULT_MOTION_SCALE: f32 = 0.60;
 pub const PLUNGE_RACE_SPIN: f32 = 0.975;
 pub const BLOOM_RADII: [f32; 3] = [2.9, 3.5, 6.0];
+/// The two reductions of the glare over the whole field.
+pub const VEIL_RADII: [f32; 2] = [45.0, 120.0];
 /// Tilt of the planet's orbit on the disk plane (degrees).
 pub const PLANET_TILT: f32 = 12.0;
 

@@ -30,6 +30,26 @@ Les tests `cargo test --release -p gargantua-wgpu` comparent les deux dispositio
 
 En Kerr Cinéma, les six couches du cache gardent les « runs » du tracé direct (`rcRuns`) : les morceaux du rayon dans chaque strate de la nappe, réunis deux à deux quand il y en a plus de six. L’image au repos est donc la même qu’en mouvement. Le cache ne sert pas quand la caméra est assez près du disque pour voir le gaz en volume (`near_disk`).
 
+## Vues proches en deux échelles
+
+Près du gaz et de la planète, la scène ne vient pas du cache. Elle est tracée en trois temps (`scene.wgsl`, `draw_scene` dans `renderer.rs`, `drawScene` dans `index.html`) :
+
+1. `fsHalf` trace l’image à demi-résolution. Il écrit la lumière du gaz (`rgba16float`) et, à part, le ciel vu par le rayon : direction, poids, décalage, flou (`rgba32uint`).
+2. `fsFill` remplit en pleine résolution chaque pixel dont les neuf rayons voisins s’accordent, et ferme la profondeur. Le ciel est relu à la direction interpolée, donc les étoiles restent nettes.
+3. `fs` trace les pixels restants : bords, anneau de photons, horizon de la planète. Le test de profondeur écarte les autres.
+
+`set_two_scales(false)` revient au tracé complet, qui sert de référence. Le banc `scene_views` compare les deux :
+
+```sh
+SHOTS=dossier BENCH=1 FRAMES=16 cargo test -p gargantua-wgpu --release scene_views -- --ignored --nocapture
+```
+
+`ONE=1` donne la référence, `VIEW=a,b` choisit les vues, `SIZE=1280x720` la taille, `FOV=degrés` le champ, `AIM="x,y,z,x,y,z;…"` ajoute des vues (position puis cible).
+
+## Sortie HDR
+
+En HDR, ce que la courbe de tons écrase sous le blanc repasse au-dessus, jusqu’à environ trois fois la lumière du blanc (`shone` dans `final.wgsl`). La sortie PQ convertit en BT.2020 avec un blanc à 203 nits. En SDR, l’image est bornée à 1 après la saturation et le grain. Le test `near_gas_hdr_and_two_scales` contrôle les deux crêtes sur une cible flottante. Aucun écran HDR n’a servi à juger le résultat.
+
 ## Pipelines compilés à la demande
 
 `crates/gargantua-wgpu/src/lazy.rs` : chaque scène (`Scene` dans `renderer.rs`) a son pipeline, compilé à la première demande. Avec `set_background_compile(true)`, les coques Web et gpui compilent sans bloquer et gardent l’image précédente en attendant ; `warm_up()` prépare ensuite les autres scènes une à une. Sans cet appel (tests, `manual=1`), la compilation reste synchrone. `index.html` fait la même chose avec `createRenderPipelineAsync`. Sans cache du pilote, la première image Web arrive en 3,3 s au lieu de 33,5 s.

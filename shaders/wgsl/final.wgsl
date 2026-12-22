@@ -7,6 +7,7 @@
 @group(0) @binding(5) var samp: sampler;
 @group(0) @binding(6) var<uniform> u: vec4f;
 @group(0) @binding(7) var<uniform> fx: vec4f;
+@group(0) @binding(8) var veilT: texture_2d<f32>;
 fn hash12(p: vec2f) -> f32 {
   var p3 = fract(vec3f(p.xyx)*0.1031);
   p3 += dot(p3, p3.yzx+33.33);
@@ -30,7 +31,7 @@ fn agxContrast(x: vec3f) -> vec3f {
 // punchy: Blender's AgX "Punchy" look (power 1.35, saturation 1.4) in the
 // encoded domain, for the Sun in Cinema: plain AgX cannot show a saturated
 // orange or deep red at any exposure.
-fn agx(colorIn: vec3f, punchy: bool) -> vec3f {
+fn agx(colorIn: vec3f, punchy: bool, film: f32) -> vec3f {
   const toRec2020 = mat3x3f(
     vec3f(0.6274, 0.0691, 0.0164),
     vec3f(0.3293, 0.9195, 0.0880),
@@ -70,7 +71,10 @@ fn agx(colorIn: vec3f, punchy: bool) -> vec3f {
   let peak = max(color.r, max(color.g, color.b));
   let luma = dot(color, vec3f(0.2126, 0.7152, 0.0722));
   let t = smoothstep(0.72, 1.0, peak);
-  color = mix(color, vec3f(luma), t * 0.55);
+  color = mix(color, vec3f(luma), t * mix(0.55, 0.10, film));
+  // On film the bright gas is gold, and the hottest burns out to a yellow cream.
+  let gold = mix(vec3f(1.065, 1.035, 0.955), vec3f(1.035, 1.045, 1.06), smoothstep(0.80, 0.95, luma));
+  color *= mix(vec3f(1.0), gold, film*smoothstep(0.55, 0.95, peak));
   return color;
 }
 fn acesFilmic(xIn: vec3f) -> vec3f {
@@ -104,6 +108,8 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
+  // u.w = hdr + 4 tone curve + 16 punchy look + 32 film, in hundredths.
+  let film = floor((u.w + 0.5)/32.0)*0.01;
   var col = sanitizeHdr(textureSample(sceneT, samp, uv).rgb);
   if (fx.z != 0.0) {
     let off = cc*r2*0.015*fx.z;
@@ -114,6 +120,21 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
     let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
     let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
     col += (b0*0.36 + b1*0.13)*u.y;
+    if (film > 0.0) {
+      // Halation around the burnt gas, and the haze a lens spreads over all.
+      let veil = sanitizeHdr(textureSampleLevel(veilT, samp, uv, 0.0).rgb);
+      let all = sanitizeHdr(textureSampleLevel(veilT, samp, vec2f(0.25, 0.70), 0.0).rgb
+        + textureSampleLevel(veilT, samp, vec2f(0.75, 0.70), 0.0).rgb
+        + textureSampleLevel(veilT, samp, vec2f(0.50, 0.30), 0.0).rgb);
+      // The wide bloom has the grain of its small texture: smooth it here.
+      var halo = 2.0*b1;
+      for (var k = 0; k < 6; k++) {
+        let turn = f32(k)*1.0471976;
+        halo += textureSampleLevel(wideT, samp, uv + 0.016*vec2f(0.5625*cos(turn), sin(turn)), 0.0).rgb;
+      }
+      let haze = 0.75*veil + 0.055*all;
+      col += film*u.y*(sanitizeHdr(halo)*vec3f(1.0, 0.64, 0.34)*0.085 + mix(haze, vec3f(dot(haze, vec3f(0.3333))), 0.85)*vec3f(0.96, 0.94, 1.06)*0.24);
+    }
     if (fx.x != 0.0) {
       col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
     }
@@ -141,13 +162,13 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
     }
   }
   col += ghosts*1.15*u.y;
-  // u.w = hdr + 4 tone curve + 16 punchy look.
-  let look = floor((u.w + 0.5) / 16.0);
-  let word = u.w - look * 16.0;
+  let word = (u.w + 0.5) % 16.0 - 0.5;
+  let punchy = fract((u.w + 0.5)/32.0) >= 0.5;
   let tm = floor((word + 0.5) / 4.0);
   let hdr = word - tm * 4.0;
+  let shone = dot(col, vec3f(0.2126, 0.7152, 0.0722))*u.x;
   if (tm < 0.5) {
-    col = agx(col*u.x, look > 0.5);
+    col = agx(col*u.x, punchy, film);
   } else if (tm < 1.5) {
     col = acesFilmic(col*u.x);
   } else if (tm < 2.5) {
@@ -155,11 +176,17 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   } else {
     col = ehtFalseColor(col*u.x);
   }
+  // On an HDR screen what the curve squeezed under white goes above it again,
+  // up to three times as bright.
+  if (tm < 2.5) { col *= 1.0 + select(0.0, 0.65, hdr > 0.5)*smoothstep(0.35, 4.5, shone); }
   if (hdr > 1.5) {
     col = max(col, vec3f(0.0));
     let luma0 = dot(col, vec3f(0.2126, 0.7152, 0.0722));
-    col = mix(vec3f(luma0), col, 1.18);
-    let Y = pow(clamp(col*220.0/10000.0, vec3f(0.0), vec3f(1.0)), vec3f(0.1593017578125));
+    col = max(mix(vec3f(luma0), col, 1.18), vec3f(0.0));
+    // PQ codes linear light in BT.2020 primaries, with white at 203 nits.
+    col = mat3x3f(vec3f(0.6274, 0.0691, 0.0164), vec3f(0.3293, 0.9195, 0.0880),
+      vec3f(0.0433, 0.0113, 0.8956))*pow(col, vec3f(2.2));
+    let Y = pow(clamp(col*203.0/10000.0, vec3f(0.0), vec3f(1.0)), vec3f(0.1593017578125));
     col = pow((0.8359375 + 18.8515625*Y)/(1.0 + 18.6875*Y), vec3f(78.84375));
   } else if (hdr > 0.5) {
     col = max(col, vec3f(0.0));
@@ -178,5 +205,7 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
     gAmp += 0.004*fx.z;
     col += (hash12(uv*vec2f(1920.0,1080.0) + fract(u.z)*371.0)-0.5)*gAmp;
   }
+  // Saturation and grain come after the curve: without HDR, white stays white.
+  if (hdr < 0.5) { col = clamp(col, vec3f(0.0), vec3f(1.0)); }
   return vec4f(col, 1.0);
 }

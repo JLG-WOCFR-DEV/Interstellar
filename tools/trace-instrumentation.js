@@ -15,7 +15,7 @@ function instrument(source,api,variant={}){
     s=once(s,'return vec4f(emis, dens);',`return vec4f(emis, dens * ${variant.densityScale.toExponential(8)});`);
     if(s.includes('var<private> runCount')){
       // So is the near volume.
-      const sigma='let sigma = gas.x*env*';
+      const sigma='let sigma = gas.x*gas.x*env*';
       s=once(s,sigma,`${sigma}${variant.densityScale.toExponential(8)}*`);
     }
   }

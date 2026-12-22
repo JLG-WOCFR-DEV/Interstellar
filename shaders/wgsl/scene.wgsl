@@ -29,6 +29,9 @@ struct U {
 @group(1) @binding(1) var rcTex1: texture_2d<u32>;
 @group(1) @binding(2) var rcTex2: texture_2d<u32>;
 @group(1) @binding(3) var rcTex3: texture_2d<u32>;
+// The view at half the size, read by fsFill: light, then the sky behind it.
+@group(1) @binding(4) var halfLight: texture_2d<f32>;
+@group(1) @binding(5) var halfSky: texture_2d<u32>;
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
@@ -39,6 +42,8 @@ override schwarzschildCinemaTable: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
 // Cinema pipeline compiles it out below that (see sceneFor).
 override plungeRace: bool = true;
+// First of two scales (fsHalf): the sky is recorded, not added.
+override skyApart: bool = false;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -162,7 +167,7 @@ fn observedBackground(dir: vec3f, w: f32, lod: f32, blur: f32, E: f32) -> vec3f 
   let g2 = g*g;
   gSkyShift = g;
   gSkyDir = dir; gSkyW = w*(g2*g2);
-  if (pointStarsOn()) {
+  if (pointStarsOn() || skyApart) {
     gSkyLod = lod;
     gSkyBlur = blur;
     return vec3f(0.0);
@@ -413,6 +418,8 @@ const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
 struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32 }
 var<private> planetRay: PlanetRay;
 var<private> gDither: f32 = 0.5; // per pixel and frame, for the marches
+// Its share in fsHalf: four even levels over 2x2 rays, which fsFill averages out.
+var<private> gEven: f32 = 0.0;
 // Parabola of the current step: a + t*segVel + t*t*segBend.
 var<private> segVel: vec3f;
 var<private> segBend: vec3f;
@@ -1144,7 +1151,9 @@ fn planetApply(col: vec3f, time: f32) -> vec3f {
   let light = look.light*PLANET_SUN*(PLANET_LIGHT*144.0/max(r*r, 1.0));
   let g2 = planetRay.g*planetRay.g;
   let seen = skyChroma(vec4f(light, dot(light, SKY_LUMA)*0.5), planetRay.g)*(g2*g2);
-  gSkyW *= dot(look.through, SKY_LUMA);
+  let through = dot(look.through, SKY_LUMA);
+  gSkyW *= through;
+  rayMet = select(select(0.0, rayMet + 32.0, rayMet > 0.0), 16.0, through < 0.004);
   let out = planetRay.col + planetRay.T*seen + look.through*(col - planetRay.col);
   planetRay.met = false;
   return out;
@@ -1315,9 +1324,13 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
     // Thin lanes glow less than the dense ones: without it the tone curve
     // would level the whole disk to one cream.
     let dense = smoothstep(0.35, 1.75, n);
-    let relief = 0.34 + 0.96*dense;
-    c *= mix(vec3f(1.12, 0.80, 0.52), vec3f(1.0), dense);
-    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * (2.7*relief);
+    // The colours of the gas up close (magma, smokeAt): white at the hole, then
+    // orange, and outwards more and more lanes of brown smoke.
+    let far = smoothstep(2.0, 6.0, R);
+    let smoke = far*(1.0 - smoothstep(0.20, 1.70, 0.6*n + 0.4*sheet));
+    let relief = (0.26 + 0.84*smoothstep(0.35, 2.60, n))*(1.0 - 0.78*smoke)*(1.0 - 0.30*far);
+    c *= mix(vec3f(1.15, 0.56, 0.24), vec3f(1.0), dense)*mix(vec3f(1.0), vec3f(1.06, 0.60, 0.30), far);
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * (2.7*relief*(0.80 + 2.2*exp(-(R - din)/0.90)));
     if (close > 0.005) {
       // Gentle highlight shoulder up close: retains filament texture inside
       // bright crests in SDR while keeping HDR peaks well above bloom threshold.
@@ -1555,6 +1568,8 @@ const VOLUME_FAR = 7.0;
 const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
 var<private> nearGas: bool = false; // volumeOn() for this ray
 var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
+var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
+var<private> volumePace: f32 = 0.0; // path since then
 // Share of the gas drawn as a volume at this distance from the camera.
 fn volumeShare(far: f32) -> f32 {
   return 1.0 - smoothstep(VOLUME_NEAR, VOLUME_FAR, far);
@@ -1566,6 +1581,20 @@ fn volumeOn() -> bool {
   let rho = length(c.xz);
   return length(vec2f(max(max(diskIn() - rho, rho - DISK_OUT), 0.0), c.y)) < VOLUME_FAR;
 }
+// How deep the camera is in the near disk: 1 among the gas, 0 where the
+// volume is off. The far slab then takes the look of the gas.
+fn volumeDepth() -> f32 {
+  let c = camWorld();
+  let rho = length(c.xz);
+  return 1.0 - smoothstep(3.0, VOLUME_FAR, length(vec2f(max(max(diskIn() - rho, rho - DISK_OUT), 0.0), c.y)));
+}
+// Light of the gas: from smoke, through embers, to white-hot rock.
+fn magma(heat: f32) -> vec3f {
+  let ember = mix(vec3f(0.50, 0.20, 0.08), vec3f(1.0, 0.45, 0.13), smoothstep(0.0, 0.40, heat));
+  return mix(ember, vec3f(1.0, 0.88, 0.60), smoothstep(0.45, 1.05, heat))*(0.02 + 1.20*heat*(0.35 + 0.65*heat));
+}
+// Near the hole the gas blinds.
+fn magmaGlare(R: f32, din: f32) -> f32 { return 0.72 + 6.5*exp(-(R - din)/0.90); }
 // What only changes slowly along a step: brightness and colour of the gas.
 struct GasTone { light: vec3f, thick: f32 }
 fn gasTone(p: vec3f, E: f32, Lz: f32, doppler: f32) -> GasTone {
@@ -1576,69 +1605,108 @@ fn gasTone(p: vec3f, E: f32, Lz: f32, doppler: f32) -> GasTone {
   let b = pow(g, 3.15);
   let beam = 0.22 + 1.65*b/(1.0 + 0.48*b);
   let inner = exp(-pow((R - (din + 0.10))/0.14, 2.0));
-  return GasTone(cinemaDiskColor(R, din, temp, g)*(beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner)*2.7), 0.32 + 0.95*temp);
+  // Amber turns khaki once dim: outwards it leans to orange.
+  let lean = mix(vec3f(1.0), vec3f(1.06, 0.82, 0.62), smoothstep(2.8, 6.0, R));
+  return GasTone(lean*cinemaDiskColor(R, din, temp, min(g, 1.08))*(beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner)*2.7*magmaGlare(R, din)), 0.32 + 0.95*temp);
 }
-// Gas at p: extinction (share of the slab's) in x, heat in y, how much it
-// faces the light of the inner disk in z.
+// Gas at p: density in x (0 to 1), light it gives in y, smoke in z.
+// A thick deck with rounded tops, like clouds of molten rock: three octaves,
+// each bent by the one before, and no crease or thread. The eye should glide
+// over it; detail finer than that only reads as noise.
+// Outwards the deck cools: more and more of it, in wide banks with ragged
+// rims, is only brown smoke. wide and fine are noises from 0 to 1.
+fn smokeAt(wide: f32, fine: f32, R: f32) -> f32 {
+  return smoothstep(2.4, 3.4, R)*smoothstep(-0.02, 0.17, 0.62*wide + 0.38*(1.0 - fine) - mix(0.63, 0.33, smoothstep(2.0, 6.5, R)));
+}
+// How far inside a bank the last sample was, negative in the clear.
+var<private> gasLeft: f32 = 0.0;
 fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let a = u.jitter_pad.w*0.5;
   let Omega = 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a);
   let phi = atan2(p.z, p.x)/(2.0*PI);
   let lr = log(max(R, 0.2));
   let cycle = fract(time/MATERIAL_PERIOD);
-  let side = select(-1.0, 1.0, p.y >= 0.0);
   let y = p.y/H;
+  let side = select(-1.0, 1.0, y >= 0.0);
   // Light comes from the hole's side and from the arch of the disk above it.
-  let toLight = vec3f(-0.80*H/R, 0.0, 0.60*side);
-  let keep2 = 1.0 - smoothstep(0.25, 0.60, foot*150.0/R);
-  let keep3 = 1.0 - smoothstep(0.25, 0.60, foot*380.0/R);
-  let keep4 = 1.0 - smoothstep(0.25, 0.60, foot*900.0/R);
+  let toLight = vec3f(-0.75, 0.0, 0.66*side);
+  let keep = 1.0 - smoothstep(0.20, 0.60, foot*70.0/R);
+  gasLeft = 0.0;
   var out = vec3f(0.0);
   for (var k = 0; k < 2; k++) {
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.002) { continue; }
     let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
-    // The slab's own lanes: its first four octaves (diskNoise).
-    let q = vec2f(lr*(80.0/(2.0*PI)), turn*8.0);
-    let v0 = periodicNoise2D(q, 8.0);
-    let lanes = mix(0.24, 1.28, smoothstep(0.30, 0.70, v0));
-    let broad = 0.55*(periodicNoise2D(2.0*q, 16.0) - 0.5);
-    let sheet = clamp(lanes*(1.0 + 1.6*broad), 0.05, 1.9);
-    // Noise cells count 32 times an integer around the disk, so the pattern
-    // closes on itself. Each octave is bent by the one before.
+    // Noise cells count 16 times an integer around the disk, so the pattern
+    // closes on itself.
     let shift = f32(k)*13.7;
-    let n0 = noiseD(vec3f(lr*19.0 + shift, turn*32.0, y*0.40 + shift));
-    // Dense lanes stand higher, and plumes rise from some of them.
-    let tall = 0.45 + 0.60*sheet + 1.9*smoothstep(0.56, 0.86, n0.x)*sheet;
-    let body = exp(-0.5*(y/tall)*(y/tall))*(1.0 - smoothstep(0.60, 1.0, abs(y)/VOLUME_TOP));
-    // Nothing the finer octaves could add would fill this place: no gas.
-    if (sheet*body*1.70 + 0.846*n0.x < 0.22) { continue; }
-    let bend = vec3f(n0.w, 0.25*n0.y, -n0.y)*0.60;
-    let n1 = noiseD(vec3f(lr*56.0, turn*64.0, y*1.10 + 7.1) + bend);
-    let bend1 = 2.2*bend + vec3f(n1.w, 0.25*n1.y, -n1.y)*0.50;
-    let n2 = noiseD(vec3f(lr*150.0, turn*160.0, y*2.7 + 3.3) + bend1);
-    var fine = 0.5;
-    if (keep3 > 0.01) { fine = mix(fine, noiseD(vec3f(lr*380.0, turn*384.0, y*6.9 + 1.9) + 2.4*bend1).x, keep3); }
-    if (keep4 > 0.01) { fine = mix(fine, 0.5*fine + 0.5*noiseD(vec3f(lr*900.0, turn*928.0, y*16.0 + 4.7) + 5.0*bend1).x, keep4); }
-    let v2 = mix(0.5, n2.x, keep2);
-    // Creases of the octaves together: a single one would draw closed rings.
-    let mixed = 0.46*n0.x + 0.34*n1.x + 0.20*v2;
-    let ridge = 1.0 - min(abs(mixed - 0.5)*7.0, 1.0);
-    let ridge2 = 1.0 - min(abs(0.30*n1.x + 0.45*v2 + 0.25*fine - 0.5)*4.5, 1.0);
-    let billow = 0.36*n0.x + 0.27*n1.x + 0.20*v2 + 0.10*fine + 0.16*ridge2;
-    // Slope towards the light: the lit and the shaded side of a strand.
-    let slope = dot(n0.yzw, vec3f(19.0, 0.0, 0.40)*toLight)
-      + 0.60*dot(n1.yzw, vec3f(56.0, 0.0, 1.10)*toLight)
-      + 0.35*keep2*dot(n2.yzw, vec3f(150.0, 0.0, 2.7)*toLight);
-    // The noise eats into the tops and the gaps.
-    let left = sheet*body*1.70 - (1.68 - 2.35*billow);
-    // Hot where the gas is deep, hottest along the strands inside it.
-    let deep = clamp(left, 0.0, 1.6);
-    let heat = deep*(0.05 + 0.20*deep) + 1.7*deep*ridge*ridge*(0.25 + ridge2);
-    out += weight*vec3f(max(left, 0.0)*2.4, heat, slope);
+    let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, y*0.22 + shift));
+    let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
+    let n1 = noiseD(vec3f(lr*22.0, turn*48.0, y*0.45 + 7.1) + bend);
+    let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
+    var n2 = vec4f(0.5, 0.0, 0.0, 0.0);
+    if (keep > 0.01) { n2 = mix(n2, noiseD(vec3f(lr*58.0, turn*128.0, y*1.05 + 3.3) + bend1), keep); }
+    let puff = 0.52*n0.x + 0.32*n1.x + 0.16*n2.x;
+    // Dome of the deck: its core never opens, its top rolls.
+    let level = abs(y)/VOLUME_TOP;
+    let left = 0.95 + 5.0*(puff - 0.5) - 4.2*level*level;
+    gasLeft += weight*left;
+    let body = smoothstep(0.0, 0.80, left);
+    if (body <= 0.0) { continue; }
+    let slope = dot(n0.yzw, toLight) + 0.55*dot(n1.yzw, toLight) + 0.26*dot(n2.yzw, toLight);
+    // Lit from the hole, darker behind each dome and in the folds between.
+    let lit = smoothstep(-0.9, 1.1, -slope);
+    let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
+    let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left), 0.0, 1.0)*(1.0 - 0.93*ash);
+    out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
   return out;
+}
+// The same gas seen as a sheet, for the far side of the disk and its arch:
+// heat and density. The banks of gasAt, combed by the shear into fine strands
+// that part on the cooler rim. foot is what a pixel covers.
+fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
+  let a = u.jitter_pad.w*0.5;
+  let Omega = 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a);
+  let phi = atan2(xz.y, xz.x)/(2.0*PI);
+  let lr = log(max(R, 0.2));
+  let cycle = fract(time/MATERIAL_PERIOD);
+  let keep = 1.0 - smoothstep(vec2f(0.25), vec2f(0.75), foot*vec2f(34.0, 90.0)/R);
+  var out = vec2f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let phase = fract(cycle + f32(k)*0.5);
+    let weight = 1.0 - abs(2.0*phase - 1.0);
+    if (weight <= 0.002) { continue; }
+    let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
+    let shift = f32(k)*13.7;
+    let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, shift));
+    let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
+    let n1 = noiseD(vec3f(lr*22.0, turn*48.0, 7.1) + bend);
+    let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
+    var n2 = 0.5;
+    var n3 = 0.5;
+    if (keep.x > 0.01) { n2 = mix(0.5, noiseD(vec3f(lr*34.0, turn*32.0, 3.3) + bend1).x, keep.x); }
+    if (keep.y > 0.01) { n3 = mix(0.5, noiseD(vec3f(lr*90.0, turn*48.0, 9.1) + 1.6*bend1).x, keep.y); }
+    let puff = 0.40*n0.x + 0.22*n1.x + 0.22*n2 + 0.16*n3;
+    let cool = smoothstep(2.6, 6.2, R);
+    let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
+    let heat = (0.34 + 0.62*smoothstep(0.34, 0.66, puff))*(1.0 - cool*mix(0.20, 0.75, 1.0 - smoothstep(0.40, 0.62, puff)))*(1.0 - 0.88*ash);
+    let part = smoothstep(mix(0.10, 0.42, cool), mix(0.45, 0.66, cool), puff);
+    out += weight*vec2f(heat, mix(0.10, 0.03, cool) + 2.6*part);
+  }
+  return out;
+}
+// The rays of fsHalf stand two pixels apart.
+fn gasPixel(size: f32) -> f32 { return select(size, 2.0*size, skyApart); }
+// diskAt for that sheet. Later images are squeezed: folded widens their footprint.
+fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32) -> vec4f {
+  let R = diskR(pos);
+  let din = diskIn();
+  if (R < din || R > DISK_OUT) { return vec4f(0.0); }
+  let far = strands(pos.xz, R, time, gasPixel(folded)*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot));
+  let tone = gasTone(pos, E, Lz, doppler);
+  return vec4f(tone.light*magma(far.x), diskEnvelope(R, din)*tone.thick*far.y);
 }
 // Marches the step's curve through the gas; replaces the slab sample.
 fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
@@ -1650,7 +1718,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   if (span.y <= span.x || len < 1e-6) { volumeLeft = -1.0; return vec4f(col, T); }
   let cam = camWorld();
   let din = diskIn();
-  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0);
+  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
   let rise = max(abs(b.y - a.y)/len, 0.25);
   let ta = gasTone(a + span.x*da + span.x*span.x*bend, E, Lz, doppler);
   let tb = gasTone(a + span.y*da + span.y*span.y*bend, E, Lz, doppler);
@@ -1663,6 +1731,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     // A ray that dives through the layer steps by its height instead, and
     // samples at even heights: whole spheres would miss it.
     let level = clamp(0.45*cinemaHeightAt(a.xz + span.x*da.xz)/rise, 0.026, pace*far);
+    volumeWas = vec4f(0.0);
+    volumePace = 0.0;
     volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
   }
   var s = span.x + volumeLeft/len;
@@ -1671,39 +1741,44 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let p = a + s*da + (s*s)*bend;
     let far = distance(p, cam);
     let H = cinemaHeightAt(p.xz);
-    // Steps grow with distance: the eye resolves less and less of the gas.
-    // A ray across the layer still gets its dozen samples there.
-    // Behind gas that already hides most of the light, longer ones do.
-    let ds = clamp(pace*far*(2.1 - 1.1*out.w), 0.026, 0.45*H/rise);
     let R = diskR(p);
     let env = select(0.0, diskEnvelope(R, din), R > din && R < DISK_OUT);
+    var here = vec4f(0.0); // light and extinction at this sample
+    gasLeft = -2.0;
     if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
       hitDelay = segmentStart + s*segmentDuration;
-      let gas = gasAt(p, R, H, time - hitDelay, far*pixAng());
+      let gas = gasAt(p, R, H, time - hitDelay, gasPixel(far)*pixAng());
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         let tone = mix(ta.light, tb.light, k);
-        // Column of the slab: 2*0.0525/0.028 units of path over sqrt(2 pi) H.
-        let sigma = gas.x*env*mix(ta.thick, tb.thick, k)*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.30, far)*volumeShare(far);
-        let tau = sigma*ds;
-        // Deep gas is incandescent; the wisps above it are cooler, lit from
-        // the hole's side and dark on the other.
-        let lit = clamp(0.60 - 1.3*gas.z, 0.10, 1.6);
-        let heat = 0.05 + 0.16*lit + gas.y*(0.45 + 0.75*lit);
-        let cool = mix(vec3f(1.02, 0.58, 0.26), vec3f(1.0, 0.95, 0.86), smoothstep(0.05, 1.1, heat));
-        let glow = tone*cool*(heat*VOLUME_LIGHT);
-        let seen = exp(-tau);
-        out = vec4f(out.xyz + out.w*glow*(1.0 - seen)*fade, out.w*seen);
-        if (out.w < 0.03) { out.w = 0.0; break; }
+        let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far);
+        here = vec4f(tone*magma(gas.y/gas.x), sigma);
       }
     }
-    s += ds/len;
+    // Between two samples the gas varies evenly: single ones drew contours.
+    let tau = 0.5*(volumeWas.w + here.w)*volumePace;
+    if (tau > 1e-5) {
+      let seen = exp(-tau);
+      let glow = (volumeWas.xyz*volumeWas.w + here.xyz*here.w)/(volumeWas.w + here.w);
+      out = vec4f(out.xyz + out.w*glow*(1.0 - seen)*fade, out.w*seen);
+      if (out.w < 0.03) { out.w = 0.0; break; }
+    }
+    // Steps grow with distance: the eye resolves less and less of the gas.
+    // A ray across the layer still gets its dozen samples there.
+    // Behind gas that already hides most of the light, longer ones do. They
+    // close up towards the edge of a bank, which even steps found or missed
+    // from one ray to the next, and inside keep to the depth of view.
+    let stride = select(mix(0.20, 0.45, smoothstep(0.0, 0.6, gasLeft)), mix(0.20, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
+    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R));
+    volumePace = max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), 0.016);
+    volumeWas = here;
+    s += volumePace/len;
   }
   volumeLeft = max((s - span.y)*len, 0.0);
   return out;
 }
-const VOLUME_SIGMA = 0.55;
-const VOLUME_LIGHT = 1.2;
+const VOLUME_SIGMA = 1.6;
+const VOLUME_LIGHT = 1.0;
 // Traced directly, the slab is read once per run rather than once per step. A
 // run is the part of the ray inside one stratum of the gas, cut again every
 // SLAB_RUN of the distance. Both depend on the ray alone, so the points where
@@ -1737,7 +1812,10 @@ fn slabFlush(acc: vec4f, fade: f32) -> vec4f {
     return acc;
   }
   runs[runCount] = vec4f(sum.xyz/sum.w, sum.w);
-  runEye[runCount] = vec3f(runAlong/sum.w, acc.w, fade);
+  // The volume stops at 3 % (volumeStep): what lies behind fades out before,
+  // or the blazing arch would show the cut as a jagged edge.
+  let through = select(1.0, smoothstep(0.03, 0.22, acc.w), nearGas);
+  runEye[runCount] = vec3f(runAlong/sum.w, acc.w*through, fade);
   runLight[runCount] = acc.xyz;
   runAlong = 0.0;
   runCount++;
@@ -1747,6 +1825,7 @@ fn slabFlush(acc: vec4f, fade: f32) -> vec4f {
 fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var col = vec3f(0.0);
   var T = 1.0;
+  let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
   for (var k = 0; k < runCount; k++) {
     col += T*runLight[k];
     let run = runs[k];
@@ -1754,7 +1833,9 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     hitDelay = run.z;
     let point = vec3f(run.x, 0.0, run.y);
     rayFoot = cinemaFoot(point.xz, rayAlong);
-    let d = diskAt(point, E, Lz, time - run.z, doppler);
+    var d = vec4f(0.0);
+    if (soft < 1.0) { d = diskAt(point, E, Lz, time - run.z, doppler); }
+    if (soft > 0.0) { d = mix(d, magmaSheet(point, E, Lz, time - run.z, doppler, select(6.0, 1.0, runEye[k].z > 0.99)), soft); }
     if (d.w >= 0.0002) {
       let seen = exp(-d.w*mix(0.50, 1.05, clamp(d.w, 0.0, 1.0))*(run.w/0.028));
       col += (T*runEye[k].y*runEye[k].z*(1.0 - seen))*d.xyz;
@@ -2135,6 +2216,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
+  let among = select(0.0, volumeDepth(), nearGas);
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
   // Relative error per step. Rays bound for the photon orbits (impact below
@@ -2196,7 +2278,10 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     accepted += 1.0;
     let crossed = (x.y > 0.0 && st.x.y <= 0.0) || (x.y < 0.0 && st.x.y >= 0.0);
     var fade = 1.0;
-    if (cinemaLook() > 0.5) { fade = select(select(0.13, 0.28, nHit == 1), 1.0, nHit == 0); }
+    if (cinemaLook() > 0.5) {
+      // Among the gas the later images burn as they do on film.
+      fade = select(select(mix(0.13, 0.75, among), mix(0.28, 0.98, among), nHit == 1), 1.0, nHit == 0);
+    }
     if (emission) {
       // A body in this step hides the disk behind it: clip the step curve.
       var end = st.x;
@@ -2260,6 +2345,8 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (finalR < rp + 0.008) { captured = true; }
     else if (finalR > 80.0 && dot(x,vel) > 0.0) { escaped = true; }
   }
+  // Images past the second are thinner than two pixels: trace them all.
+  rayMet = select(0.0, select(2.0, 1.0, captured || absorbed), !invalid && nHit < 3);
   let diskT = Tr;
   var limbT = 1.0;
   if (cinemaLook() > 0.5 && !captured) {
@@ -2277,7 +2364,8 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let peak = (s0*s0) / max(s*s, 1e-8);
     let d = rMin - rph;
     let pr = peak * (exp(-0.5*(d*d)/(s*s)) + 0.005*exp(-(d*d)/(18.0*s*s)));
-    col += paintPhotonRing(pr * 1.12 * limbT, diskT);
+    let ring = paintPhotonRing(pr * 1.12 * limbT, diskT);
+    col += mix(ring, ring.r*vec3f(1.7, 1.5, 1.15), among);
   }
   if (escaped && Tr > 0.008) {
     let D = escapeDir(x, vel);
@@ -2863,7 +2951,12 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   return sky + sum*((k2/PI)*STAR_FLUX*inverseOmega*gain);
 }
 
-@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
+// What the ray met, for the alpha channel (fsFill): 0 for light that needs its
+// own ray in every pixel, 1 for an opaque end, 2 for the sky; 16 for the planet
+// alone, 32 more for what shows through its air.
+var<private> rayMet: f32 = 0.0;
+
+fn sceneLight(inp: FSIn) -> vec3f {
   gUvX = inp.uv.x;
   let res = u.res_time_steps.xy;
   let time = u.res_time_steps.z;
@@ -2911,6 +3004,8 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   let dither0 = fract(52.9829189*fract(dot(inp.uv*res, vec2f(0.06711056, 0.00583715)))
     + dot(jitter*res, vec2f(3.7548777, 2.5698403)) + time*7.0);
   gDither = dither0;
+  let odd = 2.0*fract(0.5*floor(0.5*inp.uv*res));
+  gEven = 0.25*(2.0*abs(odd.x - odd.y) + odd.y);
   let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5 && !wormChart();
 
   // A ray that leaves the wormhole's far mouth carries on in a new pass.
@@ -2963,6 +3058,7 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   gSkyW *= scale;
   wormNext = false;
   traceElapsed0 = 0.0;
+  if (skyApart) { return min(col, vec3f(65504.0)); }
   col += skyQuadStars(1.0);
   // Kerr 2x2 bundles: four sub-rays per pixel. Derivatives need uniform flow,
   // and kerrOn() varies per pixel in comparison, so loop outside its branch.
@@ -3001,7 +3097,98 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
     }
     col += acc * 0.25;
   }
-  return vec4f(min(col, vec3f(65504.0)), 1.0);
+  return min(col, vec3f(65504.0));
+}
+@fragment fn fs(inp: FSIn) -> @location(0) vec4f {
+  let light = sceneLight(inp);
+  return vec4f(light, rayMet);
+}
+
+// Among the gas and by the planet most of the picture is smooth: it is traced
+// at half the size first (fsHalf). Then fsFill, a small shader, draws every
+// pixel whose nine nearest rays met the same things and agree, stars included,
+// and closes it in the depth buffer. fs traces what is left: edges, thin
+// images of the disk, the sky where it is folded.
+struct HalfOut { @location(0) light: vec4f, @location(1) sky: vec4u }
+fn octahedral(d: vec3f) -> vec2f {
+  let n = d.xz/(abs(d.x) + abs(d.y) + abs(d.z));
+  let away = select(vec2f(-1.0), vec2f(1.0), n >= vec2f(0.0));
+  return select((1.0 - abs(n.yx))*away, n, d.y >= 0.0);
+}
+fn fromOctahedral(e: vec2f) -> vec3f {
+  let y = 1.0 - abs(e.x) - abs(e.y);
+  let away = select(vec2f(-1.0), vec2f(1.0), e >= vec2f(0.0));
+  let n = select((1.0 - abs(e.yx))*away, e, y >= 0.0);
+  return normalize(vec3f(n.x, y, n.y));
+}
+@fragment fn fsHalf(inp: FSIn) -> HalfOut {
+  let light = sceneLight(inp);
+  // A sky this faint is as good as hidden.
+  if (gSkyW < 0.02*u.rot0_sky.w && (rayMet == 2.0 || rayMet == 34.0)) { rayMet -= 1.0; }
+  return HalfOut(vec4f(light, rayMet), vec4u(bitcast<vec2u>(octahedral(gSkyDir)),
+    pack2x16float(vec2f(gSkyW, gSkyShift)), pack2x16float(vec2f(gSkyLod, gSkyBlur))));
+}
+// Largest spread of the tone among the nine, for the gas and for the planet.
+const SPREAD_GAS = 0.15;
+const SPREAD_PLANET = 0.045;
+// Largest change of the lens over a step, against the step.
+const SPREAD_LENS = 0.70;
+fn fillTone(c: vec3f) -> f32 {
+  let l = dot(c, SKY_LUMA);
+  return l/(1.2 + l);
+}
+@fragment fn fsFill(inp: FSIn, @builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let size = vec2i(textureDimensions(halfLight));
+  // One answer for each quad of pixels: the stars need its four rays together.
+  let at = vec2i(pos.xy)/2;
+  let met = textureLoad(halfLight, clamp(at, vec2i(0), size - 1), 0).w;
+  if (met < 0.5) { discard; }
+  // The parabolas through the three nearest rays, along x and along y.
+  let t = clamp(inp.uv*vec2f(size) - vec2f(at) - 0.5, vec2f(-0.5), vec2f(0.5));
+  let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
+  // For the light, a softer curve that takes out what gEven does to the march.
+  let soft = array<vec2f, 3>(0.5*(0.5 - t)*(0.5 - t), 0.75 - t*t, 0.5*(0.5 + t)*(0.5 + t));
+  var low = 1e9;
+  var high = -1e9;
+  var light = vec3f(0.0);
+  for (var k = 0; k < 9; k++) {
+    let c = textureLoad(halfLight, clamp(at + vec2i(k%3 - 1, k/3 - 1), vec2i(0), size - 1), 0);
+    if (c.w != met) { discard; }
+    let v = fillTone(c.rgb);
+    low = min(low, v);
+    high = max(high, v);
+    light += c.rgb*(soft[k%3].x*soft[k/3].y);
+  }
+  let byPlanet = met > 15.5;
+  if (!(high - low <= select(SPREAD_GAS, SPREAD_PLANET, byPlanet))) { discard; }
+  gSkyW = 0.0;
+  if (met == 2.0 || met == 34.0) {
+    var d = array<vec3f, 9>();
+    var dir = vec3f(0.0);
+    var look = vec4f(0.0);
+    var seen = vec2f(1e9, 0.0);
+    for (var k = 0; k < 9; k++) {
+      let q = textureLoad(halfSky, clamp(at + vec2i(k%3 - 1, k/3 - 1), vec2i(0), size - 1), 0);
+      let w = across[k%3].x*across[k/3].y;
+      let v = vec4f(unpack2x16float(q.z), unpack2x16float(q.w));
+      d[k] = fromOctahedral(bitcast<vec2f>(q.xy));
+      dir += d[k]*w;
+      look += v*w;
+      seen = vec2f(min(seen.x, v.x), max(seen.y, v.x));
+    }
+    let bendX = length(d[3] + d[5] - 2.0*d[4]) + length(d[0] + d[8] - d[2] - d[6])*0.25;
+    let bendY = length(d[1] + d[7] - 2.0*d[4]);
+    let step = min(length(d[5] - d[3]), length(d[7] - d[1]))*0.5;
+    let even = seen.x > 0.0 && seen.y - seen.x < 0.25*u.rot0_sky.w;
+    if (!(even && max(bendX, bendY) < SPREAD_LENS*step)) { discard; }
+    gSkyDir = normalize(dir);
+    gSkyW = look.x; gSkyShift = look.y; gSkyLod = look.z; gSkyBlur = look.w;
+  }
+  var sky = skyQuadStars(1.0);
+  if (!pointStarsOn() && gSkyW > 0.0) {
+    sky = skyChroma(fullSky(gSkyDir, gSkyLod, gSkyBlur), gSkyShift)*gSkyW;
+  }
+  return vec4f(max(light, vec3f(0.0)) + sky, met);
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.
