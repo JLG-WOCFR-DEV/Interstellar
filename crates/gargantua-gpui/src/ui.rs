@@ -620,6 +620,7 @@ pub fn render_overlay(
                                          F / G      Caméra libre / géodésique\n\
                                          P / C      Lecture géodésique / Circulariser\n\
                                          N          Destinations (flèches, Entrée)\n\
+                                         J          Vue suivante du lieu\n\
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
                                          E          Éruption sur le Soleil\n\
@@ -830,7 +831,7 @@ fn render_options_panel(
                                 .flex_wrap()
                                 .gap(px(4.0))
                                 .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
-                                .child(cam_btn("Survol rasant", CameraMode::Flyby, s.cam, cx))
+                                .child(cam_btn("Survol", CameraMode::Flyby, s.cam, cx))
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))

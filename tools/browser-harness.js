@@ -82,6 +82,9 @@ async function waitForAssets(page){
   await page.waitForFunction(()=>renderer && (renderer.assetsReady === true ||
     (!('assetsReady' in renderer) && document.getElementById('boot')?.classList.contains('hide'))),
   null,{timeout:90000,polling:100});
+  // Other scenes compile after the first image; tests step frames by hand and
+  // expect every one of them to draw.
+  await page.evaluate(()=>renderer.warmUp?.());
 }
 async function prepare(page,o,v){
   await page.evaluate(({o,v})=>{

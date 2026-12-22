@@ -8,6 +8,7 @@
 #[cfg(not(target_family = "wasm"))]
 pub mod headless;
 pub mod renderer;
+mod lazy;
 mod timer;
 pub mod uniforms;
 

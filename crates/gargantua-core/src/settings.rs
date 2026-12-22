@@ -103,7 +103,7 @@ impl BlackHolePreset {
 pub enum CameraMode {
     Orbit,
     Cinematic,
-    /// 20-second three-stage grazing flyby at constant FOV.
+    /// 34-second flyby at constant FOV, down into the gas of the disk.
     Flyby,
     Free,
     Geodesic,

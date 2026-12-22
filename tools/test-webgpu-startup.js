@@ -24,8 +24,9 @@ function fixture(selector = '', pstars){
     history: {replaceState(state, title, url){ location.href = String(url); location.search = new URL(url).search; }},
     $: id => { if(!elements.has(id)) elements.set(id, {style: {}, focus(){}}); return elements.get(id); },
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, saveSettings(){},
+    sceneOptions: () => ({kerr: true, style: 'cinema', lensing: true}),
     console: {warn(){}}, hdrMode: () => 0, hdrOn: () => false,
-    WGSL_VS: '', WGSL_SCENE: '', WGSL_ACCUM: '', WGSL_UPSCALE: '', WGSL_FINAL: '',
+    GPUShaderStage: {FRAGMENT: 2}, WGSL_NOISE: '', WGSL_VS: '', WGSL_SCENE: '', WGSL_ACCUM: '', WGSL_UPSCALE: '', WGSL_FINAL: '',
     WGSL_BRIGHT: '', WGSL_BLUR: '', WGSL_BLOOM_DOWN: '', WGSL_BLOOM_UP: ''
   });
   vm.runInContext(urls + gpu + recovery, context);
@@ -60,6 +61,8 @@ function fixture(selector = '', pstars){
     let destroyed = 0, pipelineCalls = 0;
     const device = {
       lost: new Promise(() => {}), addEventListener(){}, createShaderModule(){ return {}; },
+      createBindGroupLayout(){ return {}; }, createPipelineLayout(){ return {}; },
+      createComputePipelineAsync: () => Promise.reject(new Error('pipeline')),
       pushErrorScope(){}, createRenderPipelineAsync(){ pipelineCalls++; return Promise.reject(new Error('pipeline')); },
       destroy(){ destroyed++; }
     };
@@ -74,7 +77,8 @@ function fixture(selector = '', pstars){
     assert.equal(redirects.length, 1, failure + ' redirects at startup');
     assert.equal(new URL(redirects[0]).pathname, '/gargantua/legacy/');
     if(failure === 'pipeline'){
-      assert.equal(pipelineCalls, 8); assert.equal(destroyed, 1);
+      // The first view's scene, the general one tried in its place, and 7 passes.
+      assert.equal(pipelineCalls, 9); assert.equal(destroyed, 1);
       assert.equal(c.isSoftwareGPU, true);
     }
   }

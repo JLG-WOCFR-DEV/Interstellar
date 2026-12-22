@@ -34,16 +34,20 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     createShaderModule:x=>x, async createRenderPipelineAsync(d){
       pipelines.push(d);
       if(d.fragment.constants?.schwarzschildOnly) await schwarzschildReady;
-      const layouts = [{}, {}];
+      const layouts = d.layout === 'auto' ? [{}, {}] : d.layout.bindGroupLayouts;
       return {name:d.fragment.module.code,label:d.label,getBindGroupLayout:i=>layouts[i]};
     },
+    createBindGroupLayout:d=>d,createPipelineLayout:d=>d,
+    createComputePipelineAsync:async()=>({getBindGroupLayout:()=>({})}),
     createSampler:()=>({}),createTexture:d=>{
       assert(d.size.every(n=>Number.isInteger(n) && n >= 1),'every GPU texture is nonempty');
       return Object.assign(resource(...d.size), {format:d.format});
     },createBuffer:()=>resource(),
     createBindGroup:d=>d,
     createCommandEncoder:()=>{
-      const enc={calls:[],finish:()=>enc,beginRenderPass:d=>{
+      const enc={calls:[],finish:()=>enc,
+        beginComputePass:()=>({setPipeline(){},setBindGroup(){},dispatchWorkgroups(){},end(){}}),
+        beginRenderPass:d=>{
         const c={target:d.colorAttachments[0].view.texture};enc.calls.push(c);
         return {setPipeline:p=>{c.pipeline=p;},setBindGroup:(_i,b)=>{c.bind=b;},draw(){},end(){}};
       }};
@@ -57,7 +61,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
     navigator:{gpu:{requestAdapter:async()=>({
       limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},
-    GPUTextureUsage:{TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
+    GPUShaderStage:{FRAGMENT:2},GPUTextureUsage:{STORAGE_BINDING:8,TEXTURE_BINDING:1,COPY_DST:2,RENDER_ATTACHMENT:4},GPUBufferUsage:{UNIFORM:1,COPY_DST:2},
     hdrMode:()=>0,hdrOn:()=>false,resetAccum(){},failRendering:msg=>{throw new Error(msg);},
     diskSpinConstants:require('./scene-uniforms'), toHalf:()=>0
   };
@@ -140,6 +144,21 @@ function state(extra={}){
     assert.equal(e.pipelines.filter(p => p.fragment.constants?.kerrCinemaSingle).length, 1);
     renderer.destroy();
     console.log('ok    WebGPU Schwarzschild: lazy specialization, matching layouts and metric switching');
+  }
+  {
+    const cinema = {kerr:true, style:'cinema', lensing:true}, general = {kerr:true, style:'physics', lensing:true};
+    const e = environment(), renderer = await e.globals.createGPURenderer(e.canvas, cinema);
+    const scenes = () => e.pipelines.map(p => p.label).filter(l => l?.startsWith('scene'));
+    assert.deepEqual(scenes(), ['scene Kerr Cinema'], 'only the first view compiles at startup');
+    renderer.resize(640, 360);
+    await renderer.compileScene(cinema);
+    assert(renderer.sceneReady(cinema));
+    assert(!renderer.sceneReady(general), 'the others say they are not there');
+    await renderer.warmUp();
+    assert.deepEqual(scenes(), ['scene Kerr Cinema', 'scene', 'scene planet', 'scene Sun', 'scene Sun atmosphere']);
+    for(const s of [general, {sun:true}, {...cinema, planet:true, probe:true}]) assert(renderer.sceneReady(s));
+    renderer.destroy();
+    console.log('ok    WebGPU startup: the first view compiles alone, the others after it');
   }
   {
     const e=environment({maxColorAttachmentBytesPerSample:64});

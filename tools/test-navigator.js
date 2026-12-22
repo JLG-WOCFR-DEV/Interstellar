@@ -65,6 +65,21 @@ async function visit(browser, url, options, [width, height], edition) {
   }), [options, '.nav-here', '.nav-step[data-step="1"]', '.nav-step[data-step="-1"]']);
   assert.deepEqual(covered, [], 'controls covered or off screen');
 
+  // The shots of the place: each answers at its centre and moves the camera.
+  const shots = () => page.$$eval('.nav-shots button', els => els.map(el => {
+    el.scrollIntoView({ inline: 'center' });
+    const r = el.getBoundingClientRect();
+    return { id: el.dataset.shot, hit: document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el, on: el.hasAttribute('aria-current') };
+  }));
+  const seen = await shots();
+  assert.deepEqual(seen.map(s => s.id), ['wide', 'gas', 'edge', 'flyby']);
+  assert.ok(seen.every(s => s.hit && !s.on), JSON.stringify(seen));
+  await page.click('.nav-shots [data-shot="edge"]');
+  await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.camera_orbit()).dist : dist) < 4.7, edition, { timeout: 20000 });
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['edge']);
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['flyby'], 'J takes the next shot');
+
   await page.click('.nav-here');
   const cards = await page.$$eval('.nav-card', els => els.map(el => {
     const r = el.getBoundingClientRect();
@@ -78,6 +93,10 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
   assert.equal(await open(), false, 'a choice closes the menu');
+  assert.deepEqual((await shots()).map(s => s.id), ['arrival', 'clouds', 'sea']);
+  await page.click('.nav-shots [data-shot="sea"]');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(errors, [], 'errors on the way down to the sea');
   await page.click('.nav-step[data-step="1"]');
   await at('sun');
   // The Sun's own pipeline compiles and draws without a WebGPU error.

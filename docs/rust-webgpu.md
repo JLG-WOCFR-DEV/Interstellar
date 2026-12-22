@@ -28,6 +28,12 @@ Mesures sur GeForce GTX 1070, 1280 × 720, Kerr a* = 0,6, `cargo run --release -
 
 Les tests `cargo test --release -p gargantua-wgpu` comparent les deux dispositions en Kerr 0,6, Kerr 0,998 et Schwarzschild : les images sont identiques à l’octet. Le test Web ci-dessous fait la même comparaison dans Chromium.
 
+En Kerr Cinéma, les six couches du cache gardent les « runs » du tracé direct (`rcRuns`) : les morceaux du rayon dans chaque strate de la nappe, réunis deux à deux quand il y en a plus de six. L’image au repos est donc la même qu’en mouvement. Le cache ne sert pas quand la caméra est assez près du disque pour voir le gaz en volume (`near_disk`).
+
+## Pipelines compilés à la demande
+
+`crates/gargantua-wgpu/src/lazy.rs` : chaque scène (`Scene` dans `renderer.rs`) a son pipeline, compilé à la première demande. Avec `set_background_compile(true)`, les coques Web et gpui compilent sans bloquer et gardent l’image précédente en attendant ; `warm_up()` prépare ensuite les autres scènes une à une. Sans cet appel (tests, `manual=1`), la compilation reste synchrone. `index.html` fait la même chose avec `createRenderPipelineAsync`. Sans cache du pilote, la première image Web arrive en 3,3 s au lieu de 33,5 s.
+
 ## Point d’entrée Web
 
 Prérequis :
@@ -46,7 +52,7 @@ npm run test:web         # Chromium headless, vrai GPU
 
 `web/main.js` pilote la boucle `requestAnimationFrame` et transmet les entrées (glisser, molette, raccourcis clavier de l’application native). Des Web Workers (`web/bake-worker.js`) chargent le même module WASM et cuisent en parallèle le ciel, le fond diffus, l’atlas et les tables. Les tables, le travail le plus long, sont réparties en parts entrelacées (jusqu’à quatre, selon `navigator.hardwareConcurrency`) : chaque part calcule les colonnes d’indice congru à son numéro, et l’assemblage redonne les tables natives au bit près (test `interleaved_parts_merge_to_the_full_tables`). Les buffers sont transférés sans copie à la page, puis copiés une fois dans la mémoire WASM. Sans Worker, la cuisson se fait sur le fil principal.
 
-Paramètres d’URL : `cache=storage`, `metric=kerr`, `spin=0.9`, `quality=high`, `raycache=1`, `hud=1`, `manual=1` (pas de boucle rAF, pour les tests). Touches : `h` affiche le HUD, `o` les réglages.
+Paramètres d’URL : `cache=storage`, `metric=kerr`, `spin=0.9`, `quality=high`, `raycache=1`, `hud=1`, `manual=1` (pas de boucle rAF, pour les tests). Touches : `h` affiche le HUD, `o` les réglages, `j` le plan suivant.
 
 API exposée par `window.gargantua` : `frame(t)`, `settings()`, `set_settings(json)`, `stats()`, `snapshot()`, `pointer_*`, `wheel`, `key_down`, `key_up`.
 

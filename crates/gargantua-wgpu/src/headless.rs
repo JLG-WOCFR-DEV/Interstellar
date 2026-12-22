@@ -1299,6 +1299,144 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// Captures of Gargantua and of the ocean planet from far to very near,
+    /// as PPM files in $SHOTS, with the GPU time of each when BENCH=1:
+    /// `SHOTS=dir cargo test -p gargantua-wgpu --release scene_views --
+    /// --ignored --nocapture`. VIEW=a,b keeps those views, SIZE=WxH sets the
+    /// size, FRAMES accumulates that many frames, STYLE=physics the other look,
+    /// DIRECT=1 traces without the ray cache.
+    #[test]
+    #[ignore]
+    fn scene_views() {
+        use gargantua_core::{CameraMode, DESTINATIONS, ImageStyle, Shot};
+        let env = |k: &str| std::env::var(k).ok();
+        let dir = env("SHOTS").expect("SHOTS directory");
+        let (w, h) = env("SIZE")
+            .and_then(|s| s.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())))
+            .unwrap_or((1280u32, 720u32));
+        let frames: u32 = env("FRAMES").map_or(1, |v| v.parse().unwrap());
+        let only = env("VIEW");
+        let kept = |name: &str| only.as_deref().is_none_or(|v| v.split(',').any(|x| x == name));
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut shot = |name: &str, cam: &mut CameraController, settings: &Settings, aim: Option<[[f64; 3]; 2]>| {
+            cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+            let mut state = cam.step(settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            if let Some([pos, at]) = aim {
+                look_at(&mut state, pos, at);
+                state.beta = [0.0; 3];
+            }
+            state.disk_time = cam.disk_time as f32;
+            state.moving = false;
+            state.use_cache &= env("DIRECT").is_none();
+            if env("BENCH").is_some() {
+                gpu.render_and_read_rgba(&state).expect("warm-up");
+                let ms = (0..8)
+                    .map(|_| {
+                        let t0 = std::time::Instant::now();
+                        for _ in 0..12 {
+                            gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                        }
+                        gpu.poll_wait();
+                        t0.elapsed().as_secs_f64() * 1e3 / 12.0
+                    })
+                    .fold(f64::INFINITY, f64::min);
+                eprintln!("{name}: {ms:.2} ms");
+            }
+            gpu.renderer.reset_history();
+            let mut rgba = Vec::new();
+            for k in 0..frames {
+                let j = gargantua_core::settings::HALTON[k as usize % 8];
+                state.sample_count = k + 1;
+                (state.jx, state.jy) = if k == 0 {
+                    (0.0, 0.0)
+                } else {
+                    ((j[0] - 0.5) * 1.25 / w as f32, (j[1] - 0.5) * 1.25 / h as f32)
+                };
+                state.history_weight = k as f32 / (k + 1) as f32;
+                rgba = gpu.render_and_read_rgba(&state).expect("view");
+            }
+            write_ppm(&format!("{dir}/{name}.ppm"), w, h, &rgba);
+        };
+        let mut settings = Settings::interstellar();
+        if env("STYLE").as_deref() == Some("physics") {
+            settings.style = ImageStyle::Physics;
+        }
+        // Gargantua: the opening view, then positions and targets of a pass
+        // over the disk, down to a few scale heights.
+        let hole: [(&str, [f64; 3], [f64; 3]); 9] = [
+            ("large", [4.8, 1.05, 16.8], [0.0, 0.0, 0.0]),
+            ("haut", [2.0, 9.0, 9.0], [0.0, 0.0, 0.0]),
+            ("approche", [-2.0, 0.55, 10.4], [1.0, 0.0, 0.0]),
+            ("rasant", [-1.5, 0.42, 7.6], [2.0, 0.05, 0.0]),
+            ("survol", [2.2, 0.75, 6.6], [-1.2, 0.0, 2.6]),
+            ("nappe", [3.0, 0.32, 5.6], [-2.0, 0.05, 2.0]),
+            ("dessus", [0.6, 2.2, 5.6], [-0.2, 0.0, 3.8]),
+            ("bord", [1.6, 0.5, 4.0], [-0.6, 0.05, 0.0]),
+            ("tranche", [-4.0, 0.10, 11.0], [1.0, 0.0, 0.0]),
+        ];
+        for (name, pos, at) in hole {
+            if kept(name) {
+                shot(name, &mut CameraController::default(), &settings, Some([pos, at]));
+            }
+        }
+        // ORBIT=yaw,pitch,distance;… adds views of the orbit camera.
+        for (k, v) in env("ORBIT").iter().flat_map(|v| v.split(';')).enumerate() {
+            let v: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+            let mut cam = CameraController::default();
+            cam.reset_interstellar();
+            (cam.yaw, cam.pitch, cam.dist) = (v[0], v[1], v[2]);
+            shot(&format!("orbite-{k}"), &mut cam, &settings, None);
+        }
+        // The planet: its arrival view, then a descent to the clouds.
+        let planet = DESTINATIONS.iter().find(|d| d.cam == CameraMode::Planet).unwrap();
+        for (name, yaw, pitch, dist) in [
+            ("p-arrivee", -1.0, 0.35, 1.9),
+            ("p-globe", 2.6, 0.25, 4.0),
+            ("p-jour", 2.5, 0.30, 1.6),
+            ("p-nuages", 2.2, 0.30, 1.2),
+            ("p-mer", 1.75, 0.15, 1.0112),
+            ("p-vague", 1.60, -0.30, 1.0112),
+            ("p-tours", 1.70, 0.20, 1.035),
+            ("p-ras", 1.9, 0.20, 1.06),
+            ("p-terminateur", 1.35, 0.15, 1.15),
+            ("p-lever", -0.9, 0.10, 1.08),
+        ] {
+            if !kept(name) {
+                continue;
+            }
+            // PLANET=yaw,pitch,distance replaces them.
+            let v: Vec<f64> = env("PLANET")
+                .map_or(vec![yaw, pitch, dist], |v| v.split(',').map(|x| x.parse().unwrap()).collect());
+            let (yaw, pitch, dist) = (v[0], v[1], v[2]);
+            let mut cam = CameraController::default();
+            cam.travel(&mut settings, planet, 0.0, false);
+            (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
+            shot(name, &mut cam, &settings, None);
+        }
+        // The planet's own views, and the closest shots of the flyby.
+        for (name, view) in [("p-vue-nuages", "clouds"), ("p-vue-mer", "sea")] {
+            if kept(name) {
+                let mut cam = CameraController::default();
+                cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+                cam.shoot(&mut settings, Shot::find(view).unwrap(), 0.0, false);
+                shot(name, &mut cam, &settings, None);
+            }
+        }
+        let mut settings = Settings::interstellar();
+        for (name, at) in [("vol-7", 7.0), ("vol-13", 13.0), ("vol-16", 16.0), ("vol-18", 18.5), ("vol-21", 21.5), ("vol-24", 24.0)] {
+            if kept(name) {
+                let mut cam = CameraController::default();
+                cam.set_mode(&mut settings, CameraMode::Flyby, 0.001);
+                cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                cam.flyby_t0_ms = Some(-at * 1000.0);
+                shot(name, &mut cam, &settings, None);
+            }
+        }
+    }
+
     /// Writes RGBA8 pixels as a binary PPM.
     fn write_ppm(path: &str, w: u32, h: u32, rgba: &[u8]) {
         let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();

@@ -1,8 +1,9 @@
 // Navigator: a pill naming the current destination, with steps to the previous
-// and next ones, over a panel of picture cards. Shared by both web editions:
+// and next ones, over a panel of picture cards, and under it the shots of that
+// place. Shared by both web editions:
 // `node tools/embed-navigator.js` writes it, with navigator.css and the
 // pictures of assets/destinations, into index.html and web/index.html.
-function createNavigator({ places, pictures, at, travel }) {
+function createNavigator({ places, pictures, shots, at, travel, shoot }) {
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const nav = document.createElement('nav');
   nav.className = 'nav';
@@ -30,10 +31,14 @@ function createNavigator({ places, pictures, at, travel }) {
     panel.append(card);
     return card;
   });
-  document.body.append(nav, panel);
+  const row = document.createElement('div');
+  row.className = 'nav-shots';
+  row.setAttribute('role', 'group');
+  row.setAttribute('aria-label', 'Vues');
+  document.body.append(nav, panel, row);
   const here = nav.querySelector('.nav-here');
   const [prev, next] = nav.querySelectorAll('.nav-step');
-  let current = null;
+  let current = null, shot = -1;
   const index = () => Math.max(0, places.findIndex(p => p.id === current));
   const neighbour = step => places[(index() + step + places.length) % places.length];
 
@@ -42,7 +47,17 @@ function createNavigator({ places, pictures, at, travel }) {
     if (id === current) return;
     current = id;
     const place = places[index()];
-    nav.dataset.at = place.id;
+    nav.dataset.at = row.dataset.at = place.id;
+    shot = -1;
+    row.replaceChildren(...shots.filter(s => s.place === place.id).map((s, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.shot = s.id;
+      button.textContent = s.name;
+      button.title = s.hint;
+      button.onclick = event => { take(i); if (event.detail > 0) button.blur(); };
+      return button;
+    }));
     nav.querySelector('.nav-name').textContent = place.name;
     nav.querySelector('.nav-orb').style.backgroundImage = `url(${pictures[place.id]})`;
     for (const [button, step] of [[prev, -1], [next, 1]]) {
@@ -62,9 +77,24 @@ function createNavigator({ places, pictures, at, travel }) {
       }
     }
   }
+  // The shot taken last is marked until the camera leaves the place.
+  function take(i) {
+    shot = i;
+    shoot(row.children[i].dataset.shot);
+    for (const [j, button] of [...row.children].entries()) {
+      if (j === i) button.setAttribute('aria-current', 'true');
+      else button.removeAttribute('aria-current');
+    }
+    row.children[i].scrollIntoView({ block: 'nearest', inline: 'center' });
+  }
+  function release() {
+    if (shot < 0) return;
+    row.children[shot].removeAttribute('aria-current');
+  }
   function open(show, focus = true) {
     if (panel.hidden === !show) return;
     panel.hidden = !show;
+    row.hidden = show;
     here.setAttribute('aria-expanded', String(show));
     if (focus) (show ? cards[index()] : here).focus({ preventScroll: true });
   }
@@ -101,5 +131,6 @@ function createNavigator({ places, pictures, at, travel }) {
     if (!panel.hidden && !panel.contains(event.target) && !nav.contains(event.target)) open(false, false);
   }, true);
   sync();
-  return { sync, toggle: () => open(panel.hidden) };
+  // `release`: the user moved the camera; `next`: the following shot.
+  return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % row.children.length) };
 }

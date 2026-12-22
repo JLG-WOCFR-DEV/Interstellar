@@ -1,10 +1,10 @@
 //! Destination menu: a pill naming where the camera is, with steps to the
-//! previous and next places, over a panel of picture cards. The web editions
-//! have the same one (web/navigator.js).
+//! previous and next places, over a panel of picture cards, and under it the
+//! shots of the place. The web editions have the same one (web/navigator.js).
 
 use std::sync::Arc;
 
-use gargantua_core::{DESTINATIONS, Destination};
+use gargantua_core::{DESTINATIONS, Destination, Shot};
 use gpui_kit::{
     component::{Icon, IconName},
     prelude::FluentBuilder,
@@ -26,6 +26,8 @@ const CARD: Size<f32> = Size {
 pub struct Navigator {
     /// Card under the keyboard while the panel is open.
     pub open: Option<usize>,
+    /// Shot taken last at this place.
+    pub shot: Option<&'static Shot>,
     pictures: Vec<Arc<Image>>,
 }
 
@@ -33,6 +35,7 @@ impl Navigator {
     pub fn new() -> Self {
         Self {
             open: None,
+            shot: None,
             pictures: DESTINATIONS
                 .iter()
                 .map(|d| Arc::new(Image::from_bytes(ImageFormat::Webp, picture(d.id).to_vec())))
@@ -175,6 +178,39 @@ pub fn render(
                     .children(cards),
             ))
         })
+        .when(open.is_none(), |this| {
+            let shots: Vec<_> = Shot::here(&app.settings).map(|s| shot(app, s, p, cx)).collect();
+            this.child(block_canvas_input(
+                div().flex().flex_wrap().justify_center().gap(px(4.0)).children(shots),
+            ))
+        })
+}
+
+fn shot(
+    app: &GargantuaApp,
+    shot: &'static Shot,
+    p: &GlassPalette,
+    cx: &mut Context<GargantuaApp>,
+) -> impl IntoElement + use<> {
+    let tint = tint(shot.place);
+    let current = app.navigator.shot == Some(shot);
+    div()
+        .id(shot.id)
+        .px(px(13.0))
+        .h(px(30.0))
+        .rounded(px(999.0))
+        .border_1()
+        .border_color(if current { tint } else { hsla(0.0, 0.0, 0.0, 0.0) })
+        .bg(hsla(0.64, 0.27, 0.04, 0.42))
+        .cursor_pointer()
+        .flex()
+        .items_center()
+        .text_xs()
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(if current { tint } else { p.fg_soft })
+        .hover(|d| d.bg(hsla(0.64, 0.17, 0.14, 0.72)))
+        .on_click(cx.listener(move |this, _, _, cx| this.shoot(shot, cx)))
+        .child(shot.name)
 }
 
 fn step_button(

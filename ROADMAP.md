@@ -189,6 +189,33 @@ Ordre : **SOL0 → SOL8**.
 | SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL8 | Image du menu, options, tests, documentation | S | SOL7 | Fait ([mesures](docs/validation/SOL.md)) |
 
+## Matière (22 décembre 2026) — chantier actif
+
+But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
+les plans rapprochés d'*Interstellar*. Fiches et critères :
+[MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
+Ordre : **MA7 → MA8 → MA9 → MA10**, puis le reste. MA10 et MA15 sont
+indépendants et peuvent passer devant.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| MA1 | Gaz en volume dans le disque proche | L | — | Très élevé | Fait |
+| MA2 | Filaments continus, mêmes avec et sans cache | M | MA1 | Élevé | Fait |
+| MA3 | Planète océan jusqu'au ras des vagues | L | — | Très élevé | Fait |
+| MA4 | Plans à choisir et survol filmé | M | MA1, MA3 | Élevé | Fait |
+| MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
+| MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
+| [MA7](docs/roadmap/MATIERE.md#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | À faire |
+| [MA8](docs/roadmap/MATIERE.md#ma8) | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | À faire |
+| [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
+| [MA10](docs/roadmap/MATIERE.md#ma10) | Vaisseau à l'échelle | M | — | Très élevé | À faire |
+| [MA11](docs/roadmap/MATIERE.md#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé | À faire |
+| [MA12](docs/roadmap/MATIERE.md#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | À faire |
+| [MA13](docs/roadmap/MATIERE.md#ma13) | Éruptions du disque | M | MA8 | Élevé | À faire |
+| [MA14](docs/roadmap/MATIERE.md#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen | À faire |
+| [MA15](docs/roadmap/MATIERE.md#ma15) | Anneau photonique sans pointillés | S–M | — | Élevé | À faire |
+| [MA16](docs/roadmap/MATIERE.md#ma16) | Film hors ligne en 4K | M | — | Moyen | À faire |
+
 ## Expériences optionnelles
 
 X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
@@ -268,6 +295,20 @@ avant implémentation, jamais des résultats déjà obtenus ou des seuils à ass
 pour faire passer une variante.
 
 ## Passation active
+
+```text
+Lot : chantier Matière, MA1–MA6 faits ; branche feat/rust-gpui
+Prochaine action : MA7 (coût du gaz), ou MA10 / MA15, indépendants
+Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
+Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
+Limites : gaz en volume en Kerr Cinéma seulement ; 30 à 50 ms par image à
+  1280 × 720 dans le gaz et sur la planète (le pilote baisse la résolution) ;
+  HDR du web actif, mais jamais vu sur un écran HDR
+Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
+  attaché au bout d'un pas d'intégration dessine des plumes ou des briques
+```
+
+Passation précédente (V2.1.0) :
 
 ```text
 Version : v2.1.0 (tag), fusionnée dans main (PR #3) ; chantier E1–E6 livré

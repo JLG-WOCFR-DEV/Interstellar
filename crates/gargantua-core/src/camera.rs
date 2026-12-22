@@ -1,5 +1,5 @@
 use crate::physics::{
-    GEO_M, GeodesicState, RelativisticTelemetry, kerr_horizon_r, kerr_schild_beta,
+    GEO_M, GeodesicState, RelativisticTelemetry, disk_spin_constants, kerr_horizon_r, kerr_schild_beta,
 };
 use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
@@ -10,19 +10,37 @@ pub const INTERSTELLAR_YAW: f64 = 0.28;
 pub const INTERSTELLAR_PITCH: f64 = 0.060;
 pub const INTERSTELLAR_DIST: f64 = 17.5;
 
+/// DISK_OUT and VOLUME_FAR in scene.wgsl (Rs).
+const DISK_OUTER: f32 = 9.0;
+const VOLUME_FAR: f32 = 7.0;
+
 const CINEMATIC_PERIOD: f64 = 48.0;
-pub const FLYBY_PERIOD: f64 = 20.0;
+pub const FLYBY_PERIOD: f64 = 34.0;
+/// Turns around the hole in one flyby, on top of its shots: skimming the gas
+/// at 6 Rs, a whole one would blur it.
+const FLYBY_TURNS: f64 = 0.4;
 
 /// Ocean planet radius (Rs), camera distance range (planet radii) and the
 /// fraction of the half field between the view centre and the planet's limb.
 pub const PLANET_RADIUS: f32 = 0.22;
-pub const PLANET_DIST_MIN: f64 = 1.2;
+/// The closest distance clears the crests of the giant waves (PLANET_WAVE in
+/// scene.wgsl) and passes under the clouds.
+pub const PLANET_DIST_MIN: f64 = 1.0112;
 pub const PLANET_DIST_MAX: f64 = 14.0;
 const PLANET_AIM: f64 = 0.45;
 /// Angles between the hole and the planet across which the view turns from
 /// the pair to the planet alone.
 const PLANET_DAY0: f64 = 1.1;
 const PLANET_DAY1: f64 = 2.1;
+/// Distances between which the view turns from the globe to the horizon, and
+/// how high above the horizon it may look for the hole.
+const PLANET_LOW0: f64 = 1.05;
+const PLANET_LOW1: f64 = 1.42;
+const PLANET_RISE: f64 = 0.16;
+/// Closest the planet's camera comes to the hole (Rs).
+const PLANET_HOLE_MIN: f64 = 1.6;
+/// Radius of the test body (u.probe.w).
+const PROBE_RADIUS: f64 = 0.3;
 const EARTH_RADIUS_KM: f64 = 6371.0;
 const KM_PER_SOLAR_RS: f64 = 2.9532;
 /// Default view: Gargantua rising behind the limb, a storm at dawn on the
@@ -33,6 +51,17 @@ const PLANET_DIST: f64 = 1.9;
 /// Where an approach to the planet starts: far out on the day side.
 const PLANET_FAR: [f64; 3] = [-2.5, 0.12, 8.5];
 const PLANET_GLIDE_MS: f64 = 7000.0;
+const SHOT_GLIDE_MS: f64 = 9000.0;
+/// Over the sea of clouds, Gargantua behind it.
+const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
+/// The giant waves of planetWave (scene.wgsl): their number, the pace of
+/// their phase, the mean of the noise that bends them; then how far ahead of
+/// the sea view the wave should be, and the least yaw of that view.
+const PLANET_WAVES: f64 = 18.0;
+const PLANET_WAVE_RATE: f64 = 0.004;
+const PLANET_WAVE_WARP: f64 = 0.1215;
+const PLANET_WAVE_AHEAD: f64 = 0.065;
+const PLANET_SEA_YAW: f64 = 1.52;
 const ORBIT_GLIDE_MS: f64 = 4500.0;
 
 /// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
@@ -193,14 +222,15 @@ struct FlybyShot {
     aim_y: f64,
 }
 
-/// Three-stage 20-second grazing flyby at constant FOV:
-/// wide establishing frame -> edge-on grazing lateral sweep -> gentle climb over the disk.
-const FLYBY_SHOTS: [FlybyShot; 5] = [
+/// Flyby at constant field of view: from the wide frame down into the gas of
+/// the disk, along it, then a climb over the disk.
+const FLYBY_SHOTS: [FlybyShot; 6] = [
     FlybyShot { at: 0.0, yaw: 0.00, pitch: 0.085, dist: 17.5, aim_x: 0.00, aim_y: 0.00 },
-    FlybyShot { at: 6.5, yaw: -0.22, pitch: 0.052, dist: 10.6, aim_x: 0.55, aim_y: -0.10 },
-    FlybyShot { at: 10.5, yaw: -0.12, pitch: 0.095, dist: 9.4, aim_x: 1.25, aim_y: -0.14 },
-    FlybyShot { at: 14.2, yaw: 0.14, pitch: 0.265, dist: 10.6, aim_x: 0.65, aim_y: -0.04 },
-    FlybyShot { at: 17.2, yaw: 0.10, pitch: 0.420, dist: 12.6, aim_x: 0.22, aim_y: 0.00 },
+    FlybyShot { at: 7.0, yaw: -0.22, pitch: 0.050, dist: 11.2, aim_x: 0.60, aim_y: 0.05 },
+    FlybyShot { at: 13.0, yaw: -0.16, pitch: 0.058, dist: 7.6, aim_x: 1.90, aim_y: 0.02 },
+    FlybyShot { at: 18.5, yaw: 0.06, pitch: 0.095, dist: 6.1, aim_x: 2.10, aim_y: -0.05 },
+    FlybyShot { at: 24.0, yaw: 0.16, pitch: 0.280, dist: 8.4, aim_x: 0.90, aim_y: -0.05 },
+    FlybyShot { at: 28.0, yaw: 0.10, pitch: 0.420, dist: 12.6, aim_x: 0.22, aim_y: 0.00 },
 ];
 
 #[derive(Debug, Default, Clone, Copy)]
@@ -276,6 +306,56 @@ impl Destination {
     }
 }
 
+/// A view worth seeing at a place: the row of buttons under the navigator.
+/// Its arm is in `CameraController::shoot`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Shot {
+    pub id: &'static str,
+    /// Destination it belongs to.
+    pub place: &'static str,
+    pub name: &'static str,
+    pub hint: &'static str,
+}
+
+pub const SHOTS: [Shot; 10] = [
+    Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
+    Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
+    Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
+    Shot { id: "flyby", place: "gargantua", name: "Survol", hint: "Un film de 34 secondes, au ras du disque" },
+    Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
+    Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
+    Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
+    Shot { id: "globe", place: "sun", name: "Globe", hint: "Le Soleil entier et sa couronne" },
+    Shot { id: "surface", place: "sun", name: "Surface", hint: "Taches et arches de près" },
+    Shot { id: "flare", place: "sun", name: "Éruption", hint: "Une éruption dans la région visible (E)" },
+];
+
+impl Shot {
+    pub fn find(id: &str) -> Option<&'static Shot> {
+        SHOTS.iter().find(|s| s.id == id)
+    }
+
+    /// The shots of the place the camera is at.
+    pub fn here(settings: &Settings) -> impl Iterator<Item = &'static Shot> {
+        let place = Destination::current(settings).id;
+        SHOTS.iter().filter(move |s| s.place == place)
+    }
+}
+
+/// A place at the level of the sea where Gargantua stands over the horizon
+/// and a giant wave comes in front of it (planetWave in scene.wgsl, whose
+/// noise it leaves out: the wave stands a few degrees nearer or farther).
+fn sea_view(disk_time: f64) -> [f64; 3] {
+    let turn = std::f64::consts::TAU;
+    let spacing = turn / PLANET_WAVES;
+    let front = (0.99 + disk_time * PLANET_WAVE_RATE) * spacing - PLANET_WAVE_WARP;
+    // Bearing of the camera from the hole's side: pi - yaw.
+    let along = front + PLANET_WAVE_AHEAD;
+    let yaw = std::f64::consts::PI - along;
+    let k = ((yaw - PLANET_SEA_YAW) / spacing).floor();
+    [yaw - k * spacing, 0.06, PLANET_DIST_MIN]
+}
+
 /// Eased move of the orbit or planet camera: yaw, pitch and distance.
 #[derive(Debug, Clone, Copy)]
 struct Glide {
@@ -283,6 +363,8 @@ struct Glide {
     to: [f64; 3],
     t0_ms: f64,
     ms: f64,
+    /// Where distances count from: 0 the centre, 1 the ground.
+    ground: f64,
 }
 
 impl Glide {
@@ -294,7 +376,8 @@ impl Glide {
         let e = smootherstep(k);
         let mut p: [f64; 3] = std::array::from_fn(|i| self.from[i] + (self.to[i] - self.from[i]) * e);
         // Distances shrink by ratios, or the arrival would rush.
-        p[2] = self.from[2] * (self.to[2] / self.from[2]).powf(e);
+        let from = self.from[2] - self.ground;
+        p[2] = self.ground + from * ((self.to[2] - self.ground) / from).powf(e);
         (p, k >= 1.0)
     }
 }
@@ -354,6 +437,20 @@ pub struct RenderState {
     pub sun_options: [f32; 3],
 }
 
+impl RenderState {
+    /// The camera is close enough for the disk to be drawn as a volume of gas
+    /// (volumeOn in scene.wgsl): VOLUME_FAR from the ring of gas.
+    pub fn near_disk(&self) -> bool {
+        if self.sun || !self.kerr || !self.lensing || self.style != ImageStyle::Cinema {
+            return false;
+        }
+        let [x, y, z] = self.cam_pos;
+        let rho = x.hypot(z);
+        let out = (rho - DISK_OUTER).max(disk_spin_constants(self.spin)[0] - rho).max(0.0);
+        out.hypot(y) < VOLUME_FAR
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct CameraController {
     pub yaw: f64,
@@ -410,6 +507,8 @@ pub struct CameraController {
     pub sample_count: u32,
     pub was_moving: bool,
     pub expo_adapt: f64,
+    /// Clock of the last step: the pauses are measured against it.
+    last_step_ms: Option<f64>,
 }
 
 impl Default for CameraController {
@@ -465,6 +564,7 @@ impl Default for CameraController {
             sample_count: 1,
             was_moving: false,
             expo_adapt: 0.0,
+            last_step_ms: None,
         }
     }
 }
@@ -563,9 +663,7 @@ impl CameraController {
                 let start_pos = pos_from_orbit(self.yaw, self.pitch, self.dist);
                 self.geo
                     .init_from_pos(start_pos, settings.metric, settings.spin as f64);
-                // Slightly sub-Keplerian angular momentum so the observer spirals inward
-                self.geo.l *= 0.82;
-                self.geo.ur = -0.14;
+                self.geo.plunge(settings.metric, settings.spin as f64);
                 self.geo.playing = true;
                 self.last_interact_ms = now_ms;
             }
@@ -617,6 +715,8 @@ impl CameraController {
         // solar radii, not in the hole's units.
         settings.cam = mode;
         self.glide = None;
+        self.vyaw = 0.0;
+        self.vpitch = 0.0;
         match mode {
             CameraMode::Free => {
                 self.free_pos = pos_from_orbit(self.yaw, self.pitch, self.dist);
@@ -677,6 +777,68 @@ impl CameraController {
         self.reset_accum();
     }
 
+    /// Moves to a shot, at once or in a glide (which films skip).
+    pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
+        let place = Destination::find(shot.place).expect("a shot of a known place");
+        // The gas has depth in Kerr only.
+        if matches!(shot.id, "gas" | "edge" | "flyby") {
+            settings.metric = Metric::Kerr;
+        }
+        match shot.id {
+            "flyby" => return self.set_mode(settings, CameraMode::Flyby, now_ms),
+            "flare" => {
+                if settings.cam != CameraMode::Sun {
+                    self.travel(settings, place, now_ms, false);
+                }
+                self.sun_flare(settings.sun_activity);
+                return;
+            }
+            _ => {}
+        }
+        if settings.cam != place.cam {
+            self.set_mode(settings, place.cam, now_ms);
+        }
+        let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
+        let (to, ground) = match shot.id {
+            "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
+            "gas" => ([self.yaw, 0.05, 8.0], 0.0),
+            "edge" => ([self.yaw, 0.12, 4.6], 0.0),
+            "clouds" => (PLANET_CLOUDS, 1.0),
+            "sea" => (sea_view(self.disk_time + ms / 1000.0 * settings.speed as f64), 1.0),
+            "globe" => ([SUN_YAW, 0.05, 4.2], 1.0),
+            "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
+            _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
+        };
+        self.intro = false;
+        let view = match place.cam {
+            CameraMode::Planet => {
+                (self.planet_vyaw, self.planet_vpitch) = (0.0, 0.0);
+                [&mut self.planet_yaw, &mut self.planet_pitch, &mut self.planet_dist]
+            }
+            CameraMode::Sun => {
+                (self.sun_vyaw, self.sun_vpitch) = (0.0, 0.0);
+                [&mut self.sun_yaw, &mut self.sun_pitch, &mut self.sun_dist]
+            }
+            _ => {
+                (self.vyaw, self.vpitch) = (0.0, 0.0);
+                [&mut self.yaw, &mut self.pitch, &mut self.dist]
+            }
+        };
+        if glide {
+            let from = [*view[0], *view[1], *view[2]];
+            // The short way round.
+            let turn = std::f64::consts::TAU;
+            let yaw = to[0] + ((from[0] - to[0]) / turn).round() * turn;
+            self.glide = Some(Glide { from, to: [yaw, to[1], to[2]], t0_ms: now_ms, ms, ground });
+        } else {
+            for (v, to) in view.into_iter().zip(to) {
+                *v = to;
+            }
+            self.glide = None;
+        }
+        self.reset_accum();
+    }
+
     /// Goes to a destination, alone or (`glide`) with a camera move: an
     /// approach to the planet from its day side, or back up to the usual view
     /// of Gargantua.
@@ -694,6 +856,7 @@ impl CameraController {
                         to: view,
                         t0_ms: now_ms,
                         ms: PLANET_GLIDE_MS,
+                        ground: 1.0,
                     });
                 }
             }
@@ -707,6 +870,7 @@ impl CameraController {
                         to: view,
                         t0_ms: now_ms,
                         ms: SUN_GLIDE_MS,
+                        ground: 0.0,
                     });
                 }
             }
@@ -722,6 +886,7 @@ impl CameraController {
                         to: view,
                         t0_ms: now_ms,
                         ms: ORBIT_GLIDE_MS,
+                        ground: 0.0,
                     });
                 } else {
                     [self.yaw, self.pitch, self.dist] = view;
@@ -734,6 +899,18 @@ impl CameraController {
     /// The camera moves on its own or under the pointer.
     pub fn moving(&self) -> bool {
         self.dragging || self.intro || self.glide.is_some()
+    }
+
+    /// Leftover speed of the camera in use; the others' never decays.
+    fn coasting(&self, settings: &Settings) -> f64 {
+        let (yaw, pitch) = match settings.cam {
+            CameraMode::Planet => (self.planet_vyaw, self.planet_vpitch),
+            CameraMode::Wormhole => (self.worm_vyaw, self.worm_vpitch),
+            CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
+            CameraMode::Orbit | CameraMode::Free => (self.vyaw, self.vpitch),
+            CameraMode::Geodesic | CameraMode::Cinematic | CameraMode::Flyby => (0.0, 0.0),
+        };
+        yaw.abs() + pitch.abs()
     }
 
     fn step_glide(&mut self, settings: &Settings, now_ms: f64) {
@@ -767,8 +944,10 @@ impl CameraController {
             self.look_yaw = (self.look_yaw + dx * 0.0055).clamp(-3.0, 3.0);
             self.look_pitch = (self.look_pitch - dy * 0.0055).clamp(-1.2, 1.2);
         } else if settings.cam == CameraMode::Planet {
-            self.planet_vyaw = -dx * 0.006;
-            self.planet_vpitch = dy * 0.006;
+            // Slower near the ground, where a degree sweeps the whole view.
+            let k = 0.006 * ((self.planet_dist - 1.0) * 1.6).clamp(0.05, 1.0);
+            self.planet_vyaw = -dx * k;
+            self.planet_vpitch = dy * k;
             self.planet_yaw += self.planet_vyaw;
             self.planet_pitch = (self.planet_pitch + self.planet_vpitch).clamp(-1.35, 1.35);
         } else if settings.cam == CameraMode::Sun {
@@ -804,17 +983,54 @@ impl CameraController {
             self.geo.r = (self.geo.r * factor).clamp(Self::orbit_min_dist(settings), 40.0);
             self.geo.circularize(settings.metric, settings.spin as f64);
         } else if settings.cam == CameraMode::Planet {
-            self.planet_dist = (self.planet_dist * factor).clamp(PLANET_DIST_MIN, PLANET_DIST_MAX);
+            // Altitude scales: the descent slows down towards the ground.
+            self.planet_dist = 1.0
+                + ((self.planet_dist - 1.0) * factor)
+                    .clamp(PLANET_DIST_MIN - 1.0, PLANET_DIST_MAX - 1.0);
         } else if settings.cam == CameraMode::Sun {
             // Altitude scales, so the last stretch to the surface slows down.
             self.sun_dist = 1.0
                 + ((self.sun_dist - 1.0) * factor).clamp(SUN_DIST_MIN - 1.0, SUN_DIST_MAX - 1.0);
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_move(factor.ln());
+        } else if settings.cam == CameraMode::Free {
+            // Along the view, as the keys go.
+            let s = -delta * 0.01;
+            let (sp, cp) = self.pitch.sin_cos();
+            let (sy, cy) = self.yaw.sin_cos();
+            for (x, f) in self.free_pos.iter_mut().zip([-cp * sy, -sp, -cp * cy]) {
+                *x += f * s;
+            }
         } else {
             self.dist = (self.dist * factor).clamp(Self::orbit_min_dist(settings), 40.0);
         }
         self.reset_accum();
+    }
+
+    /// Pushes a camera of the hole's space out of the body in orbit.
+    fn keep_clear(&self, settings: &Settings, pos: &mut [f32; 3]) {
+        let planet = settings.planet_visible();
+        if !(planet || settings.probe)
+            || matches!(settings.cam, CameraMode::Planet | CameraMode::Wormhole | CameraMode::Sun)
+        {
+            return;
+        }
+        let keep = if planet {
+            PLANET_RADIUS as f64 * PLANET_DIST_MIN
+        } else {
+            PROBE_RADIUS * 1.02
+        };
+        let c = if planet {
+            planet_center(settings, self.disk_time)
+        } else {
+            body_center(settings, self.disk_time, 0.0)
+        };
+        let d: [f64; 3] = std::array::from_fn(|j| pos[j] as f64 - c[j]);
+        let far = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
+        if far < keep {
+            let out = if far > 1e-6 { d.map(|x| x / far) } else { [0.0, 1.0, 0.0] };
+            *pos = std::array::from_fn(|j| (c[j] + out[j] * keep) as f32);
+        }
     }
 
     /// Moves the wormhole camera by `du` in asinh(l/b), ending any flight.
@@ -857,12 +1073,27 @@ impl CameraController {
         } else {
             (delta_ms / 1000.0).min(0.1)
         };
-        if settings.paused {
-            self.cinematic_t0_ms += delta_ms;
+        // Filmed moves hold still while paused, and take up where they were
+        // after a gap (hidden tab, sleeping window): hosts cap delta_ms, so
+        // the gap is read from the clock.
+        let gap = self.last_step_ms.map_or(delta_ms, |t| (now_ms - t).max(0.0));
+        self.last_step_ms = Some(now_ms);
+        let lost = (gap - 250.0).max(0.0);
+        let held = if settings.paused { gap } else { lost };
+        if held > 0.0 {
+            self.cinematic_t0_ms += held;
             if let Some(t0) = self.flyby_t0_ms.as_mut() {
-                *t0 += delta_ms;
+                *t0 += held;
             }
-            self.intro_t0_ms += delta_ms;
+            self.intro_t0_ms += held;
+        }
+        if lost > 0.0 {
+            if let Some(glide) = self.glide.as_mut() {
+                glide.t0_ms += lost;
+            }
+            if let Some(fly) = self.worm_fly.as_mut() {
+                fly.2 += lost;
+            }
         }
         self.visual_time += dt_f;
         self.disk_time += dt_f * (settings.speed as f64);
@@ -872,10 +1103,7 @@ impl CameraController {
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
             || gliding
-            || (self.vyaw.abs() + self.vpitch.abs()) > 1e-5
-            || (self.planet_vyaw.abs() + self.planet_vpitch.abs()) > 1e-5
-            || (self.worm_vyaw.abs() + self.worm_vpitch.abs()) > 1e-5
-            || (self.sun_vyaw.abs() + self.sun_vpitch.abs()) > 1e-5
+            || self.coasting(settings) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
             || cam.cam_moved
             || (!settings.paused && self.intro)
@@ -905,6 +1133,7 @@ impl CameraController {
         };
         let expo = self.update_exposure(settings, expo_pos, dt_f);
         let mut cam = cam;
+        self.keep_clear(settings, &mut cam.cam_pos);
         if settings.worm_visible() && cam.worm == 0 {
             cam = worm_chart_frame(cam);
         }
@@ -1127,33 +1356,50 @@ impl CameraController {
         )
     }
 
-    fn step_inertia(&mut self, paused: bool) {
-        if paused || self.dragging {
+    /// Lets the camera in use coast after a drag. Paused, it stops at once:
+    /// nothing would slow it down and the picture would never converge.
+    fn step_inertia(&mut self, settings: &Settings) {
+        if self.dragging {
             return;
         }
-        if self.vyaw.abs() < 2e-4 && self.vpitch.abs() < 2e-4 {
-            self.vyaw = 0.0;
-            self.vpitch = 0.0;
+        let (yaw, pitch, vyaw, vpitch, limit) = match settings.cam {
+            CameraMode::Planet => (
+                &mut self.planet_yaw,
+                &mut self.planet_pitch,
+                &mut self.planet_vyaw,
+                &mut self.planet_vpitch,
+                1.35,
+            ),
+            CameraMode::Wormhole => (
+                &mut self.worm_yaw,
+                &mut self.worm_pitch,
+                &mut self.worm_vyaw,
+                &mut self.worm_vpitch,
+                1.2,
+            ),
+            CameraMode::Sun => (
+                &mut self.sun_yaw,
+                &mut self.sun_pitch,
+                &mut self.sun_vyaw,
+                &mut self.sun_vpitch,
+                1.35,
+            ),
+            _ => (&mut self.yaw, &mut self.pitch, &mut self.vyaw, &mut self.vpitch, 1.35),
+        };
+        if settings.paused || (vyaw.abs() < 2e-4 && vpitch.abs() < 2e-4) {
+            *vyaw = 0.0;
+            *vpitch = 0.0;
         }
-        self.yaw += self.vyaw;
-        self.pitch = (self.pitch + self.vpitch).clamp(-1.35, 1.35);
-        self.vyaw *= 0.85;
-        self.vpitch *= 0.85;
+        *yaw += *vyaw;
+        *pitch = (*pitch + *vpitch).clamp(-limit, limit);
+        *vyaw *= 0.85;
+        *vpitch *= 0.85;
     }
 
     fn advance_camera(&mut self, settings: &Settings, now_ms: f64, dt: f64) -> CameraFrame {
         match settings.cam {
             CameraMode::Wormhole => {
-                if !settings.paused && !self.dragging {
-                    if self.worm_vyaw.abs() < 2e-4 && self.worm_vpitch.abs() < 2e-4 {
-                        self.worm_vyaw = 0.0;
-                        self.worm_vpitch = 0.0;
-                    }
-                    self.worm_yaw += self.worm_vyaw;
-                    self.worm_pitch = (self.worm_pitch + self.worm_vpitch).clamp(-1.2, 1.2);
-                    self.worm_vyaw *= 0.85;
-                    self.worm_vpitch *= 0.85;
-                }
+                self.step_inertia(settings);
                 let flying = self.worm_fly.is_some();
                 if let Some((from, to, t0)) = self.worm_fly {
                     let t = ((now_ms - t0) / WORM_FLY_MS).clamp(0.0, 1.0);
@@ -1171,16 +1417,7 @@ impl CameraController {
                 }
             }
             CameraMode::Sun => {
-                if !settings.paused && !self.dragging {
-                    if self.sun_vyaw.abs() < 2e-4 && self.sun_vpitch.abs() < 2e-4 {
-                        self.sun_vyaw = 0.0;
-                        self.sun_vpitch = 0.0;
-                    }
-                    self.sun_yaw += self.sun_vyaw;
-                    self.sun_pitch = (self.sun_pitch + self.sun_vpitch).clamp(-1.35, 1.35);
-                    self.sun_vyaw *= 0.85;
-                    self.sun_vpitch *= 0.85;
-                }
+                self.step_inertia(settings);
                 let (pos, fwd) = sun_pose(self.sun_yaw, self.sun_pitch, self.sun_dist);
                 self.sun_pos = pos;
                 CameraFrame {
@@ -1192,17 +1429,8 @@ impl CameraController {
                 }
             }
             CameraMode::Planet => {
-                if !settings.paused && !self.dragging {
-                    if self.planet_vyaw.abs() < 2e-4 && self.planet_vpitch.abs() < 2e-4 {
-                        self.planet_vyaw = 0.0;
-                        self.planet_vpitch = 0.0;
-                    }
-                    self.planet_yaw += self.planet_vyaw;
-                    self.planet_pitch = (self.planet_pitch + self.planet_vpitch).clamp(-1.35, 1.35);
-                    self.planet_vyaw *= 0.85;
-                    self.planet_vpitch *= 0.85;
-                }
-                let (pos, fwd) = planet_pose(
+                self.step_inertia(settings);
+                let (pos, fwd, up) = planet_pose(
                     settings,
                     self.disk_time,
                     self.planet_yaw,
@@ -1212,13 +1440,14 @@ impl CameraController {
                 self.planet_pos = pos;
                 CameraFrame {
                     cam_pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
-                    cam_rot: look_matrix_toward(fwd),
+                    cam_rot: look_matrix_up(fwd, up),
                     beta: planet_beta(settings, pos),
                     cam_moved: !settings.paused,
                     worm: 0,
                 }
             }
             CameraMode::Geodesic => {
+                self.geo.follow(settings.metric, settings.spin as f64);
                 let cam_moved = !settings.paused && self.geo.playing && !self.geo.captured;
                 if cam_moved {
                     let dtau = dt * 18.0 * (settings.speed as f64).max(0.15);
@@ -1242,7 +1471,7 @@ impl CameraController {
                 }
             }
             CameraMode::Free => {
-                self.step_inertia(settings.paused);
+                self.step_inertia(settings);
                 let mut pos = self.free_pos;
                 let mut cam_moved = false;
                 let speed = if self.free_keys.fast { 12.0 } else { 3.0 } * dt;
@@ -1293,7 +1522,9 @@ impl CameraController {
                     pos[1] *= s;
                     pos[2] *= s;
                 }
-                if settings.metric == Metric::Kerr {
+                // The thin sheet of the disk is not to be stood in; the gas
+                // of Cinema is.
+                if settings.metric == Metric::Kerr && settings.style != ImageStyle::Cinema {
                     let rho = pos[0].hypot(pos[2]);
                     if rho < 9.2 && pos[1].abs() < 0.12 {
                         pos[1] = if pos[1] >= 0.0 { 0.12 } else { -0.12 };
@@ -1351,7 +1582,7 @@ impl CameraController {
                 flyby_pose(yaw, pitch, dist, aim_x, aim_y, !settings.paused)
             }
             CameraMode::Orbit => {
-                self.step_inertia(settings.paused);
+                self.step_inertia(settings);
                 if self.intro {
                     let k = ((now_ms - self.intro_t0_ms) / 9000.0).clamp(0.0, 1.0);
                     let e = k * k * (3.0 - 2.0 * k);
@@ -1416,10 +1647,15 @@ fn planet_normal(settings: &Settings) -> [f64; 3] {
 }
 
 pub fn planet_center(settings: &Settings, t: f64) -> [f64; 3] {
+    body_center(settings, t, PLANET_PHASE)
+}
+
+/// Centre of the orbiting body (probeCenter in scene.wgsl).
+fn body_center(settings: &Settings, t: f64, phase: f64) -> [f64; 3] {
     let r = settings.probe_r as f64;
     let a = planet_spin_a(settings);
     let i = planet_inclination(settings);
-    let ph = planet_omega(r, a) * t + PLANET_PHASE;
+    let ph = planet_omega(r, a) * t + phase;
     let rho = (r * r + a * a).sqrt();
     [
         rho * ph.cos(),
@@ -1451,7 +1687,7 @@ fn planet_pose(
     yaw: f64,
     pitch: f64,
     dist: f64,
-) -> ([f64; 3], [f64; 3]) {
+) -> ([f64; 3], [f64; 3], [f64; 3]) {
     let c = planet_center(settings, t);
     let to_hole = norm3([-c[0], -c[1], -c[2]]);
     let n = planet_normal(settings);
@@ -1463,6 +1699,10 @@ fn planet_pose(
     let pos: [f64; 3] = std::array::from_fn(|j| {
         c[j] + k * (-to_hole[j] * cp * cy + side[j] * cp * sy + up[j] * sp)
     });
+    // Far from a planet close to the hole, stay out of the horizon.
+    let far = (pos[0] * pos[0] + pos[1] * pos[1] + pos[2] * pos[2]).sqrt();
+    let keep = PLANET_HOLE_MIN / far.max(1e-6);
+    let pos = if keep > 1.0 { pos.map(|x| x * keep) } else { pos };
     let to_h = norm3([-pos[0], -pos[1], -pos[2]]);
     let to_p = norm3([c[0] - pos[0], c[1] - pos[1], c[2] - pos[2]]);
     let sep = (to_h[0] * to_p[0] + to_h[1] * to_p[1] + to_h[2] * to_p[2])
@@ -1481,7 +1721,33 @@ fn planet_pose(
         let wb = turn.sin() / k_sin;
         norm3(std::array::from_fn(|j| wa * to_h[j] + wb * to_p[j]))
     };
-    (pos, fwd)
+    // Low down, stand upright and look at the horizon under the hole.
+    let k = ((dist - PLANET_LOW0) / (PLANET_LOW1 - PLANET_LOW0)).clamp(0.0, 1.0);
+    let low = 1.0 - k * k * (3.0 - 2.0 * k);
+    if low <= 0.0 {
+        return (pos, fwd, [0.0, 1.0, 0.0]);
+    }
+    let zenith: [f64; 3] = std::array::from_fn(|j| -to_p[j]);
+    let rise = zenith[0] * to_h[0] + zenith[1] * to_h[1] + zenith[2] * to_h[2];
+    let nz = n[0] * zenith[0] + n[1] * zenith[1] + n[2] * zenith[2];
+    // With the hole overhead or underfoot, the orbit normal gives a bearing.
+    let level = norm3(std::array::from_fn(|j| {
+        to_h[j] - rise * zenith[j] + 0.12 * (n[j] - nz * zenith[j])
+    }));
+    let dip = (1.0 / dist).min(1.0).acos();
+    let (sr, cr) = rise
+        .clamp(-1.0, 1.0)
+        .asin()
+        .clamp(-dip - 0.06, PLANET_RISE - dip)
+        .sin_cos();
+    let ahead: [f64; 3] = std::array::from_fn(|j| level[j] * cr + zenith[j] * sr);
+    (
+        pos,
+        norm3(std::array::from_fn(|j| fwd[j] * (1.0 - low) + ahead[j] * low)),
+        norm3(std::array::from_fn(|j| {
+            zenith[j] * low + if j == 1 { 1.0 - low } else { 0.0 }
+        })),
+    )
 }
 
 /// Camera around the Sun: position, and a view that looks at the centre from
@@ -1661,7 +1927,9 @@ fn flyby_sample(
     let mix = smootherstep((phase - from.at) / (end - from.at));
     let blend = smootherstep((elapsed / 1500.0).min(1.0));
     let yaw = yaw0
-        + (elapsed / period_ms * std::f64::consts::TAU + from.yaw + (to.yaw - from.yaw) * mix)
+        + (elapsed / period_ms * std::f64::consts::TAU * FLYBY_TURNS
+            + from.yaw
+            + (to.yaw - from.yaw) * mix)
             * blend;
     let pitch = pitch0 + (from.pitch + (to.pitch - from.pitch) * mix - pitch0) * blend;
     let dist = (dist0 + (from.dist + (to.dist - from.dist) * mix - dist0) * blend)
@@ -1727,6 +1995,21 @@ pub fn look_matrix_toward(f: [f64; 3]) -> [f32; 9] {
         r[2] * f[0] - r[0] * f[2],
         r[0] * f[1] - r[1] * f[0],
     ];
+    [
+        r[0] as f32, r[1] as f32, r[2] as f32,
+        u[0] as f32, u[1] as f32, u[2] as f32,
+        -f[0] as f32, -f[1] as f32, -f[2] as f32,
+    ]
+}
+
+/// The same with the image upright along `up`.
+fn look_matrix_up(f: [f64; 3], up: [f64; 3]) -> [f32; 9] {
+    let side = cross3(f, up);
+    if side[0].hypot(side[1]).hypot(side[2]) < 1e-4 {
+        return look_matrix_toward(f);
+    }
+    let r = norm3(side);
+    let u = cross3(r, f);
     [
         r[0] as f32, r[1] as f32, r[2] as f32,
         u[0] as f32, u[1] as f32, u[2] as f32,
@@ -1926,7 +2209,36 @@ mod tests {
         }
     }
 
-    /// Along the axis, the far side looks straight at the hole.
+    /// Every shot is reached from every other, at once and in a glide.
+    #[test]
+    fn shots_are_reached() {
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let mut now = 1000.0;
+        for glide in [false, true] {
+            for a in &SHOTS {
+                for b in &SHOTS {
+                    cam.shoot(&mut settings, a, now, false);
+                    if matches!(b.id, "gas" | "edge" | "flyby") {
+                        settings.metric = Metric::Schwarzschild;
+                    }
+                    cam.shoot(&mut settings, b, now, glide);
+                    assert_eq!(Destination::current(&settings).id, b.place);
+                    assert!(Shot::here(&settings).any(|s| s == b));
+                    assert!(settings.metric == Metric::Kerr);
+                    for _ in 0..if glide { 640 } else { 2 } {
+                        now += 16.0;
+                        let state = cam.step(&settings, now, 16.0, 64, 36, 120.0, 0.6);
+                        assert!(state.cam_pos.iter().all(|x| x.is_finite()));
+                    }
+                    assert!(cam.glide.is_none(), "{} to {}", a.id, b.id);
+                }
+            }
+        }
+        cam.shoot(&mut settings, Shot::find("edge").unwrap(), now, false);
+        assert_eq!(cam.dist, 4.6);
+    }
+
     #[test]
     fn travel_reaches_every_destination() {
         let mut settings = Settings::interstellar();
@@ -1981,23 +2293,233 @@ mod tests {
         }
     }
 
-    /// The 20-second grazing flyby stays continuous across its loop seam,
-    /// clears Schwarzschild's minimum orbit distance, and off-centers the
-    /// shadow smoothly at closest approach.
+    /// The flyby stays continuous across its loop seam, skims the gas at its
+    /// closest and off-centers the shadow there.
     #[test]
     fn flyby_is_continuous_and_off_centers_close() {
         let (y0, p0, d0) = (INTERSTELLAR_YAW, INTERSTELLAR_PITCH, INTERSTELLAR_DIST);
-        let (_, p_close, d_close, ax_close, ay_close) = flyby_sample(y0, p0, d0, 10_500.0, 4.0);
-        assert!(d_close >= 9.0 && d_close <= 9.8);
-        assert!(p_close > 0.07 && p_close < 0.13);
-        assert!(ax_close > 0.9 && ay_close < -0.10);
+        let (_, p_close, d_close, ax_close, ay_close) = flyby_sample(y0, p0, d0, 18_500.0, 2.55);
+        assert!((6.0..6.4).contains(&d_close));
+        // A few scale heights above the disk, not in it.
+        let height = d_close * p_close.sin();
+        assert!((0.4..0.8).contains(&height), "{height}");
+        assert!(ax_close > 1.5);
         let f_close = flyby_pose(0.0, p_close, d_close, ax_close, ay_close, true);
         assert!((det(f_close.cam_rot) - 1.0).abs() < 1e-5);
-        // Loop continuity at 20s -> 40s (full period after entry blend).
-        let a = flyby_sample(y0, p0, d0, 20_000.0 - 1.0, 4.0);
-        let b = flyby_sample(y0, p0, d0, 20_000.0 + 1.0, 4.0);
+        let ms = FLYBY_PERIOD * 1000.0;
+        let a = flyby_sample(y0, p0, d0, ms - 1.0, 2.55);
+        let b = flyby_sample(y0, p0, d0, ms + 1.0, 2.55);
+        assert!((a.0 - b.0).abs() < 1e-3);
         assert!((a.1 - b.1).abs() < 1e-3);
         assert!((a.2 - b.2).abs() < 5e-2);
         assert!((a.3 - b.3).abs() < 1e-2);
+    }
+
+    /// Small deterministic generator for the property tests below.
+    struct Rng(u64);
+    impl Rng {
+        fn next(&mut self) -> f64 {
+            self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (self.0 >> 33) as f64 / (1u64 << 31) as f64
+        }
+        fn range(&mut self, a: f64, b: f64) -> f64 {
+            a + (b - a) * self.next()
+        }
+        fn pick(&mut self, n: usize) -> usize {
+            ((self.next() * n as f64) as usize).min(n - 1)
+        }
+    }
+
+    const MODES: [CameraMode; 8] = [
+        CameraMode::Orbit,
+        CameraMode::Free,
+        CameraMode::Geodesic,
+        CameraMode::Cinematic,
+        CameraMode::Flyby,
+        CameraMode::Planet,
+        CameraMode::Wormhole,
+        CameraMode::Sun,
+    ];
+
+    fn random_input(rng: &mut Rng, cam: &mut CameraController, s: &mut Settings, now: f64) -> String {
+        match rng.pick(14) {
+            0 | 1 => {
+                let mode = MODES[rng.pick(MODES.len())];
+                cam.set_mode(s, mode, now);
+                format!("mode {mode:?}")
+            }
+            2 | 3 => {
+                cam.dragging = true;
+                let (dx, dy) = (rng.range(-300.0, 300.0), rng.range(-300.0, 300.0));
+                cam.on_drag(s, dx, dy, now);
+                cam.dragging = false;
+                format!("drag {dx:.0} {dy:.0}")
+            }
+            4 | 5 => {
+                let d = rng.range(-900.0, 900.0);
+                cam.on_zoom(s, d, now);
+                format!("wheel {d:.0}")
+            }
+            6 => {
+                s.metric = if s.metric == Metric::Kerr { Metric::Schwarzschild } else { Metric::Kerr };
+                format!("{:?}", s.metric)
+            }
+            7 => {
+                s.spin = rng.range(0.0, 0.998) as f32;
+                format!("spin {:.3}", s.spin)
+            }
+            8 => {
+                s.probe_r = rng.range(4.0, 30.0) as f32;
+                format!("probe_r {:.1}", s.probe_r)
+            }
+            9 => {
+                s.paused = !s.paused;
+                format!("paused {}", s.paused)
+            }
+            10 => {
+                let to = &DESTINATIONS[rng.pick(DESTINATIONS.len())];
+                let glide = rng.next() < 0.5;
+                cam.travel(s, to, now, glide);
+                format!("travel {}", to.id)
+            }
+            11 => {
+                let shot = &SHOTS[rng.pick(SHOTS.len())];
+                let glide = rng.next() < 0.5;
+                cam.shoot(s, shot, now, glide);
+                format!("shot {}", shot.id)
+            }
+            12 => {
+                s.probe = !s.probe;
+                s.planet = !s.probe && rng.next() < 0.5;
+                format!("probe {} planet {}", s.probe, s.planet)
+            }
+            _ => {
+                cam.free_keys.forward = rng.next() < 0.5;
+                cam.free_keys.down = rng.next() < 0.3;
+                cam.free_keys.fast = rng.next() < 0.5;
+                cam.geo.playing = rng.next() < 0.7;
+                "keys".into()
+            }
+        }
+    }
+
+    /// Whatever the inputs, the camera is somewhere light can reach it from:
+    /// a finite position out of the horizon and of the orbiting body, an
+    /// upright rotation, a speed under that of light.
+    #[test]
+    fn any_input_keeps_the_camera_valid() {
+        for seed in 0..300 {
+            let mut rng = Rng(seed * 7919 + 1);
+            let mut cam = CameraController::default();
+            let mut s = Settings::interstellar();
+            let mut now = 0.0;
+            let mut log = Vec::new();
+            for _ in 0..60 {
+                log.push(random_input(&mut rng, &mut cam, &mut s, now));
+                for _ in 0..rng.pick(12) + 1 {
+                    now += rng.range(1.0, 60.0);
+                    let state = cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6);
+                    let p = state.cam_pos.map(|x| x as f64);
+                    let r = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+                    let at = || format!("seed {seed} at {p:?} in {:?} after {log:?}", s.cam);
+                    assert!(r.is_finite(), "{}", at());
+                    assert!((det(state.cam_rot) - 1.0).abs() < 1e-4, "{}", at());
+                    let b = state.beta.iter().map(|x| x * x).sum::<f32>().sqrt();
+                    assert!(b < 1.0, "beta {b} {}", at());
+                    if state.sun || state.worm != 0 {
+                        continue;
+                    }
+                    let kerr = s.metric == Metric::Kerr;
+                    let (a, rh) = if kerr {
+                        (s.spin as f64 * 0.5, kerr_horizon_r(s.spin as f64))
+                    } else {
+                        (0.0, 1.0)
+                    };
+                    assert!(crate::physics::kerr_blr(p, a) > rh, "horizon {}", at());
+                    let tel = cam.telemetry(&s);
+                    assert!(tel.dtau_dt > 0.0 && tel.dtau_dt <= 1.0, "{} {}", tel.dtau_dt, at());
+                    if state.planet {
+                        let c = planet_center(&s, cam.disk_time);
+                        let d: f64 = (0..3).map(|j| (p[j] - c[j]).powi(2)).sum::<f64>().sqrt();
+                        assert!(d > PLANET_RADIUS as f64 * 1.009, "in the planet {}", at());
+                    }
+                }
+            }
+        }
+    }
+
+    /// Paused and left alone, every camera comes to rest and the picture
+    /// converges, whatever was moving before in another mode.
+    #[test]
+    fn a_paused_camera_comes_to_rest() {
+        for seed in 0..200 {
+            let mut rng = Rng(seed * 104_729 + 3);
+            let mut cam = CameraController::default();
+            let mut s = Settings::interstellar();
+            let mut now = 0.0;
+            let mut log = Vec::new();
+            for _ in 0..20 {
+                log.push(random_input(&mut rng, &mut cam, &mut s, now));
+                now += 16.0;
+                cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6);
+            }
+            cam.free_keys = FreeKeys::default();
+            s.paused = true;
+            let mut state = None;
+            for _ in 0..900 {
+                now += 16.0;
+                state = Some(cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6));
+            }
+            let state = state.unwrap();
+            assert!(!state.moving && state.sample_count > 8, "seed {seed} {:?} {log:?}", s.cam);
+        }
+    }
+
+    /// A hidden tab does not make a filmed move jump, paused or not.
+    #[test]
+    fn a_gap_does_not_move_the_film() {
+        for mode in [CameraMode::Cinematic, CameraMode::Flyby] {
+            for paused in [false, true] {
+                let mut cam = CameraController::default();
+                let mut s = Settings::interstellar();
+                cam.set_mode(&mut s, mode, 0.0);
+                let mut now = 0.0;
+                for _ in 0..300 {
+                    now += 16.0;
+                    cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6);
+                }
+                s.paused = paused;
+                now += 16.0;
+                let a = cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6).cam_pos;
+                now += 90_000.0;
+                let b = cam.step(&s, now, 100.0, 64, 36, 120.0, 0.6).cam_pos;
+                let jump = (0..3).map(|j| (a[j] - b[j]).powi(2)).sum::<f32>().sqrt();
+                assert!(jump < if paused { 1e-3 } else { 1.2 }, "{mode:?} {paused} {jump}");
+            }
+        }
+    }
+
+    /// The plunge falls in, at any spin, after going around the hole.
+    #[test]
+    fn plunge_reaches_the_horizon() {
+        for k in 0..12 {
+            for metric in [Metric::Kerr, Metric::Schwarzschild] {
+                let spin = 0.998 * k as f64 / 11.0;
+                let mut geo = GeodesicState::default();
+                geo.init_from_pos(pos_from_orbit(0.25, 0.14, 10.5), metric, spin);
+                geo.plunge(metric, spin);
+                let mut steps = 0;
+                while !geo.captured && steps < 40_000 {
+                    if metric == Metric::Kerr {
+                        geo.step_kerr(0.05, spin);
+                    } else {
+                        geo.step_schwarzschild(0.05);
+                    }
+                    steps += 1;
+                }
+                assert!(geo.captured, "{metric:?} spin {spin}: r {}", geo.r);
+                assert!(geo.phi.abs() > 3.0, "{metric:?} spin {spin}: {} rad", geo.phi);
+            }
+        }
     }
 }

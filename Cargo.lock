@@ -1951,8 +1951,11 @@ dependencies = [
  "anyhow",
  "bytemuck",
  "gargantua-core",
+ "js-sys",
  "log",
  "pollster",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
  "wgpu",
 ]
 

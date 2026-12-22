@@ -97,6 +97,9 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
     if(mode < 1.5){ acc = hitPlane(acc.xyz,acc.w,a,b,1.0,0.0,0.0,0.0,0.0,ray.z); }
     else { acc = hitKerrDisk(acc.xyz,acc.w,a,b,delta,1.0/ray.w,1.0,0.0,0.0,0.0,1.0,ray.z); }
   }
+  // Kerr Cinema shades the slab once the ray is done.
+  if(runSum.w > 0.0){ acc = slabFlush(acc,1.0); }
+  if(runCount > 0){ acc = slabShade(acc,1.0,0.0,0.0,0.0); }
   result = acc;
 }`;
       const values = await page.evaluate(async ({ api, src, cases }) => {
@@ -112,7 +115,9 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
           const output = device.createBuffer({ size: 16, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC });
           const read = device.createBuffer({ size: 16, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
           const group = device.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: [
-            { binding: 0, resource: { buffer: ub } }, { binding: 6, resource: { buffer: output } }
+            { binding: 0, resource: { buffer: ub } }, { binding: 6, resource: { buffer: output } },
+            { binding: 2, resource: device.createSampler() },
+            { binding: 8, resource: device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView() }
           ] });
           const values = [];
           for(const c of cases){

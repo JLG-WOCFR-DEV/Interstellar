@@ -154,7 +154,11 @@ async function downloadPng(app) {
   }
 }
 
+// The bake asked for last: earlier ones must not overwrite its sky.
+let skyBake = 0;
+
 function bakeSkyAssets(app, skyRes, includeTables) {
+  const bake = ++skyBake;
   const pending = new Map();
   const bakeStart = performance.now();
   brandMeta.textContent = 'Rust - WebGPU · Cuisson…';
@@ -165,9 +169,10 @@ function bakeSkyAssets(app, skyRes, includeTables) {
       ...(includeTables ? Array.from({ length: tableParts }, (_, i) => `tables:${i}/${tableParts}`) : [])];
     let uploaded = 0;
     const upload = (kind, bytes, ms) => {
-      app.upload_asset(kind, bytes, ms);
+      const stale = bake !== skyBake;
+      if (!stale || kind.startsWith('tables')) app.upload_asset(kind, bytes, ms);
       if (++uploaded === kinds.length) {
-        brandMeta.textContent = 'Rust - WebGPU';
+        if (!stale) brandMeta.textContent = 'Rust - WebGPU';
         resolve(performance.now() - bakeStart);
       }
     };
@@ -210,7 +215,7 @@ async function boot() {
   await init();
   let app;
   try {
-    app = await start(canvas, params.get('cache') || undefined);
+    app = await start(canvas, params.get('cache') || undefined, params.get('manual') !== '1');
   } catch (e) {
     fail(String(e?.message || e));
   }
@@ -239,12 +244,18 @@ async function boot() {
   };
   // The planet and the wormhole show their HUD in the science panel.
   const atBody = () => app.destination() !== 'gargantua';
+  const still = matchMedia('(prefers-reduced-motion: reduce)');
   const navigation = createNavigator({
     places: JSON.parse(app.destinations()),
     pictures: DESTINATION_PICTURES,
+    shots: JSON.parse(app.shots()),
     at: () => app.destination(),
+    shoot: id => {
+      toast(app.shoot(id, !still.matches));
+      syncControls();
+    },
     travel: id => {
-      toast(app.travel(id, !matchMedia('(prefers-reduced-motion: reduce)').matches));
+      toast(app.travel(id, !still.matches));
       setSciOpen(atBody());
       syncControls();
     },
@@ -345,8 +356,8 @@ async function boot() {
     app.set_settings(JSON.stringify({ hdr_mode }));
     const hdrScreen = matchMedia('(dynamic-range: high)').matches;
     if (hdr_mode === 0) toast('Sortie SDR');
-    else if (hdr_mode === 1) toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
-    else toast(hdrScreen ? 'HDR PQ (ST.2084) actif' : 'HDR PQ (écran HDR recommandé)');
+    else if (!app.hdr_ready()) toast('HDR indisponible dans ce navigateur');
+    else toast(hdrScreen ? 'HDR étendu actif' : 'HDR étendu (écran SDR détecté)');
   };
   ui.cam.onchange = () => {
     app.set_settings(JSON.stringify({ cam: ui.cam.value }));
@@ -375,7 +386,7 @@ async function boot() {
     app.set_settings(JSON.stringify({ sky_res }));
     toast(`Cuisson du ciel ${sky_res}…`);
     bakeSkyAssets(app, sky_res, false)
-      .then(() => toast(`Ciel ${sky_res} prêt`))
+      .then(() => { if (settings().sky_res === sky_res) toast(`Ciel ${sky_res} prêt`); })
       .catch(e => toast('Erreur ciel : ' + (e?.message || e)));
   };
   ui.scale.oninput = () => {
@@ -469,7 +480,6 @@ async function boot() {
   ui.sunLoops.onchange = () => app.set_settings(JSON.stringify({ sun_loops: ui.sunLoops.checked }));
   ui.sunCorona.onchange = () => app.set_settings(JSON.stringify({ sun_corona: ui.sunCorona.checked }));
   // No flash on the Sun under prefers-reduced-motion.
-  const still = matchMedia('(prefers-reduced-motion: reduce)');
   app.set_reduced_motion(still.matches);
   still.addEventListener('change', e => app.set_reduced_motion(e.matches));
   ui.probeR.oninput = () => {
@@ -505,40 +515,76 @@ async function boot() {
   ui.btnCloseControls.onclick = () => setControlsOpen(false);
 
   // Input.
+  // One pointer turns the view; two pinch to zoom.
+  const pointers = new Map();
+  let span = 0;
+  const spread = () => {
+    const [a, b] = pointers.values();
+    return Math.max(1, Math.hypot(a[0] - b[0], a[1] - b[1]));
+  };
+  const grab = () => {
+    span = pointers.size === 2 ? spread() : 0;
+    if (pointers.size === 1) app.pointer_down(...pointers.values().next().value);
+    else app.pointer_up();
+  };
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
-    app.pointer_down(e.clientX, e.clientY);
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    grab();
   });
-  canvas.addEventListener('pointermove', e => app.pointer_move(e.clientX, e.clientY));
-  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, () => {
-    app.pointer_up();
+  canvas.addEventListener('pointermove', e => {
+    if (!pointers.has(e.pointerId)) return;
+    pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pointers.size === 1) app.pointer_move(e.clientX, e.clientY);
+    if (pointers.size !== 2) return;
+    // `wheel` scales the distance by 1 + 0.0012 per pixel.
+    const now = spread();
+    app.wheel((span / now - 1) / 0.0012);
+    span = now;
+  });
+  for (const type of ['pointerup', 'pointercancel']) canvas.addEventListener(type, e => {
+    if (!pointers.delete(e.pointerId)) return;
+    grab();
+    navigation.release();
     if (!controls.hidden) syncOrbitSliders();
   });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     app.wheel(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
+    navigation.release();
     if (!controls.hidden) syncOrbitSliders();
   }, { passive: false });
   addEventListener('keydown', e => {
+    // The browser's own shortcuts, and the keys of an open dialog.
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (shortcutsDialog.open) {
+      if (e.key === '?') shortcutsDialog.close();
+      return;
+    }
     if (e.key === 'Escape' && !controls.hidden) { setControlsOpen(false); return; }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
         (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
-    if (e.key === 'h' && !e.repeat) { setHudOpen(hud.hidden); return; }
-    if (e.key === 't' && !e.repeat) { setSciOpen(sciHud.hidden); return; }
-    if (e.key === 'n' && !e.repeat) { navigation.toggle(); return; }
-    if (e.key === 'o' && !e.repeat) { setControlsOpen(controls.hidden); return; }
-    if (e.key === '?' && !e.repeat) { shortcutsDialog.open ? shortcutsDialog.close() : shortcutsDialog.showModal(); return; }
-    if (e.key === 's' && !e.repeat && settings().cam !== 'free') { downloadPng(app); return; }
+    const key = e.key.toLowerCase();
+    if (!e.repeat) {
+      if (key === 'h') { setHudOpen(hud.hidden); return; }
+      if (key === 't') { setSciOpen(sciHud.hidden); return; }
+      if (key === 'n') { navigation.toggle(); return; }
+      if (key === 'j') { navigation.next(); return; }
+      if (key === 'o') { setControlsOpen(controls.hidden); return; }
+      if (key === '?') { shortcutsDialog.showModal(); return; }
+      if (key === 's' && settings().cam !== 'free') { downloadPng(app); return; }
+    }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
-    if (e.key.toLowerCase() === 'm' && !e.repeat) setSciOpen(atBody());
+    if (key === 'm' && !e.repeat) setSciOpen(atBody());
     syncControls();
   });
   addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));
+  // Keys and pointers let go outside the page never say so.
+  addEventListener('blur', () => { pointers.clear(); app.release_input(); });
 
   const assetsDone = bakeSkyAssets(app, settings().sky_res, true);
 
-  status.hidden = true;
   window.gargantua = app;
   window.gargantuaAssets = assetsDone;
   assetsDone.catch(e => fail('Préparation du ciel impossible : ' + (e?.message || e)));
@@ -572,12 +618,27 @@ async function boot() {
   if (atBody()) setSciOpen(true);
 
   if (params.get('manual') !== '1') {
+    // The first visit of a place compiles its shaders for a few seconds; the
+    // last image stays, and past a blink the page says why.
+    let waitingSince = null;
     const tick = now => {
       app.frame(now);
+      if (app.compiling()) {
+        waitingSince ??= now;
+        if (now - waitingSince > 300) {
+          status.textContent = 'Préparation des shaders…';
+          status.hidden = false;
+        }
+      } else {
+        waitingSince = null;
+        if (!status.classList.contains('error')) status.hidden = true;
+      }
       updateHud(now);
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+  } else {
+    status.hidden = true;
   }
   return app;
 }

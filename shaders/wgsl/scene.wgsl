@@ -21,6 +21,8 @@ struct U {
 // Point stars (E1): a Milky Way diffuse sky and a cube grid of every catalogue star.
 @group(0) @binding(6) var skyDiff: texture_cube<f32>;
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
+// Volume noise (noise.wgsl): 16 cells a side, wraps, value and gradient.
+@group(0) @binding(8) var noiseTex: texture_3d<f32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -30,6 +32,8 @@ struct U {
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
+// With kerrCinemaSingle: the ocean planet is in the scene too.
+override planetScene: bool = false;
 // Enabled only for a lensed Schwarzschild Cinema view with tables and no probe.
 override schwarzschildCinemaTable: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
@@ -59,18 +63,13 @@ var<private> wormD: vec3f = vec3f(0.0, 0.0, 1.0);
 var<private> wormK: f32 = 1.0;
 var<private> wormT: f32 = 1.0;
 var<private> wormTime: f32 = 0.0;
-// Cache layers in ray order (see rcRecord). Each holds its first point
-// (x, z, delay) and its path weight. Cinema layers also sum their extinction
-// weight and their (source, 1, g), weighted by path weight and expected
-// visibility; rcLast sums (x, z, delay, 1) of the last layer, also weighted
-// by source.
+// Cache layers in ray order (see rcRecord and rcRuns). Each holds the point
+// where its material is read (x, z, delay), its path weight, and its
+// (brightness, 1, g) weighted by path.
 var<private> rcPoint: array<vec3f, 6> = array<vec3f, 6>();
 var<private> rcPath: array<f32, 6> = array<f32, 6>();
-var<private> rcExt: array<f32, 6> = array<f32, 6>();
 var<private> rcSrc: array<vec3f, 6> = array<vec3f, 6>();
-var<private> rcLast: vec4f = vec4f(0.0);
 var<private> rcCurrent: i32 = -1;
-var<private> rcDepth: f32 = 0.0;
 // Sign of the recorded kTau: negative for the Kerr Cinema slab.
 var<private> rcSign: f32 = 1.0;
 var<private> rcCount: i32 = 0;
@@ -79,10 +78,10 @@ var<private> rcCount: i32 = 0;
 // disk plane: one sample per step otherwise aliases the fine noise along a
 // grazing ray, which shows as streaks from one pixel to the next. rayAlong is
 // the projected length per unit of slab thickness, |ray.xz|/|ray.y|; the ray
-// cache stores its mean, weighted by the light of the samples, per pixel.
+// cache stores its mean over three layers.
 var<private> rayFoot: f32 = 0.0;
 var<private> rayAlong: f32 = 1.0;
-var<private> rcAlong: vec2f = vec2f(0.0);
+var<private> rcAlong: array<vec2f, 2> = array<vec2f, 2>();
 var<private> rcEnd: vec3f = vec3f(1e30);
 var<private> rcRing: f32 = 0.0;
 struct FSIn { @location(0) uv: vec2f }
@@ -311,7 +310,7 @@ fn backgroundFoot(dir: vec3f, gain: f32, rMin: f32, foot: f32, T: f32, E: f32) -
 const PROBE_REST = vec4f(0.80, 0.90, 1.00, 0.709); // ~8000 K, see skyChroma
 const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
-  return !kerrCinemaSingle && !schwarzschildCinemaTable && u.probe.x > 0.5;
+  return planetScene || (!kerrCinemaSingle && !schwarzschildCinemaTable && u.probe.x > 0.5);
 }
 const PLANET_PHASE = 0.6; // at time 0, from the ascending node: above the disk
 fn probeInclination() -> f32 {
@@ -346,7 +345,9 @@ fn probeCenter(t: f32) -> vec3f {
 const PLANET_ATMO = 0.062;
 const PLANET_HR = 0.0095;
 const PLANET_HM = 0.0040;
-const PLANET_CLOUD = 0.0090;
+// Clouds lie between these heights, above the crests of the giant waves.
+const PLANET_CLOUD_BASE = 0.0125;
+const PLANET_CLOUD = 0.0225;
 const PLANET_TAU_R = vec3f(0.042, 0.108, 0.280);
 const PLANET_TAU_M = 0.030;
 const PLANET_TAU_O = vec3f(0.020, 0.046, 0.003);
@@ -354,34 +355,15 @@ const PLANET_LIGHT = 31.0;
 const PLANET_SOURCE = 5.0; // radius of the lighting disk (Rs)
 const PLANET_SUN = vec3f(1.00, 0.94, 0.86);
 const PLANET_STORMS = 6;
-fn planetOn() -> bool { return u.probe.x > 1.5 && u.probe.x < 2.5; }
+fn planetOn() -> bool { return planetScene || (!kerrCinemaSingle && u.probe.x > 1.5 && u.probe.x < 2.5); }
 fn hash13(p: vec3f) -> f32 {
   var p3 = fract(p*0.1031);
   p3 += dot(p3, p3.zyx + 31.32);
   return fract((p3.x + p3.y)*p3.z);
 }
-// Value noise in x, its gradient in yzw.
+// Value noise in x, its gradient in yzw (noise.wgsl).
 fn noiseD(p: vec3f) -> vec4f {
-  let i = floor(p);
-  let f = p - i;
-  let w = f*f*f*(f*(f*6.0 - 15.0) + 10.0);
-  let dw = 30.0*f*f*(f*(f - 2.0) + 1.0);
-  let a = hash13(i);
-  let b = hash13(i + vec3f(1.0, 0.0, 0.0));
-  let c = hash13(i + vec3f(0.0, 1.0, 0.0));
-  let d = hash13(i + vec3f(1.0, 1.0, 0.0));
-  let e = hash13(i + vec3f(0.0, 0.0, 1.0));
-  let g = hash13(i + vec3f(1.0, 0.0, 1.0));
-  let h = hash13(i + vec3f(0.0, 1.0, 1.0));
-  let k = hash13(i + vec3f(1.0, 1.0, 1.0));
-  let k1 = b - a; let k2 = c - a; let k3 = e - a;
-  let k4 = a - b - c + d; let k5 = a - c - e + h; let k6 = a - b - e + g;
-  let k7 = b + c + e + k - a - d - g - h;
-  return vec4f(
-    a + k1*w.x + k2*w.y + k3*w.z + k4*w.x*w.y + k5*w.y*w.z + k6*w.z*w.x + k7*w.x*w.y*w.z,
-    dw*vec3f(k1 + k4*w.y + k6*w.z + k7*w.y*w.z,
-             k2 + k5*w.z + k4*w.x + k7*w.z*w.x,
-             k3 + k6*w.x + k5*w.y + k7*w.x*w.y));
+  return textureSampleLevel(noiseTex, skySamp, p*(1.0/16.0), 0.0);
 }
 // Each octave is turned, which hides the lattice of the value noise.
 const PLANET_OCTAVE = mat3x3f(
@@ -427,8 +409,10 @@ fn planetSunlight(x: f32, h: f32, s: f32) -> vec3f {
   let tau = PLANET_TAU_R*exp(-h/PLANET_HR) + PLANET_TAU_O + vec3f(PLANET_TAU_M*exp(-h/PLANET_HM));
   return exp(-tau*mass)*(t*t*(3.0 - 2.0*t));
 }
+const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
 struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32 }
 var<private> planetRay: PlanetRay;
+var<private> gDither: f32 = 0.5; // per pixel and frame, for the marches
 // Parabola of the current step: a + t*segVel + t*t*segBend.
 var<private> segVel: vec3f;
 var<private> segBend: vec3f;
@@ -538,6 +522,49 @@ fn planetGlitter(r: vec3f, rough: f32) -> f32 {
   let c = 0.160 + k;
   return 0.060*exp(-0.5*(v2.x + v2.y)/a)/a + 0.030*exp(-0.5*(v2.x/b + v2.y/c))/sqrt(b*c);
 }
+// The tidal waves of the shallow ocean: ridges as tall as mountains that run
+// around the planet one behind the other. Returns the height at q (planet
+// radii), the phase of the train there and its strength.
+const PLANET_WAVE = 0.0075;
+fn planetWave(q: vec3f, time: f32) -> vec3f {
+  let train = smoothstep(0.30, 0.52, noiseD(q*2.3 + vec3f(0.0, 0.0, 2.0)).x)*(1.0 - smoothstep(0.50, 0.92, abs(q.y)));
+  if (train <= 0.0) { return vec3f(0.0); }
+  let along = atan2(q.z, q.x) - 0.55*q.y*q.y + 0.20*noiseD(q*2.6).x + 0.035*noiseD(q*8.0).x + 0.008*noiseD(q*27.0).x;
+  let phase = fract(along*(18.0/6.2831853) - time*0.004);
+  // A long back, then a face that stands like a wall.
+  let back = smoothstep(0.86, 0.988, phase);
+  let face = 1.0 - smoothstep(0.988, 0.9985, phase);
+  let crest = 0.42 + 0.80*noiseD(q*9.0 + vec3f(3.0, 1.0, 7.0)).x + 0.30*(noiseD(q*41.0).x - 0.5) + 0.10*(noiseD(q*170.0).x - 0.5);
+  return vec3f(PLANET_WAVE*train*back*back*face*crest, phase, train);
+}
+// Where the line o + t*d first meets the waves before the sphere at tSea.
+fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, time: f32) -> f32 {
+  let top = 1.0 + 1.3*PLANET_WAVE;
+  let t0 = max(-B - sqrt(max(top*top - b2, 0.0)), start);
+  var tPrev = t0;
+  const N = 30;
+  for (var i = 1; i <= N; i++) {
+    // Closer together near the camera.
+    let k = f32(i)/f32(N);
+    let t = mix(t0, tSea, k*(0.35 + 0.65*k));
+    let p = o + t*d;
+    let r = length(p);
+    let gap = r - 1.0 - planetWave(p/r, time).x;
+    if (gap <= 0.0) {
+      var lo = tPrev;
+      var hi = t;
+      for (var j = 0; j < 6; j++) {
+        let m = 0.5*(lo + hi);
+        let pm = o + m*d;
+        let rm = length(pm);
+        if (rm - 1.0 - planetWave(pm/rm, time).x > 0.0) { lo = m; } else { hi = m; }
+      }
+      return 0.5*(lo + hi);
+    }
+    tPrev = t;
+  }
+  return tSea;
+}
 // Radiance of the sea at q towards -d under the cloud shade, as a share of light.
 fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32, time: f32) -> vec3f {
   let x = q.x;
@@ -556,26 +583,66 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   var n = q;
   var foam = 0.0;
   let fine = (1.0 - smoothstep(0.0025, 0.012, foot));
-  let side = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-4, 0.0, 0.0));
-  let swell = noiseD(q*2.3 + vec3f(0.0, 0.0, 2.0));
-  let train = smoothstep(0.30, 0.52, swell.x)*(1.0 - smoothstep(0.50, 0.92, abs(q.y)));
-  if (fine*train > 0.01) {
-    let along = atan2(q.z, q.x) - 0.55*q.y*q.y + 0.20*noiseD(q*2.6).x + 0.035*noiseD(q*8.0).x + 0.008*noiseD(q*27.0).x;
-    let phase = fract(along*(7.0/6.2831853) - time*0.0016);
-    // A sharp front at phase 1, the foam it leaves thinning out behind.
-    let front = smoothstep(0.978, 0.991, phase)*(1.0 - smoothstep(0.997, 1.0, phase));
-    let wake = smoothstep(0.60, 1.0, phase)*(1.0 - smoothstep(0.997, 1.0, phase));
-    n -= side*(fine*train*(0.22*front + 0.06*wake));
-    let lace = planetFbm(q*26.0 + vec3f(0.0, time*0.01, 0.0), vec3f(0.0), planetDetail(26.0, foot, 6.0), 1.0, 0.62).x;
-    foam = fine*train*(0.95*front*smoothstep(-0.30, 0.22, lace) + 0.46*wake*wake*wake*smoothstep(-0.12, 0.34, lace));
-    // The trough ahead of the front lies in its shade.
-    water *= 1.0 - 0.55*fine*train*(1.0 - smoothstep(0.0, 0.030, phase));
+  if (fine > 0.01) {
+    let wave = planetWave(q, time);
+    let phase = wave.y;
+    let train = wave.z;
+    if (train > 0.01) {
+      // Slope of the relief, over a step the pixel resolves.
+      let side = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-4, 0.0, 0.0));
+      let up = normalize(cross(side, q));
+      let e = max(foot, 0.0006);
+      let hx = planetWave(normalize(q + side*e), time).x - wave.x;
+      let hy = planetWave(normalize(q + up*e), time).x - wave.x;
+      // From orbit the wall is thinner than a pixel, which then holds only a
+      // share of it: at full strength it drew a scratch down the ocean.
+      let share = 1.0 - 0.88*smoothstep(0.0002, 0.0011, foot);
+      let blur = min(4.3*foot, 0.05);
+      n -= fine*share*(side*clamp(hx/e, -2.5, 2.5) + up*clamp(hy/e, -2.5, 2.5));
+      let front = share*smoothstep(0.970, 0.990, phase)*(1.0 - smoothstep(0.9975, 1.0, phase));
+      let wake = smoothstep(0.60, 1.0, phase)*(1.0 - smoothstep(0.997 - blur, 1.0, phase));
+      // Foam: lace on the crest, streaks down the face, a thinning wake.
+      let lace = planetFbm(q*26.0 + vec3f(0.0, time*0.01, 0.0), vec3f(0.0), planetDetail(26.0, foot, 8.0), 1.0, 0.66).x;
+      foam = fine*train*(0.55*front*smoothstep(-0.10, 0.30, lace) + 0.42*wake*wake*wake*smoothstep(-0.05, 0.34, lace));
+      // Up close: the lip breaks white and streaks run down the face.
+      let close = 1.0 - smoothstep(0.0003, 0.0016, foot);
+      if (close > 0.0) {
+        let tall = clamp(wave.x/PLANET_WAVE, 0.0, 1.3);
+        // Long threads pulled down the wall, frayed by finer ones.
+        let side0 = q.y*260.0 + 14.0*noiseD(q*60.0).x;
+        let down = tall*2.2 - time*0.05;
+        let n0 = noiseD(vec3f(side0, down, phase*4.0 + 3.0)).x;
+        let n1 = noiseD(vec3f(side0*3.3 + 3.0*n0, down*2.3, 7.0)).x;
+        let n2 = noiseD(vec3f(side0*10.0 + 4.0*n1, down*5.0, 1.0)).x;
+        let streak = 0.40*n0 + 0.33*n1 + 0.27*n2 - 0.5;
+        let lip = smoothstep(0.980, 0.991, phase)*(1.0 - smoothstep(0.9905, 0.9935, phase));
+        let wall = smoothstep(0.988, 0.991, phase)*(1.0 - smoothstep(0.9975, 0.9990, phase));
+        let foot0 = smoothstep(0.9970, 0.9985, phase)*(1.0 - smoothstep(0.9990, 1.0, phase));
+        let white = lip*smoothstep(-0.16, 0.06, streak) + wall*(0.18 + 0.75*tall)*smoothstep(-0.02, 0.20, streak + 0.10*(tall - 0.5)) + 0.7*foot0*smoothstep(-0.10, 0.10, streak);
+        foam = mix(foam, share*train*clamp(white, 0.0, 1.0), close);
+        water *= 1.0 - 0.45*close*train*wall;
+      }
+      // Light comes through the thin crest; the trough lies in its shade.
+      water = mix(water, vec3f(0.030, 0.230, 0.250), 0.55*fine*share*train*smoothstep(0.93, 0.988, phase)*(1.0 - smoothstep(0.992, 1.0, phase)));
+      water *= 1.0 - 0.55*fine*train*(1.0 - smoothstep(0.0, 0.030, phase));
+    }
   }
+  // Wind waves, an octave as soon as the pixel resolves it.
   let chop = (1.0 - smoothstep(0.003, 0.011, foot));
   if (chop > 0.0) {
-    let ripple = noiseD(q*62.0 + vec3f(time*0.10, 0.0, -time*0.07)).yzw
-      + noiseD(q*131.0 + vec3f(0.0, time*0.16, 5.0)).yzw*(1.0 - smoothstep(0.0015, 0.0055, foot));
-    n -= (ripple - q*dot(ripple, q))*(0.030*chop);
+    // Low over the sea the swell gives way to short, steep waves.
+    let choppy = 1.0 - smoothstep(0.0003, 0.0022, foot);
+    var ripple = noiseD(q*62.0 + vec3f(time*0.10, 0.0, -time*0.07)).yzw*mix(1.0, 0.22, choppy);
+    var scale = 131.0;
+    var amp = mix(1.0, 0.34, choppy);
+    var run = time*0.16;
+    for (var i = 0; i < 6; i++) {
+      let keep = 1.0 - smoothstep(0.20, 0.72, foot*scale);
+      if (keep <= 0.0) { break; }
+      ripple += amp*keep*noiseD(q.yzx*scale + vec3f(run, -0.6*run, 5.0)).yzw.zxy;
+      scale *= 2.7; amp *= mix(0.86, 1.22, choppy); run *= 1.6;
+    }
+    n -= (ripple - q*dot(ripple, q))*(chop*mix(0.030, 0.090, choppy));
   }
   n = normalize(n);
 
@@ -583,7 +650,7 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   let sky = planetAmbient(x, s);
   let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*shade;
   var L = water*(lit*sun + sky*1.6);
-  L = mix(L, vec3f(0.80)*(lit*sun + sky), clamp(foam, 0.0, 0.85));
+  L = mix(L, vec3f(0.80)*(lit*sun + sky*1.7), clamp(foam, 0.0, 0.85));
   let mu = max(-dot(n, d), 0.02);
   let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
   let r = reflect(d, n);
@@ -659,64 +726,102 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   var ground = vec3f(0.0);
   var solid = select(0.0, 1.0, ray.hit);
 
-  // Clouds: the height field of their tops, met by marching down the layer.
+  // Low over the sea the giant waves have relief.
+  if (ray.hit && ray.foot < 0.0016) { to = planetWaveHit(o, d, max(t0, ray.start), to, B, b2, time); }
+
+  // Clouds: a layer of gas whose tops follow the deck, broken up by billows.
+  // Marched front to back, more finely as the pixels shrink.
   let top = 1.0 + PLANET_CLOUD;
   let rootTop = sqrt(max(top*top - b2, 0.0));
-  let enter = max(-B - rootTop, ray.start);
+  var enter = max(-B - rootTop, ray.start);
   var cover = 0.0;
   var tCloud = to;
   if (b2 < top*top && -B + rootTop > ray.start) {
-    let leave = select(-B + rootTop, to, ray.hit);
+    var leave = select(-B + rootTop, to, ray.hit);
+    // Nothing between the bases and the sea: start or stop at the bases.
+    let low = 1.0 + PLANET_CLOUD_BASE;
+    if (b2 < low*low) {
+      let rootLow = sqrt(low*low - b2);
+      if (ray.hit) { leave = min(leave, -B - rootLow); }
+      // From below the bases: clouds beyond the gap, none before the sea.
+      if (-B - rootLow < ray.start) { enter = select(max(enter, -B + rootLow), ray.start, ray.hit); }
+    }
+    leave = max(leave, enter + 1e-6);
     let q0 = normalize(o + enter*d);
     let w = planetWeather(q0, time);
     let slant = max(-dot(q0, d), 0.06);
     let foot = ray.foot/sqrt(slant);
     let lean = vec3f(1.0, 0.0, 0.0) - q0*q0.x;
     let sunward = lean*inverseSqrt(max(dot(lean, lean), 1e-5));
-    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 4.6);
-    let steps = i32(clamp(PLANET_CLOUD/(slant*ray.foot*2.5), 1.0, select(12.0, 7.0, ray.hit)));
-    var tPrev = enter;
-    var gap0 = 1.0;
-    for (var i = 1; i <= steps; i++) {
-      let t = mix(enter, leave, f32(i)/f32(steps));
+    let toSun = normalize(vec3f(1.0, 0.0, 0.0) + 0.35*q0);
+    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 7.0);
+    // How much of the billows the pixel resolves.
+    let near = 1.0 - smoothstep(0.0005, 0.0036, ray.foot);
+    let steps = i32(clamp((leave - enter)/max(CLOUD_DEEP*0.10, ray.foot*2.5), 2.0, mix(9.0, 36.0, near)));
+    let dt = (leave - enter)/f32(steps);
+    var T = 1.0;
+    var sumT = 0.0;
+    var sumW = 0.0;
+    let turnTo = w.drift*toSun;
+    var t = enter + dt*(0.15 + 0.70*gDither);
+    for (var i = 0; i < steps; i++) {
       let p = o + t*d;
       let r = length(p);
-      let level = (r - 1.0)/PLANET_CLOUD;
-      let gap = level - sqrt(clamp(planetCloud(w, p/r, vec3f(0.0), coarse).x, 0.0, 1.0));
-      if (gap < 0.0) {
-        tCloud = mix(tPrev, t, gap0/max(gap0 - gap, 1e-4));
-        break;
+      let q = p/r;
+      let level = clamp((r - 1.0 - PLANET_CLOUD_BASE)/CLOUD_DEEP, 0.0, 1.0);
+      let mass = planetCloud(w, q, sunward, coarse);
+      // Tops of the deck, flat bases.
+      let tops = sqrt(clamp(mass.x, 0.0, 1.0));
+      var body = tops - level;
+      var slope = 0.0;
+      if (near > 0.01 && body > -0.45 && mass.x > -0.10) {
+        let P = w.drift*p;
+        let b0 = noiseD(P*170.0);
+        let b1 = noiseD(P*430.0 + b0.yzw*0.35);
+        let keep = 1.0 - smoothstep(0.25, 0.65, foot*1150.0);
+        var fine = vec4f(0.5, 0.0, 0.0, 0.0);
+        if (keep > 0.0) { fine = mix(fine, noiseD(P*1150.0 + b1.yzw*0.45), keep); }
+        // Billows: round heads with sharp creases between them. They eat into
+        // the thin edges most.
+        let s0 = select(-1.0, 1.0, b0.x >= 0.5);
+        let s1 = select(-1.0, 1.0, b1.x >= 0.5);
+        let puff = 0.50*abs(2.0*b0.x - 1.0) + 0.31*abs(2.0*b1.x - 1.0) + 0.19*fine.x;
+        body += near*(1.75*puff - 0.58)*(0.30 + 0.35*level);
+        slope = near*(0.50*s0*dot(b0.yzw, turnTo) + 0.42*s1*dot(b1.yzw, turnTo) + 0.25*keep*dot(fine.yzw, turnTo));
       }
-      tPrev = t; gap0 = gap;
-      tCloud = t;
-    }
-    let pc = o + tCloud*d;
-    let rc = length(pc);
-    let q = pc/rc;
-    let level = clamp((rc - 1.0)/PLANET_CLOUD, 0.0, 1.0);
-    let mass = planetCloud(w, q, sunward, planetDetail(PLANET_CLOUD_SCALE, foot, 9.0));
-    // Thick clouds hide the sea, thin veils surround them.
-    cover = clamp(smoothstep(0.02, 0.34, mass.x)*0.96 + 0.10*smoothstep(-0.34, 0.10, mass.x), 0.0, 1.0);
-    if (!ray.hit) { cover *= smoothstep(-0.02, 0.10, sqrt(clamp(mass.x, 0.0, 1.0)) - level + 0.06); }
-    if (cover > 0.002) {
-      let x = q.x;
-      // The tops lean: lit on the side of the disk, shaded behind.
-      let tilt = clamp(-mass.y*0.105, -1.1, 1.1)*sqrt(max(1.0 - x*x, 0.0));
-      let sun = planetSunlight(x, PLANET_CLOUD*(0.35 + 0.65*level), s);
-      let base = sphereLight(clamp(x + tilt*0.55, -1.0, 1.0), s);
-      let crease = 0.50 + 0.36*smoothstep(0.0, 0.60, mass.x) + 0.16*smoothstep(0.5, 1.5, mass.x);
-      let lit = (0.22*sphereLight(x, s) + 0.78*base)*crease;
-      let sky = planetAmbient(x, s)*(0.70 + 0.30*level);
-      // Edges glow when the disk stands behind them.
-      let ahead = max(d.x, 0.0);
-      let rim = pow(ahead, 6.0)*(1.0 - smoothstep(0.05, 0.75, mass.x))*0.55;
-      ground = cover*(vec3f(0.86)*lit*sun + sky + rim*sun*0.6);
-      let dark = (1.0 - smoothstep(-0.30, 0.05, x));
-      if (dark > 0.0) {
-        let bolt = planetLightning(w.base + w.turn*(q - w.q0), mass.x, time);
-        ground += cover*dark*bolt*vec3f(0.55, 0.66, 1.00)*1.1;
+      // Soft skirts at the bases, crisper tops.
+      let dens = smoothstep(0.0, mix(0.30, 0.42, near), body)*smoothstep(-0.02, 0.14, mass.x)*smoothstep(0.0, 0.12, level + 0.04)
+        + 0.010*smoothstep(-0.30, 0.10, mass.x)*level*(1.0 - level)*4.0;
+      if (dens > 0.002) {
+        let tau = dens*dt*(7.5/CLOUD_DEEP);
+        let seen = exp(-tau);
+        let x = q.x;
+        // The tops lean: lit on the side of the disk, shaded behind.
+        let tilt = clamp(-mass.y*0.105 - 0.75*slope, -1.3, 1.3)*sqrt(max(1.0 - 0.75*x*x, 0.0));
+        let sun = planetSunlight(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s);
+        let base = sphereLight(clamp(x + tilt*0.55, -1.0, 1.0), s);
+        // Light dies out with depth under the tops and in the creases.
+        let crease = 0.34 + 0.66*exp(-2.6*max(body, 0.0));
+        let deep = mix(0.50 + 0.36*smoothstep(0.0, 0.60, mass.x) + 0.16*smoothstep(0.5, 1.5, mass.x), crease*1.12, near);
+        let lit = (0.22*sphereLight(x, s) + 0.78*base)*deep;
+        let sky = planetAmbient(x, s)*(0.45 + 0.55*level);
+        // Edges glow when the disk stands behind them.
+        let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.05, 0.60, max(body, 0.0) + 0.3*max(mass.x, 0.0)))*0.55;
+        var glow = vec3f(0.90)*lit*sun + sky + rim*sun*0.6;
+        let dark = (1.0 - smoothstep(-0.30, 0.05, x));
+        if (dark > 0.0) {
+          glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time)*vec3f(0.55, 0.66, 1.00)*1.1;
+        }
+        let gain = T*(1.0 - seen);
+        ground += gain*glow;
+        sumT += gain*t; sumW += gain;
+        T *= seen;
+        if (T < 0.015) { T = 0.0; break; }
       }
+      t += dt;
     }
+    cover = 1.0 - T;
+    if (sumW > 1e-4) { tCloud = sumT/sumW; }
     if (ray.hit && cover < 0.985) {
       let qs = normalize(o + to*d);
       // Shadow: the clouds between this point and the disk.
@@ -724,7 +829,8 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
       let leanS = vec3f(1.0, 0.0, 0.0) - qs*qs.x;
       let above = planetCloud(w, normalize(qs + leanS*min(rise, 0.05)), vec3f(0.0), min(coarse, 4.0)).x;
       let shade = 1.0 - 0.78*smoothstep(-0.05, 0.45, above);
-      ground += (1.0 - cover)*planetSea(w, qs, d, s, foot, shade, time);
+      let footSea = ray.foot/sqrt(max(-dot(qs, d), 0.06));
+      ground += (1.0 - cover)*planetSea(w, qs, d, s, footSea, shade, time);
     }
     solid = max(solid, cover);
   }
@@ -791,8 +897,8 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
 const WORM_MOUTH = 6.0;
 const WORM_ESCAPE = 40.0;
 const WORM_ELEV = 0.12;
-fn wormOn() -> bool { return u.probe.x > 2.5; }
-fn wormChart() -> bool { return u.probe.x > 3.5; }
+fn wormOn() -> bool { return !kerrCinemaSingle && u.probe.x > 2.5; }
+fn wormChart() -> bool { return !kerrCinemaSingle && u.probe.x > 3.5; }
 fn wormThroat() -> f32 { return u.probe.w; }
 fn wormAxis() -> vec3f { return vec3f(sin(u.probe.z)*cos(WORM_ELEV), sin(WORM_ELEV), cos(u.probe.z)*cos(WORM_ELEV)); }
 fn wormMouth() -> vec3f { return u.probe.y*wormAxis(); }
@@ -990,10 +1096,15 @@ fn planetLocate(a: vec3f, b: vec3f) -> PlanetSeg {
   }
   return out;
 }
-// Longest step at x near the planet, so that the parabola fits the ray there.
-fn planetReach(x: vec3f, elapsed: f32) -> f32 {
-  let c = probeCenter(u.res_time_steps.z - elapsed);
-  return max(0.30, 0.7*(distance(x, c) - u.probe.w));
+// Longest step at x along dir near the planet, so that the parabola fits the
+// ray there. A ray that will pass well clear of it, whatever its bend and the
+// planet's own way in the meantime, is not held back.
+fn planetReach(x: vec3f, dir: vec3f, elapsed: f32) -> f32 {
+  let to = probeCenter(u.res_time_steps.z - elapsed) - x;
+  let ahead = max(dot(to, dir), 0.0);
+  let miss = length(to - ahead*dir) - u.probe.w*(1.0 + PLANET_ATMO);
+  if (miss > 0.04 + ahead*(0.30 + 0.02*ahead)) { return 1e6; }
+  return max(0.30, 0.7*(length(to) - u.probe.w));
 }
 // Records the planet (T = 0 past it) or its air on this step, once per ray.
 fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: f32) -> vec4f {
@@ -1163,7 +1274,7 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let close = select(0.0, 1.0 - smoothstep(3.5, 13.5, distEq), cinemaLook() > 0.5);
   // Keep grazing prefilter at distance, but relax it up close so close-range
   // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
-  let effRayFoot = rayFoot * mix(1.0, 0.004, smoothstep(0.05, 0.65, close));
+  let effRayFoot = rayFoot * mix(1.0, select(0.004, 0.10, kerrOn() > 0.5), smoothstep(0.05, 0.65, close));
   let footprint = max(coneWidth()*length(pos - camW)/max(length(camW), 1.0), effRayFoot);
   let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
@@ -1201,7 +1312,12 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
       c *= mix(1.0, 0.10, absorb);
       dens *= 1.0 + (0.72 + 0.78 * grazing) * cool * close;
     }
-    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * 2.7;
+    // Thin lanes glow less than the dense ones: without it the tone curve
+    // would level the whole disk to one cream.
+    let dense = smoothstep(0.35, 1.75, n);
+    let relief = 0.34 + 0.96*dense;
+    c *= mix(vec3f(1.12, 0.80, 0.52), vec3f(1.0), dense);
+    emis = c * beam * (0.10 + 3.4*temp) * (1.0 + 1.35*inner) * (2.7*relief);
     if (close > 0.005) {
       // Gentle highlight shoulder up close: retains filament texture inside
       // bright crests in SDR while keeping HDR peaks well above bloom threshold.
@@ -1224,18 +1340,8 @@ fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
 }
 // Six layers. Physique and Schwarzschild: up to three traversals, the first
 // segment of each in its front layer, the joined segments in its back layer,
-// shaded at their first point.
-// Kerr Cinema samples each step once, and its thick slab spans many
-// steps. Its layers are runs of samples within RC_CLUSTER of the run's first
-// point, in ray order, the last layer taking the rest. A layer is shaded at
-// its first point, where the material noise is read; the last one at the
-// mean of its samples weighted by their expected light, away from the inner
-// edge. Its extinction and source brightness are the smooth radial and
-// Doppler profiles integrated over its samples, relative to their value at
-// that point: one point with the summed path weight would misplace the light
-// of a long grazing chord, along which density, temperature and beaming
-// change.
-const RC_CLUSTER = 0.02;
+// shaded at their first point. Kerr Cinema keeps the runs of the direct
+// render instead, in ray order (rcRuns).
 fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f32, kEmit: f32) {
   let din = diskIn();
   let R = diskR(p);
@@ -1244,49 +1350,23 @@ fn rcRecord(p: vec3f, a: vec3f, b: vec3f, E: f32, Lz: f32, doppler: f32, kTau: f
   let joined = rcCount > 0 && all(a == rcEnd);
   rcEnd = b;
   if (!joined) { rcCount++; }
-  let cinema = kTau < 0.0;
-  rcSign = sign(kTau);
   var L = rcCurrent;
-  if (cinema) {
-    if (L < 0 || (L < 5 && (!joined || distance(rcPoint[L].xy, p.xz) > RC_CLUSTER))) { L++; }
-  } else if (!joined) {
+  if (!joined) {
     L = min(2*(rcCount-1), 5);
   } else if (L % 2 == 0) {
     L++;
   }
   rcCurrent = L;
-  let w = abs(kTau);
-  let g = diskG(R, E, Lz, doppler);
   if (rcPath[L] == 0.0) { rcPoint[L] = vec3f(p.xz, hitDelay); }
-  rcPath[L] += w;
-  var vis = 1.0;
-  var source = kEmit;
-  if (cinema) {
-    let m = rcExtinction(R, din);
-    // Floored so that a layer deep behind an opaque one keeps finite means.
-    vis = max(exp(-(rcDepth + 0.5*w*m)), 1e-20);
-    rcDepth += w*m;
-    rcExt[L] += w*m;
-    source = kEmit*rcSource(R, din, g);
-    rcAlong += w*vis*source*vec2f(log2(clamp(rayAlong, 1.0, 256.0)), 1.0);
-  }
-  rcSrc[L] += w*vis*vec3f(source, 1.0, g);
-  if (L == 5) { rcLast += w*vis*source*vec4f(p.xz, hitDelay, 1.0); }
+  rcPath[L] += kTau;
+  rcSrc[L] += kTau*vec3f(kEmit, 1.0, diskG(R, E, Lz, doppler));
 }
 // Cinema extinction per unit of path weight with the material noise at its
-// mean, and source brightness without the noise and colour, as in diskAtG
-// and the shading transfer.
+// mean, as in diskAtG and the shading transfer.
 fn rcExtinction(R: f32, din: f32) -> f32 {
   let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
   let d = diskEnvelope(R, din)*0.95*(0.32 + 0.95*temp);
   return d*mix(0.50, 1.05, clamp(d, 0.0, 1.0));
-}
-fn rcSource(R: f32, din: f32, g: f32) -> f32 {
-  let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
-  let b = pow(g, 3.15);
-  let beam = 0.22 + 1.65*b/(1.0 + 0.48*b);
-  let inner = exp(-pow((R - (din+0.10))/0.14, 2.0));
-  return beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner);
 }
 // Clip the segment to the slab in parameter space, including parallel rays.
 fn slabInterval(y0: f32, y1: f32, thick: f32) -> vec2f {
@@ -1306,11 +1386,11 @@ fn cinemaHeightAt(xz: vec2f) -> f32 {
 fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
   return cinemaHeightAt(mix(a.xz, b.xz, 0.5));
 }
-// A quarter of the Gaussian's effective thickness sqrt(2 pi) H, times the
+// An eighth of the Gaussian's effective thickness sqrt(2 pi) H, times the
 // projected length per unit thickness: the widest filter that keeps the
 // filaments of an inclined view.
 fn cinemaFoot(xz: vec2f, along: f32) -> f32 {
-  return min(0.25*2.5066*cinemaHeightAt(xz)*along, 2.0);
+  return min(0.06*2.5066*cinemaHeightAt(xz)*along, 2.0);
 }
 // Approximate the integral of the unit Gaussian from zero to z, divided
 // by sqrt(pi/2). The clip at three scale heights omits 0.27% of the column.
@@ -1463,10 +1543,350 @@ fn stepCrossing(y0: f32, dy: f32, A: f32, lo: f32, hi: f32, chord: f32) -> f32 {
   if (k2) { return r2; }
   return chord;
 }
-fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
+// ---- Near disk: gas with depth (Cinema, Kerr) ----
+// From afar the disk is a thin slab, sampled once per step in its midplane.
+// Close to it that reads as a painted sheet, so within VOLUME_FAR of the
+// camera the light is gathered along the ray through a real volume: the lanes
+// of the slab, thicker where they are dense, broken into strands by octaves of
+// volume noise that the orbit carries and shears along. Between VOLUME_NEAR
+// and VOLUME_FAR the gas thins out as the slab takes over.
+const VOLUME_NEAR = 4.8;
+const VOLUME_FAR = 7.0;
+const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
+var<private> nearGas: bool = false; // volumeOn() for this ray
+var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
+// Share of the gas drawn as a volume at this distance from the camera.
+fn volumeShare(far: f32) -> f32 {
+  return 1.0 - smoothstep(VOLUME_NEAR, VOLUME_FAR, far);
+}
+fn volumeOn() -> bool {
+  if (rcTrace || cinemaLook() < 0.5 || kerrOn() < 0.5) { return false; }
+  // Distance from the camera to the ring of gas.
+  let c = camWorld();
+  let rho = length(c.xz);
+  return length(vec2f(max(max(diskIn() - rho, rho - DISK_OUT), 0.0), c.y)) < VOLUME_FAR;
+}
+// What only changes slowly along a step: brightness and colour of the gas.
+struct GasTone { light: vec3f, thick: f32 }
+fn gasTone(p: vec3f, E: f32, Lz: f32, doppler: f32) -> GasTone {
+  let din = diskIn();
+  let R = clamp(diskR(p), din + 0.02, DISK_OUT);
+  let g = clamp(diskG(R, E, Lz, doppler), 0.05, 4.0);
+  let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
+  let b = pow(g, 3.15);
+  let beam = 0.22 + 1.65*b/(1.0 + 0.48*b);
+  let inner = exp(-pow((R - (din + 0.10))/0.14, 2.0));
+  return GasTone(cinemaDiskColor(R, din, temp, g)*(beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner)*2.7), 0.32 + 0.95*temp);
+}
+// Gas at p: extinction (share of the slab's) in x, heat in y, how much it
+// faces the light of the inner disk in z.
+fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
+  let a = u.jitter_pad.w*0.5;
+  let Omega = 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a);
+  let phi = atan2(p.z, p.x)/(2.0*PI);
+  let lr = log(max(R, 0.2));
+  let cycle = fract(time/MATERIAL_PERIOD);
+  let side = select(-1.0, 1.0, p.y >= 0.0);
+  let y = p.y/H;
+  // Light comes from the hole's side and from the arch of the disk above it.
+  let toLight = vec3f(-0.80*H/R, 0.0, 0.60*side);
+  let keep2 = 1.0 - smoothstep(0.25, 0.60, foot*150.0/R);
+  let keep3 = 1.0 - smoothstep(0.25, 0.60, foot*380.0/R);
+  let keep4 = 1.0 - smoothstep(0.25, 0.60, foot*900.0/R);
+  var out = vec3f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let phase = fract(cycle + f32(k)*0.5);
+    let weight = 1.0 - abs(2.0*phase - 1.0);
+    if (weight <= 0.002) { continue; }
+    let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
+    // The slab's own lanes: its first four octaves (diskNoise).
+    let q = vec2f(lr*(80.0/(2.0*PI)), turn*8.0);
+    let v0 = periodicNoise2D(q, 8.0);
+    let lanes = mix(0.24, 1.28, smoothstep(0.30, 0.70, v0));
+    let broad = 0.55*(periodicNoise2D(2.0*q, 16.0) - 0.5);
+    let sheet = clamp(lanes*(1.0 + 1.6*broad), 0.05, 1.9);
+    // Noise cells count 32 times an integer around the disk, so the pattern
+    // closes on itself. Each octave is bent by the one before.
+    let shift = f32(k)*13.7;
+    let n0 = noiseD(vec3f(lr*19.0 + shift, turn*32.0, y*0.40 + shift));
+    // Dense lanes stand higher, and plumes rise from some of them.
+    let tall = 0.45 + 0.60*sheet + 1.9*smoothstep(0.56, 0.86, n0.x)*sheet;
+    let body = exp(-0.5*(y/tall)*(y/tall))*(1.0 - smoothstep(0.60, 1.0, abs(y)/VOLUME_TOP));
+    // Nothing the finer octaves could add would fill this place: no gas.
+    if (sheet*body*1.70 + 0.846*n0.x < 0.22) { continue; }
+    let bend = vec3f(n0.w, 0.25*n0.y, -n0.y)*0.60;
+    let n1 = noiseD(vec3f(lr*56.0, turn*64.0, y*1.10 + 7.1) + bend);
+    let bend1 = 2.2*bend + vec3f(n1.w, 0.25*n1.y, -n1.y)*0.50;
+    let n2 = noiseD(vec3f(lr*150.0, turn*160.0, y*2.7 + 3.3) + bend1);
+    var fine = 0.5;
+    if (keep3 > 0.01) { fine = mix(fine, noiseD(vec3f(lr*380.0, turn*384.0, y*6.9 + 1.9) + 2.4*bend1).x, keep3); }
+    if (keep4 > 0.01) { fine = mix(fine, 0.5*fine + 0.5*noiseD(vec3f(lr*900.0, turn*928.0, y*16.0 + 4.7) + 5.0*bend1).x, keep4); }
+    let v2 = mix(0.5, n2.x, keep2);
+    // Creases of the octaves together: a single one would draw closed rings.
+    let mixed = 0.46*n0.x + 0.34*n1.x + 0.20*v2;
+    let ridge = 1.0 - min(abs(mixed - 0.5)*7.0, 1.0);
+    let ridge2 = 1.0 - min(abs(0.30*n1.x + 0.45*v2 + 0.25*fine - 0.5)*4.5, 1.0);
+    let billow = 0.36*n0.x + 0.27*n1.x + 0.20*v2 + 0.10*fine + 0.16*ridge2;
+    // Slope towards the light: the lit and the shaded side of a strand.
+    let slope = dot(n0.yzw, vec3f(19.0, 0.0, 0.40)*toLight)
+      + 0.60*dot(n1.yzw, vec3f(56.0, 0.0, 1.10)*toLight)
+      + 0.35*keep2*dot(n2.yzw, vec3f(150.0, 0.0, 2.7)*toLight);
+    // The noise eats into the tops and the gaps.
+    let left = sheet*body*1.70 - (1.68 - 2.35*billow);
+    // Hot where the gas is deep, hottest along the strands inside it.
+    let deep = clamp(left, 0.0, 1.6);
+    let heat = deep*(0.05 + 0.20*deep) + 1.7*deep*ridge*ridge*(0.25 + ridge2);
+    out += weight*vec3f(max(left, 0.0)*2.4, heat, slope);
+  }
+  return out;
+}
+// Marches the step's curve through the gas; replaces the slab sample.
+fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
+  let b = a + da + bend;
+  let top = VOLUME_TOP*max(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
+  let sag = 0.25*abs(bend.y);
+  let span = slabInterval(a.y, b.y, top + sag);
+  let len = length(b - a);
+  if (span.y <= span.x || len < 1e-6) { volumeLeft = -1.0; return vec4f(col, T); }
+  let cam = camWorld();
+  let din = diskIn();
+  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0);
+  let rise = max(abs(b.y - a.y)/len, 0.25);
+  let ta = gasTone(a + span.x*da + span.x*span.x*bend, E, Lz, doppler);
+  let tb = gasTone(a + span.y*da + span.y*span.y*bend, E, Lz, doppler);
+  var out = vec4f(col, T);
+  if (volumeLeft < 0.0) {
+    // The first sample of a ray falls on one of a set of spheres around the
+    // camera. A random one per pixel drew a weave over the finest strands, and
+    // the end of the integration step, seams.
+    let far = max(distance(a + span.x*da + span.x*span.x*bend, cam), 1e-3);
+    // A ray that dives through the layer steps by its height instead, and
+    // samples at even heights: whole spheres would miss it.
+    let level = clamp(0.45*cinemaHeightAt(a.xz + span.x*da.xz)/rise, 0.026, pace*far);
+    volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
+  }
+  var s = span.x + volumeLeft/len;
+  for (var i = 0; i < 96; i++) {
+    if (s >= span.y) { break; }
+    let p = a + s*da + (s*s)*bend;
+    let far = distance(p, cam);
+    let H = cinemaHeightAt(p.xz);
+    // Steps grow with distance: the eye resolves less and less of the gas.
+    // A ray across the layer still gets its dozen samples there.
+    // Behind gas that already hides most of the light, longer ones do.
+    let ds = clamp(pace*far*(2.1 - 1.1*out.w), 0.026, 0.45*H/rise);
+    let R = diskR(p);
+    let env = select(0.0, diskEnvelope(R, din), R > din && R < DISK_OUT);
+    if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
+      hitDelay = segmentStart + s*segmentDuration;
+      let gas = gasAt(p, R, H, time - hitDelay, far*pixAng());
+      if (gas.x > 0.001) {
+        let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
+        let tone = mix(ta.light, tb.light, k);
+        // Column of the slab: 2*0.0525/0.028 units of path over sqrt(2 pi) H.
+        let sigma = gas.x*env*mix(ta.thick, tb.thick, k)*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.30, far)*volumeShare(far);
+        let tau = sigma*ds;
+        // Deep gas is incandescent; the wisps above it are cooler, lit from
+        // the hole's side and dark on the other.
+        let lit = clamp(0.60 - 1.3*gas.z, 0.10, 1.6);
+        let heat = 0.05 + 0.16*lit + gas.y*(0.45 + 0.75*lit);
+        let cool = mix(vec3f(1.02, 0.58, 0.26), vec3f(1.0, 0.95, 0.86), smoothstep(0.05, 1.1, heat));
+        let glow = tone*cool*(heat*VOLUME_LIGHT);
+        let seen = exp(-tau);
+        out = vec4f(out.xyz + out.w*glow*(1.0 - seen)*fade, out.w*seen);
+        if (out.w < 0.03) { out.w = 0.0; break; }
+      }
+    }
+    s += ds/len;
+  }
+  volumeLeft = max((s - span.y)*len, 0.0);
+  return out;
+}
+const VOLUME_SIGMA = 0.55;
+const VOLUME_LIGHT = 1.2;
+// Traced directly, the slab is read once per run rather than once per step. A
+// run is the part of the ray inside one stratum of the gas, cut again every
+// SLAB_RUN of the distance. Both depend on the ray alone, so the points where
+// the material is read glide from pixel to pixel; the ends of the integration
+// steps do not, and tore the filaments into feathers.
+const SLAB_RUN = 0.10;
+var<private> runCell: i32 = -9;
+var<private> runSum: vec4f = vec4f(0.0); // xz, delay and path, path-weighted
+var<private> runAlong: f32 = 0.0;
+var<private> runLeft: f32 = 0.0;
+// Closed runs, in ray order: xz, delay and path; then the slope of the ray,
+// what reaches the eye past the other matter, and the dimming of this image.
+// They are shaded together once the ray is done: neighbouring pixels then
+// read the material at the same time, twice as fast as inside the trace.
+const RUNS = 12;
+var<private> runCount: i32 = 0;
+var<private> runs: array<vec4f, RUNS>;
+var<private> runEye: array<vec3f, RUNS>;
+var<private> runLight: array<vec3f, RUNS>; // other light gathered before it
+fn slabFlush(acc: vec4f, fade: f32) -> vec4f {
+  let sum = runSum;
+  runCell = -9;
+  runSum = vec4f(0.0);
+  if (sum.w <= 1e-7) { return acc; }
+  if (runCount == RUNS) {
+    // No room left: the last run takes it too.
+    let k = RUNS-1;
+    let path = runs[k].w + sum.w;
+    runs[k] = vec4f((runs[k].xyz*runs[k].w + sum.xyz)/path, path);
+    runAlong = 0.0;
+    return acc;
+  }
+  runs[runCount] = vec4f(sum.xyz/sum.w, sum.w);
+  runEye[runCount] = vec3f(runAlong/sum.w, acc.w, fade);
+  runLight[runCount] = acc.xyz;
+  runAlong = 0.0;
+  runCount++;
+  return vec4f(0.0, 0.0, 0.0, acc.w);
+}
+// Light of the closed runs and of what was gathered between them.
+fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
+  var col = vec3f(0.0);
+  var T = 1.0;
+  for (var k = 0; k < runCount; k++) {
+    col += T*runLight[k];
+    let run = runs[k];
+    rayAlong = runEye[k].x;
+    hitDelay = run.z;
+    let point = vec3f(run.x, 0.0, run.y);
+    rayFoot = cinemaFoot(point.xz, rayAlong);
+    let d = diskAt(point, E, Lz, time - run.z, doppler);
+    if (d.w >= 0.0002) {
+      let seen = exp(-d.w*mix(0.50, 1.05, clamp(d.w, 0.0, 1.0))*(run.w/0.028));
+      col += (T*runEye[k].y*runEye[k].z*(1.0 - seen))*d.xyz;
+      T *= seen;
+    }
+    if (T < 0.012) { break; }
+  }
+  rayFoot = 0.0;
+  if (T >= 0.012) { col += T*last.xyz; }
+  return vec4f(col, T*last.w);
+}
+// The closed runs as cache layers. A ray with more runs than layers joins
+// neighbours until they fit, first those whose points can move unseen.
+fn rcRuns(E: f32, Lz: f32, doppler: f32) {
+  let din = diskIn();
+  var n = runCount;
+  // Of each run, with the material at its mean: optical depth, light.
+  var depth: array<f32, RUNS>;
+  var light: array<f32, RUNS>;
+  var T = 1.0;
+  for (var k = 0; k < n; k++) {
+    depth[k] = rcExtinction(rcRunRadius(k, din), din)*runs[k].w/0.028;
+    light[k] = T*(1.0 - exp(-depth[k])) + 1e-6;
+    T *= exp(-depth[k]);
+  }
+  for (; n > 6; n--) {
+    var at = 0;
+    var least = 1e30;
+    for (var k = 0; k < n-1; k++) {
+      let cost = min(light[k], light[k+1])*(0.05 + distance(runs[k].xy, runs[k+1].xy));
+      if (cost < least) { least = cost; at = k; }
+    }
+    let share = light[at+1]/(light[at] + light[at+1]);
+    runs[at] = mix(runs[at], runs[at+1], share);
+    runEye[at] = mix(runEye[at], runEye[at+1], share);
+    depth[at] += depth[at+1];
+    light[at] += light[at+1];
+    for (var k = at+1; k < n-1; k++) {
+      runs[k] = runs[k+1]; runEye[k] = runEye[k+1]; depth[k] = depth[k+1]; light[k] = light[k+1];
+    }
+  }
+  for (var k = 0; k < n; k++) {
+    let R = rcRunRadius(k, din);
+    rcPoint[k] = runs[k].xyz;
+    rcPath[k] = depth[k]/max(rcExtinction(R, din), 1e-6);
+    rcSrc[k] = rcPath[k]*vec3f(runEye[k].z, 1.0, diskG(R, E, Lz, doppler));
+    rcAlong[k/3] += light[k]*vec2f(log2(clamp(runEye[k].x, 1.0, 256.0)), 1.0);
+  }
+  rcCount = n;
+  rcSign = -1.0;
+}
+fn rcRunRadius(k: i32, din: f32) -> f32 {
+  return clamp(diskR(vec3f(runs[k].x, 0.0, runs[k].y)), din + 0.01, DISK_OUT);
+}
+// Adds the chord a-b, which spans [t0,t1] of the integration step.
+fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32) -> vec4f {
+  var acc = acc0;
+  // Runs start and end on the rim, not where a step happens to come near it.
+  let d = b.xz - a.xz;
+  let dd = max(dot(d, d), 1e-12);
+  let ad = dot(a.xz, d)/dd;
+  let root = ad*ad - (dot(a.xz, a.xz) - DISK_OUT*DISK_OUT)/dd;
+  let inside = select(vec2f(2.0), -ad + vec2f(-1.0, 1.0)*sqrt(max(root, 0.0)), root > 0.0);
+  let stop = min(inside.y, 1.0);
+  if (runCell > 0 && (inside.x > 0.0 || inside.y <= 0.0)) { acc = slabFlush(acc, fade); }
+  let H = vec2f(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
+  let len = max(length(b - a), 1e-6);
+  let along = min(length(b.xz - a.xz)/max(abs(b.y - a.y), 1e-4*len), 1e4);
+  // Where the chord meets the strata, at 0.5 and 3 scale heights.
+  let levels = vec4f(-3.0, -0.5, 0.5, 3.0);
+  let fa = a.y - levels*H.x;
+  let fb = b.y - levels*H.y;
+  let cuts = select(vec4f(2.0), fa/(fa - fb), fa*fb < vec4f(0.0));
+  let cam = camWorld();
+  var s = max(inside.x, 0.0);
+  if (nearGas) {
+    // Before this distance the volume holds all the gas. Runs counted from the
+    // end of the step that crossed it laid the material out in bricks.
+    let v = b - a;
+    let vv = max(dot(v, v), 1e-12);
+    let av = dot(a - cam, v)/vv;
+    let near = av*av - (dot(a - cam, a - cam) - VOLUME_NEAR*VOLUME_NEAR)/vv;
+    if (near > 0.0 && -av - sqrt(near) <= 0.0) { s = max(s, -av + sqrt(near)); }
+  }
+  for (var i = 0; i < 12; i++) {
+    if (s >= stop) { break; }
+    let ahead = select(vec4f(1.0), cuts, cuts > vec4f(s + 1e-5));
+    var e = min(stop, min(min(ahead.x, ahead.y), min(ahead.z, ahead.w)));
+    let q = mix(a.y, b.y, 0.5*(s + e))/mix(H.x, H.y, 0.5*(s + e));
+    let cell = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(q) > levels), vec4f(1.0)));
+    if (cell != runCell) {
+      if (runCell > 0) { acc = slabFlush(acc, fade); }
+      runCell = cell;
+      runLeft = clamp(SLAB_RUN*distance(mix(a, b, s), cam), 0.12, 1.6);
+    }
+    if (cell == 0 || cell == 4) { runCell = -9; s = e; continue; }
+    let last = s + runLeft/len;
+    let cut = last < e;
+    e = min(e, last);
+    let mid = mix(a, b, 0.5*(s + e));
+    let piece = cinemaPiece(a, b, vec2f(s, e), cinemaHeightAt(mid.xz), 2.0*thick);
+    let far = distance(mid, cam);
+    var w = piece.x*smoothstep(0.08, 0.35, far);
+    if (nearGas) { w *= 1.0 - volumeShare(far); }
+    let point = mix(a, b, piece.y);
+    runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, piece.y)*segmentDuration, 1.0);
+    runAlong += w*along;
+    runLeft -= (e - s)*len;
+    if (cut) { acc = slabFlush(acc, fade); }
+    s = e;
+  }
+  if (runCell > 0 && stop < 1.0) { acc = slabFlush(acc, fade); }
+  return acc;
+}
+fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
+  var col = col0;
+  var T = T0;
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,0.0,thick); }
-  if (!cinemaSlabMayHit(a, b)) { return vec4f(col, T); }
+  if (!cinemaSlabMayHit(a, b)) {
+    if (runCell > 0) { return slabFlush(vec4f(col, T), fade); }
+    return vec4f(col, T);
+  }
+  if (nearGas) {
+    let cam = camWorld();
+    let far = vec2f(distance(a, cam), distance(b, cam));
+    if (min(far.x, far.y) < VOLUME_FAR) {
+      let lit = volumeStep(col, T, a, h*da, b - a - h*da, E, Lz, time, doppler, fade);
+      if (max(far.x, far.y) < VOLUME_NEAR || lit.w <= 0.0) { return lit; }
+      col = lit.xyz; T = lit.w;
+    }
+  }
   // Integration steps far from the hole can be longer than the slab is thick,
   // bend around the hole, and cross a slab that flares with radius. Follow
   // the step curve c(s) = a + s*h*da + s^2*(b - a - h*da) in one or two
@@ -1478,9 +1898,7 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
   // A step across the plane is split half a step away from the crossing, so
   // that the piece across it holds the slab. The split moves continuously
   // with the crossing, and is the mid-step split of the other long or bent
-  // steps when the crossing reaches a step end. A second material sample per
-  // step costs more than it shows, and the cache records the same single
-  // sample, so that it matches the direct render.
+  // steps when the crossing reaches a step end.
   let bend = b - a - h*da;
   var split = 1.0;
   if (length(b-a) > 0.6 || length(bend) > 0.02) {
@@ -1490,50 +1908,22 @@ fn hitKerrDisk(col: vec3f, T: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32
       split = select(cross - 0.5, cross + 0.5, cross < 0.5);
     }
   }
-  let edges = array<f32, 3>(0.0, split, 1.0);
-  var acc = vec4f(col, T);
-  var total = 0.0;
-  var centre = 0.0;
+  var lit = vec4f(col, T);
+  var tail = a;
   for (var k = 0; k < 2; k++) {
-    let sa = edges[k];
-    let sb = edges[k+1];
-    if (sb <= sa) { continue; }
-    let pa = select(a + sa*(h*da) + (sa*sa)*bend, a, sa == 0.0);
-    let pb = select(a + sb*(h*da) + (sb*sb)*bend, b, sb == 1.0);
-    var height = cinemaHeight(pa, pb);
-    var span = slabInterval(pa.y, pb.y, 3.0*height);
-    if (span.y <= span.x) { continue; }
-    height = cinemaHeightAt(mix(pa.xz, pb.xz, 0.5*(span.x+span.y)));
-    span = slabInterval(pa.y, pb.y, 3.0*height);
-    if (span.y <= span.x) { continue; }
-    let piece = cinemaPiece(pa, pb, span, height, 2.0*thick);
-    total += piece.x;
-    centre += piece.x*mix(sa, sb, piece.y);
+    let t0 = select(split, 0.0, k == 0);
+    let t1 = select(1.0, split, k == 0);
+    if (t1 <= t0) { continue; }
+    let to = select(a + t1*(h*da) + (t1*t1)*bend, b, t1 == 1.0);
+    let top = 3.0*max(cinemaHeightAt(tail.xz), cinemaHeightAt(to.xz));
+    if (min(tail.y, to.y) < top && max(tail.y, to.y) > -top) {
+      lit = slabChord(lit, tail, to, t0, t1, fade, thick);
+    } else if (runCell > 0) {
+      lit = slabFlush(lit, fade);
+    }
+    tail = to;
   }
-  if (total <= 0.0) { return acc; }
-  let s = centre/total;
-  let dir = h*da + (2.0*s)*bend;
-  rayAlong = length(dir.xz)/max(abs(dir.y), 1e-4*length(dir.xz));
-  rayFoot = cinemaFoot((a + s*(h*da) + (s*s)*bend).xz, rayAlong);
-  let out = kerrDiskSample(acc, a + s*(h*da) + (s*s)*bend, s, total, E, Lz, time, doppler, fade, a, b);
-  rayFoot = 0.0;
-  return out;
-}
-fn kerrDiskSample(acc: vec4f, point: vec3f, s: f32, path: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32,
-    pa: vec3f, pb: vec3f) -> vec4f {
-  var hp = point;
-  hp.y = 0.0;
-  let nearFade = smoothstep(0.08, 0.35, length(hp - camWorld()));
-  if (nearFade < 0.005) { return acc; }
-  hitDelay = segmentStart + s*segmentDuration;
-  if (rcTrace) {
-    rcRecord(hp, pa, pb, E, Lz, doppler, -((path/0.028) * nearFade), fade);
-    return acc;
-  }
-  let d = diskAt(hp, E, Lz, time-hitDelay, doppler);
-  if (d.w < 0.0002) { return acc; }
-  let tau = d.w * mix(0.50, 1.05, clamp(d.w, 0.0, 1.0)) * (path/0.028) * nearFade;
-  return vec4f(acc.xyz + acc.w * d.xyz * (1.0 - exp(-tau)) * fade, acc.w * exp(-tau));
+  return lit;
 }
 fn staticTetrad(p: vec3f) -> mat3x3f {
   let r = length(p);
@@ -1747,15 +2137,26 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   var nHit = 0;
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
+  // Relative error per step. Rays bound for the photon orbits (impact below
+  // 3.6, the widest at any spin) wind there and magnify every error before
+  // it; the others pass with eight times as much, and so do those leaving.
+  let winding = dot(cross(x, p), cross(x, p)) < 13.0*pt*pt;
   let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
-  var nextH = 0.25;
+  var nextH = max(0.25, 0.12*camR);
+  let volume = volumeOn();
+  nearGas = volume;
+  var inGas = false;
+  var lastFade = 1.0;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
   let carter = kerrCarterQ(x,p,pt,a,E,Lz);
   let inner = diskIn();
   // Once inward, rho <= sqrt(r^2+a^2). Leave 6% clearance from the
   // projected disk edge for the curved Cinema hit (overshoot <= h|dx|/4).
   let cutoff2 = 0.94*0.94*(inner*inner + a*a) - a*a;
-  let canStopInsideDisk = emission && !probeOn() && jets < 0.5;
+  // A body that orbits outside r = 4, where the test starts, cannot meet a
+  // ray that only falls from there.
+  let clearInside = !probeOn() || (!wormOn() && u.probe.y - u.probe.w > 4.2);
+  let canStopInsideDisk = emission && clearInside && jets < 0.5;
   let rStop = max(sqrt(max(cutoff2, 0.0)), rp + 0.008);
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
   for (var i = 0; i < 640; i++) {
@@ -1769,19 +2170,24 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     let dxp = first.dx;
     if (r > 80.0 && dot(x,dxp) > 0.0) { escaped = true; break; }
     let speed = max(length(dxp), 0.15);
-    var h = min(nextH,0.22*r/speed);
+    // Outbound past the disk nothing is sampled any more: the error alone
+    // sets the step.
+    let leaving = r > DISK_OUT + 1.5 && dot(x,dxp) > 0.0 && jets < 0.5;
+    var h = min(nextH, select(0.22, 0.60, leaving)*r/speed);
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
     let dr = kerrRadialRate(r,x,dxp,a);
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
-    if (emission && x.y*dxp.y < 0.0) {
+    // The slab is sampled where it is crossed; the volume follows any step.
+    if (emission && x.y*dxp.y < 0.0 && !(volume && distance(x, pos) < VOLUME_NEAR)) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
     if (h < 1e-7) { invalid = true; break; }
-    if (planetOn()) { h = min(h, planetReach(x, elapsed)/speed); }
+    if (planetOn()) { h = min(h, planetReach(x, dxp/speed, elapsed)/speed); }
     let st = kerrTrial(x,p,pt,a,h,first);
-    let error = st.error/tolerance;
+    let strict = winding && (r < 3.0 || dot(x, dxp) < 0.0);
+    let error = st.error/select(8.0*tolerance, tolerance, strict);
     if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if (error > 1.0) { continue; }
@@ -1804,7 +2210,10 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
           segmentDuration *= front;
         }
       }
-      let acc = hitKerrDisk(col, Tr, x, end, dxp, hDisk, E, Lz, time, doppler, fade, thick);
+      var acc = hitKerrDisk(col, Tr, x, end, dxp, hDisk, E, Lz, time, doppler, fade, thick);
+      // The body hides what follows: read the gas in front of it first.
+      if (hDisk < h) { acc = slabFlush(acc, fade); }
+      lastFade = fade;
       segmentDuration = full;
       col = acc.xyz; Tr = acc.w;
     }
@@ -1818,12 +2227,27 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       let pr = probeHit(col, Tr, x, st.x, E, Ln, time, doppler);
       col = pr.xyz; Tr = pr.w;
     }
-    if (crossed) { nHit = nHit + 1; }
+    // The next image is dimmed, once the ray is out of the gas: a change
+    // inside it would show as an arc across the disk.
+    inGas = inGas || crossed;
+    if (inGas && abs(st.x.y) > select(3.0, VOLUME_TOP, volume)*cinemaHeightAt(st.x.xz)) { inGas = false; nHit = nHit + 1; }
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
     if (canStopInsideDisk && r < 4.0 &&
         capturedBeforeEmission(x,p,E,a,rp,Lz,carter,cutoff2,rStop,plungeRace && fract(0.03125*accepted) == 0.0)) {
       captured = true; break;
+    }
+  }
+  if (runSum.w > 0.0) {
+    let acc = slabFlush(vec4f(col, Tr), lastFade);
+    col = acc.xyz; Tr = acc.w;
+  }
+  if (runCount > 0) {
+    if (rcTrace) {
+      rcRuns(E, Lz, doppler);
+    } else {
+      let acc = slabShade(vec4f(col, Tr), E, Lz, time, doppler);
+      col = acc.xyz; Tr = acc.w;
     }
   }
   // Finish the last accepted step even when the attempt budget just ran out.
@@ -2175,7 +2599,10 @@ fn traceSchwarzschildSky(pos: vec3f, photon: vec4f, time: f32, doppler: f32, ste
     if (s.x <= 1.0/80.0 && s.y < 0.0) { status=2.0; break; }
     var h=min(nextH,0.16);
     if (emission && s.x>1.0/10.0 && abs(point.y)*s.x<0.20) { h=min(h,0.032); }
-    if (emission && planetOn()) { h=min(h,planetReach(point,elapsed)*s.x*s.x/length(s)); }
+    if (emission && planetOn()) {
+      let along=normalize((ep*cos(phi)-er*sin(phi))*s.x-(er*cos(phi)+ep*sin(phi))*s.y);
+      h=min(h,planetReach(point,along,elapsed)*s.x*s.x/length(s));
+    }
     var trial=orbitTrial(s,h);
     let error=trial.z/tolerance;
     if (!all(abs(trial)<vec3f(1e30))) { status=4.0; break; }
@@ -2272,18 +2699,8 @@ fn rcWrite(col: vec3f) -> CacheOut {
     var g = clamp(src.z/wSum, 0.18, 2.15);
     var kTau = rcPath[L];
     var e = src.x/wSum;
-    var point = rcPoint[L];
-    if (rcSign < 0.0) {
-      if (L == 5 && rcLast.w > 0.0) {
-        let m = rcLast.xyz/rcLast.w;
-        let edge = diskR(vec3f(m.x, 0.0, m.y))/diskIn();
-        point = mix(point, m, smoothstep(1.05, 1.25, edge));
-      }
-      let din = diskIn();
-      let R = max(diskR(vec3f(point.x, 0.0, point.y)), din);
-      kTau = rcExt[L]/max(rcExtinction(R, din), 1e-6);
-      e = src.x/(wSum*max(rcSource(R, din, g), 1e-6));
-    } else if (L % 2 == 1 && rcPath[L-1] > 0.0) {
+    let point = rcPoint[L];
+    if (rcSign > 0.0 && L % 2 == 1 && rcPath[L-1] > 0.0) {
       // A back layer keeps the shift of its front layer.
       g = clamp(rcSrc[L-1].z/max(rcSrc[L-1].y, 1e-30), 0.18, 2.15);
     }
@@ -2293,10 +2710,10 @@ fn rcWrite(col: vec3f) -> CacheOut {
     points[L] = packTimedPosition(point.xy, point.z);
     emit[L] = e;
   }
-  // The fourth byte holds log2(rayAlong)/8 for Kerr Cinema.
-  let along = select(0.0, rcAlong.x/max(rcAlong.y, 1e-30)/8.0, rcSign < 0.0);
-  let emitFront = vec4f(emit[0], emit[2], emit[4], clamp(along, 0.0, 1.0)*2.55);
-  let emitBack = vec4f(emit[1], emit[3], emit[5], 0.0);
+  // The fourth bytes hold log2(rayAlong)/8 of the first and last three layers.
+  let along = vec2f(rcAlong[0].x/max(rcAlong[0].y, 1e-30), rcAlong[1].x/max(rcAlong[1].y, 1e-30))/8.0;
+  let emitFront = vec4f(emit[0], emit[2], emit[4], clamp(along.x, 0.0, 1.0)*2.55);
+  let emitBack = vec4f(emit[1], emit[3], emit[5], clamp(along.y, 0.0, 1.0)*2.55);
   let safeCol = select(vec3f(0.0), clamp(col, vec3f(0.0), vec3f(65000.0)), col == col);
   let safeRing = select(0.0, clamp(rcRing, 0.0, 65000.0), rcRing == rcRing);
   let terminal = pack2x16float(vec2f(safeCol.b, safeRing)) | select(0u, RC_HAS_DISK, rcCount > 0);
@@ -2490,7 +2907,10 @@ fn skyQuadStars(footprintScale: f32) -> vec3f {
   var E = photon.w;
   var Lz = -cross(pos,photon.xyz).y;
 
-  let dither0 = fract(dot(inp.uv*res + jitter*37.0, vec2f(0.06711, 0.005837)));
+  // Interleaved gradient noise, drawn anew for each jittered or timed frame.
+  let dither0 = fract(52.9829189*fract(dot(inp.uv*res, vec2f(0.06711056, 0.00583715)))
+    + dot(jitter*res, vec2f(3.7548777, 2.5698403)) + time*7.0);
+  gDither = dither0;
   let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5 && !wormChart();
 
   // A ray that leaves the wormhole's far mouth carries on in a new pass.
@@ -2696,7 +3116,7 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
   let emitBack = unpack4x8unorm(q3.w)*2.55;
   var acc = vec4f(0.0, 0.0, 0.0, 1.0);
   let time = u.res_time_steps.z;
-  let along = exp2(emitFront.w*(8.0/2.55));
+  let along = exp2(vec2f(emitFront.w, emitBack.w)*(8.0/2.55));
   for (var k = 0; k < rcTraversals*2; k++) {
     let layer = unpack2x16float(layers[k]);
     if (layer.y == 0.0) { continue; }
@@ -2704,7 +3124,7 @@ fn rcShade(q0: vec4u, q1: vec4u, q2: vec4u, q3: vec4u) -> vec4f {
     let p = (vec2f(f32(packed & 4095u),f32((packed>>12u) & 4095u))/4095.0-0.5)*RC_XZ;
     let delay = f32(packed>>24u)*(MATERIAL_PERIOD/256.0);
     // Negative kTau marks the Kerr Cinema slab, sampled with the prefilter.
-    rayFoot = select(0.0, cinemaFoot(p, along), layer.y < 0.0);
+    rayFoot = select(0.0, cinemaFoot(p, along[k/3]), layer.y < 0.0);
     let d = diskAtG(vec3f(p.x, 0.0, p.y), layer.x, time-delay);
     if (d.w >= 0.0002) {
       let emit = select(emitFront[k/2], emitBack[k/2], k % 2 == 1);

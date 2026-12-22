@@ -122,6 +122,8 @@ pub struct GeodesicState {
     pub playing: bool,
     pub tau: f64,
     pub captured: bool,
+    /// Metric and spin its constants of motion were made for.
+    frame: (Metric, f64),
 }
 
 impl Default for GeodesicState {
@@ -137,6 +139,7 @@ impl Default for GeodesicState {
             playing: false,
             tau: 0.0,
             captured: false,
+            frame: (Metric::Kerr, 0.0),
         }
     }
 }
@@ -198,6 +201,7 @@ impl GeodesicState {
         self.ur = 0.0;
         self.tau = 0.0;
         self.captured = false;
+        self.frame = (metric, spin);
         if metric == Metric::Kerr {
             let (en, l) = kerr_circ_el(self.r, spin);
             self.en = en;
@@ -216,6 +220,43 @@ impl GeodesicState {
                 self.ur = if ur2 > 0.0 { -ur2.sqrt() } else { 0.0 };
             }
         }
+    }
+
+    /// Puts the orbit back on a course of its own when the metric or the spin
+    /// has changed under it: its energy and momentum no longer fit, and its
+    /// radius may lie inside the new horizon.
+    pub fn follow(&mut self, metric: Metric, spin: f64) {
+        if self.frame == (metric, spin) {
+            return;
+        }
+        let mut p = self.world_pos(self.frame.0, self.frame.1);
+        let far = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(1e-6);
+        let a = if metric == Metric::Kerr { spin * GEO_M } else { 0.0 };
+        let rmin = Self::geo_rmin(metric, spin);
+        let keep = (rmin * rmin + a * a).sqrt();
+        if far < keep {
+            p = p.map(|x| x * keep / far);
+        }
+        let (playing, tau) = (self.playing, self.tau);
+        self.init_from_pos(p, metric, spin);
+        self.playing = playing;
+        self.tau = tau;
+    }
+
+    /// Falls from here on the marginally bound course (E = 1) whose momentum
+    /// stays just under the barrier: it winds around the hole and goes in.
+    pub fn plunge(&mut self, metric: Metric, spin: f64) {
+        self.en = 1.0;
+        let (barrier, u2) = if metric == Metric::Kerr {
+            let l = 0.98 * (1.0 + (1.0 - spin.clamp(0.0, 0.998)).sqrt());
+            (l, kerr_ur2(self.r, 1.0, l, spin * GEO_M))
+        } else {
+            let l = 0.98 * 2.0;
+            (l, 1.0 - veff(self.r, l))
+        };
+        self.l = barrier;
+        self.ur = -u2.max(0.0).sqrt();
+        self.captured = false;
     }
 
     pub fn circularize(&mut self, metric: Metric, spin: f64) {
@@ -509,8 +550,13 @@ impl RelativisticTelemetry {
 
         let cos_th = (cam_pos[1] / r_cam).clamp(-1.0, 1.0);
         let sigma = r_cam * r_cam + a * a * cos_th * cos_th;
-        // Static gravitational lapse g_tt = -(1 - 2Mr/Sigma) = -(1 - r/Sigma) in Rs=2M units.
-        let lapse2 = (1.0 - r_cam / sigma).max(0.0);
+        // beta is measured by the zero-angular-momentum observer (it exists down
+        // to the horizon, where a static one ends at the ergosphere): its
+        // lapse is Sigma Delta/A.
+        let ra = r_cam * r_cam + a * a;
+        let delta = (ra - r_cam).max(0.0);
+        let area = ra * ra - a * a * delta * (1.0 - cos_th * cos_th);
+        let lapse2 = (sigma * delta / area).max(0.0);
         let b2 = (beta[0] as f64).powi(2) + (beta[1] as f64).powi(2) + (beta[2] as f64).powi(2);
         let dtau_dt = (lapse2 * (1.0 - b2.min(0.9999))).max(0.0).sqrt();
 

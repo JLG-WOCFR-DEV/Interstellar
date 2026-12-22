@@ -13,6 +13,11 @@ function instrument(source,api,variant={}){
     // Scale the material density, preserving emission and the actual transfer.
     // Production source is untouched; once() rejects a missing/ambiguous anchor.
     s=once(s,'return vec4f(emis, dens);',`return vec4f(emis, dens * ${variant.densityScale.toExponential(8)});`);
+    if(s.includes('var<private> runCount')){
+      // So is the near volume.
+      const sigma='let sigma = gas.x*env*';
+      s=once(s,sigma,`${sigma}${variant.densityScale.toExponential(8)}*`);
+    }
   }
   const globals=`var<private> dCost:vec4f=vec4f(0); var<private> dTransfer:vec4f=vec4f(-1); var<private> dDisk:vec3f=vec3f(0); var<private> dArt:vec3f=vec3f(0); var<private> dSky:vec3f=vec3f(0); var<private> dSteps:vec4f=vec4f(1e30,0,0,0);`;
   s=once(s,'struct TraceResult',globals+'\nstruct TraceResult');
@@ -29,7 +34,7 @@ function instrument(source,api,variant={}){
   k=once(k,bg,`  dArt=col-dDisk;\n`+bg);
   const ret=`return TraceResult(col,x,p,vec4f(status,attempts,accepted,H));`;
   k=once(k,ret,'dSky=col-dDisk-dArt; '+ret);
-  const err='    let error = st.error/tolerance;';
+  const err=['    let error = st.error/tolerance;','    let error = st.error/select(8.0*tolerance, tolerance, strict);'].find(line=>k.includes(line));
   k=once(k,err,err+'\n    dSteps=vec4f(min(dSteps.x,h),max(dSteps.y,h),error,h);');
   if(variant.budget!==undefined){
     assert(Number.isInteger(variant.budget)&&variant.budget>=0&&variant.budget<=8192);
@@ -37,7 +42,9 @@ function instrument(source,api,variant={}){
     k=once(k,'i < 640',`i < ${Math.max(1,variant.budget)}`);
   }
   if(variant.fullPlunge){
-    k=once(k,'let canStopInsideDisk = emission && !probeOn() && jets < 0.5;', 'let canStopInsideDisk = false;');
+    const stop=['let canStopInsideDisk = emission && !probeOn() && jets < 0.5;',
+      'let canStopInsideDisk = emission && clearInside && jets < 0.5;'].find(line=>k.includes(line));
+    k=once(k,stop,'let canStopInsideDisk = false;');
   }
   if(variant.noRace){
     k=once(k,'fract(0.03125*accepted) == 0.0)','false)');

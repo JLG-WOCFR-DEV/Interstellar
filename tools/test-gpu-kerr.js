@@ -42,17 +42,18 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
         });
       }
       // Compare the entire linear-light transfer for rays certified inside the ISCO.
-      // Jets and the probe can still emit there, so they require the full plunge.
+      // Jets can still emit there, and so can a probe that dips inside r = 4: they
+      // require the full plunge. One that orbits farther out does not.
       const probeRay=cases.find(c=>c.name==='high-spin-deep-plunge');
       const plungeView=F.catalog.find(v=>v.name===probeRay.view);
-      for(const options of [{style:'physics'},{style:'cinema'},{jets:true},{probe:[1,12,0,.3]}]){
+      for(const options of [{style:'physics'},{style:'cinema'},{jets:true},{probe:[1,12,0,.3]},{probe:[1,4.2,0,.3]}]){
         const v={...plungeView,...options};
         const full=(await R.trace(page,o,api,v,[probeRay],{budget:4096,fullPlunge:true})).records[0];
         const shortcut=(await R.trace(page,o,api,v,[probeRay],{budget:4096})).records[0];
         assert.equal(shortcut.status,full.status,'capture classification');
         assert.equal(shortcut.transmission,full.transmission,'disk transmission');
         assert.deepEqual(shortcut.linear,full.linear,'retained disk, sky, jets, probe and ring');
-        if(v.jets || v.probe)assert.equal(shortcut.accepted,full.accepted,'optional source retains the suffix');
+        if(v.jets || v.probe?.[1]<4.5)assert.equal(shortcut.accepted,full.accepted,'optional source retains the suffix');
         else assert(shortcut.accepted<full.accepted,'certified plunge saves integration steps');
       }
       for(const name of ['high-spin-deep-plunge','near-budget-boundary','far-critical-escape']){
@@ -74,11 +75,12 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
         result.physicalStops.push({budget,status:s.status,transmission:s.transmission});
       }
       // The termination regression must survive disk texture changes. Calibrate
-      // density only in the diagnostic shader, targeting the middle of the
+      // density only in the diagnostic shader, targeting the inside of the
       // original interval; do not replace transmission or bypass the transfer.
       // The Mino-time plunge test now certifies this ray as captured before the
       // budget; disable it here so the witness still exhausts its budget.
-      const witnessBudget=128,target=.024,calibration=[];
+      // The near volume counts gas below 3% transmission as opaque: aim above.
+      const witnessBudget=128,target=.034,calibration=[];
       let low=0,high=64,densityScale;
       for(let i=0;i<12;i++){
         densityScale=(low+high)/2;

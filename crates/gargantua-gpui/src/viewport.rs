@@ -33,6 +33,9 @@ pub struct GpuViewport {
     dynamic_size: (u32, u32),
     renderer: Option<GargantuaRenderer>,
     asset_rx: mpsc::Receiver<AssetMessage>,
+    /// Baked assets, kept to fill a new renderer after a device loss.
+    tables: Option<SchwarzschildTables>,
+    sky: Option<BakedAssets>,
     last_state: Option<RenderState>,
     pub sky_bake_ms: Option<f64>,
     pub tables_bake_ms: Option<f64>,
@@ -117,6 +120,8 @@ impl GpuViewport {
             dynamic_size: (0, 0),
             renderer: None,
             asset_rx: rx,
+            tables: None,
+            sky: None,
             last_state: None,
             sky_bake_ms: None,
             tables_bake_ms: None,
@@ -302,6 +307,7 @@ impl GpuViewport {
         out_w: u32,
         out_h: u32,
         scale: f32,
+        camera: &mut CameraController,
     ) -> anyhow::Result<bool> {
         let Some(ctx) = wgpu_context() else {
             self.init_error = Some(
@@ -329,17 +335,27 @@ impl GpuViewport {
         let sh = ((out_h as f32 * scale).round() as u32).max(2);
 
         if self.renderer.is_none() {
-            let renderer = GargantuaRenderer::new(
+            let mut renderer = GargantuaRenderer::new(
                 Arc::clone(&ctx.device),
                 Arc::clone(&ctx.queue),
                 ctx.color_texture_format(),
                 sw,
                 sh,
             )?;
+            if let Some(tables) = &self.tables {
+                renderer.upload_tables(tables);
+            }
+            if let Some(sky) = &self.sky {
+                renderer.upload_sky_assets(sky);
+            }
+            renderer.set_background_compile(true);
             self.renderer = Some(renderer);
             self.init_error = None;
-        } else if let Some(r) = self.renderer.as_mut() {
-            r.resize(sw, sh);
+            camera.reset_accum();
+        } else if let Some(r) = self.renderer.as_mut()
+            && r.resize(sw, sh)
+        {
+            camera.reset_accum();
         }
 
         if self.dynamic_tex.is_none() || self.dynamic_size != (out_w, out_h) {
@@ -357,12 +373,15 @@ impl GpuViewport {
                         r.upload_tables(&tables);
                         self.tables_bake_ms = Some(ms);
                         self.tables_from_cache = from_cache;
+                        self.tables = Some(tables);
                     }
                     AssetMessage::Sky(assets, ms) => {
                         r.upload_sky_assets(&assets);
                         self.sky_bake_ms = Some(ms);
+                        self.sky = Some(assets);
                     }
                 }
+                camera.reset_accum();
             }
         }
 
@@ -396,7 +415,7 @@ impl GpuViewport {
                 .unwrap_or((settings.scale, settings.steps)),
         };
 
-        match self.ensure_gpu(out_w, out_h, scale) {
+        match self.ensure_gpu(out_w, out_h, scale, camera) {
             Ok(true) => {}
             Ok(false) => return,
             Err(e) => {
@@ -456,6 +475,15 @@ impl GpuViewport {
             eff_motion_scale,
         );
 
+        // While the scene's pipeline compiles, the last image stays.
+        if self.renderer.as_ref().is_some_and(|r| !r.scene_ready(&state)) {
+            camera.reset_accum();
+            if let Some(tex) = self.dynamic_tex.as_ref().filter(|_| self.last_state.is_some()) {
+                let _ = tex.paint(window, bounds);
+            }
+            return;
+        }
+
         let gpu_timed = self
             .renderer
             .as_ref()
@@ -479,6 +507,8 @@ impl GpuViewport {
                 }
                 Err(e) => {
                     self.init_error = Some(format!("Erreur rendu : {e}"));
+                    // The sample of this frame is missing.
+                    camera.reset_accum();
                 }
             }
         }

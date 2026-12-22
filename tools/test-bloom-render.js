@@ -29,9 +29,11 @@ function referencePost(){
   return adaptSceneContract(html);
 }
 // The reference renderer predates the E1/E2/E6 scene contract: a 176-byte
-// uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid). Upload the
-// current cube levels and feed it empty point-star inputs.
+// uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid) and 8 (volume noise).
+// Upload the current cube levels, feed it empty point-star inputs and bake the
+// same noise.
 function adaptSceneContract(html){
+  const noiseBake = rendererSource(current, 'async function bakeVolumeNoise', 'function createSceneAssets');
   const blackCube = '(device.__blackCube ||= device.createTexture({size:[1,1,6], format:hdr, usage:GPUTextureUsage.TEXTURE_BINDING}))';
   const patches = [
     ['const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });',
@@ -48,7 +50,13 @@ function adaptSceneContract(html){
     ['        { binding: 5, resource: viewOf(invTexGpu) }\n      ]',
      '        { binding: 5, resource: viewOf(invTexGpu) },\n' +
      '        { binding: 6, resource: ' + blackCube + '.createView({dimension:\'cube\'}) },\n' +
-     '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) }\n      ]']
+     '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) },\n' +
+     '        { binding: 8, resource: device.__noise.createView() }\n      ]'],
+    ['  const sceneLayout  = pScene.getBindGroupLayout(0);',
+     noiseBake + '\n  device.__noise = await bakeVolumeNoise(device, code => device.createShaderModule({code}));\n' +
+     '  const sceneLayout  = pScene.getBindGroupLayout(0);'],
+    ["mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'clamp-to-edge' });",
+     "mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'repeat', addressModeW:'repeat' });"]
   ];
   for(const [from, to] of patches){
     assert.equal(html.split(from).length, 2, 'reference scene contract patch: ' + from.slice(0, 50));

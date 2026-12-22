@@ -130,6 +130,9 @@ chute libre ou l'orbite physique d'un observateur.
   dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
+- `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
+  survol ; arrivée, mer de nuages, ras des vagues ; globe, surface, éruption).
+  Le menu des destinations les propose aussi ;
 - `F` : caméra libre ;
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
@@ -226,6 +229,21 @@ Le menu des destinations est une liste : en ajouter une demande une entrée dans
 `DESTINATIONS` (`crates/gargantua-core/src/camera.rs` et `index.html`), son
 cas dans `travel`, et une image `assets/destinations/<id>.webp` à intégrer
 avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.rs`.
+
+**Gargantua de près.** En Kerr et en Cinéma, le disque n'est plus une nappe à
+moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep` dans
+`scene.wgsl`), avec des volutes, des trouées et des cœurs incandescents, porté
+et cisaillé par l'orbite. Entre 4,8 et 7 Rs, il laisse la place à la nappe
+filamentaire. La caméra libre et les plans « Dans le gaz », « Au bord » et
+« Survol » y entrent ; ces plans passent en Kerr s'il le faut. Le volume est un
+choix artistique : en Physique, le disque reste une nappe grise.
+
+**La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
+vagues géantes en relief qui font le tour de la planète, Gargantua à
+l'horizon. La molette descend, et le regard se relève vers l'horizon en
+approchant de la mer.
+
+Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).
 
 Le **Soleil** est une scène à part, sans trou noir : `shaders/wgsl/sun.wgsl`,
 ajouté à la suite de `scene.wgsl` dans un même module, point d’entrée `fsSun`,

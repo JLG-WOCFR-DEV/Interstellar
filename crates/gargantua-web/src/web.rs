@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, PointSky,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, PointSky, SHOTS, Shot,
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
@@ -74,8 +74,14 @@ pub fn default_settings() -> String {
 ///
 /// `cache` is `"auto"` (attachment cache when the device allows 64 color
 /// bytes per sample) or `"storage"` (storage-buffer cache, as in GPUI Fast).
+/// With `background`, the canvas keeps its image while a scene compiles;
+/// otherwise every `frame` call draws.
 #[wasm_bindgen]
-pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<App, JsValue> {
+pub async fn start(
+    canvas: HtmlCanvasElement,
+    cache: Option<String>,
+    background: bool,
+) -> Result<App, JsValue> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
         backends: wgpu::Backends::BROWSER_WEBGPU,
         ..wgpu::InstanceDescriptor::new_without_display_handle()
@@ -169,12 +175,18 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
     if cache.as_deref() == Some("storage") {
         renderer.set_cache_preference(CachePreference::Storage);
     }
+    renderer.set_background_compile(background);
 
     Ok(App {
         canvas,
         surface,
         device,
         queue,
+        sdr_format: format,
+        hdr_ready: caps
+            .format_capabilities
+            .iter()
+            .any(|c| c.format == HDR_CANVAS && c.color_spaces.contains(wgpu::SurfaceColorSpaces::EXTENDED_SRGB)),
         config,
         renderer,
         settings: Settings::interstellar(),
@@ -193,6 +205,7 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
         fps_window_ms: 0.0,
         frames: 0,
         used_cache: false,
+        compiling: false,
         last_state: None,
         pointer: None,
         pending_diffuse: None,
@@ -201,6 +214,9 @@ pub async fn start(canvas: HtmlCanvasElement, cache: Option<String>) -> Result<A
     })
 }
 
+/// Canvas format of the HDR output.
+const HDR_CANVAS: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+
 #[wasm_bindgen]
 pub struct App {
     canvas: HtmlCanvasElement,
@@ -208,6 +224,9 @@ pub struct App {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     config: wgpu::SurfaceConfiguration,
+    sdr_format: wgpu::TextureFormat,
+    /// The canvas takes values above white (fp16, extended tone mapping).
+    hdr_ready: bool,
     renderer: GargantuaRenderer,
     settings: Settings,
     camera: CameraController,
@@ -222,6 +241,8 @@ pub struct App {
     fps_window_ms: f64,
     frames: u64,
     used_cache: bool,
+    /// The scene's pipeline is still compiling: the canvas keeps its image.
+    compiling: bool,
     last_state: Option<RenderState>,
     pointer: Option<(f64, f64)>,
     /// The diffuse cubemap waits for the atlas: both upload as one point sky.
@@ -250,6 +271,7 @@ impl App {
             self.used_cache = false;
             self.camera.reset_accum();
         }
+        self.configure_hdr();
         let delta_ms = self
             .last_now_ms
             .map_or(16.0, |t| (now_ms - t).clamp(0.5, 100.0));
@@ -286,7 +308,9 @@ impl App {
         };
         let sw = ((out_w as f32 * scale).round() as u32).max(2);
         let sh = ((out_h as f32 * scale).round() as u32).max(2);
-        self.renderer.resize(sw, sh);
+        if self.renderer.resize(sw, sh) {
+            self.camera.reset_accum();
+        }
 
         let eff_motion_scale = if self.settings.quality == QualityPreset::Auto {
             self.pilot.motion_scale
@@ -295,7 +319,7 @@ impl App {
                 .motion_scale
                 .min(self.settings.quality.motion_scale_cap())
         };
-        let state = self.camera.step(
+        let mut state = self.camera.step(
             &self.settings,
             now_ms,
             delta_ms,
@@ -305,14 +329,25 @@ impl App {
             eff_motion_scale,
         );
 
+        self.compiling = !self.renderer.scene_ready(&state);
+        if self.compiling {
+            self.camera.reset_accum();
+            return;
+        }
         let frame = match self.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(t) | wgpu::CurrentSurfaceTexture::Suboptimal(t) => t,
             wgpu::CurrentSurfaceTexture::Outdated | wgpu::CurrentSurfaceTexture::Lost => {
                 self.surface.configure(&self.device, &self.config);
+                // The sample of this frame is missing.
+                self.camera.reset_accum();
                 return;
             }
-            _ => return,
+            _ => {
+                self.camera.reset_accum();
+                return;
+            }
         };
+        state.hdr_mode = u8::from(self.hdr());
         let view = frame.texture.create_view(&wgpu::TextureViewDescriptor::default());
         let gpu_timed = self.renderer.gpu_timing().is_some();
         if gpu_timed && self.renderer.assets_ready() {
@@ -347,6 +382,11 @@ impl App {
             self.fps_frames = 0;
             self.fps_window_ms = 0.0;
         }
+    }
+
+    /// Whether the last `frame` call kept the image for want of a pipeline.
+    pub fn compiling(&self) -> bool {
+        self.compiling
     }
 
     /// Uploads one packed asset returned by `bake_asset`.
@@ -615,11 +655,19 @@ impl App {
                 let target = if key == "f" { CameraMode::Free } else { CameraMode::Geodesic };
                 let next = if self.settings.cam == target { CameraMode::Orbit } else { target };
                 self.camera.set_mode(&mut self.settings, next, now_ms);
-                Some(format!("Caméra : {next:?}"))
+                Some(
+                    match next {
+                        CameraMode::Free => "Caméra libre",
+                        CameraMode::Geodesic => "Caméra géodésique",
+                        _ => "Caméra orbitale",
+                    }
+                    .into(),
+                )
             }
             "m" => {
                 let on_planet = self.settings.cam == CameraMode::Planet;
-                self.travel(if on_planet { "gargantua" } else { "planet" }, true)
+                let glide = !self.camera.reduced_motion;
+                self.travel(if on_planet { "gargantua" } else { "planet" }, glide)
             }
             "v" => {
                 self.worm_traverse();
@@ -679,6 +727,34 @@ impl App {
         Some(to.name.into())
     }
 
+    /// Views of the places as JSON: `[{id, place, name, hint}]`.
+    pub fn shots(&self) -> String {
+        let list: Vec<Value> = SHOTS
+            .iter()
+            .map(|s| json!({ "id": s.id, "place": s.place, "name": s.name, "hint": s.hint }))
+            .collect();
+        Value::from(list).to_string()
+    }
+
+    /// Moves the camera to a shot, in a glide if `glide`; returns its name.
+    pub fn shoot(&mut self, id: &str, glide: bool) -> Option<String> {
+        let shot = Shot::find(id)?;
+        let now_ms = self.last_now_ms.unwrap_or(0.0);
+        self.camera.shoot(&mut self.settings, shot, now_ms, glide);
+        Some(shot.name.into())
+    }
+
+    /// Whether the canvas can show values above white.
+    pub fn hdr_ready(&self) -> bool {
+        self.hdr_ready
+    }
+
+    /// Lets go of the pointer and of every key (the page lost the focus).
+    pub fn release_input(&mut self) {
+        self.pointer_up();
+        self.camera.free_keys = Default::default();
+    }
+
     /// Flies the wormhole camera through the throat (or switches to it).
     pub fn worm_traverse(&mut self) {
         let now_ms = self.last_now_ms.unwrap_or(0.0);
@@ -712,7 +788,9 @@ impl App {
             .clone()
             .ok_or_else(|| js_err("aucune image rendue"))?;
         state.reuse_scene = true;
-        let (w, h, format) = (self.config.width, self.config.height, self.config.format);
+        // The PNG is always SDR.
+        state.hdr_mode = 0;
+        let (w, h, format) = (self.config.width, self.config.height, self.sdr_format);
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("gargantua_snapshot"),
             size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
@@ -734,7 +812,9 @@ impl App {
         let mut enc = self
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("snapshot") });
+        self.renderer.set_output_format(format);
         self.renderer.encode_frame(&mut enc, &view, w, h, &state);
+        self.renderer.set_output_format(self.config.format);
         enc.copy_texture_to_buffer(
             wgpu::TexelCopyTextureInfo {
                 texture: &tex,
@@ -796,6 +876,25 @@ impl App {
 }
 
 impl App {
+    fn hdr(&self) -> bool {
+        self.config.format == HDR_CANVAS
+    }
+
+    /// Matches the canvas to the HDR setting.
+    fn configure_hdr(&mut self) {
+        let want = self.settings.hdr_mode > 0 && self.hdr_ready;
+        if want == self.hdr() {
+            return;
+        }
+        (self.config.format, self.config.color_space) = if want {
+            (HDR_CANVAS, wgpu::SurfaceColorSpace::ExtendedSrgb)
+        } else {
+            (self.sdr_format, wgpu::SurfaceColorSpace::Auto)
+        };
+        self.surface.configure(&self.device, &self.config);
+        self.renderer.set_output_format(self.config.format);
+    }
+
     fn set_metric(&mut self, metric: Metric) {
         let geo_pos = (self.settings.cam == CameraMode::Geodesic)
             .then(|| self.camera.geo.world_pos(self.settings.metric, self.settings.spin as f64));

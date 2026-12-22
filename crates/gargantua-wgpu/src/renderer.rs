@@ -11,6 +11,7 @@ use gargantua_core::{
 
 #[cfg(not(target_family = "wasm"))]
 use crate::timer::CompletionTimer;
+use crate::lazy::LazyPipeline;
 use crate::timer::{GpuTimingSource, TimestampTimer};
 use crate::uniforms::{SceneUniform, Vec4Uniform};
 
@@ -23,6 +24,7 @@ const WGSL_BLUR: &str = include_str!("../../../shaders/wgsl/blur.wgsl");
 const WGSL_BLOOM_DOWN: &str = include_str!("../../../shaders/wgsl/bloom-down.wgsl");
 const WGSL_BLOOM_UP: &str = include_str!("../../../shaders/wgsl/bloom-up.wgsl");
 const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
+const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
@@ -187,8 +189,8 @@ impl RayCachePipelines {
 struct RayCacheVariant {
     /// Number of `rgba32uint` color targets.
     count: usize,
-    trace: wgpu::RenderPipeline,
-    shade: wgpu::RenderPipeline,
+    trace: LazyPipeline,
+    shade: LazyPipeline,
     shade_tex_bgl: wgpu::BindGroupLayout,
     /// Group 2 of the trace pass (`read_write`) for the storage layout.
     store_write_bgl: Option<wgpu::BindGroupLayout>,
@@ -212,6 +214,7 @@ struct RayCacheKey {
     compare: bool,
     cinema: bool,
     stars: bool,
+    point_stars: u8,
 }
 
 impl RayCacheKey {
@@ -231,6 +234,7 @@ impl RayCacheKey {
             compare: state.compare,
             cinema: state.style != ImageStyle::Physics,
             stars: state.stars,
+            point_stars: state.point_stars,
         }
     }
 }
@@ -324,17 +328,11 @@ pub struct GargantuaRenderer {
     output_format: wgpu::TextureFormat,
 
     // Pipelines
-    p_scene_general: wgpu::RenderPipeline,
-    p_scene_schwarzschild: wgpu::RenderPipeline,
-    p_scene_schwarzschild_cinema: OnceLock<wgpu::RenderPipeline>,
-    /// Compiled on the first visit to the Sun.
-    /// The Sun, then its H-alpha atmosphere blended over it (Cinema).
-    p_scene_sun: OnceLock<[wgpu::RenderPipeline; 2]>,
-    scene_pl: wgpu::PipelineLayout,
+    /// Indexed by `Scene`.
+    p_scenes: [LazyPipeline; Scene::COUNT],
+    /// Missing pipelines compile in the background (`scene_ready`).
+    background: bool,
     scene_vs: wgpu::ShaderModule,
-    scene_mod: wgpu::ShaderModule,
-    p_scene_kerr_cinema: wgpu::RenderPipeline,
-    p_scene_kerr_plunge: wgpu::RenderPipeline,
     p_accum: wgpu::RenderPipeline,
     p_upscale: wgpu::RenderPipeline,
     p_bright: wgpu::RenderPipeline,
@@ -370,6 +368,7 @@ pub struct GargantuaRenderer {
     defl_tex: (wgpu::Texture, wgpu::TextureView),
     apsis_tex: (wgpu::Texture, wgpu::TextureView),
     inv_tex: (wgpu::Texture, wgpu::TextureView),
+    noise_view: wgpu::TextureView,
     table_ready: bool,
 
     // Cached scene bind groups for stars_on = [false, true]
@@ -396,21 +395,9 @@ pub struct GargantuaRenderer {
     gpu_samples: Vec<(f32, u64)>,
 }
 
-fn make_scene_pipeline(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    vs_mod: &wgpu::ShaderModule,
-    scene_mod: &wgpu::ShaderModule,
-    label: &str,
-    entry: &str,
-    constants: &[(&str, f64)],
-) -> wgpu::RenderPipeline {
-    make_scene_pipeline_blend(device, layout, vs_mod, scene_mod, label, entry, constants, None)
-}
-
 /// A scene pipeline whose output is blended with `blend` into the target.
 #[allow(clippy::too_many_arguments)]
-fn make_scene_pipeline_blend(
+fn make_scene_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,
     vs_mod: &wgpu::ShaderModule,
@@ -450,6 +437,120 @@ fn make_scene_pipeline_blend(
     })
 }
 
+/// Pipelines of the scene pass.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scene {
+    /// Draws every scene but the Sun; the others leave out what they never show.
+    General,
+    Schwarzschild,
+    SchwarzschildCinema,
+    KerrCinema,
+    KerrPlunge,
+    Planet,
+    /// The Sun's surface and sky.
+    Sun,
+    /// What only H-alpha shows above it in Cinema (loops, spicules,
+    /// prominences), blended over: `src + dst (1 - src.a)`.
+    SunAbove,
+}
+
+impl Scene {
+    const COUNT: usize = 8;
+}
+
+/// In the order of `Scene`.
+fn scene_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+) -> [LazyPipeline; Scene::COUNT] {
+    let scene = |label: &'static str, constants: &'static [(&'static str, f64)]| {
+        let (device, layout, vs, module) =
+            (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
+        LazyPipeline::new(move || {
+            make_scene_pipeline(&device, &layout, &vs, &module, label, "fs", constants, None)
+        })
+    };
+    #[allow(clippy::arc_with_non_send_sync)]
+    let sun_mod: Arc<OnceLock<wgpu::ShaderModule>> = Arc::default();
+    let sun = |label: &'static str, entry: &'static str, blend: Option<wgpu::BlendState>| {
+        let (device, layout, vs, module) =
+            (device.clone(), layout.clone(), vs_mod.clone(), Arc::clone(&sun_mod));
+        LazyPipeline::new(move || {
+            let module = module.get_or_init(|| {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("gargantua_sun"),
+                    source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
+                })
+            });
+            make_scene_pipeline(&device, &layout, &vs, module, label, entry, &[], blend)
+        })
+    };
+    let over = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
+        operation: wgpu::BlendOperation::Add,
+    };
+    let keep = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    [
+        scene("scene_general", &[]),
+        scene("scene_schwarzschild", &[("schwarzschildOnly", 1.0)]),
+        scene(
+            "scene_schwarzschild_cinema",
+            &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
+        ),
+        scene("scene_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
+        scene("scene_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
+        scene("scene_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
+        sun("scene_sun", "fsSun", None),
+        sun(
+            "scene_sun_atmosphere",
+            "fsSunAtmosphere",
+            Some(wgpu::BlendState { color: over, alpha: keep }),
+        ),
+    ]
+}
+
+/// Full-screen pass with one target and a layout taken from its shader.
+fn make_simple_pipeline(
+    device: &wgpu::Device,
+    vs_mod: &wgpu::ShaderModule,
+    label: &str,
+    wgsl: &str,
+    format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    let fs_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(wgsl.into()),
+    });
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        label: Some(label),
+        layout: None,
+        vertex: wgpu::VertexState {
+            module: vs_mod,
+            entry_point: Some("vs"),
+            buffers: &[],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        },
+        fragment: Some(wgpu::FragmentState {
+            module: &fs_mod,
+            entry_point: Some("fs"),
+            targets: &[Some(format.into())],
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
+    })
+}
+
 impl GargantuaRenderer {
     pub fn new(
         device: Arc<wgpu::Device>,
@@ -479,6 +580,7 @@ impl GargantuaRenderer {
                 bgl_tex_2d_unfilterable_f32(5),
                 bgl_tex_cube(6),
                 bgl_tex_2d_array_u32(7),
+                bgl_tex_3d(8),
             ],
         });
         let scene_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -487,46 +589,10 @@ impl GargantuaRenderer {
             immediate_size: 0,
         });
 
-        let make_scene_pipe = |label: &str, constants: &[(&str, f64)]| {
-            make_scene_pipeline(&device, &scene_pl, &vs_mod, &scene_mod, label, "fs", constants)
-        };
-
-        let p_scene_general = make_scene_pipe("scene_general", &[]);
-        let p_scene_schwarzschild =
-            make_scene_pipe("scene_schwarzschild", &[("schwarzschildOnly", 1.0)]);
-        let p_scene_kerr_cinema = make_scene_pipe(
-            "scene_kerr_cinema",
-            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)],
-        );
-        let p_scene_kerr_plunge =
-            make_scene_pipe("scene_kerr_plunge", &[("kerrCinemaSingle", 1.0)]);
+        let p_scenes = scene_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
-            let fs_mod = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some(label),
-                source: wgpu::ShaderSource::Wgsl(wgsl.into()),
-            });
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some(label),
-                layout: None,
-                vertex: wgpu::VertexState {
-                    module: &vs_mod,
-                    entry_point: Some("vs"),
-                    buffers: &[],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                },
-                fragment: Some(wgpu::FragmentState {
-                    module: &fs_mod,
-                    entry_point: Some("fs"),
-                    targets: &[Some(format.into())],
-                    compilation_options: wgpu::PipelineCompilationOptions::default(),
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            })
+            make_simple_pipeline(&device, &vs_mod, label, wgsl, format)
         };
 
         let p_accum = make_simple("accum", WGSL_ACCUM, HDR_FORMAT);
@@ -598,20 +664,23 @@ impl GargantuaRenderer {
             immediate_size: 0,
         });
         // `count` color targets; the storage layout keeps one and three buffers.
-        let make_rc_variant = |prefix: &str, count: usize, traversals: f64, storage: bool| -> RayCacheVariant {
-            let targets: Vec<Option<wgpu::ColorTargetState>> =
-                (0..count).map(|_| Some(wgpu::TextureFormat::Rgba32Uint.into())).collect();
-            let trace = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let make_rc_variant = |prefix: &'static str, count: usize, traversals: f64, storage: bool| -> RayCacheVariant {
+            let layout = if storage { store_trace_pl.clone() } else { scene_pl.clone() };
+            let (dev, vs, scene) = (device.clone(), vs_mod.clone(), scene_mod.clone());
+            let trace = LazyPipeline::new(move || {
+                let targets: Vec<Option<wgpu::ColorTargetState>> =
+                    (0..count).map(|_| Some(wgpu::TextureFormat::Rgba32Uint.into())).collect();
+                dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(&format!("{prefix}_trace")),
-                layout: Some(if storage { &store_trace_pl } else { &scene_pl }),
+                layout: Some(&layout),
                 vertex: wgpu::VertexState {
-                    module: &vs_mod,
+                    module: &vs,
                     entry_point: Some("vs"),
                     buffers: &[],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &scene_mod,
+                    module: &scene,
                     entry_point: Some(&format!("{prefix}Trace")),
                     targets: &targets,
                     // Trace entry points do not reference `rcTraversals`; passing
@@ -623,6 +692,7 @@ impl GargantuaRenderer {
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
+                })
             });
 
             let tex_entries: Vec<wgpu::BindGroupLayoutEntry> =
@@ -642,17 +712,19 @@ impl GargantuaRenderer {
                 bind_group_layouts: &shade_groups,
                 immediate_size: 0,
             });
-            let shade = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let (dev, vs, scene) = (device.clone(), vs_mod.clone(), scene_mod.clone());
+            let shade = LazyPipeline::new(move || {
+                dev.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(&format!("{prefix}_shade")),
                 layout: Some(&shade_pl),
                 vertex: wgpu::VertexState {
-                    module: &vs_mod,
+                    module: &vs,
                     entry_point: Some("vs"),
                     buffers: &[],
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 },
                 fragment: Some(wgpu::FragmentState {
-                    module: &scene_mod,
+                    module: &scene,
                     entry_point: Some(&format!("{prefix}Shade")),
                     targets: &[Some(HDR_FORMAT.into())],
                     compilation_options: wgpu::PipelineCompilationOptions {
@@ -665,6 +737,7 @@ impl GargantuaRenderer {
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
+                })
             });
 
             RayCacheVariant {
@@ -692,9 +765,10 @@ impl GargantuaRenderer {
         // Samplers
         let samp_sky = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("samp_sky"),
+            // For the volume noise, which wraps; cube maps ignore these.
             address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::ClampToEdge,
-            address_mode_w: wgpu::AddressMode::ClampToEdge,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
             mag_filter: wgpu::FilterMode::Linear,
             min_filter: wgpu::FilterMode::Linear,
             mipmap_filter: wgpu::MipmapFilterMode::Linear,
@@ -728,6 +802,8 @@ impl GargantuaRenderer {
         let apsis_tex = make_placeholder_table(&device, "apsis_placeholder", 1);
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
+        let noise_view = bake_volume_noise(&device, &queue);
+
         let targets = RenderTargets::new(&device, scene_w, scene_h);
         let ts_timer = TimestampTimer::new(&device, &queue);
         #[cfg(not(target_family = "wasm"))]
@@ -741,15 +817,9 @@ impl GargantuaRenderer {
             device,
             queue,
             output_format,
-            p_scene_general,
-            p_scene_schwarzschild,
-            p_scene_schwarzschild_cinema: OnceLock::new(),
-            p_scene_sun: OnceLock::new(),
-            scene_pl,
+            p_scenes,
+            background: false,
             scene_vs: vs_mod,
-            scene_mod,
-            p_scene_kerr_cinema,
-            p_scene_kerr_plunge,
             p_accum,
             p_upscale,
             p_bright,
@@ -778,6 +848,7 @@ impl GargantuaRenderer {
             defl_tex,
             apsis_tex,
             inv_tex,
+            noise_view,
             table_ready: false,
             scene_bgs: [None, None],
             targets,
@@ -818,6 +889,15 @@ impl GargantuaRenderer {
         };
         renderer.rebuild_scene_bind_groups();
         Ok(renderer)
+    }
+
+    /// Changes the format of the views given to the renderer, for a surface
+    /// that goes from SDR to HDR. Only the last pass depends on it.
+    pub fn set_output_format(&mut self, format: wgpu::TextureFormat) {
+        if self.output_format != format {
+            self.p_final = make_simple_pipeline(&self.device, &self.scene_vs, "final", WGSL_FINAL, format);
+            self.output_format = format;
+        }
     }
 
     pub fn output_format(&self) -> wgpu::TextureFormat {
@@ -953,15 +1033,19 @@ impl GargantuaRenderer {
         self.sky_tex.is_some()
     }
 
-    pub fn resize(&mut self, scene_w: u32, scene_h: u32) {
+    /// Resizes the scene. Returns true when the targets changed: they are
+    /// empty, so the camera must start a new accumulation.
+    #[must_use]
+    pub fn resize(&mut self, scene_w: u32, scene_h: u32) -> bool {
         let sw = scene_w.max(2);
         let sh = scene_h.max(2);
         if self.targets.scene.width == sw && self.targets.scene.height == sh {
-            return;
+            return false;
         }
         self.ray_cache.release();
         self.targets = RenderTargets::new(&self.device, sw, sh);
         self.reset_history();
+        true
     }
 
     pub fn reset_history(&mut self) {
@@ -981,7 +1065,6 @@ impl GargantuaRenderer {
     pub fn upload_sky_assets(&mut self, assets: &BakedAssets) {
         self.upload_sky(&assets.sky);
         self.upload_point_sky(&assets.point);
-        self.invalidate();
     }
 
     pub fn upload_sky(&mut self, levels: &[CubeMipLevel]) {
@@ -996,6 +1079,7 @@ impl GargantuaRenderer {
         });
         self.sky_tex = Some((tex, view));
         self.rebuild_scene_bind_groups();
+        self.invalidate();
     }
 
     pub fn upload_point_sky(&mut self, point: &PointSky) {
@@ -1042,6 +1126,7 @@ impl GargantuaRenderer {
         });
         self.grid_tex = Some((grid, view));
         self.rebuild_scene_bind_groups();
+        self.invalidate();
     }
 
     pub fn upload_tables(&mut self, tables: &SchwarzschildTables) {
@@ -1115,94 +1200,87 @@ impl GargantuaRenderer {
                         binding: 7,
                         resource: wgpu::BindingResource::TextureView(grid_view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 8,
+                        resource: wgpu::BindingResource::TextureView(&self.noise_view),
+                    },
                 ],
             });
             self.scene_bgs[usize::from(stars_on)] = Some(bg);
         }
     }
 
-    /// The Sun's pipelines, compiled on first use (about a second): its
-    /// surface and sky, then what only H-alpha shows above it (loops,
-    /// spicules, prominences), blended over: `src + dst (1 - src.a)`.
-    pub fn sun_pipelines(&self) -> &[wgpu::RenderPipeline; 2] {
-        self.p_scene_sun.get_or_init(|| {
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("gargantua_sun"),
-                source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SUN).into()),
-            });
-            let over = wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::One,
-                dst_factor: wgpu::BlendFactor::OneMinusSrcAlpha,
-                operation: wgpu::BlendOperation::Add,
-            };
-            let keep = wgpu::BlendComponent {
-                src_factor: wgpu::BlendFactor::Zero,
-                dst_factor: wgpu::BlendFactor::One,
-                operation: wgpu::BlendOperation::Add,
-            };
-            [
-                make_scene_pipeline(
-                    &self.device,
-                    &self.scene_pl,
-                    &self.scene_vs,
-                    &module,
-                    "scene_sun",
-                    "fsSun",
-                    &[],
-                ),
-                make_scene_pipeline_blend(
-                    &self.device,
-                    &self.scene_pl,
-                    &self.scene_vs,
-                    &module,
-                    "scene_sun_atmosphere",
-                    "fsSunAtmosphere",
-                    &[],
-                    Some(wgpu::BlendState { color: over, alpha: keep }),
-                ),
-            ]
-        })
+    /// Compiles missing pipelines in the background instead of at once; the
+    /// host then asks `scene_ready` before each frame.
+    pub fn set_background_compile(&mut self, on: bool) {
+        self.background = on;
+    }
+
+    /// Whether this frame can be drawn. If not, its pipeline is on the way:
+    /// keep the last image, and start a new accumulation.
+    pub fn scene_ready(&self, state: &RenderState) -> bool {
+        let wanted = self.wanted_scene(state);
+        if !self.background {
+            return true;
+        }
+        self.p_scenes[wanted as usize].start(&self.device);
+        if wanted == Scene::Sun {
+            self.p_scenes[Scene::SunAbove as usize].start(&self.device);
+            return [wanted, Scene::SunAbove].iter().all(|&s| self.p_scenes[s as usize].ready().is_some());
+        }
+        self.ready_scene(wanted).is_some()
+    }
+
+    /// After the first image, compiles the other places one by one, then the
+    /// pipeline that draws everything, before anyone asks for them.
+    fn warm_up(&self) {
+        for scene in [Scene::Planet, Scene::Sun, Scene::SunAbove, Scene::General] {
+            let pipeline = &self.p_scenes[scene as usize];
+            if pipeline.ready().is_none() {
+                return pipeline.start(&self.device);
+            }
+        }
+    }
+
+    /// The pipeline of this scene, or a slower one that draws it too.
+    fn ready_scene(&self, wanted: Scene) -> Option<&wgpu::RenderPipeline> {
+        let ready = |s: Scene| self.p_scenes[s as usize].ready();
+        ready(wanted)
+            .or_else(|| (wanted == Scene::KerrCinema).then(|| ready(Scene::KerrPlunge)).flatten())
+            .or_else(|| (wanted != Scene::Sun).then(|| ready(Scene::General)).flatten())
+    }
+
+    fn wanted_scene(&self, state: &RenderState) -> Scene {
+        let cinema = state.style == ImageStyle::Cinema && state.lensing;
+        if state.sun {
+            Scene::Sun
+        } else if state.compare {
+            Scene::General
+        } else if !state.kerr {
+            if cinema && !state.probe && self.table_ready {
+                Scene::SchwarzschildCinema
+            } else {
+                Scene::Schwarzschild
+            }
+        } else if cinema && !state.bundles && !state.jets && (!state.probe || state.planet) {
+            if state.planet {
+                Scene::Planet
+            } else if state.spin >= PLUNGE_RACE_SPIN {
+                Scene::KerrPlunge
+            } else {
+                Scene::KerrCinema
+            }
+        } else {
+            Scene::General
+        }
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
-        if state.sun {
-            return &self.sun_pipelines()[0];
-        }
-        if state.compare {
-            return &self.p_scene_general;
-        }
-        if !state.kerr {
-            if state.style == ImageStyle::Cinema
-                && state.lensing
-                && !state.probe
-                && self.table_ready
-            {
-                return self.p_scene_schwarzschild_cinema.get_or_init(|| {
-                    make_scene_pipeline(
-                        &self.device,
-                        &self.scene_pl,
-                        &self.scene_vs,
-                        &self.scene_mod,
-                        "scene_schwarzschild_cinema",
-                        "fs",
-                        &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
-                    )
-                });
-            }
-            return &self.p_scene_schwarzschild;
-        }
-        if state.style == ImageStyle::Cinema
-            && state.lensing
-            && !state.bundles
-            && !state.jets
-            && !state.probe
-        {
-            if state.spin >= PLUNGE_RACE_SPIN {
-                return &self.p_scene_kerr_plunge;
-            }
-            return &self.p_scene_kerr_cinema;
-        }
-        &self.p_scene_general
+        let wanted = self.wanted_scene(state);
+        self.background
+            .then(|| self.ready_scene(wanted))
+            .flatten()
+            .unwrap_or_else(|| self.p_scenes[wanted as usize].get())
     }
 
     /// Encodes and submits one full frame into `output_view` (dimensions `out_w × out_h`).
@@ -1241,6 +1319,9 @@ impl GargantuaRenderer {
         #[cfg(not(target_family = "wasm"))]
         let done_tag = self.done_timer.as_mut().and_then(|t| t.finish(keep));
         self.queue.submit(std::iter::once(encoder.finish()));
+        if self.background {
+            self.warm_up();
+        }
         // The GPU starts once submit returns: its CPU cost is not the frame's.
         #[cfg(not(target_family = "wasm"))]
         let start = std::time::Instant::now();
@@ -1345,7 +1426,7 @@ impl GargantuaRenderer {
         let diff_w = self.diff_tex.as_ref().map(|(_, _, w)| *w).unwrap_or(1);
         let point_ready = self.grid_tex.is_some();
 
-        let mut ub = SceneUniform::from_state(
+        let ub = SceneUniform::from_state(
             state,
             color_w,
             color_h,
@@ -1355,12 +1436,15 @@ impl GargantuaRenderer {
         );
 
         let can_cache = state.use_cache
+            // The cache keeps one midplane sample a layer, not a volume.
+            && !state.near_disk()
             && !state.sun
             && !state.jets
             && !state.bundles
             && !state.probe
             && self.ray_cache.supported();
         let used_cache = if can_cache {
+            let mut ub = ub;
             ub.jitter_pad[0] = 0.0;
             ub.jitter_pad[1] = 0.0;
             self.queue.write_buffer(&self.scene_ub, 0, bytemuck::bytes_of(&ub));
@@ -1384,7 +1468,7 @@ impl GargantuaRenderer {
             };
             // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
             let above = state.sun && state.style != ImageStyle::Physics;
-            let then = above.then(|| &self.sun_pipelines()[1]);
+            let then = above.then(|| self.p_scenes[Scene::SunAbove as usize].get());
             draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
 
             if reduced {
@@ -1484,9 +1568,17 @@ impl GargantuaRenderer {
         } else {
             CacheLayout::Storage
         };
-        let Some(count) = pipes.get(layout).map(|v| v.count) else {
+        let Some(variant) = pipes.get(layout) else {
             return false;
         };
+        if self.background {
+            variant.trace.start(&self.device);
+            variant.shade.start(&self.device);
+            if variant.trace.ready().is_none() || variant.shade.ready().is_none() {
+                return false;
+            }
+        }
+        let count = variant.count;
         let pixels = sc_w as u64 * sc_h as u64;
         if layout == CacheLayout::Storage {
             let limits = self.device.limits();
@@ -1614,7 +1706,7 @@ impl GargantuaRenderer {
                 occlusion_query_set: None,
                 multiview_mask: None,
             });
-            pass.set_pipeline(&variant.trace);
+            pass.set_pipeline(variant.trace.get());
             pass.set_bind_group(0, scene_bg, &[]);
             if let Some(store_bg) = self.ray_cache.store_write_bg.as_ref() {
                 pass.set_bind_group(1, &self.ray_cache.empty_bg, &[]);
@@ -1634,7 +1726,7 @@ impl GargantuaRenderer {
         let shade_tex_bg = self.ray_cache.shade_tex_bg.as_ref().unwrap();
         draw_fullscreen_groups(
             encoder,
-            &variant.shade,
+            variant.shade.get(),
             &dst_tex.view,
             &[
                 Some(&self.ray_cache.shade_ub_bg),
@@ -2166,6 +2258,89 @@ fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
         },
         count: None,
     }
+}
+
+fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D3,
+            multisampled: false,
+        },
+        count: None,
+    }
+}
+
+/// Fills the volume noise of the planet and of the near disk (noise.wgsl) on
+/// the GPU, once: 64 texels a side in half floats with four mips. Its 2 MB stay in
+/// the texture caches, which decides the cost of a march.
+fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+    const SIZE: u32 = 64;
+    const MIPS: u32 = 4;
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("volume_noise"),
+        size: wgpu::Extent3d { width: SIZE, height: SIZE, depth_or_array_layers: SIZE },
+        mip_level_count: MIPS,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba16Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::STORAGE_BINDING,
+        view_formats: &[],
+    });
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some("volume_noise"),
+        source: wgpu::ShaderSource::Wgsl(WGSL_NOISE.into()),
+    });
+    let pipe = |entry: &str| {
+        device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some(entry),
+            layout: None,
+            module: &module,
+            entry_point: Some(entry),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        })
+    };
+    let (fill, halve) = (pipe("fill"), pipe("halve"));
+    let level = |mip: u32| {
+        tex.create_view(&wgpu::TextureViewDescriptor {
+            base_mip_level: mip,
+            mip_level_count: Some(1),
+            ..Default::default()
+        })
+    };
+    let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("volume_noise"),
+    });
+    for mip in 0..MIPS {
+        let pipeline = if mip == 0 { &fill } else { &halve };
+        let out = level(mip);
+        let above = level(mip.saturating_sub(1));
+        let mut entries = vec![wgpu::BindGroupEntry {
+            binding: 0,
+            resource: wgpu::BindingResource::TextureView(&out),
+        }];
+        if mip > 0 {
+            entries.push(wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&above),
+            });
+        }
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("volume_noise"),
+            layout: &pipeline.get_bind_group_layout(0),
+            entries: &entries,
+        });
+        let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, &bg, &[]);
+        let groups = (SIZE >> mip).div_ceil(4);
+        pass.dispatch_workgroups(groups, groups, groups);
+    }
+    queue.submit(std::iter::once(encoder.finish()));
+    tex.create_view(&wgpu::TextureViewDescriptor::default())
 }
 
 fn bgl_tex_2d_unfilterable_f32(binding: u32) -> wgpu::BindGroupLayoutEntry {

@@ -6,7 +6,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use gargantua_core::{
     BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, QualityPilot,
-    Settings,
+    Settings, Shot,
 };
 use gpui_kit::{component::Theme, *};
 
@@ -136,8 +136,24 @@ impl GargantuaApp {
     pub fn travel(&mut self, to: &Destination, cx: &mut Context<Self>) {
         let now_ms = self.viewport.borrow().now_ms();
         self.navigator.open = None;
+        self.navigator.shot = None;
         self.camera.travel(&mut self.settings, to, now_ms, true);
         cx.notify();
+    }
+
+    /// Glides to a shot of the place.
+    pub fn shoot(&mut self, shot: &'static Shot, cx: &mut Context<Self>) {
+        let now_ms = self.viewport.borrow().now_ms();
+        self.navigator.shot = Some(shot);
+        self.camera.shoot(&mut self.settings, shot, now_ms, true);
+        cx.notify();
+    }
+
+    /// The shot after the last one taken.
+    fn next_shot(&mut self, cx: &mut Context<Self>) {
+        let here: Vec<_> = Shot::here(&self.settings).collect();
+        let last = here.iter().position(|s| self.navigator.shot == Some(*s));
+        self.shoot(here[last.map_or(0, |i| (i + 1) % here.len())], cx);
     }
 
     pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {
@@ -157,8 +173,11 @@ impl GargantuaApp {
 
     fn on_key_down(&mut self, event: &KeyDownEvent, _window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
-        let shift = event.keystroke.modifiers.shift;
-        self.camera.free_keys.fast = shift;
+        let mods = event.keystroke.modifiers;
+        if mods.control || mods.alt || mods.platform {
+            return;
+        }
+        self.camera.free_keys.fast = mods.shift;
 
         if self.settings.cam == CameraMode::Free {
             match key {
@@ -170,6 +189,8 @@ impl GargantuaApp {
                 "c" => self.camera.free_keys.down = true,
                 _ => {}
             }
+            // A paused view at rest draws no frames of its own.
+            cx.notify();
         }
 
         if event.is_held {
@@ -251,6 +272,7 @@ impl GargantuaApp {
                 cx.notify();
             }
             "n" => self.toggle_navigator(cx),
+            "j" => self.next_shot(cx),
             "m" => {
                 let there = self.settings.cam == CameraMode::Planet;
                 let to = Destination::find(if there { "gargantua" } else { "planet" });
@@ -393,6 +415,7 @@ impl Render for GargantuaApp {
                     let dx = f32::from(ev.position.x - prev.x) as f64;
                     let dy = f32::from(ev.position.y - prev.y) as f64;
                     let now_ms = this.viewport.borrow().now_ms();
+                    this.navigator.shot = None;
                     this.camera.on_drag(&mut this.settings, dx, dy, now_ms);
                     cx.notify();
                 }
