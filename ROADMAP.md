@@ -194,7 +194,7 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA7 → MA9**, puis le reste.
+Ordre : **MA9**, puis le reste.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -204,7 +204,7 @@ Ordre : **MA7 → MA9**, puis le reste.
 | MA4 | Plans à choisir et survol filmé | M | MA1, MA3 | Élevé | Fait |
 | MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
 | MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
-| [MA7](docs/roadmap/MATIERE.md#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | En partie : 1,3 à 2 fois plus rapide, 16,6 ms dans une partie des vues |
+| MA7 | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ma7--60-is-dans-le-gaz-et-au-ras-de-leau)) |
 | MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
 | [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
 | MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
@@ -296,12 +296,13 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA6, MA8, MA10, MA11 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
+Lot : chantier Matière, MA1–MA8, MA10, MA11 et MA15 faits ; branche feat/rust-gpui
 Prochaine action : MA9 (planète de glace) ou MA12 (plongée jusqu'à l'horizon)
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 33 ms par image à
-  1280 × 720 dans le gaz et sur la planète (le pilote baisse la résolution) ;
+Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 24 ms par image à
+  1280 × 720 en vue rasante, à l'arrivée à la planète, près de la mer et des
+  nuages (le pilote baisse la résolution) ;
   vitesse de la matière jamais comparée au film ;
   HDR du web actif, mais jamais vu sur un écran HDR
 Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture

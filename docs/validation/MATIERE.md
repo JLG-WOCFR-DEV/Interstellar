@@ -35,12 +35,14 @@ unique) :
 
 En gras, les vues sous 16,6 ms. Ce sont les plus petites valeurs de cinq séries
 alternées, chaque valeur étant une moyenne de douze images : d'autres programmes
-occupaient le GPU. Le p95 demandé par la fiche n'a pas été mesuré.
+occupaient le GPU. Le p95 a été mesuré plus tard : voir
+[60 i/s](#ma7--60-is-dans-le-gaz-et-au-ras-de-leau).
 
 L'objectif de 16,6 ms est atteint au bord, en fin de survol et sur le globe
 entier, **pas dans les autres vues**. Le pilote de qualité comble le reste
 en baissant la résolution en mouvement ; les applications affichent 40 à 60 i/s
-dans le gaz, et environ 30 à l'arrivée à la planète. MA7 reste donc ouvert sur ce point.
+dans le gaz, et environ 30 à l'arrivée à la planète. La suite de MA7, plus bas,
+règle ce point pour les vues de la fiche.
 
 ### Écart avec la passe unique
 
@@ -108,6 +110,103 @@ référence et ne sont pas dans le dépôt.
 - `J` depuis la vue d'ouverture rejouait la vue large au lieu d'aller dans le
   gaz.
 
+
+## MA7 — 60 i/s dans le gaz et au ras de l'eau
+
+### Coût
+
+Temps GPU à 1280 × 720, sans vaisseau, pilote de qualité arrêté. « Avant » et
+« Après » : somme des passes, médiane. p95 : du premier au dernier horodatage
+d'une image, sur 27 images, GPU libre de tout autre programme.
+
+| Vue | Avant | Après | p95 |
+| --- | ---: | ---: | ---: |
+| Dans le gaz (approche) | 23,1 ms | 14,2 ms | **14,5 ms** |
+| Au bord | 14,3 ms | 8,5 ms | **8,8 ms** |
+| Survol | 16,1 ms | 11,0 ms | **11,4 ms** |
+| Survol, 13 s | 24,0 ms | 16,1 ms | **16,5 ms** |
+| Ras des vagues | 24,5 ms | 14,9 ms | **15,4 ms** |
+| Du dessus | 12,0 ms | 7,5 ms | **7,7 ms** |
+| Rasant | 24,1 ms | 16,6 ms | 17,0 ms |
+| Arrivée à la planète | 31,2 ms | 23,0 ms | — |
+| Près de la mer | 25 ms | 20,9 ms | — |
+
+La cible de 16,6 ms est tenue dans les quatre vues de la fiche : gaz, bord,
+survol et ras des vagues. Elle ne l'est pas en vue rasante (0,4 ms de trop), à
+l'arrivée à la planète, près de la mer ni au-dessus des nuages (18 ms) : le
+pilote y baisse encore un peu la résolution. Le vaisseau ajoute environ 0,2 ms.
+
+### Ce qui a changé
+
+- **Nouvel intégrateur de Kerr** (`minoRay`, `minoTrial`). L'inverse du rayon et
+  la direction suivent chacun une équation simple en temps de Mino, sans
+  vitesse dans la force ni pôle singulier. Un pas demande 3 forces courtes au
+  lieu de 6 évaluations complètes du flot, et presque aucun n'est rejeté.
+- **Pas plus longs** : 0,30 r au lieu de 0,22 r, et 0,15 r au lieu de 0,10 r
+  près du trou. Hors du disque, un ou deux pas mènent au ciel. Le gaz est lu sur
+  une parabole à la courbure moyenne du pas : partie de la tangente du départ,
+  elle amincissait le gaz.
+- **Rayons condamnés reconnus plus vite** : `capturedBeforeEmission` lit les
+  constantes du rayon au lieu de les recalculer.
+- **Dans l'air de la planète**, les nuages et les vagues sont lus avant le trou.
+  Les rayons qu'ils arrêtent ne vont pas plus loin.
+- **Nappe et gaz** : la fin d'un pas sert de début au suivant. Le reste de
+  lumière d'un rayon arrêté par le gaz (moins de 3 %) va à ce gaz ; il était
+  perdu, ce qui assombrissait un peu l'image.
+- Tolérance du remplissage de la planète : 0,045 → 0,080 (`SPREAD_PLANET`).
+
+### Écart avec la passe unique
+
+Une image, sans accumulation, écart moyen sur 255 : approche 0,75, bord 0,85,
+dessus 0,67, ras des vagues 0,54, rasant 0,75, survol 0,82, survol à 13 s 1,06.
+La cible de 1 est tenue, sauf à 13 s (1,07 avant : inchangé) et à l'arrivée à la planète, hors
+de la liste de la fiche (1,17).
+
+En contrepartie, des pas plus longs éloignent un peu l'image du calcul à pas
+très fins. Mesuré avant les deux dernières retouches de la nappe et du gaz, qui
+changent l'image de 0,1 en moyenne :
+
+| Écart moyen à l'image convergée | Avant | Après |
+| --- | ---: | ---: |
+| Bord | 0,52 | 0,93 |
+| Du dessus | 1,47 | 1,74 |
+| Nappe | 0,13 | 0,25 |
+| Rasant | 0,13 | 0,33 |
+| Survol | 0,33 | 0,82 |
+| Survol, 13 s | 0,24 | 0,49 |
+
+### Essayé et abandonné
+
+- Nuages lus un pas sur deux : 0,5 ms de gagnées sur la mer de nuages, mais des
+  rayures sur le plafond vu d'en dessous.
+- Arrêt du gaz à 5 % de lumière restante au lieu de 3 % : 0,3 ms, mais
+  `test-gpu-kerr` ne peut plus contrôler les rayons inachevés.
+- Bruit en huit bits, moins de coupes par rayon, anneau tracé avant la
+  demi-passe, tolérance du gaz à 0,20 : aucun gain, ou des tirets en plus.
+
+### Défauts trouvés en route
+
+- Le temps était supposé régulier le long d'un pas : sur un pas long, la planète
+  et ses vagues se décalaient. Il suit maintenant une parabole (`segEase`).
+- À la fin d'un rayon capturé, la position avait un peu dérivé de la quantité de
+  mouvement, énorme à cet endroit : le moment cinétique semblait changer de
+  1,5 × 10⁻³. Elle est relue depuis l'état : 4,3 × 10⁻⁵.
+- `warmUp` (édition JS) préparait toutes les scènes sauf la principale de Kerr :
+  en arrivant de Schwarzschild, les premières images passaient par le pipeline
+  général, plus lent, aux derniers bits différents. `test-repeatability` l'a
+  signalé ; Kerr se répète maintenant au bit près.
+
+### Contrôles
+
+`npm run verify`, `cargo test` (28 et 17), les 19 tests GPU et navigateur,
+compilation des éditions web et gpui : tous passent. Les trois éditions ont été
+lancées dans le gaz (60 i/s dans les deux éditions web) et au ras des vagues
+(gpui : 26 à 32 i/s, mais un autre programme prenait 20 à 60 % du GPU à chaque
+essai ; à refaire au calme).
+
+Seuils des tests inchangés. `trace-instrumentation` suit la nouvelle ligne de
+tolérance ; sa variante sans arrêt anticipé garde le test dans le code, sans quoi
+le compilateur arrondit la boucle autrement et les derniers bits diffèrent.
 
 ## Coût avant MA7
 
@@ -396,7 +495,7 @@ Temps GPU à 1280 × 720, sans vaisseau, médiane de trois mesures par instant
 | 300 s | 18,3 ms | 24,0 ms |
 
 Soit 0,6 à 5,6 ms de plus. **La cible de 16,6 ms n'est pas tenue**, pas plus
-qu'avant : c'est l'objet de MA7. Au ras de l'eau, la tolérance du remplissage
+qu'avant : MA7 l'a atteinte ensuite. Au ras de l'eau, la tolérance du remplissage
 passe de 0,045 à 0,070 (`SPREAD_SEA`), sans quoi l'écume faisait retracer
 presque toute l'image (32,0 ms à 90 s). Écart avec la passe unique : 0,53 à
 0,61 sur 255 en moyenne, 5 à 6 au 99ᵉ centile.

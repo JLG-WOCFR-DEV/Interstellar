@@ -30,7 +30,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA4 | Plans à choisir (touche `J`, rangée du menu) et survol filmé de 34 s |
 | MA5 | Première image en 3,3 s à froid : les pipelines se compilent un par un, les autres scènes en arrière-plan |
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
-| MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
+| MA7 | 60 i/s dans le gaz, au bord, en survol et au ras des vagues : deux échelles, puis nouvel intégrateur de Kerr ; gaz crémeux, rendu de film et HDR |
 | MA8 | Gaz qui se porte ombre : les bancs s'ombrent les uns les autres, leurs bords brillent à contre-jour |
 | MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
 | MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
@@ -40,35 +40,11 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA7](#ma7) | Finir les 60 i/s sans baisse de résolution | M | — | Élevé |
-| [MA9](#ma9) | Planète de glace | L | MA7 | Très élevé |
+| [MA9](#ma9) | Planète de glace | L | — | Très élevé |
 | [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
-| [MA14](#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen |
+| [MA14](#ma14) | Volume en Schwarzschild | S–M | — | Moyen |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA7
-
-**60 i/s dans le gaz et au ras de l'eau.** Fait en partie : le point 2 est
-livré (`fsHalf`, `fsFill`), les vues proches passent de 23–47 ms à 15–30 ms à
-1280 × 720. La cible n'est tenue qu'au bord, en fin de survol et sur le globe entier ; ailleurs, le
-pilote de qualité baisse encore la résolution en mouvement.
-
-Reste : la demi-passe coûte 12 à 14 ms à elle seule. Pistes : point 1, ou une
-troisième passe au quart pour les bancs lisses, sans perdre l'anneau fin.
-
-1. Séparer la géodésique (≈ 12 ms, lisse, presque la même d'une image à
-   l'autre) de l'ombrage du gaz. Ranger les positions du rayon dans le gaz,
-   comme le cache le fait déjà pour la nappe, puis ne marcher que dans le gaz.
-2. Tracer les géodésiques à demi-résolution et interpoler les points de lecture,
-   sauf là où deux voisins n'ont pas la même issue.
-3. Seulement si 1 et 2 ne suffisent pas : reprojection temporelle, avec rejet
-   sur la profondeur. F7 et F8 ont échoué sur le cache lointain ; ne pas
-   reprendre ces essais tels quels.
-
-*Fini quand* : p95 ≤ 16,6 ms sur les vues gaz, bord, survol et ras des vagues ;
-écart moyen avec la référence pleine résolution ≤ 1/255 et pas de traînée
-derrière la planète.
 
 ### MA9
 

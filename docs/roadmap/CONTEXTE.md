@@ -80,7 +80,7 @@ La fin du script gère les ressources asynchrones (`assetWorkerMain`,
 
 | Besoin | Fichiers | Symboles à rechercher avant une lecture ciblée |
 | --- | --- | --- |
-| Trajectoires Kerr | `shaders/*/scene.*`, `tools/physics-reference.js` | `traceKerrSky`, `kerrTrial`, `kerrFlow`, `kerrDoomed`, `trace` |
+| Trajectoires Kerr | `shaders/*/scene.*`, `tools/physics-reference.js` | `traceKerrSky`, `minoRay`, `minoTrial`, `kerrFlow`, `kerrDoomed`, `trace` |
 | Disque et spectre | mêmes shaders, `tools/disk-profile.js`, `tools/test-disk-profile.js` | `ntFlux`, `diskAt`, `bbColor`, `hitPlane`, `hitKerrDisk`, `slabInterval` |
 | Tables Schwarzschild | `tools/schwarzschild-table.js`, shaders scène, JS de `index.html` | `buildSchwarzschildTables`, `tableSchwarzschildSky`, `schEquatorial` |
 | État et liens | JavaScript de `index.html` | `settings`, `applyUrlPhysics`, `applyUrlCamera`, `viewUrl`, `applySettings` |

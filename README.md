@@ -175,15 +175,16 @@ la prend en charge.
 Schwarzschild utilise des tables de déviation et d'intersection disque,
 avec repli sur une intégration angulaire Cash–Karp 5(4), adaptée à sa symétrie
 sphérique. `?table=0` force ce repli ; le RK4 angulaire de référence est
-conservé. Kerr utilise aussi Cash–Karp 5(4) : le
-GPU compare deux ordres d'intégration, accepte ou rejette le pas, puis ajuste sa
-taille. Les rayons capturés, échappés, absorbés ou restés sans budget sont
+conservé. Kerr intègre l'inverse du rayon et la direction en temps de Mino, où
+les deux mouvements se séparent, avec un schéma de Nyström d'ordre 4 à trois
+forces par pas : le GPU estime l'erreur, accepte ou rejette le pas, puis ajuste
+sa taille. Les rayons capturés, échappés, absorbés ou restés sans budget sont
 distingués ; un rayon inachevé ne prélève jamais une direction arbitraire dans
 le ciel.
 
 Kerr est sensiblement plus coûteux que Schwarzschild : ses équations sont plus
-complexes et plusieurs évaluations du flot sont nécessaires à chaque tentative
-et pour chaque pixel. Le RK4 de référence reste disponible dans les outils de
+complexes et plusieurs évaluations des forces sont nécessaires à chaque
+tentative et pour chaque pixel. Le RK4 de référence reste disponible dans les outils de
 validation CPU afin de contrôler la convergence de cette intégration.
 
 Le nombre de pas et la résolution interne changent selon le preset de qualité.

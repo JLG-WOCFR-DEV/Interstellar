@@ -44,12 +44,14 @@ function instrument(source,api,variant={}){
   if(variant.fullPlunge){
     const stop=['let canStopInsideDisk = emission && !probeOn() && jets < 0.5;',
       'let canStopInsideDisk = emission && clearInside && jets < 0.5;'].find(line=>k.includes(line));
-    k=once(k,stop,'let canStopInsideDisk = false;');
+    // Never true, but unknown to the compiler: without the test it contracts
+    // the arithmetic of the loop another way, and the last bits differ.
+    k=once(k,stop,'let canStopInsideDisk = u.res_time_steps.x < 0.0;');
   }
   if(variant.noRace){
     k=once(k,'fract(0.03125*accepted) == 0.0)','false)');
   }
-  if(variant.precision){assert(variant.precision>0&&variant.precision<=16);k=once(k,'0.0000002*pow',`${(2e-7/variant.precision).toFixed(12)}*pow`);}
+  if(variant.precision){assert(variant.precision>0&&variant.precision<=16);const now=k.includes('0.00003*pow');k=once(k,now?'0.00003*pow':'0.0000002*pow',`${((now?3e-5:2e-7)/variant.precision).toFixed(12)}*pow`);}
   if(variant.invalid){
     k=once(k,'if (h < 1e-7)','if (true)');
   }

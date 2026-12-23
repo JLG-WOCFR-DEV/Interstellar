@@ -417,18 +417,22 @@ fn planetSunlight(x: f32, h: f32, s: f32) -> vec3f {
   return exp(-tau*mass)*(t*t*(3.0 - 2.0*t));
 }
 const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
-struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32 }
+struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32, shaded: bool }
 var<private> planetRay: PlanetRay;
+var<private> planetLook: PlanetLook;
 var<private> gDither: f32 = 0.5; // per pixel and frame, for the marches
 // Its share in fsHalf: four even levels over 2x2 rays, which fsFill averages out.
 var<private> gEven: f32 = 0.0;
 // Parabola of the current step: a + t*segVel + t*t*segBend.
 var<private> segVel: vec3f;
 var<private> segBend: vec3f;
+// And the time along it: s*segmentDuration + s*(1 - s)*segEase.
+var<private> segEase: f32 = 0.0;
 // vel is the velocity times the step length. On tiny steps the bend is lost
 // in rounding: drop it.
 fn setSegment(a: vec3f, b: vec3f, vel: vec3f) {
   segVel = vel;
+  segEase = 0.0;
   segBend = (b - a - vel)*smoothstep(0.015, 0.04, length(vel));
 }
 // The state of the clouds around a point q0: the map from q to noise space is
@@ -1250,7 +1254,7 @@ fn wormEnter(col: vec3f, T: f32, p: vec3f, d: vec3f, E: f32, lookback: f32) -> v
 // the centre then; s is the closest approach (unclamped), cs the centre there.
 struct ProbeSeg { c: vec3f, hit: f32, cs: vec3f, s: f32, near: bool }
 fn segmentTime(s: f32) -> f32 {
-  return u.res_time_steps.z - (segmentStart + s*segmentDuration);
+  return u.res_time_steps.z - (segmentStart + s*(segmentDuration + (1.0 - s)*segEase));
 }
 fn probeLocate(a: vec3f, b: vec3f) -> ProbeSeg {
   var out: ProbeSeg;
@@ -1322,7 +1326,7 @@ fn planetLocate(a: vec3f, b: vec3f) -> PlanetSeg {
   let speed = max(length(w), 1e-6);
   let a0 = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
   let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a0);
-  let D = (w + cross(probeNormal(), c)*(Omega*segmentDuration))/speed;
+  let D = (w + cross(probeNormal(), c)*(Omega*(segmentDuration + (1.0 - 2.0*s)*segEase)))/speed;
   let scale = length(D);
   let dir = D/scale;
   let oc = p - c;
@@ -1385,7 +1389,8 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
 // Colour of a finished ray with the recorded planet in front of what it met later.
 fn planetApply(col: vec3f, time: f32) -> vec3f {
   if (!planetRay.met) { return col; }
-  let look = planetShade(planetRay, time);
+  if (!planetRay.shaded) { planetLook = planetShade(planetRay, time); }
+  let look = planetLook;
   let r = u.probe.y;
   let light = look.light*PLANET_SUN*(PLANET_LIGHT*144.0/max(r*r, 1.0));
   let g2 = planetRay.g*planetRay.g;
@@ -1395,6 +1400,7 @@ fn planetApply(col: vec3f, time: f32) -> vec3f {
   rayMet = select(select(0.0, rayMet + 32.0, rayMet > 0.0), 16.0, through < 0.004);
   let out = planetRay.col + planetRay.T*seen + look.through*(col - planetRay.col);
   planetRay.met = false;
+  planetRay.shaded = false;
   return out;
 }
 // Ln is the photon angular momentum along the orbit normal (Lz when
@@ -1646,11 +1652,14 @@ fn cinemaFoot(xz: vec2f, along: f32) -> f32 {
 }
 // Approximate the integral of the unit Gaussian from zero to z, divided
 // by sqrt(pi/2). The clip at three scale heights omits 0.27% of the column.
-fn gaussianIntegral(z: f32) -> f32 {
+fn gaussianIntegral(z: f32) -> f32 { return gaussianPair(z).x; }
+// With the Gaussian itself, for the same exponential.
+fn gaussianPair(z: f32) -> vec2f {
   let x = abs(z)*0.70710678118;
   let t = 1.0/(1.0+0.3275911*x);
   let poly = (((((1.061405429*t - 1.453152027)*t) + 1.421413741)*t - 0.284496736)*t + 0.254829592)*t;
-  return sign(z)*(1.0 - poly*exp(-x*x));
+  let g = exp(-x*x);
+  return vec2f(sign(z)*(1.0 - poly*g), g);
 }
 // Path weight of the slab chord from a to b clipped to span, and the segment
 // parameter of its density-weighted centre: E[y] = (phi(y0) - phi(y1)) /
@@ -1761,19 +1770,105 @@ fn kerrRK4(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32) -> KerrS {
   o.p = p + (h/6.0)*(d1.dp+2.0*d2.dp+2.0*d3.dp+d4.dp);
   return o;
 }
-struct KerrTrial { x: vec3f, p: vec3f, error: f32, delay: f32 }
-fn kerrTrial(x: vec3f, p: vec3f, pt: f32, a: f32, h: f32, k1: KerrF) -> KerrTrial {
-  let k2=kerrFlow(x+h*0.2*k1.dx,p+h*0.2*k1.dp,pt,a);
-  let k3=kerrFlow(x+h*(3.0/40.0*k1.dx+9.0/40.0*k2.dx),p+h*(3.0/40.0*k1.dp+9.0/40.0*k2.dp),pt,a);
-  let k4=kerrFlow(x+h*(0.3*k1.dx-0.9*k2.dx+1.2*k3.dx),p+h*(0.3*k1.dp-0.9*k2.dp+1.2*k3.dp),pt,a);
-  let k5=kerrFlow(x+h*(-11.0/54.0*k1.dx+2.5*k2.dx-70.0/27.0*k3.dx+35.0/27.0*k4.dx),p+h*(-11.0/54.0*k1.dp+2.5*k2.dp-70.0/27.0*k3.dp+35.0/27.0*k4.dp),pt,a);
-  let k6=kerrFlow(x+h*(1631.0/55296.0*k1.dx+175.0/512.0*k2.dx+575.0/13824.0*k3.dx+44275.0/110592.0*k4.dx+253.0/4096.0*k5.dx),p+h*(1631.0/55296.0*k1.dp+175.0/512.0*k2.dp+575.0/13824.0*k3.dp+44275.0/110592.0*k4.dp+253.0/4096.0*k5.dp),pt,a);
-  let xn=x+h*(37.0/378.0*k1.dx+250.0/621.0*k3.dx+125.0/594.0*k4.dx+512.0/1771.0*k6.dx);
-  let pn=p+h*(37.0/378.0*k1.dp+250.0/621.0*k3.dp+125.0/594.0*k4.dp+512.0/1771.0*k6.dp);
-  let ex=h*((37.0/378.0-2825.0/27648.0)*k1.dx+(250.0/621.0-18575.0/48384.0)*k3.dx+(125.0/594.0-13525.0/55296.0)*k4.dx-277.0/14336.0*k5.dx+(512.0/1771.0-0.25)*k6.dx);
-  let ep=h*((37.0/378.0-2825.0/27648.0)*k1.dp+(250.0/621.0-18575.0/48384.0)*k3.dp+(125.0/594.0-13525.0/55296.0)*k4.dp-277.0/14336.0*k5.dp+(512.0/1771.0-0.25)*k6.dp);
-  let delay = h*(37.0/378.0*k1.delayRate + 250.0/621.0*k3.delayRate + 125.0/594.0*k4.delayRate + 512.0/1771.0*k6.delayRate);
-  return KerrTrial(xn,pn,max(length(ex)/max(length(x),1.0),length(ep)/max(length(p),1.0)),delay);
+// The same geodesics where they separate, in Mino time (dtau = dlambda/rho^2,
+// rho^2 = r^2 + a^2 cos^2): the inverse radius w obeys a cubic, w'' = W'(w)/2,
+// bounded from the horizon to infinity, and the direction n on the sphere
+// n'' = a^2 E^2 u y - (J + 2 a^2 E^2 u^2) n with u = n.y, regular at the poles.
+// Neither force reads a velocity. The Kerr-Schild frame turns about the axis
+// meanwhile, by a (E + slip) a unit of time: each step ends by turning n and
+// its rate, so that x = r n + a y^n.
+struct MinoRay {
+  e2: f32, J: f32, K: f32, c: f32, cubic: vec3f, // constants of the ray
+  q: vec4f, d: vec4f, f: vec4f, // (n, w), its rate and its force
+  slip: f32, // n.p - pt, the rate the ray slips along n
+}
+fn minoForce(m: ptr<function, MinoRay>, q: vec4f) -> vec4f {
+  let u = (*m).e2*q.y;
+  let c = (*m).cubic;
+  return vec4f(vec3f(0.0, u, 0.0) - ((*m).J + 2.0*u*q.y)*q.xyz, q.w*(c.x + q.w*(c.y + q.w*c.z)));
+}
+fn minoSlip(m: ptr<function, MinoRay>, E: f32, a: f32, w: f32, dw: f32) -> f32 {
+  let P = E + (*m).c*w*w;
+  // (r' - P)/Delta, without cancellation on the way out.
+  if (dw < 0.0) { return -(*m).K*w*w/(P - dw); }
+  return -(P + dw)/max(1.0 - w + a*a*w*w, 1e-9);
+}
+// y^v.
+fn minoSide(v: vec3f) -> vec3f { return vec3f(v.z, 0.0, -v.x); }
+fn minoRay(x: vec3f, p: vec3f, E: f32, a: f32) -> MinoRay {
+  let g = kerrNull(x, a); let k = g.xyz;
+  let r = kerrBLR(x, a); let rho2 = r*r + a*a*k.y*k.y;
+  let slip = dot(k, p) - E;
+  let v = p - g.w*slip*k;
+  let dr = kerrRadialRate(r, x, v, a)*rho2;
+  let Y = rho2*v - dr*k;
+  let turn = a*(E + slip);
+  var dn = vec3f(vec2f(r*Y.x - a*Y.z, r*Y.z + a*Y.x)/(r*r + a*a), Y.y/r).xzy
+    - turn*minoSide(k);
+  dn -= dot(dn, k)*k;
+  let L = cross(x, p).y;
+  var m: MinoRay;
+  m.e2 = a*a*E*E;
+  m.J = dot(dn, dn) - m.e2*k.y*k.y;
+  m.K = max(m.J + 2.0*a*E*L + m.e2, 0.0);
+  m.c = a*(a*E + L);
+  m.cubic = vec3f(2.0*m.c*E - m.K, 1.5*m.K, 2.0*(m.c*m.c - a*a*m.K));
+  m.q = vec4f(k, 1.0/r);
+  m.d = vec4f(dn, -dr/(r*r));
+  m.f = minoForce(&m, m.q);
+  m.slip = slip;
+  return m;
+}
+// dx/dlambda.
+fn minoVel(q: vec4f, d: vec4f, slip: f32, E: f32, a: f32) -> vec3f {
+  let k = q.xyz;
+  let r = 1.0/q.w;
+  let dk = d.xyz + a*(E + slip)*minoSide(k);
+  return (r*dk - d.w*r*r*k + a*minoSide(dk))/(r*r + a*a*k.y*k.y);
+}
+// The momentum of the velocity v.
+fn minoMomentum(m: ptr<function, MinoRay>, v: vec3f, a: f32) -> vec3f {
+  let r = 1.0/(*m).q.w; let k = (*m).q.xyz;
+  return v + (r/(r*r + a*a*k.y*k.y))*(*m).slip*k;
+}
+struct MinoTrial { q: vec4f, d: vec4f, f: vec4f, slip: f32, x: vec3f, error: f32, delay: f32 }
+// One step of Nystrom's fourth-order method, three forces each; the last
+// two, both at the end of the step, tell the error.
+fn minoTrial(m: ptr<function, MinoRay>, x: vec3f, E: f32, a: f32, h: f32) -> MinoTrial {
+  let q = (*m).q; let d = (*m).d; let f = (*m).f; let a2 = a*a;
+  let r = 1.0/q.w;
+  let rho2 = r*r + a2*q.y*q.y;
+  let t = h/rho2;
+  let qm = q + t*(0.5*d + (0.125*t)*f);
+  let fm = minoForce(m, qm);
+  let fe = minoForce(m, q + t*(d + (0.5*t)*fm));
+  var o: MinoTrial;
+  let dq = t*(d + (t/6.0)*(f + 2.0*fm));
+  let qn = q + dq;
+  let dn = d + (t/6.0)*(f + 4.0*fm + fe);
+  let fn1 = minoForce(m, qn);
+  let miss = fn1 - fe;
+  o.error = (t*t/6.0)*max(abs(miss.w)*r, length(miss.xyz));
+  // The turn of the frame and the delay are Simpson sums.
+  let slipm = minoSlip(m, E, a, qm.w, d.w + (t/24.0)*(7.0*f.w + 6.0*fm.w - fe.w));
+  o.slip = minoSlip(m, E, a, qn.w, dn.w);
+  let rm = 1.0/qm.w; let rn = 1.0/qn.w;
+  let sum = vec3f(1.0, 4.0, 1.0)/6.0;
+  let slips = vec3f((*m).slip, slipm, o.slip);
+  let rr = vec3f(rho2, rm*rm + a2*qm.y*qm.y, rn*rn + a2*qn.y*qn.y);
+  o.delay = t*dot(sum, rr*E - vec3f(r, rm, rn)*slips);
+  let psi = a*t*(E + dot(sum, slips));
+  let c = -2.0*sin(0.5*psi)*sin(0.5*psi);
+  let turn = mat2x2f(c, -sin(psi), sin(psi), c); // less the identity
+  // The step itself, not the difference of two places: near a small body
+  // their rounding would show.
+  let dk = dq.xyz + vec3f(turn*qn.xz, 0.0).xzy;
+  let k = q.xyz + dk;
+  o.x = x + (r*dk - (dq.w*r*rn)*k + a*minoSide(dk));
+  o.q = vec4f(k*(1.5 - 0.5*dot(k, k)), qn.w);
+  o.d = dn + vec4f(turn*dn.xz, 0.0, 0.0).xzyw;
+  o.f = fn1 + vec4f(turn*fn1.xz, 0.0, 0.0).xzyw;
+  return o;
 }
 // Root in [lo, hi] of y(s) = y0 + dy*s + A*s^2, the height along an
 // integration step; the chord root when there is none.
@@ -2019,6 +2114,8 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
   let tone = gasTone(pos, E, Lz, doppler);
   return vec4f(tone.light*magma(far.x), diskEnvelope(R, din)*tone.thick*far.y);
 }
+var<private> toneLast: GasTone; // at the end of the last step,
+var<private> toneKept: bool = false; // if it was in the gas
 // Marches the step's curve through the gas; replaces the slab sample.
 fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
   let b = a + da + bend;
@@ -2026,13 +2123,17 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let sag = 0.25*abs(bend.y);
   let span = slabInterval(a.y, b.y, top + sag);
   let len = length(b - a);
-  if (span.y <= span.x || len < 1e-6) { volumeLeft = -1.0; return vec4f(col, T); }
+  if (span.y <= span.x || len < 1e-6) { volumeLeft = -1.0; toneKept = false; return vec4f(col, T); }
   let cam = camWorld();
   let din = diskIn();
   let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
   let rise = max(abs(b.y - a.y)/len, 0.25);
-  let ta = gasTone(a + span.x*da + span.x*span.x*bend, E, Lz, doppler);
+  // A step starts where the last one ended.
+  var ta = toneLast;
+  if (!(toneKept && span.x == 0.0)) { ta = gasTone(a + span.x*da + span.x*span.x*bend, E, Lz, doppler); }
   let tb = gasTone(a + span.y*da + span.y*span.y*bend, E, Lz, doppler);
+  toneLast = tb;
+  toneKept = span.y == 1.0;
   var out = vec4f(col, T);
   if (volumeLeft < 0.0) {
     // The first sample of a ray falls on one of a set of spheres around the
@@ -2073,7 +2174,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       let seen = exp(-tau);
       let glow = (volumeWas.xyz*volumeWas.w + here.xyz*here.w)/(volumeWas.w + here.w);
       out = vec4f(out.xyz + out.w*glow*(1.0 - seen)*fade, out.w*seen);
-      if (out.w < 0.03) { out.w = 0.0; break; }
+      // The little that is left goes to the gas that stops the ray.
+      if (out.w < 0.03) { out = vec4f(out.xyz + out.w*glow*fade, 0.0); break; }
     }
     // Steps grow with distance: the eye resolves less and less of the gas.
     // A ray across the layer still gets its dozen samples there.
@@ -2243,6 +2345,10 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
     let near = av*av - (dot(a - cam, a - cam) - VOLUME_NEAR*VOLUME_NEAR)/vv;
     if (near > 0.0 && -av - sqrt(near) <= 0.0) { s = max(s, -av + sqrt(near)); }
   }
+  // Height at s in scale heights, and the Gaussian there: a piece ends where
+  // the next one starts (cinemaPiece).
+  var y0 = mix(a.y, b.y, s)/mix(H.x, H.y, s);
+  var g0 = gaussianPair(y0);
   for (var i = 0; i < 12; i++) {
     if (s >= stop) { break; }
     let ahead = select(vec4f(1.0), cuts, cuts > vec4f(s + 1e-5));
@@ -2254,17 +2360,31 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
       runCell = cell;
       runLeft = clamp(SLAB_RUN*distance(mix(a, b, s), cam), 0.12, 1.6);
     }
-    if (cell == 0 || cell == 4) { runCell = -9; s = e; continue; }
+    if (cell == 0 || cell == 4) {
+      runCell = -9;
+      s = e;
+      y0 = mix(a.y, b.y, s)/mix(H.x, H.y, s);
+      g0 = gaussianPair(y0);
+      continue;
+    }
     let last = s + runLeft/len;
     let cut = last < e;
     e = min(e, last);
     let mid = mix(a, b, 0.5*(s + e));
-    let piece = cinemaPiece(a, b, vec2f(s, e), cinemaHeightAt(mid.xz), 2.0*thick);
+    let y1 = mix(a.y, b.y, e)/mix(H.x, H.y, e);
+    let g1 = gaussianPair(y1);
+    let delta = y1 - y0;
+    let mass = g1.x - g0.x;
+    let flat = abs(delta) < 0.05;
+    let mean = select(0.5*mass/delta, 0.19947114*(g0.y + g1.y), flat);
+    let centre = mix(s, e, select(clamp(((g0.y - g1.y)/(1.25331414*mass) - y0)/delta, 0.0, 1.0), 0.5, flat));
+    let path = mean*(2.0*thick/mix(H.x, H.y, 0.5*(s + e)))*len*(e - s);
+    y0 = y1; g0 = g1;
     let far = distance(mid, cam);
-    var w = piece.x*smoothstep(0.08, 0.35, far);
+    var w = path*smoothstep(0.08, 0.35, far);
     if (marched) { w *= 1.0 - volumeShare(far); }
-    let point = mix(a, b, piece.y);
-    runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, piece.y)*segmentDuration, 1.0);
+    let point = mix(a, b, centre);
+    runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, centre)*segmentDuration, 1.0);
     runAlong += w*along;
     runLeft -= (e - s)*len;
     if (cut) { acc = slabFlush(acc, fade); }
@@ -2483,44 +2603,24 @@ fn minoSlabBound(u: f32, us: f32, away: bool, Qhi: f32, Qlo: f32, L: f32, C: f32
 // enter the emitting slab, i.e. the Physique layer (|y| <= 0.02) or three
 // Cinema scale heights at a radius of at most sqrt(r^2+a^2) on every later
 // chord. That race uses Mino time, in which r and cos(theta) separate.
-fn capturedBeforeEmission(x: vec3f, p: vec3f, E: f32, a: f32, rp: f32, seedL: f32, seedQ: f32,
+fn capturedBeforeEmission(m: ptr<function, MinoRay>, E: f32, a: f32, rp: f32, L: f32,
                           cutoff2: f32, rs: f32, slab: bool) -> bool {
-  let r = kerrBLR(x,a);
-  let inside = r*r < cutoff2;
-  var us = 0.0;
-  let u = abs(x.y)/r;
-  if (inside) {
-    if (!noRadialTurn(r,rp,a,E,seedL,seedQ)) { return false; }
-  } else {
-    if (!slab || r <= rs) { return false; }
-    let rho = sqrt(r*r + a*a);
-    let scale = max(rho, 0.2)*mix(0.01, 0.03, clamp((min(rho, DISK_OUT) - DISK_IN)/(DISK_OUT - DISK_IN), 0.0, 1.0));
-    us = (1.25*max(0.020, 3.0*scale) + 0.01)/rs;
-    if (u <= us) { return false; }
-  }
-  let geometry = kerrNull(x,a);
-  let projection = dot(geometry.xyz,p) - E;
-  let dx = p - geometry.w*projection*geometry.xyz;
-  let dr = kerrRadialRate(r,x,dx,a);
-  if (dr >= -0.001) { return false; }
-  let localL = -cross(x,p).y;
-  let localQ = kerrCarterQ(x,p,E,a,E,localL);
-  // A rounded Hamiltonian state may be slightly off the null cone. Bound
-  // its additional radial barrier by max(-2H,0)*(r^2+a^2), including
-  // headroom for cancellation in the three Hamiltonian terms.
-  let pp = dot(p,p);
-  let kTerm = geometry.w*projection*projection;
-  let headroom = 8e-6*(E*E + pp + kTerm);
-  let mass2 = max((E*E - pp + kTerm) + headroom, 0.0);
-  let radialQ = localQ + mass2*(r*r + a*a);
-  if (inside) { return noRadialTurn(r,rp,a,E,localL,radialQ); }
-  let angular = localL - a*E;
-  let fall = minoFallBound(r, rs, rp, a, E, localL, max(radialQ + angular*angular, 0.0));
+  let r = 1.0/(*m).q.w;
+  let u = abs((*m).q.y);
+  if ((*m).d.w*r*r < 0.001*(r*r + a*a*u*u)) { return false; }
+  let angular = L - a*E;
+  let Q = (*m).K - angular*angular;
+  if (r*r < cutoff2) { return noRadialTurn(r,rp,a,E,L,Q); }
+  if (!slab || r <= rs) { return false; }
+  let rho = sqrt(r*r + a*a);
+  let scale = max(rho, 0.2)*mix(0.01, 0.03, clamp((min(rho, DISK_OUT) - DISK_IN)/(DISK_OUT - DISK_IN), 0.0, 1.0));
+  let us = (1.25*max(0.020, 3.0*scale) + 0.01)/rs;
+  if (u <= us) { return false; }
+  let fall = minoFallBound(r, rs, rp, a, E, L, (*m).K);
   if (fall < 0.0) { return false; }
-  // An off-shell state changes the polar potential by at most |2H| a^2/4.
-  let spread = 0.001*abs(localQ) + 0.02 + (abs(E*E - pp + kTerm) + headroom)*a*a;
-  let away = (dx.y*r - x.y*dr)*x.y > 0.0;
-  let polar = minoSlabBound(u, us, away, localQ + spread, localQ - spread, localL, a*a*E*E);
+  let spread = 0.001*abs(Q) + 0.02;
+  let away = (*m).q.y*(*m).d.y > 0.0;
+  let polar = minoSlabBound(u, us, away, Q + spread, Q - spread, L, (*m).e2);
   return polar > 1.25*fall + 0.001;
 }
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
@@ -2552,18 +2652,16 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   var rMin = kerrBLR(x, a);
   var elapsed = traceElapsed0;
   // A pixel may trace several rays (bundles, wormhole legs).
-  runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0;
+  runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0; toneKept = false;
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
   let among = select(0.0, volumeDepth(), nearGas);
   var escaped = false;
   let stepBudget = min(640.0,max(96.0,steps*2.0));
-  // Relative error per step. Rays bound for the photon orbits (impact below
-  // 3.6, the widest at any spin) wind there and magnify every error before
-  // it; the others pass with eight times as much, and so do those leaving.
-  let winding = dot(cross(x, p), cross(x, p)) < 13.0*pt*pt;
-  let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
+  // Relative error per step. The steps that the image needs are already
+  // finer near the hole: this only holds back the long ones.
+  let tolerance = 0.00003*pow(130.0/max(steps,48.0),2.0);
   var nextH = max(0.25, 0.12*camR);
   let carter = kerrCarterQ(x,p,pt,a,E,Lz);
   let volume = volumeOn();
@@ -2583,25 +2681,50 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let clearInside = !probeOn() || (!wormOn() && u.probe.y - u.probe.w > 4.2);
   let canStopInsideDisk = emission && clearInside && jets < 0.5;
   let rStop = max(sqrt(max(cutoff2, 0.0)), rp + 0.008);
+  var ray = minoRay(x, p, pt, a);
+  // Nothing is left to meet on the way to the sky.
+  let alone = jets < 0.5 && !probeOn();
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
+  // From inside the air the planet comes first: the rays that its clouds or its
+  // waves stop go no further.
+  if (emission && planetOn() && distance(x, probeCenter(time - elapsed)) < (1.0 + PLANET_ATMO)*u.probe.w) {
+    let v = minoVel(ray.q, ray.d, ray.slip, pt, a);
+    let speed = max(length(v), 0.15);
+    let h = min(planetReach(x, v/speed, elapsed), 0.22*rMin)/speed;
+    let st = minoTrial(&ray, x, pt, a, h);
+    segmentStart = elapsed; segmentDuration = st.delay;
+    setSegment(x, st.x, h*v);
+    segEase = h*(pt - ray.slip*rMin/(rMin*rMin + a*a*ray.q.y*ray.q.y)) - st.delay;
+    Tr = planetMeet(col, Tr, x, st.x, E, Ln, doppler).w;
+    if (planetRay.met) {
+      planetLook = planetShade(planetRay, time);
+      planetRay.shaded = true;
+      if (dot(planetLook.through, SKY_LUMA) < 0.004) { Tr = 0.0; }
+    }
+  }
+  var dxp = minoVel(ray.q, ray.d, ray.slip, pt, a);
   for (var i = 0; i < 640; i++) {
-    if (captured) { break; }
+    if (captured || Tr < 0.012) { break; }
     if (f32(i) >= stepBudget) { break; }
     attempts = f32(i+1);
-    let r = kerrBLR(x, a);
+    let r = 1.0/ray.q.w;
     if (r < rp + 0.008) { captured = true; break; }
     rMin = min(rMin, r);
-    let first = kerrFlow(x,p,pt,a);
-    let dxp = first.dx;
+    let rho2 = r*r + a*a*ray.q.y*ray.q.y;
     if (r > 80.0 && dot(x,dxp) > 0.0) { escaped = true; break; }
     let speed = max(length(dxp), 0.15);
     // Outbound past the disk nothing is sampled any more: the error alone
     // sets the step.
     let leaving = r > DISK_OUT + 1.5 && dot(x,dxp) > 0.0 && jets < 0.5;
-    var h = min(nextH, select(0.22, 0.60, leaving)*r/speed);
-    if (r < 4.0) { h = min(h,0.10*r/speed); }
+    var h = select(0.30, 0.60, leaving)*r/speed;
+    // In Mino time infinity is near: a step or two lead past r = 80.
+    if (leaving && alone) {
+      h = max(h, rho2*min((ray.q.w - 1.0/90.0)/max(-ray.d.w, 1e-6), 0.3*inverseSqrt(ray.J + ray.K + ray.e2 + 1e-6)));
+    }
+    h = min(h, nextH);
+    if (r < 4.0) { h = min(h,0.15*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
-    let dr = kerrRadialRate(r,x,dxp,a);
+    let dr = -ray.d.w*r*r/rho2;
     // The ray turned back within the last step: the ring painted from rMin
     // showed which radii the steps happened to end at.
     if (dr > 0.0 && fall.y < 0.0) { rMin = min(rMin, fall.x - 0.5*fall.z*fall.y*fall.y/(dr - fall.y)); }
@@ -2618,16 +2741,19 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     }
     if (h < 1e-7) { invalid = true; break; }
     if (planetOn()) { h = min(h, planetReach(x, dxp/speed, elapsed)/speed); }
-    let st = kerrTrial(x,p,pt,a,h,first);
-    let strict = winding && (r < 3.0 || dot(x, dxp) < 0.0);
-    let error = st.error/select(8.0*tolerance, tolerance, strict);
-    if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
-    nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
+    let st = minoTrial(&ray, x, pt, a, h);
+    let error = st.error/tolerance;
+    if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30))) { invalid = true; break; }
+    nextH = h*clamp(0.85*pow(max(error,1e-6),-0.25),0.2,2.5);
     if (error > 1.0) { continue; }
     fall.z = h;
     segmentStart = elapsed; segmentDuration = st.delay; elapsed += st.delay;
-    if (planetOn()) { setSegment(x, st.x, h*dxp); }
+    if (planetOn()) {
+      setSegment(x, st.x, h*dxp);
+      segEase = h*(pt - ray.slip*r/rho2) - st.delay;
+    }
     accepted += 1.0;
+    let after = minoVel(st.q, st.d, st.slip, pt, a);
     let crossed = (x.y > 0.0 && st.x.y <= 0.0) || (x.y < 0.0 && st.x.y >= 0.0);
     var fade = 1.0;
     if (cinemaLook() > 0.5) {
@@ -2636,18 +2762,21 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     }
     if (emission) {
       // A body in this step hides the disk behind it: clip the step curve.
+      // The parabola with the mean bend: one that leaves along dxp drifts
+      // through the gas on long steps, and thins it.
+      let da = (st.x - x)/h - 0.5*(after - dxp);
       var end = st.x;
       var hDisk = h;
       let full = segmentDuration;
       if (probeOn()) {
         let front = probeEntry(x, st.x);
         if (front < 1.0) {
-          end = x + front*(h*dxp) + (front*front)*(st.x - x - h*dxp);
+          end = x + front*(h*da) + (front*front)*(st.x - x - h*da);
           hDisk = h*front;
           segmentDuration *= front;
         }
       }
-      var acc = hitKerrDisk(col, Tr, x, end, dxp, hDisk, E, Lz, time, doppler, fade, thick);
+      var acc = hitKerrDisk(col, Tr, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
       // The body hides what follows: read the gas in front of it first.
       if (hDisk < h) { acc = slabFlush(acc, fade); }
       lastFade = fade;
@@ -2669,10 +2798,12 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     inGas = inGas || crossed;
     if (inGas && abs(st.x.y) > select(3.0, VOLUME_TOP, volume)*cinemaHeightAt(st.x.xz)) {
 inGas = false; nHit = nHit + 1; }
-    x = st.x; p = st.p;
+    x = st.x;
+    ray.q = st.q; ray.d = st.d; ray.f = st.f; ray.slip = st.slip;
+    dxp = after;
     if (Tr < 0.012) { break; }
     if (canStopInsideDisk && r < 4.0 &&
-        capturedBeforeEmission(x,p,E,a,rp,Lz,carter,cutoff2,rStop,plungeRace && fract(0.03125*accepted) == 0.0)) {
+        capturedBeforeEmission(&ray,E,a,rp,Lz,cutoff2,rStop,plungeRace && fract(0.03125*accepted) == 0.0)) {
       captured = true; break;
     }
   }
@@ -2691,8 +2822,14 @@ inGas = false; nHit = nHit + 1; }
   // Finish the last accepted step even when the attempt budget just ran out.
   // Freeze physical termination before applying any artistic attenuation.
   let absorbed = Tr < 0.012;
-  let vel = normalize(kerrVel(x, p, pt, a));
-  let finalR = kerrBLR(x,a);
+  let last = dxp;
+  if (accepted > 0.0) {
+    p = minoMomentum(&ray, last, a);
+    // Near the horizon p is huge along n: x must not have drifted from it.
+    x = ray.q.xyz/ray.q.w + a*minoSide(ray.q.xyz);
+  }
+  let vel = normalize(last);
+  let finalR = 1.0/ray.q.w;
   rMin = min(rMin, finalR);
   if (!invalid && !captured && !escaped && !absorbed) {
     if (finalR < rp + 0.008) { captured = true; }
@@ -3626,7 +3763,7 @@ fn fromOctahedral(e: vec2f) -> vec3f {
 }
 // Largest spread of the tone among the nine, for the gas and for the planet.
 const SPREAD_GAS = 0.15;
-const SPREAD_PLANET = 0.045;
+const SPREAD_PLANET = 0.080;
 // Among the waves, whose foam is all edges: finer would trace most of it twice.
 const SPREAD_SEA = 0.070;
 // Largest change of the lens over a step, against the step.
