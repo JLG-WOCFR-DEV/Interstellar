@@ -35,7 +35,12 @@ fn denseGaussian(uv: vec2f, sigma: f32) -> vec3f {
   // isolated points and replicate each bright star; use the same variance
   // (0.5 offset^2) on a dense grid instead.
   let texels = offset.y*f32(textureDimensions(tex).y);
-  if (texels > 1.0) { return vec4f(denseGaussian(uv, 0.70710678*texels), 1.0); }
+  if (texels > 1.0) {
+    // The alpha keeps how bright the finer level is: of the two reductions of
+    // the veil, the last one then holds both.
+    let finer = dot(textureSampleLevel(tex, samp, uv, 0.0).rgb, vec3f(0.30, 0.50, 0.20));
+    return vec4f(denseGaussian(uv, 0.70710678*texels), finer);
+  }
   var c = textureSample(tex, samp, uv).rgb * 4.0;
   c += textureSample(tex, samp, uv + offset*vec2f(-1.0,-1.0)).rgb;
   c += textureSample(tex, samp, uv + offset*vec2f( 1.0,-1.0)).rgb;

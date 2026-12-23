@@ -250,6 +250,12 @@ vite ([détails](docs/rust-webgpu.md#vues-proches-en-deux-échelles)).
 `J` passe au plan suivant et part de celui qui est à l'écran : depuis la vue
 d'ouverture, le premier appui mène dans le gaz.
 
+**Pellicule surexposée** (réglage à part, éteint au départ, Cinéma seulement)
+prend l'image comme une pellicule trop exposée : disque brûlé jaune crème, bord
+orangé, grande lueur pâle, brume bleu nuit jusque dans le trou. L'image par
+défaut, brune, noire et orange, n'en change pas. Ni la planète ni le Soleil ne
+la prennent. `?film=1` l'allume dans les deux éditions Web.
+
 **Le vaisseau** donne l'échelle (`shaders/wgsl/ship.wgsl`) : un anneau de
 0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre

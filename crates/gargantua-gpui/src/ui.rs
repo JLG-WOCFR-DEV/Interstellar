@@ -982,6 +982,10 @@ fn render_options_panel(
                             this.settings.bloom_on = *v;
                             cx.notify();
                         })))
+                        .child(toggle_row("Pellicule surexposée (Cinéma)", "sw-film-burn", s.film_burn, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.film_burn = *v;
+                            cx.notify();
+                        })))
                         .child(toggle_row("Étoiles", "sw-stars", s.stars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                             this.settings.stars = *v;
                             this.camera.reset_accum();

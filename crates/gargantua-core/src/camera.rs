@@ -447,6 +447,8 @@ pub struct RenderState {
     pub frame_now_ms: f64,
     pub history_weight: f32,
     pub bloom_on: bool,
+    /// The overexposed film (final.wgsl), around the hole only.
+    pub film_burn: bool,
     pub expo: f32,
     pub bloom: f32,
     pub ana: bool,
@@ -1303,6 +1305,9 @@ impl CameraController {
                 if settings.paused { 0.0 } else { settings.speed },
             ),
             bloom_on: settings.bloom_on,
+            film_burn: settings.film_burn
+                && settings.style == ImageStyle::Cinema
+                && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun),
             expo,
             bloom: settings.bloom,
             ana: settings.ana,
@@ -2183,6 +2188,28 @@ fn apply_look_offset(base_fwd: [f64; 3], yaw_off: f64, pitch_off: f64) -> [f64; 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The overexposed film is asked for, and stays around the hole in Cinema.
+    #[test]
+    fn overexposed_film_around_the_hole_only() {
+        let burn = |set: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::interstellar();
+            settings.film_burn = true;
+            set(&mut settings);
+            CameraController::default().step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6).film_burn
+        };
+        assert!(burn(&|_| {}));
+        assert!(burn(&|s| s.cam = CameraMode::Ship));
+        assert!(!burn(&|s| s.film_burn = false));
+        assert!(!burn(&|s| s.style = ImageStyle::Physics));
+        assert!(!burn(&|s| s.cam = CameraMode::Planet));
+        assert!(!burn(&|s| s.cam = CameraMode::Sun));
+        assert!(!burn(&|s| s.apply_interstellar()), "the film's preset is the default image");
+        // Settings saved before it existed.
+        let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
+        old.as_object_mut().unwrap().remove("film_burn");
+        assert!(!serde_json::from_value::<Settings>(old).unwrap().film_burn);
+    }
 
     /// SOL6: a flare asked for at the Sun starts at the disc time, on a
     /// region facing the camera, and rides in the render state; the disc

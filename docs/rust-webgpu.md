@@ -65,6 +65,12 @@ Les images du disque plus fines qu’un pixel ont leur propre passe, après la s
 
 Sa place vient du CPU : `ship.rs` et les fonctions `ship…` d’`index.html` portent les mêmes trajets (`RenderState::ship`). `set_ship(false)` le retire. Dans `scene_views`, la vue `vaisseau` le montre, `SHIP=lacet,tangage,distance` tourne autour, `SHIP=0` l’enlève.
 
+## Pellicule surexposée
+
+`Settings::film_burn` (`filmBurn` dans `index.html`) ajoute 2 à `film_of`, que `final.wgsl` lit dans `u.w`. `burntFilm` y remplace alors la courbe de tons, sauf les fausses couleurs : le rouge sature d’abord, puis le vert, et le bleu presque pas. `burntHalo` ajoute la lueur chaude. La lueur pâle et la brume viennent de `veilB` : `bloom-down.wgsl` garde dans l’alpha la clarté du niveau d’avant, donc une seule texture porte les deux largeurs.
+
+Ces niveaux grossiers sont lus par une B-spline cubique (`splined`) : amplifiée, une lecture bilinéaire laisse voir leur grille dans le trou. Une image fixe garde sa scène mais est redessinée une fois si le voile manquait (`held_veil`). `BURN=1` l’allume dans `scene_views`.
+
 ## Sortie HDR
 
 En HDR, ce que la courbe de tons écrase sous le blanc repasse au-dessus, jusqu’à environ trois fois la lumière du blanc (`shone` dans `final.wgsl`). La sortie PQ convertit en BT.2020 avec un blanc à 203 nits. En SDR, l’image est bornée à 1 après la saturation et le grain. Le test `near_gas_hdr_and_two_scales` contrôle les deux crêtes sur une cible flottante. Aucun écran HDR n’a servi à juger le résultat.

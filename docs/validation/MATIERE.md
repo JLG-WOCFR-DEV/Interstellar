@@ -362,3 +362,40 @@ et sort hors d'un cadre 21:9, reste au-dessus du gaz et loin de l'objectif.
 Limites : le vaisseau ne projette pas d'ombre sur le gaz ; il n'a pas d'image
 secondaire autour du trou ; il est absent en comparaison, au trou de ver et
 sans lentille gravitationnelle. Son échelle est un choix de mise en scène.
+
+## Pellicule surexposée
+
+Réglage à part, éteint au départ. Il suit les dernières images du film données
+en référence : disque brûlé jaune crème, bord orangé, lueur large, brume bleu
+nuit. Jugé à l'œil, à côté de ces images, sur la vue large, le survol, la nappe
+et le vaisseau.
+
+L'image par défaut n'en change pas : cinq vues comparées à la version d'avant,
+quatre identiques au bit près, la cinquième (le vaisseau) à un arrondi près sur
+un pixel.
+
+Passe finale à 1280 × 720 (GTX 1070), dessinée 1 fois puis 21 fois par image,
+médiane de sept mesures :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large | 0,13 ms | 0,31 ms |
+| Survol, 16 s | 0,19 ms | 0,30 ms |
+
+Le coût suit la taille de la fenêtre. Hors du gaz s'ajoutent les deux
+réductions du voile, à 1/32 de la résolution.
+
+Défauts trouvés en route :
+
+- la lueur large, prise en vingt points dans la passe finale, coûtait 1,31 ms :
+  elle vient maintenant de la chaîne du bloom ;
+- la grille du bloom se voyait dans le trou : lecture par B-spline, et un grain
+  fin à la place des lignes ;
+- le bord du trou était crénelé : les étoiles étaient retenues d'après l'image
+  déjà mêlée au bloom.
+
+Tests : `overexposed_film` (brume froide, crème, image tenue),
+`overexposed_film_around_the_hole_only`, et `test-v1` pour la case et le lien.
+
+Limites : la sortie HDR n'a pas été jugée sur un écran HDR. Dans le film, la
+lueur noie presque le trou sur les plans larges ; ici il reste lisible.

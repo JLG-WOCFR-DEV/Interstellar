@@ -446,6 +446,7 @@ pub struct GargantuaRenderer {
     accum_i: usize,
     scene_held: bool,
     held_bloom: bool,
+    held_veil: bool,
     held_ana: bool,
     motion_pose: Option<[f32; 13]>,
     transition_ms: f32,
@@ -457,7 +458,7 @@ pub struct GargantuaRenderer {
     /// Tag of the next frame to time, from `time_next_frame`.
     timed_frame: Option<u64>,
     /// Whether the frame being encoded only re-presented the converged image.
-    frame_reused: bool,
+    pub(crate) frame_reused: bool,
     gpu_samples: Vec<(f32, u64)>,
 }
 
@@ -1148,6 +1149,7 @@ impl GargantuaRenderer {
             accum_i: 0,
             scene_held: false,
             held_bloom: false,
+            held_veil: false,
             held_ana: false,
             motion_pose: None,
             transition_ms: 0.0,
@@ -1681,9 +1683,11 @@ impl GargantuaRenderer {
         self.film_look = on;
     }
 
-    /// How much of the film's glare and highlights the image takes (final.wgsl).
+    /// How much of the film's glare and highlights the image takes, 2 more on
+    /// an overexposed film (final.wgsl).
     fn film_of(&self, state: &RenderState) -> f32 {
-        if state.planet || !self.film_look { 0.0 } else { state.gas_depth() }
+        let glare = if state.planet || !self.film_look { 0.0 } else { state.gas_depth() };
+        if state.film_burn { 2.0 + glare } else { glare }
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
@@ -1783,6 +1787,7 @@ impl GargantuaRenderer {
         if state.reuse_scene
             && self.scene_held
             && self.held_bloom == state.bloom_on
+            && self.held_veil == (self.film_of(state) > 0.0)
             && self.held_ana == state.ana
         {
             self.frame_reused = true;
@@ -1989,6 +1994,7 @@ impl GargantuaRenderer {
 
         self.scene_held = true;
         self.held_bloom = state.bloom_on;
+        self.held_veil = self.film_of(state) > 0.0;
         self.held_ana = state.ana;
         self.encode_final(encoder, output_view, self.accum_i, state);
         used_cache

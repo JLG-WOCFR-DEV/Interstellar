@@ -57,6 +57,7 @@ const ui = {
   lensing: document.getElementById('lensing'),
   doppler: document.getElementById('doppler'),
   bloom: document.getElementById('bloom'),
+  filmBurn: document.getElementById('filmBurn'),
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
@@ -226,6 +227,7 @@ async function boot() {
   if (params.has('quality')) patch.quality = params.get('quality');
   if (params.has('raycache')) patch.ray_cache = params.get('raycache') === '1';
   if (params.has('paused')) patch.paused = params.get('paused') === '1';
+  if (params.has('film')) patch.film_burn = params.get('film') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
@@ -300,6 +302,7 @@ async function boot() {
     ui.lensing.checked = s.lensing;
     ui.doppler.checked = s.doppler;
     ui.bloom.checked = s.bloom_on;
+    ui.filmBurn.checked = s.film_burn;
     ui.compare.checked = s.compare;
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
@@ -433,6 +436,7 @@ async function boot() {
   ui.lensing.onchange = () => app.set_settings(JSON.stringify({ lensing: ui.lensing.checked }));
   ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
+  ui.filmBurn.onchange = () => app.set_settings(JSON.stringify({ film_burn: ui.filmBurn.checked }));
   // The Sun's scene has no split screen, nor probe, planet or wormhole:
   // asking for one goes back to the hole.
   const leaveSun = patch => { if (settings().cam === 'sun') patch.cam = 'orbit'; return patch; };

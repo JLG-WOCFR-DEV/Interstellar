@@ -1508,6 +1508,46 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(late > early + 0.001, "{early} then {late}");
     }
 
+    /// The overexposed film: the hole fills with a cold haze, the bright gas
+    /// burns to a cream, and a held image takes it and gives it back.
+    #[test]
+    fn overexposed_film() {
+        let (w, h) = (320, 180);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.reset_interstellar();
+        cam.disk_time = 37.0;
+        let mut state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+        state.moving = false;
+        let plain = gpu.render_and_read_rgba(&state).expect("plain");
+        state.reuse_scene = true;
+        state.film_burn = true;
+        let burnt = gpu.render_and_read_rgba(&state).expect("burnt");
+        // The veil was missing: the scene is drawn once more, then held.
+        assert!(!gpu.renderer.frame_reused);
+        let held = gpu.render_and_read_rgba(&state).expect("held");
+        assert!(gpu.renderer.frame_reused);
+        let gap = burnt.iter().zip(&held).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(gap <= 1, "a held image differs by {gap}");
+        state.film_burn = false;
+        let back = gpu.render_and_read_rgba(&state).expect("plain again");
+        let gap = plain.iter().zip(&back).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / plain.len() as f64;
+        assert!(gap < 0.5, "mean difference {gap}");
+
+        // Every pixel that was black, then the cream ones.
+        let px = |v: &[u8]| -> Vec<[f32; 3]> { v.chunks(4).map(|c| [c[0] as f32, c[1] as f32, c[2] as f32]).collect() };
+        let (plain, burnt) = (px(&plain), px(&burnt));
+        let dark: Vec<_> = plain.iter().zip(&burnt).filter(|(p, _)| p.iter().all(|v| *v < 3.0)).map(|(_, b)| b).collect();
+        let mean = |i: usize| dark.iter().map(|b| b[i]).sum::<f32>() / dark.len() as f32;
+        eprintln!("haze {:.0} {:.0} {:.0} over {} pixels", mean(0), mean(1), mean(2), dark.len());
+        assert!(dark.len() > 1000 && mean(2) > mean(0) && mean(2) > 15.0);
+        let cream = |v: &[[f32; 3]]| v.iter().filter(|c| c[0] > 245.0 && c[1] > 225.0 && c[2] < c[1]).count();
+        let (before, after) = (cream(&plain), cream(&burnt));
+        eprintln!("cream pixels: {before} then {after}");
+        assert!(after > before + 500);
+    }
+
     /// Among the gas the burnt rim passes the white of an SDR screen in HDR
     /// only, and the two scales draw what a single pass does.
     #[test]
@@ -1561,7 +1601,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// size, FOV the field in degrees,
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
-    /// RING=0 without the pass along the edge of the shadow.
+    /// BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -1624,6 +1664,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         if env("STYLE").as_deref() == Some("physics") {
             settings.style = ImageStyle::Physics;
         }
+        settings.film_burn = env("BURN").is_some();
         // SPIN=0 is Schwarzschild.
         if let Some(spin) = env("SPIN") {
             settings.spin = spin.parse().unwrap();
@@ -1704,6 +1745,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         // The ship's own view, or SHIP=yaw,pitch,distance around it.
         if kept("vaisseau") {
             let mut settings = Settings::interstellar();
+            settings.film_burn = env("BURN").is_some();
             let mut cam = CameraController::default();
             cam.shoot(&mut settings, Shot::find("ship").unwrap(), 0.0, false);
             if let Some(v) = env("SHIP").filter(|v| v != "0") {
@@ -1713,6 +1755,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             shot("vaisseau", &mut cam, &settings, None);
         }
         let mut settings = Settings::interstellar();
+        settings.film_burn = env("BURN").is_some();
         for (name, at) in [("vol-7", 7.0), ("vol-13", 13.0), ("vol-16", 16.0), ("vol-18", 18.5), ("vol-21", 21.5), ("vol-24", 24.0)] {
             if kept(name) {
                 let mut cam = CameraController::default();

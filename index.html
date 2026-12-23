@@ -572,6 +572,7 @@
     <div class="row"><label for="oSpeed">Vitesse du disque</label><input type="range" id="oSpeed" min="0" max="3" step="0.1" value="1"></div>
     <div class="row"><label for="oBloom">Bloom</label><input type="range" id="oBloom" min="0" max="2" step="0.02" value="0.28"></div>
     <div class="row tgl"><label><input type="checkbox" id="oBloomOn" checked>Effet bloom</label></div>
+    <div class="row tgl"><label title="Autour du trou, l’image comme la prend une pellicule surexposée"><input type="checkbox" id="oFilmBurn">Pellicule surexposée <small style="opacity:.8">(Cinéma)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
@@ -6655,7 +6656,12 @@ fn denseGaussian(uv: vec2f, sigma: f32) -> vec3f {
   // isolated points and replicate each bright star; use the same variance
   // (0.5 offset^2) on a dense grid instead.
   let texels = offset.y*f32(textureDimensions(tex).y);
-  if (texels > 1.0) { return vec4f(denseGaussian(uv, 0.70710678*texels), 1.0); }
+  if (texels > 1.0) {
+    // The alpha keeps how bright the finer level is: of the two reductions of
+    // the veil, the last one then holds both.
+    let finer = dot(textureSampleLevel(tex, samp, uv, 0.0).rgb, vec3f(0.30, 0.50, 0.20));
+    return vec4f(denseGaussian(uv, 0.70710678*texels), finer);
+  }
   var c = textureSample(tex, samp, uv).rgb * 4.0;
   c += textureSample(tex, samp, uv + offset*vec2f(-1.0,-1.0)).rgb;
   c += textureSample(tex, samp, uv + offset*vec2f( 1.0,-1.0)).rgb;
@@ -6825,22 +6831,89 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
   return select(vec3f(0.0), v, finite);
 }
+// An overexposed film. Its layers fill up one after the other, red first: the
+// thin gas stays orange, the edge of the bright one turns red, its heart burns
+// out to a yellow cream. The haze of the lens lies over all, cold as the base.
+fn burntFilm(xIn: vec3f, haze: f32) -> vec3f {
+  let x = max(xIn, vec3f(0.0));
+  let lead = (x.r - x.b)/max(max(x.r, x.b), 1e-4);
+  let warm = max(lead, 0.0);
+  let soft = mix(x, vec3f(dot(x, vec3f(0.40, 0.45, 0.15))), 0.16);
+  var c = (1.0 - exp(-soft*mix(vec3f(2.6, 2.9, 3.4), vec3f(4.2, 2.9, 2.6), smoothstep(-0.3, 0.3, lead))))*mix(vec3f(1.0), vec3f(1.0, 0.965, 0.62), warm);
+  // A toe keeps the shadows deep under the haze.
+  c *= c/(c + 0.012);
+  let fog = vec3f(0.0045, 0.0072, 0.0115) + (1.0 - exp(-haze))*vec3f(0.125, 0.160, 0.225);
+  c = fog + (1.0 - fog)*c;
+  return pow(c, vec3f(1.0/2.2));
+}
+fn sound(v: vec4f) -> vec4f { return vec4f(sanitizeHdr(v.rgb), sanitizeHdr(v.aaa).r); }
+// A bloom level through a cubic B-spline: a plain bilinear read shows its
+// coarse grid once the glow is pushed this far.
+fn splined(level: texture_2d<f32>, uv: vec2f) -> vec4f {
+  let size = vec2f(textureDimensions(level));
+  let at = uv*size - 0.5;
+  let f = fract(at);
+  let i = at - f + 0.5;
+  let g = 1.0 - f;
+  let w0 = g*g*g/6.0;
+  let w1 = 2.0/3.0 - 0.5*f*f*(2.0 - f);
+  let w3 = f*f*f/6.0;
+  let w2 = 1.0 - w0 - w1 - w3;
+  let lo = w0 + w1;
+  let hi = w2 + w3;
+  let p = (i - 1.0 + w1/lo)/size;
+  let q = (i + 1.0 + w3/hi)/size;
+  return lo.x*lo.y*sound(textureSampleLevel(level, samp, p, 0.0))
+    + hi.x*lo.y*sound(textureSampleLevel(level, samp, vec2f(q.x, p.y), 0.0))
+    + lo.x*hi.y*sound(textureSampleLevel(level, samp, vec2f(p.x, q.y), 0.0))
+    + hi.x*hi.y*sound(textureSampleLevel(level, samp, q, 0.0));
+}
+// Its glow, warm and close around the gas: a spiral of taps moved by up to
+// half a texel, which leaves a grain instead of a grid.
+fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
+  let texel = 1.0/vec2f(textureDimensions(wideT));
+  let seed = uv*vec2f(1973.0, 1409.0);
+  let at = uv + texel*(fract(sin(vec2f(dot(seed, vec2f(12.9898, 78.233)), dot(seed, vec2f(39.346, 11.135))))*43758.547) - 0.5);
+  var halo = 2.0*wide;
+  for (var k = 0; k < 8; k++) {
+    let turn = f32(k)*2.3999632;
+    let r = 0.027*sqrt((f32(k) + 0.5)/8.0);
+    halo += sanitizeHdr(textureSampleLevel(wideT, samp, at + r*vec2f(0.5625*cos(turn), sin(turn)), 0.0).rgb);
+  }
+  return halo*vec3f(1.0, 0.50, 0.44)*0.070;
+}
 @fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
   let cc = uv-0.5;
   let r2 = dot(cc,cc);
-  // u.w = hdr + 4 tone curve + 16 punchy look + 32 film, in hundredths.
-  let film = floor((u.w + 0.5)/32.0)*0.01;
+  // u.w = hdr + 4 tone curve + 16 punchy look + 32 film, in hundredths, 200
+  // more on an overexposed film.
+  let stock = floor((u.w + 0.5)/32.0)*0.01;
+  let burn = stock > 1.5;
+  let film = select(stock, stock - 2.0, burn);
   var col = sanitizeHdr(textureSample(sceneT, samp, uv).rgb);
   if (fx.z != 0.0) {
     let off = cc*r2*0.015*fx.z;
     col.r = sanitizeHdr(textureSampleLevel(sceneT, samp, uv-off, 0.0).rgb).r;
     col.b = sanitizeHdr(textureSampleLevel(sceneT, samp, uv+off, 0.0).rgb).b;
   }
+  if (burn) {
+    // Far views open up (below): the pale stars less than the gas.
+    let pale = 1.0 - smoothstep(0.1, 0.5, (col.r - col.b)/max(max(col.r, col.b), 1e-4));
+    col *= mix(1.0, 0.35, pale*(1.0 - film));
+  }
+  var haze = 0.0;
   if (u.y != 0.0) {
-    let b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
-    let b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
+    var b0: vec3f;
+    var b1: vec3f;
+    if (burn) {
+      b0 = splined(bloomT, uv).rgb;
+      b1 = splined(wideT, uv).rgb;
+    } else {
+      b0 = sanitizeHdr(textureSampleLevel(bloomT, samp, uv, 0.0).rgb);
+      b1 = sanitizeHdr(textureSampleLevel(wideT, samp, uv, 0.0).rgb);
+    }
     col += (b0*0.36 + b1*0.13)*u.y;
-    if (film > 0.0) {
+    if (film > 0.0 && !burn) {
       // Halation around the burnt gas, and the haze a lens spreads over all.
       let veil = sanitizeHdr(textureSampleLevel(veilT, samp, uv, 0.0).rgb);
       let all = sanitizeHdr(textureSampleLevel(veilT, samp, vec2f(0.25, 0.70), 0.0).rgb
@@ -6854,6 +6927,13 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
       }
       let haze = 0.75*veil + 0.055*all;
       col += film*u.y*(sanitizeHdr(halo)*vec3f(1.0, 0.64, 0.34)*0.085 + mix(haze, vec3f(dot(haze, vec3f(0.3333))), 0.85)*vec3f(0.96, 0.94, 1.06)*0.24);
+    }
+    if (burn) {
+      // Far, a pale and wide glow too: the veil's alpha (bloom-down.wgsl).
+      let veil = splined(veilT, uv);
+      let pale = (1.0 - film)*veil.a*vec3f(0.80, 0.76, 0.86)*0.20;
+      col += (burntHalo(uv, b1) + pale)*u.y*mix(4.0, 1.0, film);
+      haze = dot(veil.rgb, vec3f(0.30, 0.50, 0.20))*u.y;
     }
     if (fx.x != 0.0) {
       col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
@@ -6887,7 +6967,11 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
   let tm = floor((word + 0.5) / 4.0);
   let hdr = word - tm * 4.0;
   let shone = dot(col, vec3f(0.2126, 0.7152, 0.0722))*u.x;
-  if (tm < 0.5) {
+  if (burn && tm < 2.5) {
+    // Far views are shot darker than those among the gas: open up.
+    let open = u.x*mix(4.6, 1.0, film);
+    col = burntFilm(col*open, mix(9.0, 2.2, film)*haze*open);
+  } else if (tm < 0.5) {
     col = agx(col*u.x, punchy, film);
   } else if (tm < 1.5) {
     col = acesFilmic(col*u.x);
@@ -7867,7 +7951,7 @@ const SETTINGS_LEGACY = 'gargantua_settings_v10';
 const INTERSTELLAR_SETTINGS = {
   metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
   ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
-  fov: 46, cam: 'orbit'
+  fov: 46, cam: 'orbit', filmBurn: false
 };
 const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
 function readStoredSettings(){
@@ -7893,7 +7977,7 @@ const settings = Object.assign({
   jets: false, cinema: false, compare: false, bundles: false,
   style: 'cinema', hdrMode: 0, rayCache: true,
   probe: false, probeR: 12, probeInc: 0, planet: false, worm: false,
-  sunActivity: 1, sunLoops: true, sunCorona: true
+  sunActivity: 1, sunLoops: true, sunCorona: true, filmBurn: false
 }, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -7917,7 +8001,7 @@ settings.probeR = clampNum(settings.probeR, 4, 30, 12);
 settings.probeInc = clampNum(settings.probeInc, 0, 89, 0);
 // The Sun's options (SOL8): activity 0 (minimum) to 2 (maximum), loops, corona.
 settings.sunActivity = Math.round(clampNum(settings.sunActivity, 0, 2, 1));
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet','worm','sunLoops','sunCorona'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet','worm','sunLoops','sunCorona','filmBurn'])
   settings[k] = !!settings[k];
 if(settings.planet) settings.probe = false;
 // One body at a time: they share u.probe.
@@ -8177,6 +8261,8 @@ function applyUrlPhysics(){
   if(_qs.has('expo')) settings.expo = qNum('expo', settings.expo, 1/256, 2);
   if(_qs.has('jets')) settings.jets = _qs.get('jets') === '1';
   else if(viewLink) settings.jets = false;
+  if(_qs.has('film')) settings.filmBurn = _qs.get('film') === '1';
+  else if(viewLink) settings.filmBurn = false;
   if(_qs.has('bundles')) settings.bundles = _qs.get('bundles') === '1';
   else if(viewLink) settings.bundles = false;
   settings.compare = _qs.get('compare') === '1';
@@ -8256,6 +8342,7 @@ function applyGargantuaPreset(){
   $('oGhost').checked = false;
   $('oCA').checked = false;
   $('oVig').checked = true;
+  $('oFilmBurn').checked = false;
   syncExposure();
   setCameraMode('orbit');
   ({yaw, pitch, dist} = INTERSTELLAR_POSE);
@@ -8291,6 +8378,7 @@ function viewUrl(){
   u.searchParams.set('doppler', settings.doppler ? '1' : '0');
   u.searchParams.set('cam', settings.cam);
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
+  if(settings.filmBurn) u.searchParams.set('film', '1'); else u.searchParams.delete('film');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
   for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona']) u.searchParams.delete(k);
@@ -9172,7 +9260,8 @@ let twoScales = true;
 let shadowRing = true;
 // The film's glare and highlights among the gas; false leaves them out.
 let filmLook = true;
-function filmOf(state){ return state.planet || !filmLook ? 0 : state.gasDepth || 0; }
+// The overexposed film adds 2.
+function filmOf(state){ return (state.filmBurn ? 2 : 0) + (state.planet || !filmLook ? 0 : state.gasDepth || 0); }
 
 // One full-screen pass; `then`, if given, is drawn after and blended over.
 function pass(encoder, pipeline, view, bind, then){
@@ -9375,7 +9464,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
   let diskSpin;
-  let sceneHeld = false, heldBloom = false, heldAna = false;
+  let sceneHeld = false, heldBloom = false, heldVeil = false, heldAna = false;
   let motionPose = null, transitionMs = 0;
   const upscaleLayout = pUpscale.getBindGroupLayout(0);
   const upscaleGroups = new WeakMap();
@@ -9422,7 +9511,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     let h = state.hdr||0;
     if(h >= 2 && !swap.pq) h = swap.hdr ? 1 : 0;
     // The Sun in Cinema takes AgX's Punchy look (final.wgsl: + 16), the views
-    // among the gas the film's glare and highlights (+ 32 for each hundredth).
+    // among the gas the film's glare and highlights (+ 32 for each hundredth), 200 more on an overexposed film.
     const punchy = state.sun && state.style === 'cinema' ? 16 : 0;
     const film = filmOf(state);
     tmp4[0]=state.expo; tmp4[1]=state.bloomOn ? state.bloom : 0; tmp4[2]=state.t; tmp4[3]=h + punchy + 32*Math.round(film*100);
@@ -9447,7 +9536,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     rayCache.updateMotion(state.moving, state.frameNow);
     const sc = targets.scene;
     const enc = device.createCommandEncoder();
-    if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn && heldAna === !!state.ana){
+    if(state.reuseScene && sceneHeld && heldBloom === !!state.bloomOn && heldVeil === filmOf(state) > 0 && heldAna === !!state.ana){
       // Converged still image: skip scene, history and bloom.
       drawFinal(enc, state, accumOf(accumI));
       return;
@@ -9537,7 +9626,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
 
     if(state.bloomOn) bloom.encode(enc, acc, sc, canvas.width / canvas.height, state.ana, filmOf(state) > 0);
 
-    sceneHeld = true; heldBloom = !!state.bloomOn; heldAna = !!state.ana;
+    sceneHeld = true; heldBloom = !!state.bloomOn; heldVeil = filmOf(state) > 0; heldAna = !!state.ana;
     const cacheBuilt = usedCache && priorBuilds !== null && rayCache.info().builds !== priorBuilds;
     drawFinal(enc, state, acc, measurement, !cacheBuilt);
     return usedCache;
@@ -9999,6 +10088,7 @@ function wireMenu(){
   $('oSpeed').value = settings.speed;
   $('oBloom').value = settings.bloom;
   $('oBloomOn').checked = settings.bloomOn;
+  $('oFilmBurn').checked = settings.filmBurn;
   $('oStars').checked = settings.stars;
   $('oAna').checked = settings.ana;
   $('oGhost').checked = settings.ghost;
@@ -10062,6 +10152,7 @@ function wireMenu(){
   $('oSpeed').addEventListener('input', e => { settings.speed = +e.target.value; syncSpeed(); saveSettings(); resetAccum(); });
   $('oBloom').addEventListener('input', e => { settings.bloom = +e.target.value; saveSettings(); });
   $('oBloomOn').addEventListener('change', e => { settings.bloomOn = e.target.checked; saveSettings(); resetAccum(); });
+  $('oFilmBurn').addEventListener('change', e => { settings.filmBurn = e.target.checked; saveSettings(); syncViewUrl(); });
   for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
@@ -10979,7 +11070,9 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     worm, probeR: settings.probeR, probeInc: orbitInclination(),
     nearDisk: nearDisk(camPos), gasDepth: gasDepth(camPos), beta, stars: settings.stars, pointStars: POINT_STARS, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
-    bloomOn: settings.bloomOn, expo, bloom: settings.bloom,
+    bloomOn: settings.bloomOn,
+    filmBurn: settings.filmBurn && settings.style === 'cinema' && settings.cam !== 'planet' && settings.cam !== 'sun',
+    expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     ship: shipView(lastFrameT, t),
     t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches, settings.sunActivity),
@@ -11158,7 +11251,7 @@ function frame(now){
   const cacheMode = !sunVisible() && !moving && !settings.paused && settings.speed > 0 && settings.rayCache;
   // A still, converged image only needs the final pass (grain), or nothing.
   const reuseScene = !moving && sampleCount > 257 && (settings.paused || settings.speed === 0);
-  const postKey = [expo, t, settings.bloom, settings.bloomOn, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
+  const postKey = [expo, t, settings.bloom, settings.bloomOn, settings.filmBurn, settings.style, settings.ana, settings.ghost, settings.ca, settings.vig, hdrMode()].join();
   if(reuseScene && postKey === lastPostKey && !shotArmed){
     updatePerformanceHud(now, false, false);
     sampleCount++;

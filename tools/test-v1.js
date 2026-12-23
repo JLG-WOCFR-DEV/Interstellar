@@ -194,7 +194,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const dirty=()=>page.evaluate(()=>{
     settings.metric='schwarzschild';settings.spin=0.2;settings.style='physics';settings.doppler=true;
     settings.expo=0.25;settings.ana=true;settings.ghost=true;settings.ca=true;settings.vig=false;
-    settings.fov=70;settings.jets=true;settings.compare=true;settings.cam='free';
+    settings.fov=70;settings.jets=true;settings.compare=true;settings.cam='free';settings.filmBurn=true;
     yaw=1.2;pitch=0.4;dist=8;vyaw=vpitch=0;
    });
    const read=()=>page.evaluate(()=>{
@@ -202,6 +202,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     return {
      metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
      fov:settings.fov,pitch,dist,yaw,expo:settings.expo,ana:settings.ana,ghost:settings.ghost,
+     filmBurn:settings.filmBurn,filmBox:document.getElementById('oFilmBurn').checked,film:p.get('film'),
      ca:settings.ca,vig:settings.vig,jets:settings.jets,compare:settings.compare,cam:settings.cam,
      dopplerBox:document.getElementById('oDoppler').checked,
      anaBox:document.getElementById('oAna').checked,ghostBox:document.getElementById('oGhost').checked,
@@ -224,6 +225,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     assert.equal(s.cam,'orbit');assert.equal(s.dopplerBox,false);assert.equal(s.anaBox,false);
     assert.equal(s.ghostBox,false);assert.equal(s.caBox,false);assert.equal(s.vigBox,true);
     assert.equal(s.expoLabel,'-4.0 EV');assert.equal(s.barDoppler,'0');assert.equal(s.copied,s.url);
+    assert.equal(s.filmBurn,false);assert.equal(s.filmBox,false);assert.equal(s.film,null);
     assert.equal(s.params.kerr,'1');assert.equal(s.params.spin,'0.6');assert.equal(s.params.yaw,'0.2800');
     assert.equal(s.params.pitch,'0.0600');assert.equal(s.params.dist,'17.500');assert.equal(s.params.fov,'46');
     assert.equal(s.params.expo,'0.0625');assert.equal(s.params.doppler,'0');assert.equal(s.params.style,null);
@@ -243,8 +245,16 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     await page.waitForFunction(()=>typeof renderState!=='undefined'&&['ready','failed'].includes(renderState),null,{polling:100,timeout:90000});
     assert.equal(await page.evaluate(()=>renderState),'ready');
    };
+   // The overexposed film: its box, its link, and the state the renderer gets.
+   const film=()=>page.evaluate(()=>({on:settings.filmBurn,box:document.getElementById('oFilmBurn').checked,link:viewUrl().searchParams.get('film')}));
+   await page.evaluate(()=>document.getElementById('oFilmBurn').click());
+   assert.deepEqual(await film(),{on:true,box:true,link:'1'});
+   await page.goto(await page.evaluate(()=>viewUrl().toString()));
+   await ready();
+   assert.deepEqual(await film(),{on:true,box:true,link:'1'},'the link keeps the film');
    await page.goto(clicked.copied);
    await ready();
+   assert.deepEqual(await film(),{on:false,box:false,link:null},'a link without it is the default image');
    const reloaded=await page.evaluate(()=>({
     metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
     fov:settings.fov,pitch,dist,yaw,expo:settings.expo,cam:settings.cam,
