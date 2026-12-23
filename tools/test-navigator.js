@@ -94,9 +94,9 @@ async function visit(browser, url, options, [width, height], edition) {
     return { id: el.dataset.id, top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       picture: getComputedStyle(el.querySelector('.nav-shot')).backgroundImage.startsWith('url("data:image/webp') };
   }));
-  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'sun']);
+  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sun']);
   assert.ok(cards.every(c => c.inside && c.picture), JSON.stringify(cards));
-  // On a wide screen the three places fit on one row.
+  // On a wide screen the four places fit on one row.
   if (width >= 1200) assert.equal(new Set(cards.map(c => c.top)).size, 1, JSON.stringify(cards));
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
@@ -105,6 +105,14 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.click('.nav-shots [data-shot="sea"]');
   await page.waitForTimeout(1500);
   assert.deepEqual(errors, [], 'errors on the way down to the sea');
+  // The frozen planet: its own views, down between the clouds.
+  await page.click('.nav-step[data-step="1"]');
+  await at('ice');
+  assert.deepEqual((await shots()).map(s => s.id), ['ice-arrival', 'ice-cliffs', 'ice-ground']);
+  await page.click('.nav-shots [data-shot="ice-cliffs"]');
+  await page.waitForTimeout(2500);
+  await at('ice');
+  assert.deepEqual(errors, [], 'errors over the ice');
   await page.click('.nav-step[data-step="1"]');
   await at('sun');
   // The Sun's own pipeline compiles and draws without a WebGPU error.

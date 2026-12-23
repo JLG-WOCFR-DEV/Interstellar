@@ -194,7 +194,7 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA9**, puis le reste.
+Ordre : **MA12**, puis le reste.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -206,7 +206,7 @@ Ordre : **MA9**, puis le reste.
 | MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
 | MA7 | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ma7--60-is-dans-le-gaz-et-au-ras-de-leau)) |
 | MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
-| [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
+| MA9 | Planète de glace | L | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#planète-de-glace-ma9)) |
 | MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
 | MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
 | [MA12](docs/roadmap/MATIERE.md#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | À faire |
@@ -296,8 +296,8 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA8, MA10, MA11 et MA15 faits ; branche feat/rust-gpui
-Prochaine action : MA9 (planète de glace) ou MA12 (plongée jusqu'à l'horizon)
+Lot : chantier Matière, MA1–MA11 et MA15 faits ; branche feat/rust-gpui
+Prochaine action : MA12 (plongée jusqu'à l'horizon) ou MA13 (éruptions du disque)
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
 Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 24 ms par image à
@@ -308,7 +308,9 @@ Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 24 ms par image à
 Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
   attaché au bout d'un pas d'intégration dessine des plumes ou des briques ;
   près de la planète, ce qui bouge avec elle se vise dans son repère
-  (planetLocate), sinon l'aberration le décale d'un quart de radian
+  (planetLocate), sinon l'aberration le décale d'un quart de radian ;
+  de très près, la carte lit une texture par marches de 1/256 de texel : lire sur
+  une marche et finir avec la pente (noiseF)
 ```
 
 Passation précédente (V2.1.0) :

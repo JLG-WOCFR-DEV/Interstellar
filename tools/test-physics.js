@@ -197,7 +197,7 @@ for(const spin of [0,0.6,0.998]){
 console.log('ok    application geodesic camera and physical observer velocity');
 // The giant waves the camera and the ship ride: sea.rs holds the same numbers.
 const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
-const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor})');
+const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly})');
 for(const [t,yaw,pitch,s,high,low] of [
   [0.0, 1.807689, -0.09, 0.011601, 0.0086085, 0.0099858],
   [37.0, 1.765362, -0.09, 0.008643, 0.0086085, 0.0099858],
@@ -210,3 +210,16 @@ for(const [t,yaw,pitch,s,high,low] of [
   close(sea.seaFloor(q,t),low,2e-7,'altitude over the wave');
 }
 console.log('ok    giant waves as gargantua-core knows them');
+// The land and the frozen clouds of the ice planet: ice.rs holds the same numbers.
+for(const [yaw,pitch,want,land,high] of [
+  [1.568, -0.072, 0.0178, 0.00111017, 0.01780000],
+  [1.66, 0.1, 0.005, 0.00429707, 0.00500000],
+  [1.66, 0.1, 0.0178, 0.00429707, 0.02439634],
+  [1.72, -0.21, 0.012, 0.00205751, 0.01200000],
+  [1.6, 0.25, 0.001, 0.00087411, 0.00157411],
+  [-0.4, 0.6, 0.02, 0.00042525, 0.02490025],
+]){
+  const q=sea.seaPlace(yaw,pitch);
+  close(sea.iceLand(q),land,2e-8,'height of the ice');close(sea.iceFly(q,want),high,2e-8,'altitude over the ice');
+}
+console.log('ok    ice planet as gargantua-core knows it');

@@ -159,7 +159,22 @@ impl GargantuaApp {
         cx.notify();
     }
 
-    /// Removes the ocean planet, leaving its camera for the orbit camera.
+    /// Puts the ocean planet or the frozen one in orbit, or removes it. Probe,
+    /// planet and wormhole share one uniform: one at a time.
+    pub fn show_planet(&mut self, show: bool, ice: bool, cx: &mut Context<Self>) {
+        if show {
+            self.leave_wormhole();
+            self.settings.planet = true;
+            self.settings.ice = ice;
+            self.settings.probe = false;
+        } else {
+            self.leave_planet();
+        }
+        self.camera.reset_accum();
+        cx.notify();
+    }
+
+    /// Removes the planet, leaving its camera for the orbit camera.
     pub fn leave_planet(&mut self) {
         self.settings.planet = false;
         if self.settings.cam == CameraMode::Planet {

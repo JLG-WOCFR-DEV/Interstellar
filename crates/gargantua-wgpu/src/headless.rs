@@ -520,6 +520,52 @@ mod tests {
         assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
     }
 
+    /// The frozen planet with the gpui limits, down in its canyon: another
+    /// scene than the ocean seen from there, the same from its own pipeline and
+    /// from the general one; and the ocean is itself again afterwards.
+    #[test]
+    fn ice_renders_natively() {
+        use gargantua_core::{Destination, Shot};
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        gpu.renderer.set_ship(false);
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let ocean = Destination::find("planet").unwrap();
+        cam.travel(&mut settings, ocean, 0.0, false);
+        let sea = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        let before = gpu.render_and_read_rgba(&sea).expect("ocean");
+        cam.shoot(&mut settings, Shot::find("ice-cliffs").unwrap(), 0.0, false);
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.planet && state.ice);
+        // The cliffs on either side, in the lower half of the picture.
+        let mut sides = |change: &dyn Fn(&mut gargantua_core::RenderState)| {
+            let mut state = state.clone();
+            change(&mut state);
+            let rgba = gpu.render_and_read_rgba(&state).expect("a view of the canyon");
+            [(0, w / 4), (3 * w / 4, w)].map(|(x0, x1)| {
+                let sum: f64 = (h / 2..h)
+                    .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
+                    .map(|i| (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0)
+                    .sum();
+                sum / ((x1 - x0) * (h - h / 2)) as f64
+            })
+        };
+        let ice = sides(&|_| {});
+        let general = sides(&|s| s.jets = true);
+        let wet = sides(&|s| s.ice = false);
+        eprintln!("ice {ice:.1?}, general pipeline {general:.1?}, ocean {wet:.1?}");
+        for i in 0..2 {
+            assert!(ice[i] > 40.0 && (ice[i] - wet[i]).abs() > 8.0 && (ice[i] - general[i]).abs() < 3.0);
+        }
+        let after = gpu.render_and_read_rgba(&sea).expect("ocean again");
+        let moved = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        assert!(moved <= 2, "the ocean changed by {moved}");
+    }
+
     /// The Sun's own pipeline under gpui's limits: a disc darker and redder at
     /// the limb in white light, the corona past it in Cinema, the same image
     /// twice, and Gargantua untouched after the visit.
@@ -558,7 +604,7 @@ mod tests {
         let before = gpu.render_and_read_rgba(&garg).expect("orbit render");
 
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         assert_eq!(settings.cam, CameraMode::Sun);
         // Far enough to frame the whole disc: radius asin(1/4) = 14.5 degrees,
         // 55 pixels at this field.
@@ -944,29 +990,26 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
 }
 "#;
 
-    /// sea.rs reads the waves where the shader draws them, and never lets a
-    /// camera into the water.
-    #[test]
-    fn the_core_knows_the_waves() {
-        use gargantua_core::sea;
+    /// What the compute entry of `wgsl`, added to the scene's shader, writes for
+    /// n points; it reads the volume noise.
+    fn ask_shader(wgsl: &str, entry: &str, n: usize) -> Vec<[f32; 4]> {
         let gpu = HeadlessGpu::new(8, 8).expect("headless GPU init");
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("swell"),
-            source: wgpu::ShaderSource::Wgsl((crate::renderer::scene_source() + SWELL_WGSL).into()),
+            label: Some("probe"),
+            source: wgpu::ShaderSource::Wgsl((crate::renderer::scene_source() + wgsl).into()),
         });
         let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-            label: Some("swell"),
+            label: Some("probe"),
             layout: None,
             module: &module,
-            entry_point: Some("swellMap"),
+            entry_point: Some(entry),
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             cache: None,
         });
-        const N: usize = 6 * 4096;
-        let size = (N * 16) as u64;
+        let size = (n * 16) as u64;
         let buffer = |usage| {
-            device.create_buffer(&wgpu::BufferDescriptor { label: Some("swell"), size, usage, mapped_at_creation: false })
+            device.create_buffer(&wgpu::BufferDescriptor { label: Some("probe"), size, usage, mapped_at_creation: false })
         };
         let out = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
         let readback = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
@@ -980,7 +1023,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         });
         let noise = crate::renderer::bake_volume_noise(device, &gpu.queue);
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("swell"),
+            label: Some("probe"),
             layout: &pipe.get_bind_group_layout(0),
             entries: &[
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
@@ -993,7 +1036,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
             pass.set_pipeline(&pipe);
             pass.set_bind_group(0, &bg, &[]);
-            pass.dispatch_workgroups((N / 64) as u32, 1, 1);
+            pass.dispatch_workgroups((n / 64) as u32, 1, 1);
         }
         enc.copy_buffer_to_buffer(&out, 0, &readback, 0, size);
         gpu.queue.submit(std::iter::once(enc.finish()));
@@ -1005,7 +1048,15 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.poll_wait();
         rx.recv().unwrap().unwrap();
         let data = slice.get_mapped_range().unwrap();
-        let data: &[[f32; 4]] = bytemuck::cast_slice(&data);
+        bytemuck::cast_slice(&data).to_vec()
+    }
+
+    /// sea.rs reads the waves where the shader draws them, and never lets a
+    /// camera into the water.
+    #[test]
+    fn the_core_knows_the_waves() {
+        use gargantua_core::sea;
+        let data = ask_shader(SWELL_WGSL, "swellMap", 6 * 4096);
         let (mut off, mut high, mut least, mut waves) = (0.0f64, 0.0f64, f64::MAX, 0);
         for (i, d) in data.iter().enumerate() {
             let [s, h, b, top] = d.map(|x| x as f64);
@@ -1026,6 +1077,47 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         eprintln!("crest off {off:.6}, height off {high:.6}, least room {least:.6} over {waves} places");
         // The texture unit interpolates in steps of 1/256: a twentieth of a crest.
         assert!(waves > 1500 && off < 5e-4 && high < 1e-4 && least > 3e-4);
+    }
+
+    /// Over each place: the land, then the lowest and the highest cloud.
+    const FROZEN_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> frozenOut: array<vec4f>;
+@compute @workgroup_size(64) fn frozenMap(@builtin(global_invocation_id) id: vec3u) {
+  let yaw = 1.45 + 0.40*f32(id.x % 128u)/127.0;
+  let pitch = -0.36 + 0.72*f32(id.x/128u)/127.0;
+  let q = vec3f(-cos(pitch)*cos(yaw), sin(pitch), cos(pitch)*sin(yaw));
+  var low = 1.0;
+  var high = 0.0;
+  for (var i = 0; i < 125; i++) {
+    let h = 0.0060 + 0.0002*f32(i);
+    if (iceCloud(q*(1.0 + h), 4.0) > 0.0) { low = min(low, h); high = h; }
+  }
+  frozenOut[id.x] = vec4f(iceLand(q, 7.0).x, low, high, 0.0);
+}
+"#;
+
+    /// ice.rs reads the land and the clouds where the shader draws them, and
+    /// never leaves a camera inside.
+    #[test]
+    fn the_core_knows_the_ice() {
+        use gargantua_core::{ice, sea};
+        let data = ask_shader(FROZEN_WGSL, "frozenMap", 128 * 128);
+        let (mut off, mut inside, mut cloudy, mut low) = (0.0f64, 0, 0, f64::MAX);
+        for (i, d) in data.iter().enumerate() {
+            let [land, from, to, _] = d.map(|x| x as f64);
+            let q = sea::place(1.45 + 0.40 * (i % 128) as f64 / 127.0, -0.36 + 0.72 * (i / 128) as f64 / 127.0);
+            off = off.max((ice::land(q) - land).abs());
+            cloudy += (to > 0.0) as usize;
+            for want in [0.0010, 0.0050, 0.0120, 0.0170, 0.0178, 0.0210, 0.0250] {
+                let high = ice::fly(q, want);
+                low = low.min(high - land);
+                inside += (high > from - 1e-4 && high < to + 1e-4) as usize;
+            }
+            assert!(to < ice::CLEAR, "{i}: a cloud at {to}");
+        }
+        eprintln!("land off {off:.6}, room {low:.6}, {inside} of {} in the clouds, {cloudy} cloudy places", 7 * data.len());
+        // The room it keeps (ice::ROOM) covers what the sampler rounds.
+        assert!(off < 3e-4 && low > 4e-4 && cloudy > 5000 && inside == 0);
     }
 
     /// The trip to the Sun and back, frame by frame through the menu's cut and
@@ -1065,7 +1157,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 series.push(frame(&mut cam, &settings, &mut now));
             }
             let cut0 = series.len();
-            cam.travel(&mut settings, &DESTINATIONS[2], now, true);
+            cam.travel(&mut settings, &DESTINATIONS[3], now, true);
             for _ in 0..40 {
                 series.push(frame(&mut cam, &settings, &mut now));
             }
@@ -1111,7 +1203,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let mut settings = Settings::interstellar();
         settings.style = ImageStyle::Cinema;
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let mut base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         // Region 0 from above (the "region" view of sun_views).
         look_at(&mut base, [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]);
@@ -1169,7 +1261,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_tables(&tables);
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         // One state, copied: stepping the camera again would move it on.
         let base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         let mut render = |style: ImageStyle, options: [f32; 3], pos: [f64; 3], at: [f64; 3]| {
@@ -1293,7 +1385,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             settings.sun_corona = o[2] != 0;
         }
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let views: [(&str, [f64; 3], [f64; 3]); 11] = [
             ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
             // The arch between regions 2 and 5 side-on over the limb.
@@ -1845,6 +1937,13 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             ("p-ras", 1.9, 0.20, 1.06),
             ("p-terminateur", 1.35, 0.15, 1.15),
             ("p-lever", -0.9, 0.10, 1.08),
+            // The frozen one.
+            ("g-arrivee", -1.0, 0.35, 1.9),
+            ("g-globe", 2.6, 0.25, 4.0),
+            ("g-descente", 2.0, 0.30, 1.12),
+            ("g-plaques", 1.75, 0.30, 1.035),
+            ("g-falaises", 1.70, 0.20, 1.0175),
+            ("g-ras", 1.66, 0.10, 1.005),
         ] {
             if !kept(name) {
                 continue;
@@ -1855,11 +1954,12 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             let (yaw, pitch, dist) = (v[0], v[1], v[2]);
             let mut cam = CameraController::default();
             cam.travel(&mut settings, planet, 0.0, false);
+            settings.ice = name.starts_with("g-");
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
             shot(name, &mut cam, &settings, None);
         }
         // The planet's own views, and the closest shots of the flyby.
-        for (name, view) in [("p-vue-nuages", "clouds"), ("p-vue-mer", "sea")] {
+        for (name, view) in [("p-vue-nuages", "clouds"), ("p-vue-mer", "sea"), ("g-vue-falaises", "ice-cliffs"), ("g-vue-glace", "ice-ground")] {
             if kept(name) {
                 let mut cam = CameraController::default();
                 cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());

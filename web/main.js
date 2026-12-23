@@ -62,6 +62,7 @@ const ui = {
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
   planet: document.getElementById('planet'),
+  ice: document.getElementById('ice'),
   worm: document.getElementById('worm'),
   wormGo: document.getElementById('wormGo'),
   wormGoLabel: document.getElementById('wormGoLabel'),
@@ -230,6 +231,7 @@ async function boot() {
   if (params.has('film')) patch.film_burn = params.get('film') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
+  if (params.has('ice')) patch.ice = params.get('ice') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
   if (['orbit', 'flyby', 'ship', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
@@ -307,7 +309,8 @@ async function boot() {
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
     const planet = s.planet || s.cam === 'planet';
-    ui.planet.checked = planet;
+    ui.planet.checked = planet && !s.ice;
+    ui.ice.checked = planet && s.ice;
     ui.probeR.value = s.probe_r;
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
     ui.probeRLabel.hidden = !s.probe && !planet;
@@ -456,13 +459,14 @@ async function boot() {
     app.set_settings(JSON.stringify(patch));
     syncControls();
   };
-  ui.planet.onchange = () => {
-    const patch = { planet: ui.planet.checked, probe: false };
-    if (ui.planet.checked) {
+  for (const [box, ice] of [[ui.planet, false], [ui.ice, true]]) box.onchange = () => {
+    const patch = { planet: box.checked, probe: false };
+    if (box.checked) {
+      patch.ice = ice;
       patch.worm = false;
       if (['wormhole', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
     }
-    if (!ui.planet.checked && settings().cam === 'planet') patch.cam = 'orbit';
+    if (!box.checked && settings().cam === 'planet') patch.cam = 'orbit';
     app.set_settings(JSON.stringify(patch));
     syncControls();
   };

@@ -527,6 +527,67 @@ Limites : l'eau ne se retire pas vraiment devant la vague, seule l'écume y est
 étirée ; aucune goutte sur l'objectif ; la lèvre retombe dans les embruns, sans
 rebond.
 
+## Planète de glace (MA9)
+
+![La planète de glace](glace.webp)
+
+Dans l'ordre de lecture : arrivée, globe en plein jour, au-dessus d'un canyon,
+descente, « Falaises », « Ras de la glace ». Moteur Rust, 16 images accumulées.
+
+Même orbite, même caméra et même lumière que l'océan (`iceLook` prend la place de
+`planetShade`). Sol et nuages sont marchés comme des surfaces (`iceMarch`) :
+`iceLand` donne des crêtes érodées et de la glace nue, `iceCloud` des plaques
+étirées par le vent, fendues par des canyons, avec des bosses, des cannelures et
+des strates. La lumière traverse les bords minces, les nuages portent ombre au
+sol, la neige court sur la glace avec le temps du disque.
+
+Temps GPU à 1280 × 720, sans vaisseau, GPU au repos, 95ᵉ centile de 27 images :
+
+| Vue de glace | ms | Vue de l'océan | ms |
+| --- | ---: | --- | ---: |
+| Arrivée | 23,2 | Arrivée | 23,5 |
+| Falaises | 17,8 | Mer de nuages | 18,1 |
+| Au-dessus d'un canyon | 16,7 | Mer de nuages | 18,1 |
+| Descente | 16,4 | Mer de nuages | 18,1 |
+| Ras de la glace | 13,5 | Ras des vagues | 15,3 |
+
+Les budgets de l'océan sont tenus. **L'arrivée et les falaises restent au-dessus
+de 16,6 ms**, comme l'arrivée à l'océan : le pilote baisse la résolution.
+
+L'océan et le trou n'ont pas bougé : les seize vues comparées au commit
+précédent sont identiques à l'octet près.
+
+Écart avec la passe unique : 0,6 à 1,5 sur 255 en moyenne, 13 à 21 au
+99ᵉ centile. C'est plus que sur l'océan (5 à 6) : la glace est creusée partout, et
+la tolérance du remplissage est plus large (`SPREAD_ICE`, 0,145), sans quoi l'arrivée
+prenait 27 ms. Les plus fins reliefs sont un peu plus doux.
+
+Défauts trouvés en route :
+
+- le sol proche était fait de carreaux : la carte pèse les texels par marches de
+  1/256, visibles de très près. `noiseF` lit sur une marche et finit avec la pente ;
+- les contours étaient déchiquetés au pixel : loin du trou, l'arrondi d'une
+  position vaut plusieurs pixels au ras du sol. Le rayon part maintenant de la
+  caméra elle-même (`planetMeet`, glace seulement) ;
+- la caméra se retrouvait dans une plaque : `ice.rs` connaît le sol et les nuages,
+  et la fait passer au-dessus ou au-dessous ;
+- des rayons à bout de pas laissaient des bandes claires dans les vallées ;
+- depuis l'orbite, un trait sombre cernait chaque plaque, comme sur une carte.
+
+Tests : `the_core_knows_the_ice` compare 16 384 points du GPU au Rust à sept
+altitudes (aucune caméra dans un nuage, sol à 0,0003 rayon près, moins que la
+marge de 0,0007) ; `flights_are_smooth_and_clear` et
+`the_ice_is_flown_without_a_jump` suivent des vols entiers ; `ice_renders_natively`
+compare les deux pipelines et vérifie que l'océan revient intact ;
+`tools/test-physics.js` tient le JS aux mêmes nombres ; `test-navigator` visite la
+planète dans les deux éditions web. Attentes complétées, sans toucher un seuil :
+listes de destinations et de pipelines, fonction factice de `test-startup`.
+
+Limites : le vaisseau ne porte pas d'ombre sur la glace et ne reçoit pas celle des
+nuages ; de petits morceaux de nuage flottent encore près des plaques ; la neige
+portée est un voile sur le sol, sans flocons dans l'air ; pas comparé au film
+image par image.
+
 ## Pellicule surexposée
 
 Réglage à part, éteint au départ. Il suit les dernières images du film données

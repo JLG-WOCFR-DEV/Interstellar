@@ -5,6 +5,7 @@
 pub mod camera;
 pub mod physics;
 pub mod quality;
+pub mod ice;
 pub mod sea;
 pub mod settings;
 pub mod ship;

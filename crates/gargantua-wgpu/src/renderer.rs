@@ -521,6 +521,7 @@ enum Scene {
     KerrCinema,
     KerrPlunge,
     Planet,
+    Ice,
     /// The Sun's surface and sky.
     Sun,
     /// What only H-alpha shows above it in Cinema (loops, spicules,
@@ -529,7 +530,7 @@ enum Scene {
 }
 
 impl Scene {
-    const COUNT: usize = 8;
+    const COUNT: usize = 9;
 }
 
 /// The scene draws where the depth is still clear; `closes` marks a pixel done.
@@ -544,7 +545,7 @@ fn scene_depth(closes: bool) -> wgpu::DepthStencilState {
 }
 
 /// Scenes with smooth near views, and what their half-size pipelines leave out.
-const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 3] = [
+const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 4] = [
     (
         Scene::KerrCinema,
         "half_kerr_cinema",
@@ -555,6 +556,11 @@ const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 3] = [
         Scene::Planet,
         "half_planet",
         &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("skyApart", 1.0)],
+    ),
+    (
+        Scene::Ice,
+        "half_ice",
+        &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("skyApart", 1.0)],
     ),
 ];
 
@@ -581,7 +587,7 @@ fn half_pipelines(
 }
 
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
-const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 6] = [
+const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
     (Scene::General, "ring_general", &[]),
     (Scene::Schwarzschild, "ring_schwarzschild", &[("schwarzschildOnly", 1.0)]),
     (
@@ -592,6 +598,7 @@ const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 6] = [
     (Scene::KerrCinema, "ring_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
     (Scene::KerrPlunge, "ring_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
     (Scene::Planet, "ring_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
+    (Scene::Ice, "ring_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
 ];
 
 /// The unrolled edge of the shadow: directions around the hole, then the rows of
@@ -708,6 +715,7 @@ fn scene_pipelines(
         scene("scene_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
         scene("scene_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
         scene("scene_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
+        scene("scene_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
         sun("scene_sun", "fsSun", None),
         sun(
             "scene_sun_atmosphere",
@@ -1528,6 +1536,9 @@ impl GargantuaRenderer {
             scene(Scene::Planet),
             half(Scene::Planet),
             ring(Scene::Planet),
+            scene(Scene::Ice),
+            half(Scene::Ice),
+            ring(Scene::Ice),
             scene(Scene::Sun),
             scene(Scene::SunAbove),
             scene(Scene::General),
@@ -1560,7 +1571,9 @@ impl GargantuaRenderer {
                 Scene::Schwarzschild
             }
         } else if cinema && !state.bundles && !state.jets && (!state.probe || state.planet) {
-            if state.planet {
+            if state.planet && state.ice {
+                Scene::Ice
+            } else if state.planet {
                 Scene::Planet
             } else if state.spin >= PLUNGE_RACE_SPIN {
                 Scene::KerrPlunge

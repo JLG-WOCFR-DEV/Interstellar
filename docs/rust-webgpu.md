@@ -119,3 +119,7 @@ Le pilote de qualité reçoit le temps GPU des images, comme dans `index.html` (
 - le glisser de la souris déplace la caméra, et la boucle rAF tourne.
 
 Mesure du 2 décembre 2026 (GTX 1070, 640 × 360, ciel 2048) : module prêt en 50 à 130 ms, assets prêts en **0,52 à 0,54 s** (1,36 s pour l’application JavaScript, mesurée dans `docs/validation/optimisations-webgpu.md`). Le ciel devient le chemin critique (0,45 s), devant le fond diffus (0,25 s), les tables en quatre parts (0,20 s) et l’atlas (0,06 s). Avec les tables dans un seul Worker, les assets étaient prêts en 0,96 s, dont 0,92 s pour les tables.
+
+## Planète de glace
+
+`Settings::ice` (`u.probe.x` = 2,25) met la planète de glace à la place de l’océan ; elle a son pipeline (`iceScene`, `Scene::Ice`), pour que l’océan ne paie rien. `iceMarch` (`scene.wgsl`) cherche le sol (`iceLand`) et les nuages gelés (`iceCloud`), `iceLook` les éclaire. `ice.rs` et les fonctions `ice…` d’`index.html` portent les mêmes formes, pour que caméra et vaisseau volent entre les deux : tout changement de forme se fait aux trois endroits. Dans `scene_views`, les vues `g-…` la montrent.

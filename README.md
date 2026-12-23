@@ -125,13 +125,14 @@ chute libre ou l'orbite physique d'un observateur.
 
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
-- pastille en haut de l’écran : aller à Gargantua, à la planète océan ou au
-  Soleil ; les flèches passent à la destination voisine (le trou de ver reste
+- pastille en haut de l’écran : aller à Gargantua, à la planète océan, à la
+  planète de glace ou au Soleil ; les flèches passent à la destination voisine (le trou de ver reste
   dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, vaisseau ; arrivée, mer de nuages, ras des vagues ; globe, surface, éruption).
+  survol, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
+  falaises, ras de la glace ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `F` : caméra libre ;
 - `G` : caméra géodésique ;
@@ -273,6 +274,14 @@ approchant de la mer. « Ras des vagues » fuit devant une vague qui déferle,
 avec sa lèvre, ses embruns et son écume ; au bout de quelques minutes elle
 rattrape la caméra, la soulève et la laisse sur une mer calme. À la main, la
 caméra peut raser l'eau partout : une vague qui arrive la porte.
+
+**La planète de glace** prend la place de l'océan sur son orbite : des plaques de
+nuages gelés hautes de falaises, séparées par des canyons, au-dessus de glaciers
+bleus et de crêtes de neige. « Falaises » se tient dans un canyon, Gargantua et le
+vaisseau au bout ; « Ras de la glace » se pose sous les nuages, là où le jour passe
+par leurs trouées. La caméra vole entre le sol et les plaques sans entrer
+dedans ; descendre à travers une plaque la traverse. L'URL garde la vue
+(`?cam=planet&ice=1&pyaw=&ppitch=&pdist=`).
 
 Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).
 

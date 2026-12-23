@@ -137,7 +137,9 @@ impl SceneUniform {
                 [state.worm as f32, WORM_DIST, WORM_AZIM, WORM_THROAT]
             } else {
                 [
-                    if state.planet {
+                    if state.planet && state.ice {
+                        2.25
+                    } else if state.planet {
                         2.0
                     } else if state.probe {
                         1.0

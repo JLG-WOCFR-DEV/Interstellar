@@ -29,7 +29,7 @@ fn cell(c: [f64; 3]) -> f64 {
 
 /// The volume noise as the shader reads it: four texels a cell, linear between
 /// them. The exact noise would move a crest by half its height.
-fn noise(p: [f64; 3]) -> f64 {
+pub(crate) fn noise(p: [f64; 3]) -> f64 {
     // Along each axis, the first of three lattice nodes and their weights.
     let axis = p.map(|x| {
         let t = 4.0 * x - 0.5;
@@ -52,6 +52,33 @@ fn noise(p: [f64; 3]) -> f64 {
         let w = wx[a] * wy[b] * wz[c];
         if w != 0.0 {
             sum += w * cell([x + a as f64, y + b as f64, z + c as f64]);
+        }
+    }
+    sum
+}
+
+/// The same with its slope, which the texture holds apart: exact at the texels,
+/// linear between them.
+pub(crate) fn noise_slope(p: [f64; 3]) -> [f64; 4] {
+    let t = p.map(|x| 4.0 * x - 0.5);
+    let mut sum = [0.0; 4];
+    for corner in 0..8 {
+        let step: [f64; 3] = std::array::from_fn(|i| (corner >> i & 1) as f64);
+        let share: f64 = (0..3).map(|i| 1.0 - (t[i] - t[i].floor() - step[i]).abs()).product();
+        let at: [f64; 3] = std::array::from_fn(|i| (t[i].floor() + step[i] + 0.5) / 4.0);
+        let node = at.map(f64::floor);
+        let f: [f64; 3] = std::array::from_fn(|i| at[i] - node[i]);
+        let e = f.map(|f| f * f * f * (f * (f * 6.0 - 15.0) + 10.0));
+        let de = f.map(|f| 30.0 * f * f * (f * (f - 2.0) + 1.0));
+        for k in 0..8 {
+            let high: [bool; 3] = std::array::from_fn(|i| k >> i & 1 == 1);
+            let c = cell(std::array::from_fn(|i| node[i] + high[i] as u8 as f64));
+            let w: [f64; 3] = std::array::from_fn(|i| if high[i] { e[i] } else { 1.0 - e[i] });
+            let dw: [f64; 3] = std::array::from_fn(|i| if high[i] { de[i] } else { -de[i] });
+            sum[0] += share * c * w[0] * w[1] * w[2];
+            sum[1] += share * c * dw[0] * w[1] * w[2];
+            sum[2] += share * c * w[0] * dw[1] * w[2];
+            sum[3] += share * c * w[0] * w[1] * dw[2];
         }
     }
     sum

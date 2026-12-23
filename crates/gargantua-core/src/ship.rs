@@ -3,7 +3,7 @@
 //! waves. index.html holds the same paths.
 
 use crate::camera::{PLANET_RADIUS, cross3, norm3};
-use crate::sea;
+use crate::{ice, sea};
 use std::f64::consts::TAU;
 
 /// Radius of its ring: in Rs over the gas, in planet radii over the ocean.
@@ -112,23 +112,33 @@ pub fn in_flyby(phase: f64, yaw: f64, pitch: f64, dist: f64) -> Option<Pose> {
 
 /// Over the ocean, on a circle between the sea view and its wave, which lifts it
 /// as it passes. The planet's frame: its centre, the direction of the hole, the
-/// side, up; the yaw and pitch of the view.
-pub fn over_sea(centre: [f64; 3], [to_hole, side, up]: Pose, [yaw, pitch]: [f64; 2], t: f64) -> Pose {
+/// side, up; the yaw and pitch of the view. Over the ice, on the same circle
+/// at the altitude ice[0], or as near to it as the land and the clouds let it,
+/// ice[1] times as wide and ice[2] to the side of the view.
+pub fn over_sea(
+    centre: [f64; 3],
+    [to_hole, side, up]: Pose,
+    [yaw, pitch]: [f64; 2],
+    t: f64,
+    ice: Option<[f64; 3]>,
+) -> Pose {
     let around = |yaw: f64, pitch: f64| -> [f64; 3] {
         let (sp, cp) = pitch.sin_cos();
         let (sy, cy) = yaw.sin_cos();
         std::array::from_fn(|j| -to_hole[j] * cp * cy + side[j] * cp * sy + up[j] * sp)
     };
+    let [_, wide, aside] = ice.unwrap_or([0.0, 1.0, -0.002]);
     let at = |t: f64| {
         let (s, c) = (0.05 * t).sin_cos();
-        (yaw + 0.013 + 0.002 * c, pitch - 0.002 + 0.006 * s)
+        (yaw + 0.013 + 0.002 * wide * c, pitch + aside + 0.006 * wide * s)
     };
     let (y, p) = at(t);
     let zenith = around(y, p);
     let (y1, p1) = at(t + 0.1);
     let next = around(y1, p1);
-    let low = sea::floor(sea::place(y, p), t) + 0.0004;
-    let k = PLANET_RADIUS as f64 * (1.0 + low.max(0.0044));
+    let over = sea::place(y, p);
+    let high = ice.map_or_else(|| (sea::floor(over, t) + 0.0004).max(0.0044), |[want, ..]| ice::fly(over, want));
+    let k = PLANET_RADIUS as f64 * (1.0 + high);
     let pos = std::array::from_fn(|j| centre[j] + k * zenith[j]);
     upright(pos, std::array::from_fn(|j| next[j] - zenith[j]), zenith, 0.20)
 }

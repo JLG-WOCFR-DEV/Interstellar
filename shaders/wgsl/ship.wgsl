@@ -317,7 +317,7 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
   }
   return out;
 }
-// Whether a wave stands between the camera and the ship.
+// Whether a wave, or the ice, stands between the camera and the ship.
 fn waveBefore(way: vec3f) -> bool {
   let centre = probeCenter(u.res_time_steps.z);
   let up = -probeNormal();
@@ -329,6 +329,7 @@ fn waveBefore(way: vec3f) -> bool {
   let B = dot(eye, d);
   let o = eye - B*d;
   let far = B + len/u.probe.w;
+  if (iceOn()) { return iceMarch(o, d, B, far, 0.0, true).t < far - 1e-5; }
   return planetWaveHit(o, d, B, far, 0.0, dot(o, o), u.res_time_steps.z, 1e-6) < far - 1e-5;
 }
 // What a point of the hull is made of, as physically based shading wants it.

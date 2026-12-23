@@ -1025,17 +1025,11 @@ fn render_options_panel(
                         this.camera.reset_accum();
                         cx.notify();
                     })))
-                    .child(toggle_row("Planète océan (E6)", "sw-planet", s.planet_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
-                        // Probe, planet and wormhole share one uniform: one at a time.
-                        if *v {
-                            this.leave_wormhole();
-                            this.settings.planet = true;
-                            this.settings.probe = false;
-                        } else {
-                            this.leave_planet();
-                        }
-                        this.camera.reset_accum();
-                        cx.notify();
+                    .child(toggle_row("Planète océan (E6)", "sw-planet", s.planet_visible() && !s.ice, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.show_planet(*v, false, cx);
+                    })))
+                    .child(toggle_row("Planète de glace", "sw-ice", s.planet_visible() && s.ice, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.show_planet(*v, true, cx);
                     })))
                     .child(toggle_row("Trou de ver (E6)", "sw-worm", s.worm_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                         if *v {

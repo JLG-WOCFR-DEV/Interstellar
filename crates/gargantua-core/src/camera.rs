@@ -5,7 +5,7 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
-use crate::sea;
+use crate::{ice, sea};
 use crate::ship::{
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
@@ -31,7 +31,8 @@ const FLYBY_TURNS: f64 = 0.4;
 pub const PLANET_RADIUS: f32 = 0.22;
 /// The closest skims the sea; the giant waves lift the camera (sea.rs).
 pub const PLANET_DIST_MIN: f64 = 1.0 + crate::sea::SKIM;
-/// Clear of the giant waves, for the cameras they do not lift.
+/// Clear of the giant waves, for the cameras they do not lift. The frozen
+/// clouds of the ice planet stand higher (ice::CLEAR).
 const PLANET_CLEAR: f64 = 1.0112;
 pub const PLANET_DIST_MAX: f64 = 14.0;
 const PLANET_AIM: f64 = 0.45;
@@ -66,6 +67,14 @@ const SHIP_FAR: [f64; 3] = [1.2, 0.42, 1.9];
 const SHOT_GLIDE_MS: f64 = 9000.0;
 /// Over the sea of clouds, Gargantua behind it.
 const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
+/// Between two cliffs of frozen clouds, Gargantua at the end of the canyon;
+/// and on the glacier beneath them.
+const ICE_CLIFFS: [f64; 3] = [1.568, -0.072, 1.0178];
+const ICE_GROUND: [f64; 3] = [1.66, 0.10, 1.005];
+/// Altitude of the ship seen from there, the width of its circle and how far
+/// aside it lies (ship::over_sea); in the canyon it keeps between the walls.
+const ICE_SHIP: [f64; 3] = [0.0068, 1.0, -0.002];
+const ICE_SHIP_CANYON: [f64; 3] = [0.0176, 0.12, 0.0004];
 const ORBIT_GLIDE_MS: f64 = 4500.0;
 
 /// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
@@ -268,7 +277,7 @@ pub struct Destination {
     pub cam: CameraMode,
 }
 
-pub const DESTINATIONS: [Destination; 3] = [
+pub const DESTINATIONS: [Destination; 4] = [
     Destination {
         id: "gargantua",
         name: "Gargantua",
@@ -279,6 +288,12 @@ pub const DESTINATIONS: [Destination; 3] = [
         id: "planet",
         name: "Planète océan",
         tagline: "Cyclones, aurores et vagues géantes",
+        cam: CameraMode::Planet,
+    },
+    Destination {
+        id: "ice",
+        name: "Planète de glace",
+        tagline: "Nuages gelés, falaises et glaciers",
         cam: CameraMode::Planet,
     },
     Destination {
@@ -294,8 +309,13 @@ impl Destination {
     pub fn current(settings: &Settings) -> &'static Destination {
         DESTINATIONS[1..]
             .iter()
-            .find(|d| d.cam == settings.cam)
+            .find(|d| d.cam == settings.cam && (d.cam != CameraMode::Planet || d.is_ice() == settings.ice))
             .unwrap_or(&DESTINATIONS[0])
+    }
+
+    /// The frozen planet: on the ocean's orbit, with the same camera.
+    pub fn is_ice(&self) -> bool {
+        self.id == "ice"
     }
 
     pub fn find(id: &str) -> Option<&'static Destination> {
@@ -321,7 +341,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 11] = [
+pub const SHOTS: [Shot; 14] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -330,6 +350,9 @@ pub const SHOTS: [Shot; 11] = [
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
+    Shot { id: "ice-arrival", place: "ice", name: "Arrivée", hint: "La planète gelée sous la lumière du disque" },
+    Shot { id: "ice-cliffs", place: "ice", name: "Falaises", hint: "Dans un canyon de nuages gelés, Gargantua au bout" },
+    Shot { id: "ice-ground", place: "ice", name: "Ras de la glace", hint: "Sur le glacier, sous les nuages gelés" },
     Shot { id: "globe", place: "sun", name: "Globe", hint: "Le Soleil entier et sa couronne" },
     Shot { id: "surface", place: "sun", name: "Surface", hint: "Taches et arches de près" },
     Shot { id: "flare", place: "sun", name: "Éruption", hint: "Une éruption dans la région visible (E)" },
@@ -338,7 +361,7 @@ pub const SHOTS: [Shot; 11] = [
 impl Shot {
     /// The view its place opens on.
     pub fn is_home(&self) -> bool {
-        matches!(self.id, "wide" | "arrival" | "surface")
+        matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface")
     }
 
     /// The one after `last`, or after the view the place opens on.
@@ -410,6 +433,8 @@ pub struct RenderState {
     pub style: ImageStyle,
     pub probe: bool,
     pub planet: bool,
+    /// That planet is the frozen one.
+    pub ice: bool,
     /// Wormhole: 0 off, 3 camera in the hole's space, 4/5 camera in the
     /// chart on the far universe / hole side.
     pub worm: u8,
@@ -506,6 +531,9 @@ pub struct CameraController {
     pub ship_sea: Option<[f64; 2]>,
     /// The sea view runs before a giant wave, this many of its heights ahead.
     pub sea_ride: Option<f64>,
+    /// Altitude of the camera over the ice planet, on its way to the one asked
+    /// for: a plate of clouds between the two is crossed, not jumped.
+    ice_high: Option<f64>,
     pub worm_yaw: f64,
     pub worm_pitch: f64,
     pub worm_l: f64,
@@ -577,6 +605,7 @@ impl Default for CameraController {
             ship_pos: [0.0, 0.0, 6.0],
             ship_sea: None,
             sea_ride: None,
+            ice_high: None,
             worm_yaw: 0.0,
             worm_pitch: 0.0,
             worm_l: WORM_L0,
@@ -762,6 +791,7 @@ impl CameraController {
         settings.cam = mode;
         self.glide = None;
         self.sea_ride = None;
+        self.ice_high = None;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
         match mode {
@@ -850,7 +880,9 @@ impl CameraController {
             _ => {}
         }
         let cam = if shot.id == "ship" { CameraMode::Ship } else { place.cam };
-        if settings.cam != cam {
+        let other_planet = cam == CameraMode::Planet && settings.ice != place.is_ice();
+        if settings.cam != cam || other_planet {
+            settings.ice = place.is_ice();
             self.set_mode(settings, cam, now_ms);
             if cam == CameraMode::Ship {
                 [self.ship_yaw, self.ship_pitch, self.ship_dist] = SHIP_FAR;
@@ -868,11 +900,19 @@ impl CameraController {
                 self.ship_sea = Some([yaw, pitch]);
                 ([yaw, pitch, 1.0 + SEA_HEIGHT], 1.0)
             }
+            "ice-cliffs" | "ice-ground" => {
+                let view = if shot.id == "ice-cliffs" { ICE_CLIFFS } else { ICE_GROUND };
+                self.ship_sea = Some([view[0], view[1]]);
+                (view, 1.0)
+            }
             "globe" => ([SUN_YAW, 0.05, 4.2], 1.0),
             "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
         self.sea_ride = (shot.id == "sea").then_some(sea::AHEAD);
+        if !glide {
+            self.ice_high = None;
+        }
         self.intro = false;
         let view = match cam {
             CameraMode::Ship => {
@@ -911,6 +951,8 @@ impl CameraController {
     /// approach to the planet from its day side, or back up to the usual view
     /// of Gargantua.
     pub fn travel(&mut self, settings: &mut Settings, to: &Destination, now_ms: f64, glide: bool) {
+        settings.ice = to.is_ice();
+        self.ship_sea = None;
         self.set_mode(settings, to.cam, now_ms);
         self.vyaw = 0.0;
         self.vpitch = 0.0;
@@ -1117,7 +1159,7 @@ impl CameraController {
             return;
         }
         let keep = if planet {
-            PLANET_RADIUS as f64 * PLANET_CLEAR
+            PLANET_RADIUS as f64 * if settings.ice { 1.0 + ice::CLEAR } else { PLANET_CLEAR }
         } else {
             PROBE_RADIUS * 1.02
         };
@@ -1296,6 +1338,7 @@ impl CameraController {
             style: settings.style,
             probe: settings.probe || settings.planet_visible() || settings.worm_visible(),
             planet: settings.planet_visible(),
+            ice: settings.planet_visible() && settings.ice,
             worm: if settings.worm_visible() { cam.worm } else { 0 },
             sun,
             probe_r: settings.probe_r,
@@ -1367,7 +1410,9 @@ impl CameraController {
                 let up = planet_normal(settings).map(|x| -x);
                 let side = norm3(cross3(up, to_hole));
                 let frame = [to_hole, side, up];
-                (ship::over_sea(c, frame, self.ship_sea?, self.disk_time), ship::sea_size(), true)
+                let view = self.ship_sea?;
+                let ice = settings.ice.then(|| if view[0] == ICE_CLIFFS[0] { ICE_SHIP_CANYON } else { ICE_SHIP });
+                (ship::over_sea(c, frame, view, self.disk_time, ice), ship::sea_size(), true)
             }
             _ => return None,
         };
@@ -1589,14 +1634,28 @@ impl CameraController {
             }
             CameraMode::Planet => {
                 self.step_inertia(settings);
-                self.step_sea(dt);
-                let low = 1.0 + sea::floor(sea::place(self.planet_yaw, self.planet_pitch), self.disk_time);
+                if !settings.ice {
+                    self.step_sea(dt);
+                }
+                let over = sea::place(self.planet_yaw, self.planet_pitch);
+                let dist = 1.0
+                    + if settings.ice {
+                        let goal = ice::fly(over, self.planet_dist - 1.0);
+                        let high = self.ice_high.map_or(goal, |h| {
+                            let next = goal + (h - goal) * (-3.5 * dt).exp();
+                            if (next - goal).abs() < 2e-6 { goal } else { next.max(ice::floor(over)) }
+                        });
+                        self.ice_high = Some(high);
+                        high
+                    } else {
+                        (self.planet_dist - 1.0).max(sea::floor(over, self.disk_time))
+                    };
                 let (pos, fwd, up) = planet_pose(
                     settings,
                     self.disk_time,
                     self.planet_yaw,
                     self.planet_pitch,
-                    self.planet_dist.max(low),
+                    dist,
                 );
                 self.planet_pos = pos;
                 CameraFrame {
@@ -2232,7 +2291,7 @@ mod tests {
     fn sun_flare_asked_for() {
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let s = cam.step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6);
         assert_eq!(s.sun_events[1][1], 0.0, "no flare asked for");
         let mut now = 16.0;
@@ -2274,7 +2333,7 @@ mod tests {
             assert!(!s.moving);
             s.steps
         };
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         assert_eq!(rest(&mut cam, &settings), 100.0, "the Sun keeps its detail");
         cam.travel(&mut settings, &DESTINATIONS[0], 0.0, false);
         assert!(rest(&mut cam, &settings) > 100.0, "the hole converges at rest");
@@ -2329,7 +2388,7 @@ mod tests {
         let mut settings = Settings::interstellar();
         settings.sun_activity = 0;
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[2], 0.0, false);
+        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
         let s = cam.step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6);
         assert_eq!(s.sun_options, [0.0, 1.0, 1.0]);
         // Region 0 frames the arrival at every activity.
@@ -2448,7 +2507,7 @@ mod tests {
             assert_eq!(to.step(true).id, here.id);
             cam.travel(&mut settings, to, 1000.0, true);
             assert_eq!(Destination::current(&settings).id, to.id);
-            assert_eq!(settings.planet_visible(), to.id == "planet");
+            assert_eq!(settings.planet_visible(), to.cam == CameraMode::Planet);
             assert!(!settings.worm_visible());
             assert_eq!(settings.sun_visible(), to.id == "sun");
             // The glide starts where it should, moves evenly and stops.
@@ -2463,7 +2522,7 @@ mod tests {
                 last = next;
             }
             assert!(cam.glide.is_none());
-            if to.id == "planet" {
+            if to.cam == CameraMode::Planet {
                 assert_eq!(cam.planet_dist, PLANET_DIST);
             }
             if to.id == "sun" {
@@ -2641,8 +2700,12 @@ mod tests {
                         let c = planet_center(&s, cam.disk_time);
                         let d: f64 = (0..3).map(|j| (p[j] - c[j]).powi(2)).sum::<f64>().sqrt();
                         // Over the water, or clear of any wave.
-                        let low = if s.cam == CameraMode::Planet {
+                        let low = if s.cam == CameraMode::Planet && s.ice {
+                            ice::floor(sea::place(cam.planet_yaw, cam.planet_pitch)) - 5e-5
+                        } else if s.cam == CameraMode::Planet {
                             sea::floor(sea::place(cam.planet_yaw, cam.planet_pitch), cam.disk_time) - 5e-5
+                        } else if s.ice {
+                            0.026
                         } else {
                             0.009
                         };
@@ -2691,6 +2754,43 @@ mod tests {
             }
             assert!(met && ridden > 600, "{start} {speed}: {met} {ridden}");
         }
+    }
+
+    /// Down to the canyon, under the clouds, and back up: the camera of the ice
+    /// planet stays out of the land and never jumps, even through a plate; the
+    /// ship flies ahead of it.
+    #[test]
+    fn the_ice_is_flown_without_a_jump() {
+        let mut cam = CameraController::default();
+        let mut s = Settings::interstellar();
+        cam.travel(&mut s, Destination::find("ice").unwrap(), 0.0, false);
+        assert_eq!(Destination::current(&s).id, "ice");
+        let mut now = 0.0;
+        for id in ["ice-cliffs", "ice-ground", "ice-arrival", "ice-ground", "ice-cliffs"] {
+            cam.shoot(&mut s, Shot::find(id).unwrap(), now, true);
+            let mut last = None::<f64>;
+            for i in 0..60 * 14 {
+                now += 1000.0 / 60.0;
+                let state = cam.step(&s, now, 1000.0 / 60.0, 64, 36, 120.0, 0.6);
+                assert!(state.ice);
+                let c = planet_center(&s, cam.disk_time);
+                let over = |p: [f32; 3]| (0..3).map(|j| (p[j] as f64 - c[j]).powi(2)).sum::<f64>().sqrt() / PLANET_RADIUS as f64 - 1.0;
+                let high = over(state.cam_pos);
+                assert!(high > ice::floor(sea::place(cam.planet_yaw, cam.planet_pitch)) - 5e-5, "{id} {i}: {high}");
+                if let Some(h) = last {
+                    assert!((high - h).abs() < 1e-3 + 0.03 * h, "{id} {i}: {h} {high}");
+                }
+                last = Some(high);
+                let ship = over(state.ship.expect("the ship").pos);
+                assert!((0.0010..0.027).contains(&ship), "{id} {i}: {ship}");
+            }
+            if id != "ice-arrival" {
+                assert!((last.unwrap() - (cam.planet_dist - 1.0)).abs() < 1e-3, "{id}: {last:?}");
+            }
+        }
+        // Back over the ocean, and the ice is gone with its clouds.
+        cam.shoot(&mut s, Shot::find("sea").unwrap(), now, false);
+        assert!(!cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6).ice && s.planet_visible());
     }
 
     /// Paused and left alone, every camera comes to rest and the picture

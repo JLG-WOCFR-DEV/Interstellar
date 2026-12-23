@@ -205,6 +205,9 @@ pub struct Settings {
     /// Ocean planet on the probe orbit; exclusive with the probe.
     #[serde(default)]
     pub planet: bool,
+    /// The planet is the frozen one, in the ocean's place on its orbit.
+    #[serde(default)]
+    pub ice: bool,
     /// Ellis wormhole whose far mouth rests near the hole; exclusive with
     /// the probe and the planet.
     #[serde(default)]
@@ -276,6 +279,7 @@ impl Settings {
             probe_r: 12.0,
             probe_inc: 0.0,
             planet: false,
+            ice: false,
             worm: false,
             sun_activity: 1,
             sun_loops: true,

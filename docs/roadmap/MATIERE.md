@@ -32,6 +32,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
 | MA7 | 60 i/s dans le gaz, au bord, en survol et au ras des vagues : deux échelles, puis nouvel intégrateur de Kerr ; gaz crémeux, rendu de film et HDR |
 | MA8 | Gaz qui se porte ombre : les bancs s'ombrent les uns les autres, leurs bords brillent à contre-jour |
+| MA9 | Planète de glace : plaques de nuages gelés, canyons, glaciers et neige portée par le vent ; arrivée, falaises, ras de la glace |
 | MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
 | MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
@@ -40,22 +41,10 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA9](#ma9) | Planète de glace | L | — | Très élevé |
 | [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
 | [MA14](#ma14) | Volume en Schwarzschild | S–M | — | Moyen |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA9
-
-**Planète de glace.** Une deuxième planète en orbite, grise et blanche, sur le
-modèle de l'océan : même pipeline (`planetShade`), même caméra, même lumière du
-disque. Falaises et plaques de nuages gelés en volume, sol de glace bleue,
-brume dans les creux, neige portée par le vent. Trois plans : arrivée, falaises,
-ras de la glace.
-
-*Fini quand* : la destination marche dans les trois éditions, aux mêmes budgets
-que l'océan, et l'océan reste identique au bit près.
 
 ### MA12
 
