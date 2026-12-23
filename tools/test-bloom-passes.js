@@ -110,7 +110,8 @@ function state(extra={}){
       renderer.draw(state({bloomOn:false, ...extra}));
       return e.calls[0].label;
     };
-    const specializations = () => e.pipelines.filter(p => p.fragment.constants?.schwarzschildOnly);
+    const labelled = label => e.pipelines.filter(p => p.label === label);
+    const specializations = () => labelled('scene Schwarzschild');
     assert.equal(draw({kerr:true}), 'scene');
     assert.equal(draw({compare:true}), 'scene');
     assert.equal(specializations().length, 0, 'compile only when Schwarzschild is drawn');
@@ -141,7 +142,7 @@ function state(extra={}){
       assert.equal(draw({...cinema, ...flags}), 'scene');
     }
     assert.equal(draw({...cinema, stars:true, doppler:true}), 'scene Kerr Cinema');
-    assert.equal(e.pipelines.filter(p => p.fragment.constants?.kerrCinemaSingle).length, 1);
+    for(const label of ['scene Kerr Cinema', 'ring Kerr Cinema', 'ring over']) assert.equal(labelled(label).length, 1, label + ' compiles once');
     renderer.destroy();
     console.log('ok    WebGPU Schwarzschild: lazy specialization, matching layouts and metric switching');
   }

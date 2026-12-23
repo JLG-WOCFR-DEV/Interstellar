@@ -1305,6 +1305,54 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// The thin images along the edge of the shadow: one frame with the ring
+    /// pass comes much closer to 256 rays a pixel than one without. These fall
+    /// under the same tent, one pixel wide on each side, and add up in HDR.
+    #[test]
+    fn edge_of_the_shadow_without_dots() {
+        let (w, h, n) = (480u32, 270u32, 16u32);
+        let mut settings = Settings::interstellar();
+        settings.bloom_on = false;
+        settings.stars = false;
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        for pos in [[4.8, 1.05, 16.8], [2.0, 9.0, 9.0], [-2.0, 1.5, 10.4]] {
+            let mut cam = CameraController::default();
+            cam.disk_time = 37.0;
+            let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            look_at(&mut state, pos, [0.0; 3]);
+            (state.beta, state.moving, state.use_cache) = ([0.0; 3], false, false);
+            let mut shoot = |ring, frames: u32| {
+                gpu.renderer.set_ring(ring);
+                gpu.renderer.reset_history();
+                let mut rgba = Vec::new();
+                let tent = |k: u32| {
+                    let v = (k as f32 + 0.5) / n as f32;
+                    if v < 0.5 { (2.0 * v).sqrt() - 1.0 } else { 1.0 - (2.0 - 2.0 * v).sqrt() }
+                };
+                for k in 0..frames {
+                    (state.sample_count, state.history_weight) = (k + 1, k as f32 / (k + 1) as f32);
+                    (state.jx, state.jy) = if frames == 1 {
+                        (0.0, 0.0)
+                    } else {
+                        (2.0 * tent(k % n) / w as f32, 2.0 * tent(k / n) / h as f32)
+                    };
+                    rgba = gpu.render_and_read_rgba(&state).expect("shadow view");
+                }
+                rgba
+            };
+            let (with, without, truth) = (shoot(true, 1), shoot(false, 1), shoot(false, n * n));
+            let (mut near, mut far, mut count) = (0.0, 0.0, 0);
+            for i in (0..with.len()).step_by(4).filter(|&i| with[i].abs_diff(without[i]) > 8) {
+                near += f64::from(with[i].abs_diff(truth[i])).powi(2);
+                far += f64::from(without[i].abs_diff(truth[i])).powi(2);
+                count += 1;
+            }
+            let [near, far] = [near, far].map(|v: f64| (v / f64::from(count)).sqrt());
+            eprintln!("{pos:?}: {count} pixels, error {near:.1} with the ring pass, {far:.1} without");
+            assert!(count > 100 && near < 0.5 * far, "{count} pixels, error {near} against {far}");
+        }
+    }
+
     /// Among the gas the burnt rim passes the white of an SDR screen in HDR
     /// only, and the two scales draw what a single pass does.
     #[test]
@@ -1357,7 +1405,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// --ignored --nocapture`. VIEW=a,b keeps those views, SIZE=WxH sets the
     /// size, FOV the field in degrees,
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
-    /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass.
+    /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
+    /// RING=0 without the pass along the edge of the shadow.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -1385,6 +1434,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
             gpu.renderer.set_two_scales(env("ONE").is_none());
+            gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
                 let ms = (0..8)
@@ -1417,6 +1467,13 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         let mut settings = Settings::interstellar();
         if env("STYLE").as_deref() == Some("physics") {
             settings.style = ImageStyle::Physics;
+        }
+        // SPIN=0 is Schwarzschild.
+        if let Some(spin) = env("SPIN") {
+            settings.spin = spin.parse().unwrap();
+            if settings.spin == 0.0 {
+                settings.metric = gargantua_core::Metric::Schwarzschild;
+            }
         }
         if let Some(fov) = env("FOV") {
             settings.fov = fov.parse().unwrap();

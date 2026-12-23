@@ -194,8 +194,8 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA7 → MA8 → MA9 → MA10**, puis le reste. MA10 et MA15 sont
-indépendants et peuvent passer devant.
+Ordre : **MA7 → MA8 → MA9 → MA10**, puis le reste. MA10 est indépendant et
+peut passer devant.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -213,7 +213,7 @@ indépendants et peuvent passer devant.
 | [MA12](docs/roadmap/MATIERE.md#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | À faire |
 | [MA13](docs/roadmap/MATIERE.md#ma13) | Éruptions du disque | M | MA8 | Élevé | À faire |
 | [MA14](docs/roadmap/MATIERE.md#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen | À faire |
-| [MA15](docs/roadmap/MATIERE.md#ma15) | Anneau photonique sans pointillés | S–M | — | Élevé | À faire |
+| MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
 | [MA16](docs/roadmap/MATIERE.md#ma16) | Film hors ligne en 4K | M | — | Moyen | À faire |
 
 ## Expériences optionnelles
@@ -297,8 +297,8 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA6 faits, MA7 en partie ; branche feat/rust-gpui
-Prochaine action : MA8 (ombres du gaz), ou MA10 / MA15, indépendants
+Lot : chantier Matière, MA1–MA6 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
+Prochaine action : MA8 (ombres du gaz), ou MA10, indépendant
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
 Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 30 ms par image à

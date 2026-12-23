@@ -44,7 +44,13 @@ Près du gaz et de la planète, la scène ne vient pas du cache. Elle est tracé
 SHOTS=dossier BENCH=1 FRAMES=16 cargo test -p gargantua-wgpu --release scene_views -- --ignored --nocapture
 ```
 
-`ONE=1` donne la référence, `VIEW=a,b` choisit les vues, `SIZE=1280x720` la taille, `FOV=degrés` le champ, `AIM="x,y,z,x,y,z;…"` ajoute des vues (position puis cible).
+`ONE=1` donne la référence, `RING=0` retire l’anneau, `SPIN=…` et `STYLE=physics` changent la scène, `VIEW=a,b` choisit les vues, `SIZE=1280x720` la taille, `FOV=degrés` le champ, `AIM="x,y,z,x,y,z;…"` ajoute des vues (position puis cible).
+
+## Bord de l’ombre
+
+Les images du disque plus fines qu’un pixel ont leur propre passe, après la scène directe ou celle du cache (`draw_ring` dans `renderer.rs`, `ringPass` dans `index.html`). `fsRingTrace` déroule le bord de l’ombre dans une petite texture : une colonne par direction, une ligne par distance à la courbe critique. `fsRing` la pose sur l’image. Quand son pipeline finit de compiler, l’accumulation repart (`ring_arrived`), sinon une image fixe garderait ses pointillés.
+
+`set_ring(false)`, ou `shadowRing = false` dans l’édition JS, retire cette passe.
 
 ## Sortie HDR
 

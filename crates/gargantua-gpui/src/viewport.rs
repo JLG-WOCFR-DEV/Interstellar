@@ -475,8 +475,9 @@ impl GpuViewport {
             eff_motion_scale,
         );
 
-        // While the scene's pipeline compiles, the last image stays.
-        if self.renderer.as_ref().is_some_and(|r| !r.scene_ready(&state)) {
+        // While the scene's pipeline compiles, the last image stays. It starts
+        // again when the ring that follows is there.
+        if self.renderer.as_mut().is_some_and(|r| !r.scene_ready(&state) || r.ring_arrived(&state)) {
             camera.reset_accum();
             if let Some(tex) = self.dynamic_tex.as_ref().filter(|_| self.last_state.is_some()) {
                 let _ = tex.paint(window, bounds);

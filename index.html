@@ -2366,6 +2366,7 @@ const VOLUME_NEAR = 4.8;
 const VOLUME_FAR = 7.0;
 const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
 var<private> nearGas: bool = false; // volumeOn() for this ray
+var<private> marched: bool = false; // and for the image it is in
 var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
 var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
 var<private> volumePace: f32 = 0.0; // path since then
@@ -2503,7 +2504,7 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
   let R = diskR(pos);
   let din = diskIn();
   if (R < din || R > DISK_OUT) { return vec4f(0.0); }
-  let far = strands(pos.xz, R, time, gasPixel(folded)*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot));
+  let far = strands(pos.xz, R, time, max(ringFoot, gasPixel(folded)*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
   let tone = gasTone(pos, E, Lz, doppler);
   return vec4f(tone.light*magma(far.x), diskEnvelope(R, din)*tone.thick*far.y);
 }
@@ -2588,6 +2589,10 @@ var<private> runCell: i32 = -9;
 var<private> runSum: vec4f = vec4f(0.0); // xz, delay and path, path-weighted
 var<private> runAlong: f32 = 0.0;
 var<private> runLeft: f32 = 0.0;
+// Share of its distance to the critical curve that a ray of fsRingTrace stands for,
+// and the footprint this gives on the disk to the image being shaded.
+var<private> ringShare: f32 = 0.0;
+var<private> ringFoot: f32 = 0.0;
 // Closed runs, in ray order: xz, delay and path; then the slope of the ray,
 // what reaches the eye past the other matter, and the dimming of this image.
 // They are shaded together once the ray is done: neighbouring pixels then
@@ -2632,6 +2637,12 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     hitDelay = run.z;
     let point = vec3f(run.x, 0.0, run.y);
     rayFoot = cinemaFoot(point.xz, rayAlong);
+    ringFoot = 0.0;
+    if (ringShare > 0.0 && runEye[k].z < 0.99) {
+      // A tenth, for the same reason as in cinemaFoot: wider ones dimmed it.
+      ringFoot = min(0.1*ringShare*rayAlong*length(run.xy), 4.0);
+      rayFoot = max(rayFoot, ringFoot);
+    }
     var d = vec4f(0.0);
     if (soft < 1.0) { d = diskAt(point, E, Lz, time - run.z, doppler); }
     if (soft > 0.0) { d = mix(d, magmaSheet(point, E, Lz, time - run.z, doppler, select(6.0, 1.0, runEye[k].z > 0.99)), soft); }
@@ -2643,6 +2654,7 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     if (T < 0.012) { break; }
   }
   rayFoot = 0.0;
+  ringFoot = 0.0;
   if (T >= 0.012) { col += T*last.xyz; }
   return vec4f(col, T*last.w);
 }
@@ -2710,7 +2722,7 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   let cuts = select(vec4f(2.0), fa/(fa - fb), fa*fb < vec4f(0.0));
   let cam = camWorld();
   var s = max(inside.x, 0.0);
-  if (nearGas) {
+  if (marched) {
     // Before this distance the volume holds all the gas. Runs counted from the
     // end of the step that crossed it laid the material out in bricks.
     let v = b - a;
@@ -2738,7 +2750,7 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
     let piece = cinemaPiece(a, b, vec2f(s, e), cinemaHeightAt(mid.xz), 2.0*thick);
     let far = distance(mid, cam);
     var w = piece.x*smoothstep(0.08, 0.35, far);
-    if (nearGas) { w *= 1.0 - volumeShare(far); }
+    if (marched) { w *= 1.0 - volumeShare(far); }
     let point = mix(a, b, piece.y);
     runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, piece.y)*segmentDuration, 1.0);
     runAlong += w*along;
@@ -2758,7 +2770,7 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
     if (runCell > 0) { return slabFlush(vec4f(col, T), fade); }
     return vec4f(col, T);
   }
-  if (nearGas) {
+  if (marched) {
     let cam = camWorld();
     let far = vec2f(distance(a, cam), distance(b, cam));
     if (min(far.x, far.y) < VOLUME_FAR) {
@@ -2854,6 +2866,21 @@ fn kerrCarterQ(x: vec3f, p: vec3f, pt: f32, a: f32, E: f32, Lz: f32) -> f32 {
 fn kerrRadialRate(r: f32, x: vec3f, dx: vec3f, a: f32) -> f32 {
   let r2 = r*r;
   return (r2*dot(x,dx) + a*a*x.y*dx.y) / max(r*(2.0*r2-dot(x,x)+a*a),1e-12);
+}
+// Zero on the critical curve, the edge of the shadow: the lowest value of the
+// radial potential near the photon orbits, over r^4 E^2. Positive for the rays
+// that nothing turns back. A relative change of the impact doubles in it.
+fn criticalGap(a: f32, E: f32, Lz: f32, Q: f32) -> f32 {
+  let l = Lz/E;
+  let k = Q/(E*E) + (l - a)*(l - a);
+  // Newton from above the largest root of R'(r): it only ever descends.
+  var r = 2.5;
+  for (var i = 0; i < 7; i++) {
+    let c = r*r + a*a - a*l;
+    r = clamp(r - (4.0*r*c - (2.0*r - 1.0)*k)/max(4.0*c + 8.0*r*r - 2.0*k, 0.5), 0.5, 2.5);
+  }
+  let c = r*r + a*a - a*l;
+  return (c*c - (r*r - r + a*a)*k)/(r*r*r*r);
 }
 fn kerrDoomed(r: f32, x: vec3f, dx: vec3f, a: f32, E: f32, Lz: f32, Q: f32, rp: f32) -> bool {
   if (r <= rp*1.002) { return true; }
@@ -3012,6 +3039,8 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let vel0 = kerrVel(x, p, pt, a);
   var rMin = kerrBLR(x, a);
   var elapsed = traceElapsed0;
+  // A pixel may trace several rays (bundles, wormhole legs).
+  runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0;
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
@@ -3024,12 +3053,15 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let winding = dot(cross(x, p), cross(x, p)) < 13.0*pt*pt;
   let tolerance = 0.0000002*pow(130.0/max(steps,48.0),2.0);
   var nextH = max(0.25, 0.12*camR);
+  let carter = kerrCarterQ(x,p,pt,a,E,Lz);
   let volume = volumeOn();
   nearGas = volume;
+  marched = volume;
+  let wound = volume && criticalGap(a, E, Lz, carter) > -0.12;
   var inGas = false;
   var lastFade = 1.0;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
-  let carter = kerrCarterQ(x,p,pt,a,E,Lz);
+  var fall = vec3f(0.0); // radius, its rate and the length of the last step
   let inner = diskIn();
   // Once inward, rho <= sqrt(r^2+a^2). Leave 6% clearance from the
   // projected disk edge for the curved Cinema hit (overshoot <= h|dx|/4).
@@ -3058,9 +3090,17 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (r < 4.0) { h = min(h,0.10*r/speed); }
     // Horizon distance is radial; azimuthal winding must not shrink this bound.
     let dr = kerrRadialRate(r,x,dxp,a);
+    // The ray turned back within the last step: the ring painted from rMin
+    // showed which radii the steps happened to end at.
+    if (dr > 0.0 && fall.y < 0.0) { rMin = min(rMin, fall.x - 0.5*fall.z*fall.y*fall.y/(dr - fall.y)); }
+    fall = vec3f(r, dr, 0.0);
+    // Once wound around the hole, a ray draws an image a few pixels thick. The
+    // steps of the march, made for the first image, met its gas in some pixels
+    // and missed it in others: the sheet replaces it.
+    if (dr > 0.0 && wound) { marched = false; }
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     // The slab is sampled where it is crossed; the volume follows any step.
-    if (emission && x.y*dxp.y < 0.0 && !(volume && distance(x, pos) < VOLUME_NEAR)) {
+    if (emission && x.y*dxp.y < 0.0 && !(marched && distance(x, pos) < VOLUME_NEAR)) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
@@ -3072,6 +3112,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30)) || !all(abs(st.p)<vec3f(1e30))) { invalid = true; break; }
     nextH = h*clamp(0.85*pow(max(error,1e-6),-0.2),0.2,2.5);
     if (error > 1.0) { continue; }
+    fall.z = h;
     segmentStart = elapsed; segmentDuration = st.delay; elapsed += st.delay;
     if (planetOn()) { setSegment(x, st.x, h*dxp); }
     accepted += 1.0;
@@ -3114,7 +3155,8 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     // The next image is dimmed, once the ray is out of the gas: a change
     // inside it would show as an arc across the disk.
     inGas = inGas || crossed;
-    if (inGas && abs(st.x.y) > select(3.0, VOLUME_TOP, volume)*cinemaHeightAt(st.x.xz)) { inGas = false; nHit = nHit + 1; }
+    if (inGas && abs(st.x.y) > select(3.0, VOLUME_TOP, volume)*cinemaHeightAt(st.x.xz)) {
+inGas = false; nHit = nHit + 1; }
     x = st.x; p = st.p;
     if (Tr < 0.012) { break; }
     if (canStopInsideDisk && r < 4.0 &&
@@ -3901,6 +3943,149 @@ fn sceneLight(inp: FSIn) -> vec3f {
 @fragment fn fs(inp: FSIn) -> @location(0) vec4f {
   let light = sceneLight(inp);
   return vec4f(light, rayMet);
+}
+
+// Around the critical curve, where rays wind for ever, the images of the disk
+// pile up, each some 23 times thinner than the last. One ray per pixel breaks
+// the first that is thinner than a pixel into dots. Along the curve the light
+// changes slowly: fsRingTrace unrolls it into a small texture, a column for
+// each direction around the hole, a row for each distance to the curve, and
+// fsRing lays it over the scene. The images are evenly spaced in the logarithm
+// of the distance, and so are the rows: RING_NEAR pixels from the curve, then
+// ever closer by the ratio exp(-RING_LOG), and evenly spaced further out.
+@group(1) @binding(6) var ringTexture: texture_2d<f32>;
+const RING_LOG = 0.4;
+const RING_NEAR = 1.25;
+const RING_STEP = 0.5;
+const RING_FIRST = -6; // stands for all that is closer to the curve
+const RING_LAST = 7;
+const RING_REACH = 4.0; // pixels outside the curve
+// The row before them holds the light in front of the shadow.
+const RING_ROWS = RING_LAST - RING_FIRST + 2;
+fn ringRow(k: i32) -> vec2f {
+  let far = select(RING_NEAR + f32(k)*RING_STEP, RING_NEAR*exp(f32(k)*RING_LOG), k < 0);
+  return vec2f(far, select(RING_STEP, far*select(RING_LOG, exp(0.5*RING_LOG), k == RING_FIRST), k < 0));
+}
+struct Launch { pos: vec3f, photon: vec4f, dir: vec3f }
+fn launchAt(uv: vec2f) -> Launch {
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let pos = u.camPos_focal.xyz;
+  let photon = launchPhoton(normalize(vec3f(uv, -u.camPos_focal.w)), camRot, pos, u.beta_pad.xyz);
+  return Launch(pos, photon, kerrVel(pos, photon.xyz, photon.w, select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5)));
+}
+fn curveGap(uv: vec2f) -> f32 {
+  let start = launchAt(uv);
+  let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  let E = start.photon.w;
+  let Lz = -cross(start.pos, start.photon.xyz).y;
+  return criticalGap(a, E, Lz, kerrCarterQ(start.pos, start.photon.xyz, E, a, E, Lz));
+}
+// Distance of a pixel to the curve in pixels, positive outside the shadow, and
+// the step of one pixel outwards.
+fn ringSpot(uv: vec2f) -> vec3f {
+  let px = 2.0/u.res_time_steps.y;
+  let gap = curveGap(uv);
+  let slope = vec2f(curveGap(uv + vec2f(px, 0.0)), curveGap(uv + vec2f(0.0, px))) - gap;
+  let steep = max(length(slope), 1e-9);
+  return vec3f(-gap/steep, -slope/steep*px);
+}
+// The direction of a pixel for an observer at rest beside the camera, on
+// (away from the hole, south, along the spin), and back.
+fn ringAxes() -> mat3x3f {
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  return transpose(staticTetrad(u.camPos_focal.xyz))*camRot;
+}
+fn boosted(n: vec3f, beta: vec3f) -> vec3f {
+  let gamma = inverseSqrt(1.0-clamp(dot(beta,beta),0.0,0.999));
+  return normalize(n + beta*(gamma*gamma/(gamma+1.0)*dot(beta,n)-gamma));
+}
+fn ringAngle(uv: vec2f) -> f32 {
+  let n = boosted(ringAxes()*normalize(vec3f(uv, -u.camPos_focal.w)), u.beta_pad.xyz);
+  return atan2(n.y, n.z);
+}
+fn ringPixel(angle: f32, off: f32) -> vec3f {
+  let n = vec3f(-cos(off), sin(off)*sin(angle), sin(off)*cos(angle));
+  let c = transpose(ringAxes())*boosted(n, -u.beta_pad.xyz);
+  return vec3f(c.xy*(u.camPos_focal.w/max(-c.z, 1e-4)), -c.z);
+}
+fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
+@fragment fn fsRingTrace(inp: FSIn) -> @location(0) vec4f {
+  gUvX = 0.0;
+  if (!ringSeen()) { return vec4f(0.0); }
+  let angle = 2.0*PI*(inp.uv.x - 0.5);
+  // Between the hole and the horizontal there is one crossing of the curve.
+  var span = vec2f(0.0, 0.5*PI);
+  let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let pos = u.camPos_focal.xyz;
+  for (var i = 0; i < 12; i++) {
+    let mid = 0.5*(span.x + span.y);
+    let n = vec3f(-cos(mid), sin(mid)*sin(angle), sin(mid)*cos(angle));
+    let k = launchPhoton(transpose(ringAxes())*boosted(n, -u.beta_pad.xyz), camRot, pos, u.beta_pad.xyz);
+    let Lz = -cross(pos, k.xyz).y;
+    if (criticalGap(a, k.w, Lz, kerrCarterQ(pos, k.xyz, k.w, a, k.w, Lz)) > 0.0) { span.x = mid; } else { span.y = mid; }
+  }
+  let here = ringPixel(angle, 0.5*(span.x + span.y));
+  // Beside the picture or behind it: no pixel will read this column.
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  if (here.z < 0.05 || abs(here.x) > wide + 0.05 || abs(here.y) > 1.05) { return vec4f(0.0); }
+  var uv = here.xy;
+  var spot = ringSpot(uv);
+  for (var i = 0; i < 2; i++) { uv -= spot.x*spot.yz; spot = ringSpot(uv); }
+  let k = i32(inp.uv.y*f32(RING_ROWS)) - 1 + RING_FIRST;
+  let far = select(ringRow(k).x, -0.5, k < RING_FIRST);
+  ringShare = select(min(RING_LOG, RING_STEP/far), 0.0, far < 0.0);
+  let start = launchAt(uv + (far - spot.x)*spot.yz);
+  let time = u.res_time_steps.z;
+  let steps = u.res_time_steps.w;
+  var light = vec3f(0.0);
+  if (kerrOn() > 0.5) {
+    let jets = select(u.beta_pad.w, 0.0, kerrCinemaSingle);
+    light = traceKerrSky(start.pos, start.photon, 0.5, time, u.rot2_physy.w, steps, jets, true).color;
+  } else {
+    light = traceSchwarzschildSky(start.pos, start.photon, time, u.rot2_physy.w, steps, true).color;
+  }
+  if (planetOn()) { light = planetApply(light, time); }
+  return vec4f(min(light, vec3f(65504.0)), 1.0);
+}
+@fragment fn fsRing(inp: FSIn) -> @location(0) vec4f {
+  gUvX = inp.uv.x;
+  if (!ringSeen()) { return vec4f(0.0); }
+  var uv = (vec2f(inp.uv.x, 1.0-inp.uv.y)*2.0-1.0) + u.jitter_pad.xy;
+  uv.x *= u.res_time_steps.x/u.res_time_steps.y;
+  let start = launchAt(uv);
+  if (dot(start.pos, start.dir) >= 0.0) { return vec4f(0.0); }
+  // One pixel changes the gap by one or two of these: most stop here.
+  if (abs(curveGap(uv)) > 30.0*length(start.pos)*pixAng()) { return vec4f(0.0); }
+  let spot = ringSpot(uv);
+  let at = spot.x;
+  if (!(at > -1.0 && at < RING_REACH)) { return vec4f(0.0); }
+  let size = vec2i(textureDimensions(ringTexture));
+  let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(size.x) - 0.5;
+  let left = (i32(floor(x)) + size.x) % size.x;
+  let right = (left + 1) % size.x;
+  // A tent one pixel wide on each side weighs the light around the pixel.
+  var light = vec4f(0.0);
+  var total = 0.0;
+  for (var k = RING_FIRST; k <= RING_LAST; k++) {
+    let row = ringRow(k);
+    let w = max(1.0 - abs(row.x - at), 0.0)*row.y;
+    if (w <= 0.0) { continue; }
+    let y = k - RING_FIRST + 1;
+    light += w*mix(textureLoad(ringTexture, vec2i(left, y), 0), textureLoad(ringTexture, vec2i(right, y), 0), fract(x));
+    total += w;
+  }
+  light /= max(total, 1e-6);
+  // When the pixel stands in the shadow, the scene already holds the part of
+  // the light that comes from there.
+  let depth = 1.0 - min(abs(at), 1.0);
+  let shadow = select(0.5*depth*depth, 1.0 - 0.5*depth*depth, at < 0.0);
+  if (at >= 0.0) {
+    light = mix(light, mix(textureLoad(ringTexture, vec2i(left, 0), 0), textureLoad(ringTexture, vec2i(right, 0), 0), fract(x)), shadow);
+  }
+  // Where a column was not traced its alpha is zero.
+  let over = smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(RING_REACH - 1.5, RING_REACH, at))*select(1.0, 1.0 - shadow, at < 0.0);
+  return light*over;
 }
 
 // Among the gas and by the planet most of the picture is smooth: it is traced
@@ -7731,11 +7916,11 @@ function createPipelineFactory(device){
     return device.createShaderModule({ code });
   }
   const vsMod = makeModule(WGSL_VS);
-  function makePipe2(module, format, label, constants, layout = 'auto', {entryPoint = 'fs', formats = [format], depthStencil} = {}){
+  function makePipe2(module, format, label, constants, layout = 'auto', {entryPoint = 'fs', formats = [format], depthStencil, target = {}} = {}){
     return device.createRenderPipelineAsync({
       label, layout,
       vertex: { module: vsMod, entryPoint: 'vs' },
-      fragment: { module, entryPoint, constants, targets: formats.map(format => ({ format })) },
+      fragment: { module, entryPoint, constants, targets: formats.map(format => ({ format, ...target })) },
       primitive: { topology: 'triangle-list' },
       ...(depthStencil ? { depthStencil } : {})
     });
@@ -8125,6 +8310,8 @@ async function createBloomChain(device, hdr, makePipe2, makeModule){
 // How much of the film's glare and highlights the image takes (final.wgsl).
 // Near views are traced at two scales; tests compare them with a single one.
 let twoScales = true;
+// Redraw the thin images along the edge of the shadow; tests leave it out.
+let shadowRing = true;
 // The film's glare and highlights among the gas; false leaves them out.
 let filmLook = true;
 function filmOf(state){ return state.planet || !filmLook ? 0 : state.gasDepth || 0; }
@@ -8141,6 +8328,17 @@ function pass(encoder, pipeline, view, bind, then){
   p.setBindGroup(0, bind);
   p.draw(3);
   if(then){ p.setPipeline(then); p.draw(3); }
+  p.end();
+}
+// The edge of the shadow, unrolled in its own texture (fsRingTrace), then laid
+// over what the view holds (fsRing).
+function ringPass(encoder, ring, view, bind){
+  pass(encoder, ring.trace, ring.view, bind);
+  const p = encoder.beginRenderPass({colorAttachments: [{view, loadOp: 'load', storeOp: 'store'}]});
+  p.setPipeline(ring.over);
+  p.setBindGroup(0, bind);
+  p.setBindGroup(1, ring.bind);
+  p.draw(3);
   p.end();
 }
 // The scene pass: `fill` first closes the pixels it can do without a ray.
@@ -8305,7 +8503,7 @@ function createGpuFrameTimer(device){
 }
 
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, sceneOf, halvesOf, fillLayout, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
+  sceneData, tmp4, uniforms, sceneOf, halvesOf, ringOf, fillLayout, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
@@ -8454,6 +8652,10 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
       drawScene(enc, state, color, sceneBG(!!state.stars));
+    }
+    const ring = ringOf(state);
+    if(ring) ringPass(enc, ring, viewOf(usedCache ? current : color), sceneBG(!!state.stars));
+    if(!usedCache){
       if(reduced) upscale(enc, color, current);
     }
 
@@ -8544,11 +8746,11 @@ async function createGPURenderer(canvas, first){
       {binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {sampleType: 'unfilterable-float'}},
       {binding: 5, visibility: GPUShaderStage.FRAGMENT, texture: {sampleType: 'uint'}}
     ]});
-    function lazyPipeline(label, constants, layout, options){
+    function lazyPipeline(label, constants, layout, options, arrived){
       let ready = null, compiling = null;
       const get = () => { get.compile(); return ready; };
       get.compile = () => compiling ??= makePipe2(sceneModule, hdr, label, constants, layout, options)
-        .then(pipeline => { if(!unavailable()) ready = pipeline; })
+        .then(pipeline => { if(!unavailable()){ ready = pipeline; arrived?.(); } })
         .catch(e => { if(!unavailable()) console.warn(label, e.message); });
       return get;
     }
@@ -8562,6 +8764,43 @@ async function createGPURenderer(canvas, first){
       [kerrCinemaPlungeScene, halfScene('half Kerr Cinema near-extremal', {kerrCinemaSingle: 1})],
       [planetScene, halfScene('half planet', {kerrCinemaSingle: 1, planetScene: 1})]
     ]);
+    // The thin images along the edge of the shadow, for every scene that shows
+    // it, and the pass that lays them over the picture (fsRing).
+    const ringLayout = device.createBindGroupLayout({label: 'ring', entries: [
+      {binding: 6, visibility: GPUShaderStage.FRAGMENT, texture: {sampleType: 'unfilterable-float'}}
+    ]});
+    let ringTarget = null;
+    function ringTexture(){
+      if(ringTarget) return ringTarget;
+      // Directions around the hole, then the rows of RING_ROWS in scene.wgsl.
+      const texture = device.createTexture({label: 'ring', size: [512, 15], format: hdr,
+        usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING});
+      const view = texture.createView();
+      const bind = device.createBindGroup({layout: ringLayout, entries: [{binding: 6, resource: view}]});
+      return ringTarget = {texture, view, bind};
+    }
+    const add = {srcFactor: 'one', dstFactor: 'one-minus-src-alpha', operation: 'add'};
+    // A still image drawn without the ring starts again once it is there.
+    const redraw = () => { passes.invalidate(); resetAccum(); };
+    const ringOver = lazyPipeline('ring over', undefined,
+      device.createPipelineLayout({bindGroupLayouts: [sceneLayout, ringLayout]}),
+      {entryPoint: 'fsRing', target: {blend: {color: add, alpha: add}, writeMask: 7 /* not the alpha */}}, redraw);
+    const ringScene = (label, constants) => lazyPipeline(label, constants, scenePipelineLayout, {entryPoint: 'fsRingTrace'}, redraw);
+    const rings = new Map([
+      [getGeneralScene, ringScene('ring')],
+      [schwarzschildScene, ringScene('ring Schwarzschild', {schwarzschildOnly: 1})],
+      [schwarzschildCinemaScene, ringScene('ring Schwarzschild Cinema', {schwarzschildOnly: 1, schwarzschildCinemaTable: 1})],
+      [kerrCinemaScene, ringScene('ring Kerr Cinema', {kerrCinemaSingle: 1, plungeRace: 0})],
+      [kerrCinemaPlungeScene, ringScene('ring Kerr Cinema near-extremal', {kerrCinemaSingle: 1})],
+      [planetScene, ringScene('ring planet', {kerrCinemaSingle: 1, planetScene: 1})]
+    ]);
+    function ringOf(state){
+      if(!shadowRing || !state.lensing || state.compare || state.worm) return null;
+      const get = rings.get(sceneOf(state));
+      if(!get) return null;
+      const trace = get(), over = ringOver();
+      return trace && over ? {trace, over, ...ringTexture()} : null;
+    }
     function halvesOf(state){
       const get = (state.planet || state.nearDisk) && twoScales && halves.get(sceneOf(state));
       if(!get) return null;
@@ -8642,7 +8881,7 @@ async function createGPURenderer(canvas, first){
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, sceneOf, halvesOf, fillLayout, pAccum, pUpscale, pFinal,
+      sceneData, tmp4, uniforms, sceneOf, halvesOf, ringOf, fillLayout, pAccum, pUpscale, pFinal,
       motionTarget:targetPool.motionTarget, sceneTargets:targetPool.sceneTargets, sampClamp, timer, unavailable});
 
     function invalidateAssets(){
@@ -8664,7 +8903,7 @@ async function createGPURenderer(canvas, first){
       // The other places one by one, then what draws everything.
       async warmUp(spin = 0){
         const kerr = spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene : kerrCinemaScene;
-        for(const scene of [fillPipeline, halves.get(kerr), planetScene, halves.get(planetScene), sunScene, getGeneralScene]){
+        for(const scene of [ringOver, rings.get(kerr), fillPipeline, halves.get(kerr), planetScene, halves.get(planetScene), rings.get(planetScene), sunScene, getGeneralScene, ...rings.values()]){
           if(unavailable()) return;
           await scene.compile();
         }
@@ -8678,6 +8917,7 @@ async function createGPURenderer(canvas, first){
         assets.destroy();
         bloom.destroy();
         timer?.destroy();
+        ringTarget?.texture.destroy();
         for(const buffer of Object.values(uniforms)) buffer.destroy();
         swap.context.unconfigure();
         device.destroy();

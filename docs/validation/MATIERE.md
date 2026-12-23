@@ -190,3 +190,47 @@ son bord étant désormais brun ; `trace-instrumentation` suit la nouvelle ligne
 `check.js` autorise les dérivées dans `sceneLight` et `fsFill`, et vérifie que
 seuls `fs` et `fsHalf` appellent `sceneLight`. `near_gas_hdr_and_two_scales`
 est nouveau.
+
+## Anneau photonique (MA15)
+
+Au bord de l'ombre, les images du disque s'empilent, chacune environ 23 fois
+plus fine que la précédente. Trois défauts s'ajoutaient :
+
+| Défaut | Cause | Correction |
+| --- | --- | --- |
+| Ligne fine en pointillés, même à l'arrêt | Image plus fine qu'un pixel, un seul rayon par pixel | `fsRingTrace` déroule le bord de l'ombre dans une texture de 512 directions × 15 distances, espacées en logarithme ; `fsRing` la pose sur la scène |
+| Bande large qui scintille de près | La marche dans le gaz, réglée pour la première image, rate celles qui sont comprimées | Après avoir contourné le trou près de la courbe critique (`criticalGap`), un rayon lit la nappe filtrée |
+| Force irrégulière de l'anneau peint | Rayon minimal relevé au bout des pas d'intégration | Point de retournement calculé à l'intérieur du pas |
+
+Écart d'une seule image à 256 rayons par pixel cumulés en HDR sous le même
+filtre, sur les pixels que la passe change (480 × 270, sur 255) :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large | 64,5 | 24,8 |
+| De haut | 58,7 | 13,8 |
+| Approche | 95,8 | 25,9 |
+
+Coût à 1280 × 720 (GTX 1070, partagée avec d'autres programmes ; meilleure de
+deux séries de huit) :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large, avec cache | 0,98 ms | 3,27 ms |
+| De haut, avec cache | 2,00 ms | 3,76 ms |
+| Au bord | 14,02 ms | 15,02 ms |
+| Survol, 13 s | 22,19 ms | 23,80 ms |
+| Survol, 21 s | 14,62 ms | 15,86 ms |
+| Planète, arrivée | 29,84 ms | 32,10 ms |
+
+Essais écartés : tracer les rayons l'un après l'autre dans chaque pixel (+ 30 à
+50 ms : quelques pixels très longs, le reste du GPU attend) ; un rayon par
+instance du triangle (+ 6 à 20 ms).
+
+Limites : le bord extérieur de la bande, au-delà de 4 pixels, garde un rayon par
+pixel ; les étoiles ponctuelles ne sont pas dessinées sur l'anneau ; la passe
+est absente en comparaison et au trou de ver.
+
+Tests : `edge_of_the_shadow_without_dots` est nouveau. `test-bloom-render` coupe
+la passe (`shadowRing`), que sa référence n'a pas. `test-bloom-passes` compte
+les pipelines par étiquette, l'anneau ayant les siens. Aucun seuil changé.

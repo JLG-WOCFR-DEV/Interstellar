@@ -383,6 +383,14 @@ pub struct GargantuaRenderer {
     fill_bgl: wgpu::BindGroupLayout,
     /// Trace the smooth parts of near views at half the size.
     two_scales: bool,
+    /// The images piled up along the edge of the shadow, by `RING_SCENES`.
+    p_rings: [LazyPipeline; RING_SCENES.len()],
+    p_ring_over: LazyPipeline,
+    ring_tex: Tex2D,
+    ring_bg: wgpu::BindGroup,
+    ring: bool,
+    /// Whether the last view had its ring, for `ring_arrived`.
+    ring_drawn: bool,
     film_look: bool,
     p_bright: wgpu::RenderPipeline,
     p_blur: wgpu::RenderPipeline,
@@ -460,7 +468,7 @@ fn make_scene_pipeline(
     let mut targets = vec![Some(wgpu::ColorTargetState {
         format: HDR_FORMAT,
         blend,
-        write_mask: wgpu::ColorWrites::ALL,
+        write_mask: if entry == "fsRing" { wgpu::ColorWrites::COLOR } else { wgpu::ColorWrites::ALL },
     })];
     if entry == "fsHalf" {
         targets.push(Some(wgpu::TextureFormat::Rgba32Uint.into()));
@@ -559,6 +567,46 @@ fn half_pipelines(
     (
         HALF_SCENES.map(|(_, label, constants)| make(layout, label, "fsHalf", constants, false)),
         make(fill_layout, "fill", "fsFill", &[], true),
+    )
+}
+
+/// Scenes that show the edge of the shadow, for `fsRingTrace`.
+const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 6] = [
+    (Scene::General, "ring_general", &[]),
+    (Scene::Schwarzschild, "ring_schwarzschild", &[("schwarzschildOnly", 1.0)]),
+    (
+        Scene::SchwarzschildCinema,
+        "ring_schwarzschild_cinema",
+        &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
+    ),
+    (Scene::KerrCinema, "ring_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
+    (Scene::KerrPlunge, "ring_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
+    (Scene::Planet, "ring_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
+];
+
+/// The unrolled edge of the shadow: directions around the hole, then the rows of
+/// `RING_ROWS` in scene.wgsl.
+const RING_SIZE: [u32; 2] = [512, 15];
+
+/// What unrolls the ring of each scene, then what lays it over all of them.
+fn ring_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    over_layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+) -> ([LazyPipeline; RING_SCENES.len()], LazyPipeline) {
+    let make = |layout: &wgpu::PipelineLayout, label, entry, constants, blend| {
+        let (device, layout, vs, module) =
+            (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
+        LazyPipeline::new(move || {
+            make_scene_pipeline(&device, &layout, &vs, &module, label, entry, constants, blend, None)
+        })
+    };
+    let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    (
+        RING_SCENES.map(|(_, label, constants)| make(layout, label, "fsRingTrace", constants, None)),
+        make(over_layout, "ring_over", "fsRing", &[], over),
     )
 }
 
@@ -703,6 +751,26 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&fill_bgl)],
             immediate_size: 0,
         });
+        let ring_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_ring_bgl"),
+            entries: &[bgl_tex_2d_unfilterable_f32(6)],
+        });
+        let ring_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_ring_pl"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&ring_bgl)],
+            immediate_size: 0,
+        });
+        let [ring_w, ring_h] = RING_SIZE;
+        let ring_tex = Tex2D::new(&device, "ring", ring_w, ring_h, HDR_FORMAT);
+        let ring_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ring_bg"),
+            layout: &ring_bgl,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 6,
+                resource: wgpu::BindingResource::TextureView(&ring_tex.view),
+            }],
+        });
+        let (p_rings, p_ring_over) = ring_pipelines(&device, &scene_pl, &ring_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
@@ -938,6 +1006,12 @@ impl GargantuaRenderer {
             p_upscale,
             p_halves,
             p_fill,
+            p_rings,
+            p_ring_over,
+            ring_tex,
+            ring_bg,
+            ring: true,
+            ring_drawn: false,
             fill_bgl,
             two_scales: true,
             film_look: true,
@@ -1358,16 +1432,22 @@ impl GargantuaRenderer {
             HALF_SCENES.iter().position(|(s, ..)| *s == scene).map(|i| &self.p_halves[i])
         };
         let scene = |scene: Scene| Some(&self.p_scenes[scene as usize]);
+        let ring = |scene: Scene| {
+            RING_SCENES.iter().position(|(s, ..)| *s == scene).map(|i| &self.p_rings[i])
+        };
         let order = [
+            Some(&self.p_ring_over),
+            ring(wanted),
             Some(&self.p_fill),
             half(wanted),
             scene(Scene::Planet),
             half(Scene::Planet),
+            ring(Scene::Planet),
             scene(Scene::Sun),
             scene(Scene::SunAbove),
             scene(Scene::General),
         ];
-        for pipeline in order.into_iter().flatten() {
+        for pipeline in order.into_iter().flatten().chain(&self.p_rings) {
             if pipeline.ready().is_none() {
                 return pipeline.start(&self.device);
             }
@@ -1421,6 +1501,62 @@ impl GargantuaRenderer {
         self.p_fill.start(&self.device);
         half.start(&self.device);
         Some((half.ready()?, self.p_fill.ready()?))
+    }
+
+    /// The pipeline that redraws the edge of the shadow in this view, once
+    /// compiled. It is asked for here.
+    fn ring_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 2]> {
+        if !self.ring || !state.lensing || state.compare || state.worm > 0 {
+            return None;
+        }
+        let wanted = self.wanted_scene(state);
+        let ring = &self.p_rings[RING_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        if !self.background {
+            return Some([ring.get(), self.p_ring_over.get()]);
+        }
+        self.p_ring_over.start(&self.device);
+        ring.start(&self.device);
+        Some([ring.ready()?, self.p_ring_over.ready()?])
+    }
+
+    /// Whether the ring of this view has just been compiled, or left. The host
+    /// then starts a new accumulation: a still image would stay without it.
+    pub fn ring_arrived(&mut self, state: &RenderState) -> bool {
+        let drawn = self.ring_for(state).is_some();
+        std::mem::replace(&mut self.ring_drawn, drawn) != drawn
+    }
+
+    /// Unrolls the edge of the shadow, then lays it over what `target` holds.
+    fn draw_ring(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        [trace, over]: [&wgpu::RenderPipeline; 2],
+        target: &wgpu::TextureView,
+        scene_bg: &wgpu::BindGroup,
+    ) {
+        draw_fullscreen(encoder, trace, &self.ring_tex.view, scene_bg, None, self.pass_ts());
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ring_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: self.pass_ts(),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(over);
+        pass.set_bind_group(0, scene_bg, &[]);
+        pass.set_bind_group(1, &self.ring_bg, &[]);
+        pass.draw(0..3, 0..1);
+    }
+
+    /// Whether the edge of the shadow is redrawn (`fsRing`); on by default.
+    pub fn set_ring(&mut self, on: bool) {
+        self.ring = on;
     }
 
     /// Whether near views are traced at two scales; on by default.
@@ -1667,6 +1803,9 @@ impl GargantuaRenderer {
                 let fill = fill.as_ref().map(|(p, bg)| (*p, bg));
                 let depth = depth(color_w, color_h);
                 draw_scene(encoder, fill, (pipeline, scene_bg), &[target_view], depth, self.pass_ts());
+                if let Some(ring) = self.ring_for(state) {
+                    self.draw_ring(encoder, ring, target_view, scene_bg);
+                }
             }
 
             if reduced {
@@ -1935,6 +2074,10 @@ impl GargantuaRenderer {
                 self.pass_ts(),
         );
         self.ray_cache.shades += 1;
+        if let Some(ring) = self.ring_for(state) {
+            let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
+            self.draw_ring(encoder, ring, &dst_tex.view, scene_bg);
+        }
 
         if allow_probe
             && !self.ray_cache.probe_verified

@@ -31,6 +31,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA5 | Première image en 3,3 s à froid : les pipelines se compilent un par un, les autres scènes en arrière-plan |
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
 | MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
+| MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
 
@@ -44,7 +45,6 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
 | [MA14](#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen |
-| [MA15](#ma15) | Anneau photonique sans pointillés | S–M | — | Élevé |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
 
 ### MA7
@@ -136,12 +136,6 @@ seul mode qui possède le gaz. Brancher `volumeStep` sur le tracé direct sans
 spin.
 
 *Fini quand* : à spin nul, les deux chemins donnent la même image à 1/255 près.
-
-### MA15
-
-**Anneau photonique sans pointillés.** Le second anneau, plus fin qu'un pixel,
-est net à l'arrêt mais apparaît en pointillés en mouvement. Calculer sa couverture à partir de la dérivée de
-l'angle d'impact au lieu de l'échantillonner. Vaut aussi en vue large.
 
 ### MA16
 
