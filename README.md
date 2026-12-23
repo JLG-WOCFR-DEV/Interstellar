@@ -261,14 +261,17 @@ la prennent. `?film=1` l'allume dans les deux éditions Web.
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
 blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
 glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
-survol, et longe les vagues géantes une fois le plan « Ras des vagues »
+survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`).
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à
 l'horizon. La molette descend, et le regard se relève vers l'horizon en
-approchant de la mer.
+approchant de la mer. « Ras des vagues » fuit devant une vague qui déferle,
+avec sa lèvre, ses embruns et son écume ; au bout de quelques minutes elle
+rattrape la caméra, la soulève et la laisse sur une mer calme. À la main, la
+caméra peut raser l'eau partout : une vague qui arrive la porte.
 
 Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).
 

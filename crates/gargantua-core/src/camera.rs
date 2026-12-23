@@ -5,6 +5,7 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
+use crate::sea;
 use crate::ship::{
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
@@ -28,9 +29,10 @@ const FLYBY_TURNS: f64 = 0.4;
 /// Ocean planet radius (Rs), camera distance range (planet radii) and the
 /// fraction of the half field between the view centre and the planet's limb.
 pub const PLANET_RADIUS: f32 = 0.22;
-/// The closest distance clears the crests of the giant waves (PLANET_WAVE in
-/// scene.wgsl) and passes under the clouds.
-pub const PLANET_DIST_MIN: f64 = 1.0112;
+/// The closest skims the sea; the giant waves lift the camera (sea.rs).
+pub const PLANET_DIST_MIN: f64 = 1.0 + crate::sea::SKIM;
+/// Clear of the giant waves, for the cameras they do not lift.
+const PLANET_CLEAR: f64 = 1.0112;
 pub const PLANET_DIST_MAX: f64 = 14.0;
 const PLANET_AIM: f64 = 0.45;
 /// Angles between the hole and the planet across which the view turns from
@@ -56,19 +58,14 @@ const PLANET_DIST: f64 = 1.9;
 /// Where an approach to the planet starts: far out on the day side.
 const PLANET_FAR: [f64; 3] = [-2.5, 0.12, 8.5];
 const PLANET_GLIDE_MS: f64 = 7000.0;
+/// Height of the sea view, and the distance at which it stops following its wave.
+const SEA_HEIGHT: f64 = 0.0030;
+const SEA_LEAVE: f64 = 1.03;
 /// Where an approach to the ship starts.
 const SHIP_FAR: [f64; 3] = [1.2, 0.42, 1.9];
 const SHOT_GLIDE_MS: f64 = 9000.0;
 /// Over the sea of clouds, Gargantua behind it.
 const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
-/// The giant waves of planetWave (scene.wgsl): their number, the pace of
-/// their phase, the mean of the noise that bends them; then how far ahead of
-/// the sea view the wave should be, and the least yaw of that view.
-const PLANET_WAVES: f64 = 18.0;
-const PLANET_WAVE_RATE: f64 = 0.004;
-const PLANET_WAVE_WARP: f64 = 0.1215;
-const PLANET_WAVE_AHEAD: f64 = 0.065;
-const PLANET_SEA_YAW: f64 = 1.52;
 const ORBIT_GLIDE_MS: f64 = 4500.0;
 
 /// Ellis wormhole (E6, scene.wgsl): throat radius (Rs), distance of the far
@@ -365,20 +362,6 @@ impl Shot {
     }
 }
 
-/// A place at the level of the sea where Gargantua stands over the horizon
-/// and a giant wave comes in front of it (planetWave in scene.wgsl, whose
-/// noise it leaves out: the wave stands a few degrees nearer or farther).
-fn sea_view(disk_time: f64) -> [f64; 3] {
-    let turn = std::f64::consts::TAU;
-    let spacing = turn / PLANET_WAVES;
-    let front = (0.99 + disk_time * PLANET_WAVE_RATE) * spacing - PLANET_WAVE_WARP;
-    // Bearing of the camera from the hole's side: pi - yaw.
-    let along = front + PLANET_WAVE_AHEAD;
-    let yaw = std::f64::consts::PI - along;
-    let k = ((yaw - PLANET_SEA_YAW) / spacing).floor();
-    [yaw - k * spacing, 0.06, PLANET_DIST_MIN]
-}
-
 /// Eased move of the orbit or planet camera: yaw, pitch and distance.
 #[derive(Debug, Clone, Copy)]
 struct Glide {
@@ -519,8 +502,10 @@ pub struct CameraController {
     pub ship_vpitch: f64,
     /// Camera position around the ship.
     pub ship_pos: [f64; 3],
-    /// Bearing of the sea view, once shown: the ship circles ahead of it.
-    pub ship_sea: Option<f64>,
+    /// Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
+    pub ship_sea: Option<[f64; 2]>,
+    /// The sea view runs before a giant wave, this many of its heights ahead.
+    pub sea_ride: Option<f64>,
     pub worm_yaw: f64,
     pub worm_pitch: f64,
     pub worm_l: f64,
@@ -591,6 +576,7 @@ impl Default for CameraController {
             ship_vpitch: 0.0,
             ship_pos: [0.0, 0.0, 6.0],
             ship_sea: None,
+            sea_ride: None,
             worm_yaw: 0.0,
             worm_pitch: 0.0,
             worm_l: WORM_L0,
@@ -775,6 +761,7 @@ impl CameraController {
         // solar radii, not in the hole's units.
         settings.cam = mode;
         self.glide = None;
+        self.sea_ride = None;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
         match mode {
@@ -877,14 +864,15 @@ impl CameraController {
             "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
             "sea" => {
-                let to = sea_view(self.disk_time + ms / 1000.0 * settings.speed as f64);
-                self.ship_sea = Some(to[0]);
-                (to, 1.0)
+                let (yaw, pitch) = sea::view(self.disk_time + ms / 1000.0 * settings.speed as f64);
+                self.ship_sea = Some([yaw, pitch]);
+                ([yaw, pitch, 1.0 + SEA_HEIGHT], 1.0)
             }
             "globe" => ([SUN_YAW, 0.05, 4.2], 1.0),
             "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
+        self.sea_ride = (shot.id == "sea").then_some(sea::AHEAD);
         self.intro = false;
         let view = match cam {
             CameraMode::Ship => {
@@ -1009,6 +997,30 @@ impl CameraController {
         }
     }
 
+    /// Keeps the sea view running before its wave, until the hole is about to
+    /// set: then the wave catches it, lifts it and goes on.
+    fn step_sea(&mut self, dt: f64) {
+        let Some(ahead) = self.sea_ride else { return };
+        if self.glide.is_some() {
+            return;
+        }
+        let w = sea::swell(sea::place(self.planet_yaw, self.planet_pitch), self.disk_time);
+        let x = w.s / w.high.max(1e-5);
+        if self.planet_yaw.rem_euclid(std::f64::consts::TAU) < sea::VIEW_END
+            || self.planet_dist > SEA_LEAVE
+            || !(0.5..20.0).contains(&x)
+        {
+            self.sea_ride = None;
+        } else if self.dragging || self.planet_vyaw.abs() + self.planet_vpitch.abs() > 1e-5 {
+            self.sea_ride = Some(x);
+        } else {
+            // It gains on the view, then loses ground.
+            let goal = ahead + 0.5 * (0.09 * self.disk_time).sin();
+            self.planet_yaw += (w.s - goal * w.high) * (1.0 - (-1.2 * dt).exp());
+            self.ship_sea = Some([self.planet_yaw, self.planet_pitch]);
+        }
+    }
+
     pub fn set_from_pos(&mut self, p: [f64; 3]) {
         self.dist = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
         self.pitch = (p[1] / self.dist.max(1e-6)).clamp(-1.0, 1.0).asin();
@@ -1027,7 +1039,7 @@ impl CameraController {
             self.look_pitch = (self.look_pitch - dy * 0.0055).clamp(-1.2, 1.2);
         } else if settings.cam == CameraMode::Planet {
             // Slower near the ground, where a degree sweeps the whole view.
-            let k = 0.006 * ((self.planet_dist - 1.0) * 1.6).clamp(0.05, 1.0);
+            let k = 0.006 * ((self.planet_dist - 1.0) * 1.6).clamp(0.012, 1.0);
             self.planet_vyaw = -dx * k;
             self.planet_vpitch = dy * k;
             self.planet_yaw += self.planet_vyaw;
@@ -1105,7 +1117,7 @@ impl CameraController {
             return;
         }
         let keep = if planet {
-            PLANET_RADIUS as f64 * PLANET_DIST_MIN
+            PLANET_RADIUS as f64 * PLANET_CLEAR
         } else {
             PROBE_RADIUS * 1.02
         };
@@ -1577,12 +1589,14 @@ impl CameraController {
             }
             CameraMode::Planet => {
                 self.step_inertia(settings);
+                self.step_sea(dt);
+                let low = 1.0 + sea::floor(sea::place(self.planet_yaw, self.planet_pitch), self.disk_time);
                 let (pos, fwd, up) = planet_pose(
                     settings,
                     self.disk_time,
                     self.planet_yaw,
                     self.planet_pitch,
-                    self.planet_dist,
+                    self.planet_dist.max(low),
                 );
                 self.planet_pos = pos;
                 CameraFrame {
@@ -2626,10 +2640,56 @@ mod tests {
                     if state.planet {
                         let c = planet_center(&s, cam.disk_time);
                         let d: f64 = (0..3).map(|j| (p[j] - c[j]).powi(2)).sum::<f64>().sqrt();
-                        assert!(d > PLANET_RADIUS as f64 * 1.009, "in the planet {}", at());
+                        // Over the water, or clear of any wave.
+                        let low = if s.cam == CameraMode::Planet {
+                            sea::floor(sea::place(cam.planet_yaw, cam.planet_pitch), cam.disk_time) - 5e-5
+                        } else {
+                            0.009
+                        };
+                        assert!(d > PLANET_RADIUS as f64 * (1.0 + low), "in the planet {}", at());
                     }
                 }
             }
+        }
+    }
+
+    /// The sea view runs before its wave, then the wave catches it: the camera
+    /// and the ship pass over the crest, without a jump, at any speed of time.
+    #[test]
+    fn the_wave_catches_the_sea_view() {
+        let height = |p: [f32; 3], c: [f64; 3]| {
+            let d: f64 = (0..3).map(|j| (p[j] as f64 - c[j]).powi(2)).sum::<f64>().sqrt();
+            d / PLANET_RADIUS as f64 - 1.0
+        };
+        for (start, speed) in [(0.0, 1.0), (37.0, 1.0), (90.0, 3.0), (150.0, 0.5)] {
+            let mut cam = CameraController::default();
+            let mut s = Settings::interstellar();
+            s.speed = speed;
+            cam.disk_time = start;
+            cam.shoot(&mut s, Shot::find("sea").unwrap(), 0.0, false);
+            let (mut last, mut met, mut ridden) = (None::<(f64, f64)>, false, 0);
+            for i in 0..(420.0 / speed) as usize * 60 {
+                let state = cam.step(&s, i as f64 * 16.667, 16.667, 64, 36, 120.0, 0.6);
+                let centre = planet_center(&s, cam.disk_time);
+                let h = height(state.cam_pos, centre);
+                let w = sea::swell(sea::place(cam.planet_yaw, cam.planet_pitch), cam.disk_time);
+                let x = w.s / w.high.max(1e-5);
+                if cam.sea_ride.is_some() {
+                    ridden += 1;
+                    assert!((2.9..5.2).contains(&x), "{start} {speed} {i}: {x}");
+                } else if (-0.5..1.35).contains(&x) {
+                    met = true;
+                    assert!(h > 1.1 * w.high, "{start} {speed} {i}: {h} {w:?}");
+                }
+                let ship = height(state.ship.expect("the ship").pos, centre);
+                assert!((0.0040..0.013).contains(&ship), "{start} {speed} {i}: {ship}");
+                if let Some((h0, s0)) = last {
+                    let jump = f64::max((h - h0).abs(), (ship - s0).abs());
+                    assert!(jump < 2.5e-4, "{start} {speed} {i}: {jump}");
+                }
+                last = Some((h, ship));
+            }
+            assert!(met && ridden > 600, "{start} {speed}: {met} {ridden}");
         }
     }
 

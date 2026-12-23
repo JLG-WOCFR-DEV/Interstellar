@@ -33,6 +33,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
 | MA8 | Gaz qui se porte ombre : les bancs s'ombrent les uns les autres, leurs bords brillent à contre-jour |
 | MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
+| MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
@@ -41,7 +42,6 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | --- | --- | --- | --- | --- |
 | [MA7](#ma7) | Finir les 60 i/s sans baisse de résolution | M | — | Élevé |
 | [MA9](#ma9) | Planète de glace | L | MA7 | Très élevé |
-| [MA11](#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé |
 | [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
 | [MA14](#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen |
@@ -80,16 +80,6 @@ ras de la glace.
 
 *Fini quand* : la destination marche dans les trois éditions, aux mêmes budgets
 que l'océan, et l'océan reste identique au bit près.
-
-### MA11
-
-**Vague qui déferle, embruns.** Le front actuel est un mur. Lui donner une lèvre
-qui se courbe (déplacement horizontal de la crête), un nuage d'embruns arraché
-par le vent, de l'écume qui reste derrière, et une eau peu profonde qui se
-retire avant l'arrivée du mur.
-
-*Fini quand* : la vue « Ras des vagues » se lit comme une vague sur une image
-fixe comme en mouvement, au budget de MA7.
 
 ### MA12
 

@@ -2816,7 +2816,7 @@ fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
 /// Fills the volume noise of the planet and of the near disk (noise.wgsl) on
 /// the GPU, once: 64 texels a side in half floats with four mips. Its 2 MB stay in
 /// the texture caches, which decides the cost of a march.
-fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
     const SIZE: u32 = 64;
     const MIPS: u32 = 4;
     let tex = device.create_texture(&wgpu::TextureDescriptor {

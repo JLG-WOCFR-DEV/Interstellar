@@ -195,3 +195,18 @@ for(const spin of [0,0.6,0.998]){
   }
 }
 console.log('ok    application geodesic camera and physical observer velocity');
+// The giant waves the camera and the ship ride: sea.rs holds the same numbers.
+const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
+const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor})');
+for(const [t,yaw,pitch,s,high,low] of [
+  [0.0, 1.807689, -0.09, 0.011601, 0.0086085, 0.0099858],
+  [37.0, 1.765362, -0.09, 0.008643, 0.0086085, 0.0099858],
+  [150.0, 1.623452, -0.09, 0.012495, 0.0084011, 0.0094989],
+  [400.0, 1.628996, -0.18, 0.009860, 0.0079255, 0.0091936],
+]){
+  const view=sea.seaView(t),q=sea.seaPlace(view.yaw+0.02,view.pitch),w=sea.seaSwell(q,t);
+  close(view.yaw,yaw,2e-6,'yaw of the sea view');close(view.pitch,pitch,1e-9,'pitch of the sea view');
+  close(w.s,s,2e-6,'distance of the crest');close(w.high,high,2e-7,'height of the crest');
+  close(sea.seaFloor(q,t),low,2e-7,'altitude over the wave');
+}
+console.log('ok    giant waves as gargantua-core knows them');

@@ -65,6 +65,14 @@ Les images du disque plus fines qu’un pixel ont leur propre passe, après la s
 
 Sa place vient du CPU : `ship.rs` et les fonctions `ship…` d’`index.html` portent les mêmes trajets (`RenderState::ship`). `set_ship(false)` le retire. Dans `scene_views`, la vue `vaisseau` le montre, `SHIP=lacet,tangage,distance` tourne autour, `SHIP=0` l’enlève.
 
+## Vagues géantes
+
+`planetWaveHit` (`scene.wgsl`) marche vers la vague : `swellAt` dit à quelle distance de la crête se trouve un point, la hauteur de cette crête et combien elle déferle ; `waveBody` donne la coupe de l’eau (dos, creux, lèvre) en hauteurs de crête ; `waveSpray` les embruns. Depuis l’orbite, `planetWave` garde l’ancien front, moins cher.
+
+`sea.rs` et les fonctions `sea…` d’`index.html` refont `swellAt` sur le CPU, avec la même interpolation du bruit que la texture, pour tenir la caméra et le vaisseau hors de l’eau. Toute retouche de `swellAt` ou de `waveBody` doit y passer aussi : `the_core_knows_the_waves` compare le GPU au Rust, `tools/test-physics.js` le Rust au JS.
+
+Dans `scene_views`, la vue `vagues` prend `TIME=secondes`, `SEA=hauteurs de vague,altitude` pour placer la caméra, et `WAIT=secondes` pour vivre la fin de l’attente pas à pas.
+
 ## Pellicule surexposée
 
 `Settings::film_burn` (`filmBurn` dans `index.html`) ajoute 2 à `film_of`, que `final.wgsl` lit dans `u.w`. `burntFilm` y remplace alors la courbe de tons, sauf les fausses couleurs : le rouge sature d’abord, puis le vert, et le bleu presque pas. `burntHalo` ajoute la lueur chaude. La lueur pâle et la brume viennent de `veilB` : `bloom-down.wgsl` garde dans l’alpha la clarté du niveau d’avant, donc une seule texture porte les deux largeurs.

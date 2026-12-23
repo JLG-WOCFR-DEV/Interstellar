@@ -329,7 +329,7 @@ fn waveBefore(way: vec3f) -> bool {
   let B = dot(eye, d);
   let o = eye - B*d;
   let far = B + len/u.probe.w;
-  return planetWaveHit(o, d, B, far, 0.0, dot(o, o), u.res_time_steps.z) < far - 1e-5;
+  return planetWaveHit(o, d, B, far, 0.0, dot(o, o), u.res_time_steps.z, 1e-6) < far - 1e-5;
 }
 // What a point of the hull is made of, as physically based shading wants it.
 struct Paint {

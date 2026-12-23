@@ -922,6 +922,111 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(failures.is_empty(), "{}", failures.join("\n"));
     }
 
+    /// The giant waves of scene.wgsl over a patch of sea: swellAt, and how high
+    /// the water stands (0 where it is flat).
+    const SWELL_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> swellOut: array<vec4f>;
+@compute @workgroup_size(64) fn swellMap(@builtin(global_invocation_id) id: vec3u) {
+  let time = 40.0*f32(id.x/4096u);
+  let yaw = 1.50 + 0.55*f32(id.x % 64u)/63.0;
+  let pitch = -0.36 + 0.72*f32((id.x/64u) % 64u)/63.0;
+  let q = vec3f(-cos(pitch)*cos(yaw), sin(pitch), cos(pitch)*sin(yaw));
+  let w = swellAt(q, time);
+  var top = 0.0;
+  if (w.high > 1e-5) {
+    let tip = waveTip(w, q, time);
+    for (var i = 1; i < 100; i++) {
+      let y = 0.02*f32(i);
+      if (waveBody(w.s/w.high, y, tip) < 0.0) { top = y*w.high; }
+    }
+  }
+  swellOut[id.x] = vec4f(w.s, w.high, w.breaks, top);
+}
+"#;
+
+    /// sea.rs reads the waves where the shader draws them, and never lets a
+    /// camera into the water.
+    #[test]
+    fn the_core_knows_the_waves() {
+        use gargantua_core::sea;
+        let gpu = HeadlessGpu::new(8, 8).expect("headless GPU init");
+        let device = &gpu.device;
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("swell"),
+            source: wgpu::ShaderSource::Wgsl((crate::renderer::scene_source() + SWELL_WGSL).into()),
+        });
+        let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            label: Some("swell"),
+            layout: None,
+            module: &module,
+            entry_point: Some("swellMap"),
+            compilation_options: wgpu::PipelineCompilationOptions::default(),
+            cache: None,
+        });
+        const N: usize = 6 * 4096;
+        let size = (N * 16) as u64;
+        let buffer = |usage| {
+            device.create_buffer(&wgpu::BufferDescriptor { label: Some("swell"), size, usage, mapped_at_creation: false })
+        };
+        let out = buffer(wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC);
+        let readback = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let noise = crate::renderer::bake_volume_noise(device, &gpu.queue);
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("swell"),
+            layout: &pipe.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
+                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) },
+                wgpu::BindGroupEntry { binding: 10, resource: out.as_entire_binding() },
+            ],
+        });
+        let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
+        {
+            let mut pass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor { label: None, timestamp_writes: None });
+            pass.set_pipeline(&pipe);
+            pass.set_bind_group(0, &bg, &[]);
+            pass.dispatch_workgroups((N / 64) as u32, 1, 1);
+        }
+        enc.copy_buffer_to_buffer(&out, 0, &readback, 0, size);
+        gpu.queue.submit(std::iter::once(enc.finish()));
+        let slice = readback.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        gpu.poll_wait();
+        rx.recv().unwrap().unwrap();
+        let data = slice.get_mapped_range().unwrap();
+        let data: &[[f32; 4]] = bytemuck::cast_slice(&data);
+        let (mut off, mut high, mut least, mut waves) = (0.0f64, 0.0f64, f64::MAX, 0);
+        for (i, d) in data.iter().enumerate() {
+            let [s, h, b, top] = d.map(|x| x as f64);
+            let time = 40.0 * (i / 4096) as f64;
+            let q = sea::place(1.50 + 0.55 * (i % 64) as f64 / 63.0, -0.36 + 0.72 * (i / 64 % 64) as f64 / 63.0);
+            let w = sea::swell(q, time);
+            // Between two waves, either may be the nearer; without one, no place.
+            if h > 1e-4 && s.abs() < 0.17 {
+                high = high.max((w.high - h).abs());
+                off = off.max((w.s - s).abs());
+                assert!((w.breaks - b).abs() < 0.03, "{i}: breaks {b} {w:?}");
+            }
+            if top > 0.0 {
+                waves += 1;
+                least = least.min(sea::floor(q, time) - top);
+            }
+        }
+        eprintln!("crest off {off:.6}, height off {high:.6}, least room {least:.6} over {waves} places");
+        // The texture unit interpolates in steps of 1/256: a twentieth of a crest.
+        assert!(waves > 1500 && off < 5e-4 && high < 1e-4 && least > 3e-4);
+    }
 
     /// The trip to the Sun and back, frame by frame through the menu's cut and
     /// glide: the screen never flares. A flash is a frame brighter than both
@@ -1706,6 +1811,26 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             cam.reset_interstellar();
             (cam.yaw, cam.pitch, cam.dist) = (v[0], v[1], v[2]);
             shot(&format!("orbite-{k}"), &mut cam, &settings, None);
+        }
+        // Before a giant wave, SEA=ahead,altitude placing the camera
+        // (heights of the wave, planet radii).
+        if kept("vagues") {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            // The last WAIT seconds are lived, not jumped over.
+            let wait = env("WAIT").map_or(0, |v| v.parse::<u32>().unwrap());
+            cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap()) - wait as f64;
+            cam.shoot(&mut settings, Shot::find("sea").unwrap(), 0.0, false);
+            if let Some(v) = env("SEA") {
+                let v: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+                cam.planet_yaw = gargantua_core::sea::before(cam.planet_yaw, cam.planet_pitch, v[0], cam.disk_time);
+                cam.planet_dist = 1.0 + v[1];
+                cam.sea_ride = Some(v[0]);
+            }
+            for i in 0..wait * 60 {
+                cam.step(&settings, i as f64 * 1000.0 / 60.0, 1000.0 / 60.0, w, h, 120.0, 0.6);
+            }
+            shot("vagues", &mut cam, &settings, None);
         }
         // The planet: its arrival view, then a descent to the clouds.
         let planet = DESTINATIONS.iter().find(|d| d.cam == CameraMode::Planet).unwrap();

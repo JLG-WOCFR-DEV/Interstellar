@@ -3,11 +3,12 @@
 //! waves. index.html holds the same paths.
 
 use crate::camera::{PLANET_RADIUS, cross3, norm3};
+use crate::sea;
 use std::f64::consts::TAU;
 
 /// Radius of its ring: in Rs over the gas, in planet radii over the ocean.
 pub const SHIP_SIZE: f64 = 0.030;
-const SHIP_SIZE_SEA: f64 = 0.0013;
+const SHIP_SIZE_SEA: f64 = 0.0006;
 /// Its own view: circles of the camera around it, from behind, outside and above.
 pub const SHIP_DIST_MIN: f64 = 0.055;
 pub const SHIP_DIST_MAX: f64 = 2.4;
@@ -109,9 +110,10 @@ pub fn in_flyby(phase: f64, yaw: f64, pitch: f64, dist: f64) -> Option<Pose> {
     Some(upright(pos, [-cy - 1.6 * sy, 0.10, sy - 1.6 * cy], [0.0, 1.0, 0.0], 0.0))
 }
 
-/// Over the ocean, on a wide circle ahead of the sea view. The planet's frame:
-/// its centre, the direction of the hole, the side, up; the bearing of the view.
-pub fn over_sea(centre: [f64; 3], [to_hole, side, up]: Pose, bearing: f64, t: f64) -> Pose {
+/// Over the ocean, on a circle between the sea view and its wave, which lifts it
+/// as it passes. The planet's frame: its centre, the direction of the hole, the
+/// side, up; the yaw and pitch of the view.
+pub fn over_sea(centre: [f64; 3], [to_hole, side, up]: Pose, [yaw, pitch]: [f64; 2], t: f64) -> Pose {
     let around = |yaw: f64, pitch: f64| -> [f64; 3] {
         let (sp, cp) = pitch.sin_cos();
         let (sy, cy) = yaw.sin_cos();
@@ -119,11 +121,14 @@ pub fn over_sea(centre: [f64; 3], [to_hole, side, up]: Pose, bearing: f64, t: f6
     };
     let at = |t: f64| {
         let (s, c) = (0.05 * t).sin_cos();
-        around(bearing + 0.026 + 0.007 * c, 0.055 + 0.010 * s)
+        (yaw + 0.013 + 0.002 * c, pitch - 0.002 + 0.006 * s)
     };
-    let zenith = at(t);
-    let next = at(t + 0.1);
-    let k = PLANET_RADIUS as f64 * 1.0086;
+    let (y, p) = at(t);
+    let zenith = around(y, p);
+    let (y1, p1) = at(t + 0.1);
+    let next = around(y1, p1);
+    let low = sea::floor(sea::place(y, p), t) + 0.0004;
+    let k = PLANET_RADIUS as f64 * (1.0 + low.max(0.0044));
     let pos = std::array::from_fn(|j| centre[j] + k * zenith[j]);
     upright(pos, std::array::from_fn(|j| next[j] - zenith[j]), zenith, 0.20)
 }
@@ -224,9 +229,10 @@ mod tests {
             let ship = state.ship.expect("the ship over the sea");
             let from: [f32; 3] = std::array::from_fn(|j| ship.pos[j] - centre[j] as f32);
             let gap = length(std::array::from_fn(|j| ship.pos[j] - state.cam_pos[j]));
+            // Between the view and its wave, before the crest.
             let height = length(from) as f64 / planet - 1.0;
-            assert!((0.008..0.011).contains(&height), "{height}");
-            assert!((0.01..0.08).contains(&(gap as f64 / planet)), "{gap}");
+            assert!((0.0043..0.011).contains(&height), "{height}");
+            assert!((0.005..0.03).contains(&(gap as f64 / planet)), "{gap}");
             assert!(dot(ship.ahead, from).abs() < 1e-3 && dot(ship.above, from) > 0.0);
             assert!(dot(ship.ahead, ship.above).abs() < 1e-5);
         }

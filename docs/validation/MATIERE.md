@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA7
+# MATIERE — MA1 à MA11 et MA15
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -362,6 +362,71 @@ et sort hors d'un cadre 21:9, reste au-dessus du gaz et loin de l'objectif.
 Limites : le vaisseau ne projette pas d'ombre sur le gaz ; il n'a pas d'image
 secondaire autour du trou ; il est absent en comparaison, au trou de ver et
 sans lentille gravitationnelle. Son échelle est un choix de mise en scène.
+
+## Vague qui déferle (MA11)
+
+![La vague géante](vague.webp)
+
+Dans l'ordre de lecture : devant la vague, une section qui déferle, le passage
+de la crête (3 min 03 s après le début), la mer laissée derrière elle.
+
+Le front était un mur. La vague a maintenant une coupe : un long dos, une face
+creuse et une lèvre qui s'avance au-dessus du vide, plus ou moins selon
+l'endroit de la crête (`swellAt`, `waveBody`). Le haut laisse passer la lumière
+en vert ; l'écume coule le long de la face, reste sur le dos et file sur la mer
+devant. Le vent arrache des embruns à la crête, d'autres montent là où la lèvre
+retombe.
+
+La vue « Ras des vagues » choisit la plus haute vague sous Gargantua et vole
+devant elle. Quand le trou va se coucher, la vague rattrape la caméra, la
+soulève et la laisse sur une mer calme. À la main, la caméra descend plus bas
+qu'avant (0,0024 rayon au lieu de 0,0112), portée par l'eau qui passe. Le
+vaisseau vole entre la caméra et la vague, deux fois plus petit qu'avant sur
+cette vue, ce qui donne sa taille à la vague.
+
+Temps GPU à 1280 × 720, sans vaisseau, médiane de trois mesures par instant
+(chaque version à sa propre vue « Ras des vagues ») :
+
+| Temps du disque | Avant | Après |
+| --- | ---: | ---: |
+| 37 s | 23,1 ms | 24,9 ms |
+| 90 s | 22,6 ms | 26,6 ms |
+| 150 s | 25,4 ms | 26,0 ms |
+| 200 s | 22,4 ms | 24,0 ms |
+| 300 s | 18,3 ms | 24,0 ms |
+
+Soit 0,6 à 5,6 ms de plus. **La cible de 16,6 ms n'est pas tenue**, pas plus
+qu'avant : c'est l'objet de MA7. Au ras de l'eau, la tolérance du remplissage
+passe de 0,045 à 0,070 (`SPREAD_SEA`), sans quoi l'écume faisait retracer
+presque toute l'image (32,0 ms à 90 s). Écart avec la passe unique : 0,53 à
+0,61 sur 255 en moyenne, 5 à 6 au 99ᵉ centile.
+
+Les seize vues du trou comparées au commit précédent sont identiques à l'octet
+près, comme le globe entier. Vues d'altitude, les vagues ont changé.
+
+Défauts trouvés en route :
+
+- la caméra se retrouvait dans l'eau : le calcul du CPU prenait le bruit exact,
+  alors que la texture l'interpole entre quatre points par maille, ce qui
+  déplaçait la crête d'une demi-hauteur ;
+- la fin du dos dessinait un pointillé sur la mer ; elle plonge maintenant
+  dessous ;
+- les embruns, lus à des points tirés au hasard, tissaient une trame ; les points
+  suivent la vague ;
+- trois `smoothstep` aux bornes inversées, non définis en WGSL, signalés par
+  `npm run check`.
+
+Tests : `the_core_knows_the_waves` compare 24 576 points du GPU au Rust (crête à
+0,0005 rayon près, l'eau toujours sous la caméra) ; `the_wave_catches_the_sea_view`
+vit le passage image par image à trois vitesses, sans saut ni plongeon ;
+`tools/test-physics.js` tient le JS aux mêmes nombres. Les bornes de
+`skims_the_ocean` (hauteur et distance du vaisseau) ont suivi sa nouvelle place,
+et `any_input_keeps_the_camera_valid` compare la caméra à l'eau sous elle, au lieu
+d'une altitude fixe qui n'est plus la limite.
+
+Limites : l'eau ne se retire pas vraiment devant la vague, seule l'écume y est
+étirée ; aucune goutte sur l'objectif ; la lèvre retombe dans les embruns, sans
+rebond.
 
 ## Pellicule surexposée
 

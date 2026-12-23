@@ -208,7 +208,7 @@ Ordre : **MA7 → MA9**, puis le reste.
 | MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
 | [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
 | MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
-| [MA11](docs/roadmap/MATIERE.md#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé | À faire |
+| MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
 | [MA12](docs/roadmap/MATIERE.md#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | À faire |
 | [MA13](docs/roadmap/MATIERE.md#ma13) | Éruptions du disque | M | MA8 | Élevé | À faire |
 | [MA14](docs/roadmap/MATIERE.md#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen | À faire |
@@ -296,8 +296,8 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA6, MA8, MA10 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
-Prochaine action : MA9 (planète de glace) ou MA11 (vague qui déferle)
+Lot : chantier Matière, MA1–MA6, MA8, MA10, MA11 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
+Prochaine action : MA9 (planète de glace) ou MA12 (plongée jusqu'à l'horizon)
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
 Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 33 ms par image à
