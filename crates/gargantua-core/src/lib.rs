@@ -6,6 +6,7 @@ pub mod camera;
 pub mod physics;
 pub mod quality;
 pub mod settings;
+pub mod ship;
 pub mod sky;
 pub mod tables;
 
@@ -25,6 +26,7 @@ pub use settings::{
     PLUNGE_RACE_SPIN, QualityPreset, RENDER_VER, Settings, ToneMap, bloom_filter_mix,
     history_weight,
 };
+pub use ship::ShipView;
 pub use sky::{
     BakedAssets, CubeMipLevel, PointSky, StarAtlas, StarCatalog, bake_all_sky_assets,
     bake_point_sky, bake_sky, build_star_atlas, sky_cube_size,

@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use gargantua_core::{
-    ImageStyle, PLANET_RADIUS, RenderState, WORM_AZIM, WORM_DIST, WORM_THROAT, disk_spin_constants,
+    ImageStyle, PLANET_RADIUS, RenderState, ShipView, WORM_AZIM, WORM_DIST, WORM_THROAT, disk_spin_constants,
 };
 
 /// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
@@ -21,6 +21,30 @@ pub struct SceneUniform {
 }
 
 const _: () = assert!(std::mem::size_of::<SceneUniform>() == 176);
+
+/// Matches `struct Ship` in `shaders/wgsl/ship.wgsl`.
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+pub struct ShipUniform {
+    place: [f32; 4],
+    ahead: [f32; 4],
+    above: [f32; 4],
+    light: [f32; 4],
+}
+
+impl From<&ShipView> for ShipUniform {
+    fn from(ship: &ShipView) -> Self {
+        let with = |[x, y, z]: [f32; 3], w| [x, y, z, w];
+        // Its lamps against the scene around: the disk burns, the ocean does not.
+        let (lamps, over) = if ship.ocean { (1.2, 2.0) } else { (4.0, 1.0) };
+        Self {
+            place: with(ship.pos, ship.size),
+            ahead: with(ship.ahead, ship.turn),
+            above: with(ship.above, ship.clock),
+            light: [lamps, lamps, lamps, over],
+        }
+    }
+}
 
 impl SceneUniform {
     #[allow(clippy::too_many_arguments)]

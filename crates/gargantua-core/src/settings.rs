@@ -115,6 +115,8 @@ pub enum CameraMode {
     Wormhole,
     /// Orbits the Sun, a scene of its own (docs/roadmap/SOLEIL.md).
     Sun,
+    /// Follows the ship over the gas of the disk (ship.rs).
+    Ship,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

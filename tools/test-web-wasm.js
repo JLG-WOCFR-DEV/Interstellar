@@ -41,6 +41,8 @@ async function openPage(browser, url, query) {
   const bootMs = Date.now() - t0;
   const assetsMs = await page.evaluate(() => window.gargantuaAssets);
   const status = page.locator('#status');
+  // It may still say that shaders are compiling: seconds with a cold driver cache.
+  await status.waitFor({ state: 'hidden', timeout: 30000 }).catch(() => {});
   assert.equal(await status.isVisible(), false, 'startup overlay must disappear after boot');
   assert.equal(await status.evaluate(el => getComputedStyle(el).backdropFilter), 'none',
     'the startup overlay must never blur the entire canvas');

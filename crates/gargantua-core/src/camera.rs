@@ -5,6 +5,9 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
+use crate::ship::{
+    self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
+};
 
 pub const INTERSTELLAR_YAW: f64 = 0.28;
 pub const INTERSTELLAR_PITCH: f64 = 0.060;
@@ -53,6 +56,8 @@ const PLANET_DIST: f64 = 1.9;
 /// Where an approach to the planet starts: far out on the day side.
 const PLANET_FAR: [f64; 3] = [-2.5, 0.12, 8.5];
 const PLANET_GLIDE_MS: f64 = 7000.0;
+/// Where an approach to the ship starts.
+const SHIP_FAR: [f64; 3] = [1.2, 0.42, 1.9];
 const SHOT_GLIDE_MS: f64 = 9000.0;
 /// Over the sea of clouds, Gargantua behind it.
 const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
@@ -319,11 +324,12 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 10] = [
+pub const SHOTS: [Shot; 11] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
     Shot { id: "flyby", place: "gargantua", name: "Survol", hint: "Un film de 34 secondes, au ras du disque" },
+    Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
@@ -452,6 +458,8 @@ pub struct RenderState {
     pub sun_events: [[f32; 4]; 3],
     /// At the Sun, its options: activity (0 to 2), loops and corona (0 or 1).
     pub sun_options: [f32; 3],
+    /// The ship, where the view shows it (ship.wgsl).
+    pub ship: Option<ShipView>,
 }
 
 impl RenderState {
@@ -502,6 +510,15 @@ pub struct CameraController {
     pub planet_vpitch: f64,
     pub planet_pos: [f64; 3],
     glide: Option<Glide>,
+    pub ship_yaw: f64,
+    pub ship_pitch: f64,
+    pub ship_dist: f64,
+    pub ship_vyaw: f64,
+    pub ship_vpitch: f64,
+    /// Camera position around the ship.
+    pub ship_pos: [f64; 3],
+    /// Bearing of the sea view, once shown: the ship circles ahead of it.
+    pub ship_sea: Option<f64>,
     pub worm_yaw: f64,
     pub worm_pitch: f64,
     pub worm_l: f64,
@@ -565,6 +582,13 @@ impl Default for CameraController {
             planet_vpitch: 0.0,
             planet_pos: [0.0, 0.0, 12.0],
             glide: None,
+            ship_yaw: SHIP_YAW,
+            ship_pitch: SHIP_PITCH,
+            ship_dist: SHIP_DIST,
+            ship_vyaw: 0.0,
+            ship_vpitch: 0.0,
+            ship_pos: [0.0, 0.0, 6.0],
+            ship_sea: None,
             worm_yaw: 0.0,
             worm_pitch: 0.0,
             worm_l: WORM_L0,
@@ -710,6 +734,7 @@ impl CameraController {
             CameraMode::Planet => self.planet_pos,
             CameraMode::Wormhole => self.worm_pos,
             CameraMode::Sun => self.sun_pos,
+            CameraMode::Ship => self.ship_pos,
             CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
@@ -741,6 +766,8 @@ impl CameraController {
             self.set_from_pos(self.planet_pos);
         } else if settings.cam == CameraMode::Wormhole && mode != CameraMode::Wormhole {
             self.set_from_pos(self.worm_pos);
+        } else if settings.cam == CameraMode::Ship && mode != CameraMode::Ship {
+            self.set_from_pos(self.ship_pos);
         }
         // Leaving the Sun returns to the last orbit: its positions are in
         // solar radii, not in the hole's units.
@@ -803,6 +830,13 @@ impl CameraController {
                 self.sun_vyaw = 0.0;
                 self.sun_vpitch = 0.0;
             }
+            CameraMode::Ship => {
+                settings.planet = false;
+                settings.worm = false;
+                settings.compare = false;
+                self.intro = false;
+                (self.ship_vyaw, self.ship_vpitch) = (0.0, 0.0);
+            }
             CameraMode::Orbit => {}
         }
         self.reset_accum();
@@ -812,7 +846,7 @@ impl CameraController {
     pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
         let place = Destination::find(shot.place).expect("a shot of a known place");
         // The gas has depth in Kerr only.
-        if matches!(shot.id, "gas" | "edge" | "flyby") {
+        if matches!(shot.id, "gas" | "edge" | "flyby" | "ship") {
             settings.metric = Metric::Kerr;
         }
         match shot.id {
@@ -826,22 +860,35 @@ impl CameraController {
             }
             _ => {}
         }
-        if settings.cam != place.cam {
-            self.set_mode(settings, place.cam, now_ms);
+        let cam = if shot.id == "ship" { CameraMode::Ship } else { place.cam };
+        if settings.cam != cam {
+            self.set_mode(settings, cam, now_ms);
+            if cam == CameraMode::Ship {
+                [self.ship_yaw, self.ship_pitch, self.ship_dist] = SHIP_FAR;
+            }
         }
         let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
         let (to, ground) = match shot.id {
             "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
             "gas" => ([self.yaw, 0.09, 7.5], 0.0),
             "edge" => ([self.yaw, 0.12, 4.6], 0.0),
+            "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
-            "sea" => (sea_view(self.disk_time + ms / 1000.0 * settings.speed as f64), 1.0),
+            "sea" => {
+                let to = sea_view(self.disk_time + ms / 1000.0 * settings.speed as f64);
+                self.ship_sea = Some(to[0]);
+                (to, 1.0)
+            }
             "globe" => ([SUN_YAW, 0.05, 4.2], 1.0),
             "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
         self.intro = false;
-        let view = match place.cam {
+        let view = match cam {
+            CameraMode::Ship => {
+                (self.ship_vyaw, self.ship_vpitch) = (0.0, 0.0);
+                [&mut self.ship_yaw, &mut self.ship_pitch, &mut self.ship_dist]
+            }
             CameraMode::Planet => {
                 (self.planet_vyaw, self.planet_vpitch) = (0.0, 0.0);
                 [&mut self.planet_yaw, &mut self.planet_pitch, &mut self.planet_dist]
@@ -938,6 +985,7 @@ impl CameraController {
             CameraMode::Planet => (self.planet_vyaw, self.planet_vpitch),
             CameraMode::Wormhole => (self.worm_vyaw, self.worm_vpitch),
             CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
+            CameraMode::Ship => (self.ship_vyaw, self.ship_vpitch),
             CameraMode::Orbit | CameraMode::Free => (self.vyaw, self.vpitch),
             CameraMode::Geodesic | CameraMode::Cinematic | CameraMode::Flyby => (0.0, 0.0),
         };
@@ -950,6 +998,7 @@ impl CameraController {
         match settings.cam {
             CameraMode::Planet => [self.planet_yaw, self.planet_pitch, self.planet_dist] = p,
             CameraMode::Sun => [self.sun_yaw, self.sun_pitch, self.sun_dist] = p,
+            CameraMode::Ship => [self.ship_yaw, self.ship_pitch, self.ship_dist] = p,
             CameraMode::Orbit => [self.yaw, self.pitch, self.dist] = p,
             _ => {}
         }
@@ -988,6 +1037,11 @@ impl CameraController {
             self.sun_vpitch = dy * k;
             self.sun_yaw += self.sun_vyaw;
             self.sun_pitch = (self.sun_pitch + self.sun_vpitch).clamp(-1.35, 1.35);
+        } else if settings.cam == CameraMode::Ship {
+            self.ship_vyaw = -dx * 0.006;
+            self.ship_vpitch = dy * 0.006;
+            self.ship_yaw += self.ship_vyaw;
+            self.ship_pitch = (self.ship_pitch + self.ship_vpitch).clamp(-1.35, 1.35);
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_vyaw = -dx * 0.006;
             self.worm_vpitch = dy * 0.006;
@@ -1022,6 +1076,8 @@ impl CameraController {
             // Altitude scales, so the last stretch to the surface slows down.
             self.sun_dist = 1.0
                 + ((self.sun_dist - 1.0) * factor).clamp(SUN_DIST_MIN - 1.0, SUN_DIST_MAX - 1.0);
+        } else if settings.cam == CameraMode::Ship {
+            self.ship_dist = (self.ship_dist * factor).clamp(SHIP_DIST_MIN, SHIP_DIST_MAX);
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_move(factor.ln());
         } else if settings.cam == CameraMode::Free {
@@ -1266,10 +1322,39 @@ impl CameraController {
                 if settings.sun_loops { 1.0 } else { 0.0 },
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
+            ship: self.ship(settings, now_ms),
         };
         self.sample_count = self.sample_count.saturating_add(1);
         self.among = if state.planet { 0.0 } else { state.gas_depth() as f64 };
         state
+    }
+
+    /// The ship, in the views that show it.
+    fn ship(&self, settings: &Settings, now_ms: f64) -> Option<ShipView> {
+        if settings.compare || settings.worm_visible() || !settings.lensing {
+            return None;
+        }
+        let (pose, size, ocean) = match settings.cam {
+            CameraMode::Ship => {
+                (ship::over_gas(planet_spin_a(settings), self.disk_time), SHIP_SIZE, false)
+            }
+            CameraMode::Flyby => {
+                let elapsed = now_ms - self.flyby_t0_ms?;
+                // The first turn of the film starts where the camera was.
+                let phase = (elapsed.max(0.0) / 1000.0) % FLYBY_PERIOD;
+                (ship::in_flyby(phase, self.yaw, self.pitch, self.dist)?, SHIP_SIZE, false)
+            }
+            CameraMode::Planet => {
+                let c = planet_center(settings, self.disk_time);
+                let to_hole = norm3([-c[0], -c[1], -c[2]]);
+                let up = planet_normal(settings).map(|x| -x);
+                let side = norm3(cross3(up, to_hole));
+                let frame = [to_hole, side, up];
+                (ship::over_sea(c, frame, self.ship_sea?, self.disk_time), ship::sea_size(), true)
+            }
+            _ => return None,
+        };
+        Some(ship::view(pose, size, self.visual_time, ocean))
     }
 
     pub fn geodesic_hud(&self, settings: &Settings) -> String {
@@ -1418,6 +1503,13 @@ impl CameraController {
                 &mut self.sun_vpitch,
                 1.35,
             ),
+            CameraMode::Ship => (
+                &mut self.ship_yaw,
+                &mut self.ship_pitch,
+                &mut self.ship_vyaw,
+                &mut self.ship_vpitch,
+                1.35,
+            ),
             _ => (&mut self.yaw, &mut self.pitch, &mut self.vyaw, &mut self.vpitch, 1.35),
         };
         if settings.paused || (vyaw.abs() < 2e-4 && vpitch.abs() < 2e-4) {
@@ -1459,6 +1551,22 @@ impl CameraController {
                     cam_rot: look_matrix_toward(fwd),
                     beta: [0.0; 3],
                     cam_moved: false,
+                    worm: 0,
+                }
+            }
+            CameraMode::Ship => {
+                self.step_inertia(settings);
+                let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
+                let pos = ship::chase(pose, self.ship_yaw, self.ship_pitch, self.ship_dist);
+                self.ship_pos = pos;
+                let to: [f64; 3] = std::array::from_fn(|j| pose[0][j] - pos[j]);
+                // It flies a little low in the frame, the hole's light above.
+                let lift = 0.10 * self.ship_dist;
+                CameraFrame {
+                    cam_pos: pos.map(|x| x as f32),
+                    cam_rot: look_matrix_toward(norm3([to[0], to[1] + lift, to[2]])),
+                    beta: [0.0; 3],
+                    cam_moved: !settings.paused && settings.speed > 0.0,
                     worm: 0,
                 }
             }
@@ -1698,12 +1806,12 @@ fn body_center(settings: &Settings, t: f64, phase: f64) -> [f64; 3] {
     ]
 }
 
-fn norm3(v: [f64; 3]) -> [f64; 3] {
+pub(crate) fn norm3(v: [f64; 3]) -> [f64; 3] {
     let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt().max(1e-12);
     [v[0] / l, v[1] / l, v[2] / l]
 }
 
-fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+pub(crate) fn cross3(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
     [
         a[1] * b[2] - a[2] * b[1],
         a[2] * b[0] - a[0] * b[2],
@@ -2252,7 +2360,8 @@ mod tests {
         };
         assert_eq!(next(&settings, None), "gas");
         assert_eq!(next(&settings, Some("gas")), "edge");
-        assert_eq!(next(&settings, Some("flyby")), "wide");
+        assert_eq!(next(&settings, Some("flyby")), "ship");
+        assert_eq!(next(&settings, Some("ship")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
         assert_eq!(next(&settings, Some("gas")), "flare");
@@ -2267,7 +2376,7 @@ mod tests {
             for a in &SHOTS {
                 for b in &SHOTS {
                     cam.shoot(&mut settings, a, now, false);
-                    if matches!(b.id, "gas" | "edge" | "flyby") {
+                    if matches!(b.id, "gas" | "edge" | "flyby" | "ship") {
                         settings.metric = Metric::Schwarzschild;
                     }
                     cam.shoot(&mut settings, b, now, glide);
@@ -2378,7 +2487,7 @@ mod tests {
         }
     }
 
-    const MODES: [CameraMode; 8] = [
+    const MODES: [CameraMode; 9] = [
         CameraMode::Orbit,
         CameraMode::Free,
         CameraMode::Geodesic,
@@ -2387,6 +2496,7 @@ mod tests {
         CameraMode::Planet,
         CameraMode::Wormhole,
         CameraMode::Sun,
+        CameraMode::Ship,
     ];
 
     fn random_input(rng: &mut Rng, cam: &mut CameraController, s: &mut Settings, now: f64) -> String {

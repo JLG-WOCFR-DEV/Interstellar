@@ -32,6 +32,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
 | MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
 | MA8 | Gaz qui se porte ombre : les bancs s'ombrent les uns les autres, leurs bords brillent à contre-jour |
+| MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
@@ -40,7 +41,6 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | --- | --- | --- | --- | --- |
 | [MA7](#ma7) | Finir les 60 i/s sans baisse de résolution | M | — | Élevé |
 | [MA9](#ma9) | Planète de glace | L | MA7 | Très élevé |
-| [MA10](#ma10) | Vaisseau à l'échelle | M | — | Très élevé |
 | [MA11](#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé |
 | [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
@@ -80,17 +80,6 @@ ras de la glace.
 
 *Fini quand* : la destination marche dans les trois éditions, aux mêmes budgets
 que l'océan, et l'océan reste identique au bit près.
-
-### MA10
-
-**Vaisseau à l'échelle.** Rien ne dit aujourd'hui que le disque est immense. Un
-vaisseau minuscule, en silhouette devant le gaz puis au ras des vagues, donne
-l'échelle d'un coup. Dessin original (anneau de modules en rotation, forme
-analytique ou SDF), éclairé par le disque et lentillé comme la sonde E6. Il
-suit le survol et sert de cible à une caméra de poursuite.
-
-*Fini quand* : une image fixe suffit à lire l'échelle ; coût ≤ 1 ms quand il
-est à l'écran, nul sinon.
 
 ### MA11
 

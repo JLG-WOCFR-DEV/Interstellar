@@ -13,7 +13,7 @@ use gargantua_core::{
 use crate::timer::CompletionTimer;
 use crate::lazy::LazyPipeline;
 use crate::timer::{GpuTimingSource, TimestampTimer};
-use crate::uniforms::{SceneUniform, Vec4Uniform};
+use crate::uniforms::{SceneUniform, ShipUniform, Vec4Uniform};
 
 const WGSL_VS: &str = include_str!("../../../shaders/wgsl/vs.wgsl");
 const WGSL_SCENE: &str = include_str!("../../../shaders/wgsl/scene.wgsl");
@@ -25,6 +25,8 @@ const WGSL_BLOOM_DOWN: &str = include_str!("../../../shaders/wgsl/bloom-down.wgs
 const WGSL_BLOOM_UP: &str = include_str!("../../../shaders/wgsl/bloom-up.wgsl");
 const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
 const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
+/// The ship, appended to WGSL_SCENE in a module of its own.
+const WGSL_SHIP: &str = include_str!("../../../shaders/wgsl/ship.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
@@ -389,8 +391,14 @@ pub struct GargantuaRenderer {
     ring_tex: Tex2D,
     ring_bg: wgpu::BindGroup,
     ring: bool,
-    /// Whether the last view had its ring, for `ring_arrived`.
+    /// Whether the last view had its ring, and whether it missed its ship, for
+    /// `late_arrived`.
     ring_drawn: bool,
+    ship_missed: bool,
+    p_ship: LazyPipeline,
+    ship_ub: wgpu::Buffer,
+    ship_bg: wgpu::BindGroup,
+    ship: bool,
     film_look: bool,
     p_bright: wgpu::RenderPipeline,
     p_blur: wgpu::RenderPipeline,
@@ -611,6 +619,45 @@ fn ring_pipelines(
     )
 }
 
+/// The ship, laid over the scene on a quad of its own (ship.wgsl).
+fn ship_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
+    let (device, layout) = (device.clone(), layout.clone());
+    LazyPipeline::new(move || {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gargantua_ship"),
+            source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SHIP).into()),
+        });
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ship"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState {
+                module: &module,
+                entry_point: Some("vsShip"),
+                buffers: &[],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: Some("fsShip"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+                compilation_options: wgpu::PipelineCompilationOptions::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleStrip,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
+}
+
 /// In the order of `Scene`.
 fn scene_pipelines(
     device: &wgpu::Device,
@@ -773,6 +820,27 @@ impl GargantuaRenderer {
             }],
         });
         let (p_rings, p_ring_over) = ring_pipelines(&device, &scene_pl, &ring_pl, &vs_mod, &scene_mod);
+        let ship_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_ship_bgl"),
+            entries: &[bgl_uniform(8)],
+        });
+        let ship_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_ship_pl"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&ship_bgl)],
+            immediate_size: 0,
+        });
+        let ship_ub = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ship_ub"),
+            size: std::mem::size_of::<ShipUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let ship_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ship_bg"),
+            layout: &ship_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 8, resource: ship_ub.as_entire_binding() }],
+        });
+        let p_ship = ship_pipeline(&device, &ship_pl);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
@@ -1016,6 +1084,11 @@ impl GargantuaRenderer {
             ring_bg,
             ring: true,
             ring_drawn: false,
+            ship_missed: false,
+            p_ship,
+            ship_ub,
+            ship_bg,
+            ship: true,
             fill_bgl,
             two_scales: true,
             film_look: true,
@@ -1449,6 +1522,7 @@ impl GargantuaRenderer {
             ring(wanted),
             Some(&self.p_fill),
             half(wanted),
+            Some(&self.p_ship),
             scene(Scene::Planet),
             half(Scene::Planet),
             ring(Scene::Planet),
@@ -1528,11 +1602,52 @@ impl GargantuaRenderer {
         Some([ring.ready()?, self.p_ring_over.ready()?])
     }
 
-    /// Whether the ring of this view has just been compiled, or left. The host
-    /// then starts a new accumulation: a still image would stay without it.
-    pub fn ring_arrived(&mut self, state: &RenderState) -> bool {
+    /// Whether the ring of this view has just been compiled, or left, or its
+    /// ship compiled. The host then starts a new accumulation: a still image
+    /// would stay without them.
+    pub fn late_arrived(&mut self, state: &RenderState) -> bool {
         let drawn = self.ring_for(state).is_some();
-        std::mem::replace(&mut self.ring_drawn, drawn) != drawn
+        let ring = std::mem::replace(&mut self.ring_drawn, drawn) != drawn;
+        let wanted = self.ship && state.ship.is_some();
+        let missed = wanted && self.ship_for(state).is_none();
+        ring | (std::mem::replace(&mut self.ship_missed, missed) && wanted && !missed)
+    }
+
+    /// What draws the ship of this view, once compiled. It is asked for here.
+    fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
+        if !self.ship || state.ship.is_none() {
+            return None;
+        }
+        if !self.background {
+            return Some(self.p_ship.get());
+        }
+        self.p_ship.start(&self.device);
+        self.p_ship.ready()
+    }
+
+    /// Lays what stands apart from the scene over `target`: ring, then ship.
+    fn draw_over(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        state: &RenderState,
+        target: &wgpu::TextureView,
+        scene_bg: &wgpu::BindGroup,
+    ) {
+        if let Some(ring) = self.ring_for(state) {
+            self.draw_ring(encoder, ring, target, scene_bg);
+        }
+        let (Some(pipeline), Some(ship)) = (self.ship_for(state), &state.ship) else { return };
+        self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
+        let mut pass = over_pass(encoder, "ship_pass", target, self.pass_ts());
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, scene_bg, &[]);
+        pass.set_bind_group(1, &self.ship_bg, &[]);
+        pass.draw(0..4, 0..1);
+    }
+
+    /// Whether the ship is drawn where the view has one; on by default.
+    pub fn set_ship(&mut self, on: bool) {
+        self.ship = on;
     }
 
     /// Unrolls the edge of the shadow, then lays it over what `target` holds.
@@ -1544,19 +1659,7 @@ impl GargantuaRenderer {
         scene_bg: &wgpu::BindGroup,
     ) {
         draw_fullscreen(encoder, trace, &self.ring_tex.view, scene_bg, None, self.pass_ts());
-        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("ring_pass"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
-                depth_slice: None,
-                resolve_target: None,
-                ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: self.pass_ts(),
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
+        let mut pass = over_pass(encoder, "ring_pass", target, self.pass_ts());
         pass.set_pipeline(over);
         pass.set_bind_group(0, scene_bg, &[]);
         pass.set_bind_group(1, &self.ring_bg, &[]);
@@ -1812,9 +1915,7 @@ impl GargantuaRenderer {
                 let fill = fill.as_ref().map(|(p, bg)| (*p, bg));
                 let depth = depth(color_w, color_h);
                 draw_scene(encoder, fill, (pipeline, scene_bg), &[target_view], depth, self.pass_ts());
-                if let Some(ring) = self.ring_for(state) {
-                    self.draw_ring(encoder, ring, target_view, scene_bg);
-                }
+                self.draw_over(encoder, state, target_view, scene_bg);
             }
 
             if reduced {
@@ -2083,10 +2184,8 @@ impl GargantuaRenderer {
                 self.pass_ts(),
         );
         self.ray_cache.shades += 1;
-        if let Some(ring) = self.ring_for(state) {
-            let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
-            self.draw_ring(encoder, ring, &dst_tex.view, scene_bg);
-        }
+        let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
+        self.draw_over(encoder, state, &dst_tex.view, scene_bg);
 
         if allow_probe
             && !self.ray_cache.probe_verified
@@ -2637,10 +2736,33 @@ fn upload_table_tex(
     (tex, view)
 }
 
+/// A pass that draws over what `target` holds.
+fn over_pass<'a>(
+    encoder: &'a mut wgpu::CommandEncoder,
+    label: &str,
+    target: &wgpu::TextureView,
+    timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
+) -> wgpu::RenderPass<'a> {
+    encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some(label),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: target,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    })
+}
+
 fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        // The vertices of the ship read the camera too.
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
             has_dynamic_offset: false,

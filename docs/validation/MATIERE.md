@@ -293,3 +293,72 @@ même scène ; son écart maximal montait de 1,96 à 2,25 pour une limite de 2,
 parce que le bord interne est plus clair. Il garde donc, des deux côtés,
 l'éclairage égal sous lequel cette limite a été fixée, et retrouve 1,96. Aucun
 seuil changé.
+
+## Vaisseau à l'échelle (MA10)
+
+Rien ne disait que le disque est immense. Un vaisseau en anneau de 0,06 Rs de
+diamètre traverse maintenant le survol (de 8,5 à 20,5 s, au plus près à
+16,5 s), a son propre plan au-dessus du gaz et longe la crête des vagues
+géantes. Il reprend l'allure de l'Endurance d'Interstellar : douze modules
+(quatre habitats, quatre capsules, quatre blocs de trois moteurs), tunnels et
+sas, un rayon vers le moyeu, deux navettes et deux atterrisseurs amarrés. La
+forme est calculée dans le shader : aucun modèle ni image du film n'est repris.
+
+Le détail suit la taille d'un pixel : plaques, relief, lattes et hublots de
+près ; panneaux creusés à moyenne distance ; panneaux seulement peints au loin.
+Chaque niveau s'efface en fondu, et ce qui ne se voit pas n'est pas calculé.
+
+Les matériaux sont physiques (GGX, source large, reflets selon la rugosité) et
+réglés sur les images du film : peinture blanche mate et salie, tuiles cousues
+des tunnels, tôle galvanisée des atterrisseurs, acier bleu brossé et céramique
+des navettes, verre, bols de moteur en métal battu. Taches, stries et grain
+viennent du bruit 3D du moteur, lu à la position sur la coque : rien ne s'étire,
+et ses niveaux réduits l'empêchent d'être plus fin qu'un pixel.
+
+Il ne passe pas par le traceur : un carré le couvre, posé là où la lumière
+courbée l'amène. Il est éclairé par le bord brûlant du disque et par la nappe
+sous lui, ou par la lumière et l'air de la planète. Le gaz et les vagues qui
+passent devant le cachent.
+
+Coût de sa passe à 1280 × 720 (GTX 1070). Avec et sans vaisseau, l'écart se
+perdait dans le bruit du bureau : la passe est donc dessinée 1 fois puis
+21 fois par image, et la différence divisée par 20 (médiane de cinq mesures).
+
+| Vue | Passe du vaisseau |
+| --- | --- |
+| Son plan (0,14 Rs) | 0,94 ms |
+| Survol, 16 s | 0,10 ms |
+| Ras des vagues | 0,13 ms |
+| De près (0,075 Rs), à contre-jour | 2,52 ms |
+| Au plus près (0,055 Rs), à contre-jour | 3,37 ms |
+| Au plus près, côté éclairé | 3,80 ms |
+
+La limite de 1 ms est tenue dans les trois plans prévus. Elle est dépassée si
+l'on s'approche à la molette. Hors de ces vues, aucune passe n'est lancée.
+
+Défauts trouvés en route :
+
+- la sphère de marche coupait le côté lointain de l'anneau : le point de départ,
+  interpolé entre les coins, n'était plus le plus proche du centre. Le carré
+  interpole maintenant un œil et une direction, exacts entre les coins ;
+- au-dessus de l'océan, le vaisseau flottait 12° trop haut : la planète file à
+  0,21 c, et la passe tenait compte de l'aberration sans le retard de la
+  lumière ;
+- la coque laissait passer 5 % de la lumière derrière elle, assez pour voir le
+  disque à travers : un rayon qui touche s'arrête maintenant sur une surface
+  opaque ;
+- l'ombre propre dessinait des veines : elle prenait pour un obstacle la
+  distance prudente rendue loin de l'anneau ou du moyeu ;
+- à contre-jour, les arêtes plus fines qu'un pixel brillaient en pointillés : le
+  reflet rasant du disque y est maintenant retenu.
+
+Tests : `the_ship_stands_where_it_flies` compare la place dessinée à celle que
+voit un observateur local, calculée à part ; il échoue si l'on retire le retard
+de la lumière (0,50 au lieu de 0,06, en demi-hauteurs d'image). Il vérifie
+aussi que l'image large ne change pas. `ship.rs` contrôle que le vaisseau entre
+et sort hors d'un cadre 21:9, reste au-dessus du gaz et loin de l'objectif.
+`test-navigator` ouvre le plan « Vaisseau » dans les deux éditions Web.
+
+Limites : le vaisseau ne projette pas d'ombre sur le gaz ; il n'a pas d'image
+secondaire autour du trou ; il est absent en comparaison, au trou de ver et
+sans lentille gravitationnelle. Son échelle est un choix de mise en scène.

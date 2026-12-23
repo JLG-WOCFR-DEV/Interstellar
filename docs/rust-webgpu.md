@@ -52,9 +52,18 @@ SHOTS=dossier BENCH=1 FRAMES=16 cargo test -p gargantua-wgpu --release scene_vie
 
 ## Bord de l’ombre
 
-Les images du disque plus fines qu’un pixel ont leur propre passe, après la scène directe ou celle du cache (`draw_ring` dans `renderer.rs`, `ringPass` dans `index.html`). `fsRingTrace` déroule le bord de l’ombre dans une petite texture : une colonne par direction, une ligne par distance à la courbe critique. `fsRing` la pose sur l’image. Quand son pipeline finit de compiler, l’accumulation repart (`ring_arrived`), sinon une image fixe garderait ses pointillés.
+Les images du disque plus fines qu’un pixel ont leur propre passe, après la scène directe ou celle du cache (`draw_ring` dans `renderer.rs`, `ringPass` dans `index.html`). `fsRingTrace` déroule le bord de l’ombre dans une petite texture : une colonne par direction, une ligne par distance à la courbe critique. `fsRing` la pose sur l’image. Quand son pipeline finit de compiler, l’accumulation repart (`late_arrived`), sinon une image fixe garderait ses pointillés.
 
 `set_ring(false)`, ou `shadowRing = false` dans l’édition JS, retire cette passe.
+
+## Vaisseau
+
+`ship.wgsl`, ajouté à la suite de `scene.wgsl` dans un module à part, a son propre pipeline et sa propre passe, après l’anneau (`draw_over` dans `renderer.rs`, `shipPass` dans `index.html`). Rien n’est lancé quand la vue ne le montre pas.
+
+1. `vsShip` cherche les quatre coins du carré qui le couvre : une méthode de Newton trouve le rayon courbé qui passe par son centre. Au-dessus de l’océan, le rayon est suivi dans le repère de la planète, comme dans `planetLocate`.
+2. `fsShip` marche dans sa forme (`hullAt`, dont le détail suit la taille d’un pixel), calcule la couverture du bord, l’éclairage, l’ombre propre, les lampes et les flammes, puis le gaz ou la vague qui passe devant.
+
+Sa place vient du CPU : `ship.rs` et les fonctions `ship…` d’`index.html` portent les mêmes trajets (`RenderState::ship`). `set_ship(false)` le retire. Dans `scene_views`, la vue `vaisseau` le montre, `SHIP=lacet,tangage,distance` tourne autour, `SHIP=0` l’enlève.
 
 ## Sortie HDR
 

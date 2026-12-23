@@ -1353,6 +1353,56 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// The ship is drawn where a companion of the camera sees it: over the gas,
+    /// whose camera is at rest, on the straight line of the local space, and over
+    /// the ocean too, where both fly with the planet at a quarter of the speed of
+    /// light and neither aberration nor the delay of light may show. Nothing
+    /// else changes.
+    #[test]
+    fn the_ship_stands_where_it_flies() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        for (shot, t) in [("ship", 0.0), ("ship", 37.0), ("sea", 5.0), ("sea", 65.0), ("wide", 0.0)] {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = t;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            let [with, without] = [true, false].map(|on| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(&state).expect("ship view")
+            });
+            let changed: Vec<[f32; 2]> = (0..with.len())
+                .step_by(4)
+                .filter(|&i| (0..3).any(|c| with[i + c].abs_diff(without[i + c]) > 24))
+                .map(|i| ((i / 4) as u32 % w, (i / 4) as u32 / w))
+                .map(|(x, y)| [(2 * x + 1) as f32 - w as f32, h as f32 - (2 * y + 1) as f32].map(|v| v / h as f32))
+                .collect();
+            let Some(ship) = state.ship else {
+                assert!(shot == "wide" && with == without, "{shot} changed without a ship");
+                continue;
+            };
+            let to: [f32; 3] = std::array::from_fn(|j| ship.pos[j] - state.cam_pos[j]);
+            // Lengths towards the hole are longer than their coordinates say.
+            let r = state.cam_pos.map(|x| x * x).iter().sum::<f32>().sqrt();
+            let out = state.cam_pos.map(|x| x / r);
+            let radial = (0..3).map(|j| to[j] * out[j]).sum::<f32>() * (1.0 / (1.0 - 1.0 / r).sqrt() - 1.0);
+            let to: [f32; 3] = std::array::from_fn(|j| to[j] + radial * out[j]);
+            let along = |i: usize| (0..3).map(|j| to[j] * state.cam_rot[3 * i + j]).sum::<f32>();
+            let place = [0, 1].map(|i| along(i) * state.focal / -along(2));
+            let size = ship.size * state.focal / -along(2);
+            let ends = [0, 1].map(|i| changed.iter().fold((9.0f32, -9.0f32), |e, p| (e.0.min(p[i]), e.1.max(p[i]))));
+            let middle = ends.map(|(a, b)| 0.5 * (a + b));
+            eprintln!("{shot} {t}: {} pixels around {middle:.3?}, expected {place:.3?}, size {size:.3}", changed.len());
+            assert!(changed.len() > 60, "{shot}: {} pixels", changed.len());
+            // Its stern is longer, and nearer, than its bow, and over the ocean
+            // this place leaves out speed times gravity: 0.02 rad or so. Without
+            // the delay of light the ship is 0.5 away.
+            assert!((0..2).all(|i| (middle[i] - place[i]).abs() < 0.07), "{shot}: {middle:?} for {place:?}");
+            assert!(ends.iter().all(|(a, b)| b - a < 2.2 * size + 0.03), "{shot}: {ends:?} for a size of {size}");
+        }
+    }
+
     /// A lone bank of gas hides the hole from what lies behind it: its shadow
     /// falls outwards, leans with the shear, and nowhere else.
     #[test]
@@ -1539,6 +1589,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
             gpu.renderer.set_two_scales(env("ONE").is_none());
+            gpu.renderer.set_ship(env("SHIP").as_deref() != Some("0"));
             gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
@@ -1649,6 +1700,17 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 cam.shoot(&mut settings, Shot::find(view).unwrap(), 0.0, false);
                 shot(name, &mut cam, &settings, None);
             }
+        }
+        // The ship's own view, or SHIP=yaw,pitch,distance around it.
+        if kept("vaisseau") {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.shoot(&mut settings, Shot::find("ship").unwrap(), 0.0, false);
+            if let Some(v) = env("SHIP").filter(|v| v != "0") {
+                let v: Vec<f64> = v.split(',').map(|x| x.parse().unwrap()).collect();
+                (cam.ship_yaw, cam.ship_pitch, cam.ship_dist) = (v[0], v[1], v[2]);
+            }
+            shot("vaisseau", &mut cam, &settings, None);
         }
         let mut settings = Settings::interstellar();
         for (name, at) in [("vol-7", 7.0), ("vol-13", 13.0), ("vol-16", 16.0), ("vol-18", 18.5), ("vol-21", 21.5), ("vol-24", 24.0)] {

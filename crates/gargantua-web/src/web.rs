@@ -330,7 +330,7 @@ impl App {
         );
 
         self.compiling = !self.renderer.scene_ready(&state);
-        if self.compiling || self.renderer.ring_arrived(&state) {
+        if self.compiling || self.renderer.late_arrived(&state) {
             self.camera.reset_accum();
             return;
         }

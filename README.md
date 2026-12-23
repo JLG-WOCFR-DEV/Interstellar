@@ -131,7 +131,7 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol ; arrivée, mer de nuages, ras des vagues ; globe, surface, éruption).
+  survol, vaisseau ; arrivée, mer de nuages, ras des vagues ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `F` : caméra libre ;
 - `G` : caméra géodésique ;
@@ -249,6 +249,15 @@ vite ([détails](docs/rust-webgpu.md#vues-proches-en-deux-échelles)).
 
 `J` passe au plan suivant et part de celui qui est à l'écran : depuis la vue
 d'ouverture, le premier appui mène dans le gaz.
+
+**Le vaisseau** donne l'échelle (`shaders/wgsl/ship.wgsl`) : un anneau de
+0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
+autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
+blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
+glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
+survol, et longe les vagues géantes une fois le plan « Ras des vagues »
+demandé. L'URL de l'édition JS garde la vue
+(`?cam=ship&hyaw=&hpitch=&hdist=`).
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à
