@@ -23,6 +23,8 @@ struct U {
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Volume noise (noise.wgsl): 16 cells a side, wraps, value and gradient.
 @group(0) @binding(8) var noiseTex: texture_3d<f32>;
+// Light that reaches the gas of the near disk (bakeGasLight).
+@group(0) @binding(9) var gasLight: texture_3d<f32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -1619,11 +1621,87 @@ fn gasTone(p: vec3f, E: f32, Lz: f32, doppler: f32) -> GasTone {
 fn smokeAt(wide: f32, fine: f32, R: f32) -> f32 {
   return smoothstep(2.4, 3.4, R)*smoothstep(-0.02, 0.17, 0.62*wide + 0.38*(1.0 - fine) - mix(0.63, 0.33, smoothstep(2.0, 6.5, R)));
 }
+// One layer of the deck at a height y in scale heights: puff is its relief
+// from 0 to 1, left how far inside a bank the point is.
+struct Bank { n0: vec4f, n1: vec4f, n2: vec4f, puff: f32, left: f32 }
+fn bankAt(lr: f32, turn: f32, y: f32, shift: f32, keep: f32) -> Bank {
+  // Noise cells count 16 times an integer around the disk, so the pattern
+  // closes on itself.
+  let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, y*0.22 + shift));
+  let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
+  let n1 = noiseD(vec3f(lr*22.0, turn*48.0, y*0.45 + 7.1) + bend);
+  let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
+  var n2 = vec4f(0.5, 0.0, 0.0, 0.0);
+  if (keep > 0.01) { n2 = mix(n2, noiseD(vec3f(lr*58.0, turn*128.0, y*1.05 + 3.3) + bend1), keep); }
+  let puff = 0.52*n0.x + 0.32*n1.x + 0.16*n2.x;
+  // Dome of the deck: its core never opens, its top rolls.
+  let level = abs(y)/VOLUME_TOP;
+  return Bank(n0, n1, n2, puff, 0.95 + 5.0*(puff - 0.5) - 4.2*level*level);
+}
+fn gasOmega(R: f32, a: f32) -> f32 { return 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a); }
+// The banks shade each other. Their pattern is carried by the orbit, and only
+// the shear between neighbouring orbits changes it: in its own coordinates the
+// light it lets through is a fixed volume, baked once. Turns around the disk
+// in x, log radius in y, height in z; the channels hold the two layers of
+// gasAt early in their life, then late.
+const LIGHT_LOW = 0.18;  // log radius of the first and
+const LIGHT_HIGH = 2.24; // of the last texel
+const SHADE_SHIFT = 13.7;
+fn gasLightAt(lr: f32, turn: f32, y: f32) -> vec4f {
+  let size = vec3f(textureDimensions(gasLight));
+  let q = clamp(vec2f((lr - LIGHT_LOW)/(LIGHT_HIGH - LIGHT_LOW), 0.5 + 0.5*y/VOLUME_TOP), vec2f(0.0), vec2f(1.0));
+  return textureSampleLevel(gasLight, skySamp, vec3f(turn, (q*(size.yz - 1.0) + 0.5)/size.yz), 0.0);
+}
+@group(1) @binding(7) var gasLightOut: texture_storage_3d<rgba8unorm, write>;
+// Light along one ray that comes from the hole's side, slope up by unit of radius.
+fn bankShadow(lr: f32, turn: f32, y: f32, shift: f32, age: f32, slope: f32) -> f32 {
+  let R0 = exp(lr);
+  let H0 = cinemaHeightAt(vec2f(R0, 0.0));
+  let c = age*MATERIAL_PERIOD/(2.0*PI);
+  let turn0 = turn + gasOmega(R0, 0.25)*c;
+  var depth = 0.0;
+  var s = 0.0;
+  var ds = 0.35*H0;
+  for (var i = 0; i < 14; i++) {
+    let R = R0 - s - 0.5*ds;
+    let H = cinemaHeightAt(vec2f(R, 0.0));
+    let h = (y*H0 + slope*(s + 0.5*ds))/H;
+    if (abs(h) > VOLUME_TOP || R < 1.0) { break; }
+    let body = smoothstep(0.0, 0.80, bankAt(log(R), turn0 - gasOmega(R, 0.25)*c, h, shift, 0.0).left);
+    depth += body*body*ds/H;
+    s += ds;
+    ds *= 1.28;
+  }
+  return exp(-SHADE_DEPTH*depth);
+}
+const SHADE_DEPTH = 0.55; // well below VOLUME_SIGMA: light scatters into the gas
+@compute @workgroup_size(4, 4, 4) fn bakeGasLight(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec3f(textureDimensions(gasLightOut));
+  let q = vec3f(id)/vec3f(size.x, size.yz - 1.0) + vec3f(0.5/size.x, 0.0, 0.0);
+  let lr = mix(LIGHT_LOW, LIGHT_HIGH, q.y);
+  let y = (2.0*q.z - 1.0)*VOLUME_TOP;
+  var out = vec4f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let shift = f32(k & 1)*SHADE_SHIFT;
+    let age = select(0.25, 0.75, k > 1);
+    // The arch of the disk stands above the hole, and its image below.
+    var light = 0.0;
+    for (var i = 0; i < 2; i++) {
+      let side = select(-1.0, 1.0, i == 0);
+      light += 0.5*(bankShadow(lr, q.x, y, shift, age, 0.14*side) + bankShadow(lr, q.x, y, shift, age, 0.38*side));
+    }
+    out[k] = min(light, 1.0);
+  }
+  textureStore(gasLightOut, id, out);
+}
 // How far inside a bank the last sample was, negative in the clear.
 var<private> gasLeft: f32 = 0.0;
+// How much the ray heads for the hole, from -1 to 1: gas between the eye and
+// the light glows at its rims, and turns its dark side to us.
+var<private> gasFacing: f32 = 0.0;
 fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let a = u.jitter_pad.w*0.5;
-  let Omega = 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a);
+  let Omega = gasOmega(R, a);
   let phi = atan2(p.z, p.x)/(2.0*PI);
   let lr = log(max(R, 0.2));
   let cycle = fract(time/MATERIAL_PERIOD);
@@ -1632,6 +1710,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   // Light comes from the hole's side and from the arch of the disk above it.
   let toLight = vec3f(-0.75, 0.0, 0.66*side);
   let keep = 1.0 - smoothstep(0.20, 0.60, foot*70.0/R);
+  let ahead = max(gasFacing, 0.0);
   gasLeft = 0.0;
   var out = vec3f(0.0);
   for (var k = 0; k < 2; k++) {
@@ -1639,19 +1718,9 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.002) { continue; }
     let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
-    // Noise cells count 16 times an integer around the disk, so the pattern
-    // closes on itself.
-    let shift = f32(k)*13.7;
-    let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, y*0.22 + shift));
-    let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
-    let n1 = noiseD(vec3f(lr*22.0, turn*48.0, y*0.45 + 7.1) + bend);
-    let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
-    var n2 = vec4f(0.5, 0.0, 0.0, 0.0);
-    if (keep > 0.01) { n2 = mix(n2, noiseD(vec3f(lr*58.0, turn*128.0, y*1.05 + 3.3) + bend1), keep); }
-    let puff = 0.52*n0.x + 0.32*n1.x + 0.16*n2.x;
-    // Dome of the deck: its core never opens, its top rolls.
-    let level = abs(y)/VOLUME_TOP;
-    let left = 0.95 + 5.0*(puff - 0.5) - 4.2*level*level;
+    let bank = bankAt(lr, turn, y, f32(k)*SHADE_SHIFT, keep);
+    let n0 = bank.n0; let n1 = bank.n1; let n2 = bank.n2;
+    let puff = bank.puff; let left = bank.left;
     gasLeft += weight*left;
     let body = smoothstep(0.0, 0.80, left);
     if (body <= 0.0) { continue; }
@@ -1659,7 +1728,11 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     // Lit from the hole, darker behind each dome and in the folds between.
     let lit = smoothstep(-0.9, 1.1, -slope);
     let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
-    let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left), 0.0, 1.0)*(1.0 - 0.93*ash);
+    let shades = gasLightAt(lr, turn, y);
+    let shade = mix(shades[k], shades[k + 2], clamp(2.0*phase - 0.5, 0.0, 1.0));
+    let against = 1.0 + ahead*ahead*(1.6*shade*(1.0 - body) - 0.45*(1.0 - shade));
+    let reached = mix(0.08, 1.5, shade)*against;
+    let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left)*reached, 0.0, 1.0)*(1.0 - 0.93*ash);
     out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
   return out;
@@ -1669,7 +1742,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
 // that part on the cooler rim. foot is what a pixel covers.
 fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
   let a = u.jitter_pad.w*0.5;
-  let Omega = 1.0/(pow(max(R, 0.2), 1.5)/0.70710678118 + a);
+  let Omega = gasOmega(R, a);
   let phi = atan2(xz.y, xz.x)/(2.0*PI);
   let lr = log(max(R, 0.2));
   let cycle = fract(time/MATERIAL_PERIOD);
@@ -1748,6 +1821,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     gasLeft = -2.0;
     if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
       hitDelay = segmentStart + s*segmentDuration;
+      gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       let gas = gasAt(p, R, H, time - hitDelay, gasPixel(far)*pixAng());
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);

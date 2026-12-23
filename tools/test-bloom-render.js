@@ -29,9 +29,10 @@ function referencePost(){
   return adaptSceneContract(html);
 }
 // The reference renderer predates the E1/E2/E6 scene contract: a 176-byte
-// uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid) and 8 (volume noise).
+// uniform, a cubemap sky and bindings 6/7 (diffuse sky, star grid) 8 (volume noise) and 9
+// (light among the gas).
 // Upload the current cube levels, feed it empty point-star inputs and bake the
-// same noise.
+// same volumes.
 function adaptSceneContract(html){
   const noiseBake = rendererSource(current, 'async function bakeVolumeNoise', 'function createSceneAssets');
   const blackCube = '(device.__blackCube ||= device.createTexture({size:[1,1,6], format:hdr, usage:GPUTextureUsage.TEXTURE_BINDING}))';
@@ -51,9 +52,10 @@ function adaptSceneContract(html){
      '        { binding: 5, resource: viewOf(invTexGpu) },\n' +
      '        { binding: 6, resource: ' + blackCube + '.createView({dimension:\'cube\'}) },\n' +
      '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) },\n' +
-     '        { binding: 8, resource: device.__noise.createView() }\n      ]'],
+     '        { binding: 8, resource: device.__noise.createView() },\n        { binding: 9, resource: device.__gasLight.createView() }\n      ]'],
     ['  const sceneLayout  = pScene.getBindGroupLayout(0);',
      noiseBake + '\n  device.__noise = await bakeVolumeNoise(device, code => device.createShaderModule({code}));\n' +
+     '  device.__gasLight = await bakeGasLight(device, device.createShaderModule({code:WGSL_SCENE}), device.__noise);\n' +
      '  const sceneLayout  = pScene.getBindGroupLayout(0);'],
     ["mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'clamp-to-edge' });",
      "mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'repeat', addressModeW:'repeat' });"]
@@ -63,6 +65,14 @@ function adaptSceneContract(html){
     html = html.replace(from, () => to);
   }
   return html;
+}
+// Two blooms are compared here, on one scene. The banks of gas shade each other
+// in it since MA8 (a_bank_of_gas_casts_its_shadow_outwards); on both sides they
+// keep the even light under which the limit below was set.
+function evenlyLit(html){
+  const shaded = 'let reached = mix(0.08, 1.5, shade)*against;';
+  assert.equal(html.split(shaded).length, 2, 'light among the gas');
+  return html.replace(shaded, 'let reached = 1.0;');
 }
 (async()=>{
   const o = F.options('browser', {...process.env, BASELINE:undefined, SAMPLES:process.env.SAMPLES || '12'});
@@ -79,14 +89,12 @@ function adaptSceneContract(html){
         options.pointStars = 0; // The reference renderer only draws the baked sky.
         // A fixed viewport keeps canvas presentation separate from the comparison.
         const context = await run.browser.newContext({viewport:{width,height},deviceScaleFactor:o.dpr});
-        if(phase === 'before'){
-          const html = referencePost();
-          await context.route(run.url+'/**', async route=>{
-            const pathname = new URL(route.request().url()).pathname;
-            if(pathname === '/' || pathname === '/index.html') await route.fulfill({status:200, contentType:'text/html', body:html});
-            else await route.continue();
-          });
-        }
+        const html = evenlyLit(phase === 'before' ? referencePost() : current);
+        await context.route(run.url+'/**', async route=>{
+          const pathname = new URL(route.request().url()).pathname;
+          if(pathname === '/' || pathname === '/index.html') await route.fulfill({status:200, contentType:'text/html', body:html});
+          else await route.continue();
+        });
         for(const api of o.apis){
           const page = await H.openApp(run, options, api, true, o.table, context);
           report.runs.at(-1).hardware = page.testHardware;

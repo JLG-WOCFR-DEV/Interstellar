@@ -1353,6 +1353,111 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// A lone bank of gas hides the hole from what lies behind it: its shadow
+    /// falls outwards, leans with the shear, and nowhere else.
+    #[test]
+    fn a_bank_of_gas_casts_its_shadow_outwards() {
+        use crate::renderer::{GAS_LIGHT_SIZE, bake_gas_light, scene_source};
+        let gpu = HeadlessGpu::new(16, 16).expect("headless GPU init");
+        let texture = |usage, side: u32| {
+            gpu.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("lone_bank"),
+                size: wgpu::Extent3d { width: side, height: side, depth_or_array_layers: side },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D3,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage,
+                view_formats: &[],
+            })
+        };
+        // Noise of 16 cells a side, two texels a cell: clear gas around a ball
+        // whose first octave stands at log radius 1.6, half a turn, height 0.
+        let side = 32u32;
+        let noise = texture(wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST, side);
+        let mut data = Vec::new();
+        for z in 0..side {
+            for y in 0..side {
+                for x in 0..side {
+                    let cell = |k: u32, at: f32| {
+                        let d = (k as f32 + 0.5) * 0.5 - at;
+                        d - 16.0 * (d / 16.0).round()
+                    };
+                    let r = cell(x, 14.4).hypot(cell(y, 8.0)).hypot(cell(z, 0.0));
+                    data.extend([if r < 0.8 { 255 } else { 60 }, 0, 0, 0]);
+                }
+            }
+        }
+        let cube = |n: u32| wgpu::Extent3d { width: n, height: n, depth_or_array_layers: n };
+        gpu.queue.write_texture(
+            noise.as_image_copy(),
+            &data,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(side * 4), rows_per_image: Some(side) },
+            cube(side),
+        );
+        let module = gpu.device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(scene_source().into()),
+        });
+        let sampler = gpu.device.create_sampler(&wgpu::SamplerDescriptor {
+            address_mode_u: wgpu::AddressMode::Repeat,
+            address_mode_v: wgpu::AddressMode::Repeat,
+            address_mode_w: wgpu::AddressMode::Repeat,
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let light = bake_gas_light(&gpu.device, &gpu.queue, &module, &sampler, &noise.create_view(&Default::default()));
+        let [w, h, d] = GAS_LIGHT_SIZE;
+        let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: u64::from(w * h * d * 4),
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut encoder = gpu.device.create_command_encoder(&Default::default());
+        encoder.copy_texture_to_buffer(
+            light.as_image_copy(),
+            wgpu::TexelCopyBufferInfo {
+                buffer: &buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w * 4),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: d },
+        );
+        gpu.queue.submit([encoder.finish()]);
+        buffer.slice(..).map_async(wgpu::MapMode::Read, |r| r.unwrap());
+        gpu.poll_wait();
+        let data = buffer.slice(..).get_mapped_range().unwrap();
+        // Light in the midplane at a turn and a log radius, for one channel.
+        let at = |turn: f32, lr: f32, c: usize| {
+            let x = (turn * w as f32) as u32 % w;
+            let y = ((lr - 0.18) / (2.24 - 0.18) * (h - 1) as f32).round() as u32;
+            f32::from(data[((d / 2 * h + y) * w + x) as usize * 4 + c]) / 255.0
+        };
+        // How much is missing at this radius, and around which turn.
+        let shadow = |lr: f32, c: usize| {
+            let missing = |k: u32| 1.0 - at((k as f32 + 0.5) / w as f32, lr, c);
+            let sum: f32 = (0..w).map(missing).sum();
+            let turn = (0..w).map(|k| (k as f32 + 0.5) / w as f32 * missing(k)).sum::<f32>();
+            ((0..w).map(missing).fold(0.0, f32::max), turn / sum.max(1e-6))
+        };
+        let [early, late] = [0, 2].map(|c| {
+            let (before, _) = shadow(1.42, c);
+            let (behind, turn) = shadow(1.72, c);
+            eprintln!("{before:.2} missing towards the hole, {behind:.2} behind the bank at turn {turn:.4}");
+            assert!(before < 0.01 && behind > 0.25 && (turn - 0.5).abs() < 0.02);
+            // The other layer of the gas has no bank there.
+            assert!(shadow(1.72, c + 1).0 < 0.01);
+            turn
+        });
+        // Outer orbits lag behind: with age, the shadow falls further along.
+        assert!(late > early + 0.001, "{early} then {late}");
+    }
+
     /// Among the gas the burnt rim passes the white of an SDR screen in HDR
     /// only, and the two scales draw what a single pass does.
     #[test]

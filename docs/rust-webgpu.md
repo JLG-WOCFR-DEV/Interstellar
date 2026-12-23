@@ -30,6 +30,10 @@ Les tests `cargo test --release -p gargantua-wgpu` comparent les deux dispositio
 
 En Kerr Cinéma, les six couches du cache gardent les « runs » du tracé direct (`rcRuns`) : les morceaux du rayon dans chaque strate de la nappe, réunis deux à deux quand il y en a plus de six. L’image au repos est donc la même qu’en mouvement. Le cache ne sert pas quand la caméra est assez près du disque pour voir le gaz en volume (`near_disk`).
 
+## Ombres du gaz
+
+Les bancs de gaz s’ombrent les uns les autres. Leur motif est porté par l’orbite : dans ses propres coordonnées (tour du disque, logarithme du rayon, hauteur), la lumière qui les traverse ne change presque pas. `bakeGasLight` (`scene.wgsl`) la calcule donc une seule fois, au démarrage, dans un volume de 256 × 128 × 16 texels (`rgba8unorm`, 2 Mo). Les canaux portent les deux couches du gaz, au début puis à la fin de leur vie, pour suivre le cisaillement. `gasAt` y fait une lecture par couche. Ce volume est lié au groupe 0, emplacement 9.
+
 ## Vues proches en deux échelles
 
 Près du gaz et de la planète, la scène ne vient pas du cache. Elle est tracée en trois temps (`scene.wgsl`, `draw_scene` dans `renderer.rs`, `drawScene` dans `index.html`) :

@@ -234,3 +234,62 @@ est absente en comparaison et au trou de ver.
 Tests : `edge_of_the_shadow_without_dots` est nouveau. `test-bloom-render` coupe
 la passe (`shadowRing`), que sa référence n'a pas. `test-bloom-passes` compte
 les pipelines par étiquette, l'anneau ayant les siens. Aucun seuil changé.
+
+## Ombres du gaz (MA8)
+
+Avant, un banc de gaz était éclairé d'après sa seule pente : il ne cachait rien
+à ce qui se trouvait derrière lui. La fiche prévoyait une petite grille mise à
+jour lentement. Elle est cuite une seule fois : le motif du gaz est fixe dans
+les coordonnées portées par l'orbite, et le retard de la lumière, différent en
+chaque point, ne décale donc pas les ombres.
+
+Pour chaque texel, quatre rayons partent vers le trou, deux vers l'arche du
+disque et deux vers son image du dessous (pentes 0,14 et 0,38), en 14 pas.
+L'extinction y est plus faible que dans l'image : la lumière diffuse dans le
+gaz. À contre-jour, les bords minces brillent et la face tournée vers nous
+s'assombrit.
+
+Moyenne et écart type de la moitié basse de l'image, en lumière linéaire :
+
+| Vue | Moyenne avant → après | Écart type avant → après |
+| --- | --- | --- |
+| Survol à basse hauteur | 0,149 → 0,143 | 0,181 → 0,196 |
+| De dessus | 0,211 → 0,164 | 0,235 → 0,203 |
+| Survol, 16 s | 0,182 → 0,171 | 0,219 → 0,230 |
+| Survol, 18 s | 0,229 → 0,228 | 0,208 → 0,235 |
+| Survol, 21 s | 0,308 → 0,289 | 0,228 → 0,238 |
+
+Coût à 1280 × 720 (GTX 1070, partagée ; médiane de six séries, ordre des deux
+versions alterné) :
+
+| Vue | Avant | Après |
+| --- | --- | --- |
+| Approche | 24,29 ms | 25,78 ms |
+| Rasante | 24,66 ms | 26,27 ms |
+| Survol à basse hauteur | 17,52 ms | 18,80 ms |
+| Dans la nappe | 19,70 ms | 20,97 ms |
+| De dessus | 12,89 ms | 14,50 ms |
+| Au bord | 15,84 ms | 16,91 ms |
+| Survol, 13 s | 24,51 ms | 26,10 ms |
+| Survol, 16 s | 18,70 ms | 20,05 ms |
+| Survol, 21 s | 16,62 ms | 18,12 ms |
+| Large, avec cache | 3,66 ms | 3,67 ms |
+
+Soit 1,1 à 1,6 ms de plus dans le gaz, sous les 2 ms de la fiche. La cuisson
+prend environ 5 ms au démarrage.
+
+Essais écartés : une brume éclairée entre les bancs (elle délavait les creux
+noirs) ; ne pas lire l'ombre dans la fumée épaisse (aucun gain mesurable) ; un
+volume deux fois plus petit par côté (aucun gain non plus).
+
+Limites : l'ombre des plus fins détails (troisième octave) vient toujours de la
+pente ; la nappe lointaine et l'arche ne portent pas d'ombre ; de dessus,
+l'image perd un cinquième de sa lumière ; pas de rayons visibles dans le vide.
+
+Tests : `a_bank_of_gas_casts_its_shadow_outwards` est nouveau : un banc isolé
+fait de l'ombre du côté opposé au trou, nulle part ailleurs, et cette ombre se
+décale avec le cisaillement. `test-bloom-render` compare deux halos sur une
+même scène ; son écart maximal montait de 1,96 à 2,25 pour une limite de 2,
+parce que le bord interne est plus clair. Il garde donc, des deux côtés,
+l'éclairage égal sous lequel cette limite a été fixée, et retrouve 1,96. Aucun
+seuil changé.

@@ -426,6 +426,7 @@ pub struct GargantuaRenderer {
     apsis_tex: (wgpu::Texture, wgpu::TextureView),
     inv_tex: (wgpu::Texture, wgpu::TextureView),
     noise_view: wgpu::TextureView,
+    gas_light_view: wgpu::TextureView,
     table_ready: bool,
 
     // Cached scene bind groups for stars_on = [false, true]
@@ -733,6 +734,7 @@ impl GargantuaRenderer {
                 bgl_tex_cube(6),
                 bgl_tex_2d_array_u32(7),
                 bgl_tex_3d(8),
+                bgl_tex_3d(9),
             ],
         });
         let scene_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -985,6 +987,8 @@ impl GargantuaRenderer {
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
         let noise_view = bake_volume_noise(&device, &queue);
+        let gas_light_view = bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view)
+            .create_view(&wgpu::TextureViewDescriptor::default());
 
         let targets = RenderTargets::new(&device, scene_w, scene_h);
         let ts_timer = TimestampTimer::new(&device, &queue);
@@ -1042,6 +1046,7 @@ impl GargantuaRenderer {
             apsis_tex,
             inv_tex,
             noise_view,
+            gas_light_view,
             table_ready: false,
             scene_bgs: [None, None],
             targets,
@@ -1396,6 +1401,10 @@ impl GargantuaRenderer {
                     wgpu::BindGroupEntry {
                         binding: 8,
                         resource: wgpu::BindingResource::TextureView(&self.noise_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 9,
+                        resource: wgpu::BindingResource::TextureView(&self.gas_light_view),
                     },
                 ],
             });
@@ -2744,6 +2753,68 @@ fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::Textur
     }
     queue.submit(std::iter::once(encoder.finish()));
     tex.create_view(&wgpu::TextureViewDescriptor::default())
+}
+
+/// Turns around the disk, log radius, height: see `gasLight` in scene.wgsl.
+pub(crate) const GAS_LIGHT_SIZE: [u32; 3] = [256, 128, 16];
+
+/// Light and shadow among the gas of the near disk (bakeGasLight), once: 2 MB.
+pub(crate) fn bake_gas_light(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    module: &wgpu::ShaderModule,
+    sampler: &wgpu::Sampler,
+    noise: &wgpu::TextureView,
+) -> wgpu::Texture {
+    const SIZE: [u32; 3] = GAS_LIGHT_SIZE;
+    let tex = device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("gas_light"),
+        size: wgpu::Extent3d { width: SIZE[0], height: SIZE[1], depth_or_array_layers: SIZE[2] },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D3,
+        format: wgpu::TextureFormat::Rgba8Unorm,
+        // Read back by the tests only.
+        usage: wgpu::TextureUsages::TEXTURE_BINDING
+            | wgpu::TextureUsages::STORAGE_BINDING
+            | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: Some("gas_light"),
+        layout: None,
+        module,
+        entry_point: Some("bakeGasLight"),
+        compilation_options: wgpu::PipelineCompilationOptions::default(),
+        cache: None,
+    });
+    let group = |index: u32, entries: &[wgpu::BindGroupEntry]| {
+        device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("gas_light"),
+            layout: &pipeline.get_bind_group_layout(index),
+            entries,
+        })
+    };
+    let from = group(0, &[
+        wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
+        wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(noise) },
+    ]);
+    let to = group(1, &[wgpu::BindGroupEntry {
+        binding: 7,
+        resource: wgpu::BindingResource::TextureView(&view),
+    }]);
+    let mut encoder =
+        device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gas_light") });
+    let mut pass = encoder.begin_compute_pass(&wgpu::ComputePassDescriptor::default());
+    pass.set_pipeline(&pipeline);
+    pass.set_bind_group(0, &from, &[]);
+    pass.set_bind_group(1, &to, &[]);
+    let [x, y, z] = SIZE.map(|n| n / 4);
+    pass.dispatch_workgroups(x, y, z);
+    drop(pass);
+    queue.submit(std::iter::once(encoder.finish()));
+    tex
 }
 
 fn bgl_tex_2d_unfilterable_f32(binding: u32) -> wgpu::BindGroupLayoutEntry {

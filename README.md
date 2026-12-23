@@ -233,7 +233,8 @@ avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.r
 **Gargantua de près.** En Kerr et en Cinéma, le disque n'est plus une nappe à
 moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep` dans
 `scene.wgsl`), des bancs de magma crémeux, blancs au bord interne, orange puis
-fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Entre
+fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Ils
+s'ombrent les uns les autres et leurs bords brillent à contre-jour. Entre
 4,8 et 7 Rs, il laisse la place à la nappe filamentaire. La caméra libre et les plans « Dans le
 gaz », « Au bord » et « Survol » y entrent ; ces plans passent en Kerr s'il le
 faut. Le volume est un choix artistique : en Physique, le disque reste une

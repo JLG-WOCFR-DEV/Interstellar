@@ -194,7 +194,7 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA7 → MA8 → MA9 → MA10**, puis le reste. MA10 est indépendant et
+Ordre : **MA7 → MA9 → MA10**, puis le reste. MA10 est indépendant et
 peut passer devant.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
@@ -206,7 +206,7 @@ peut passer devant.
 | MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
 | MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
 | [MA7](docs/roadmap/MATIERE.md#ma7) | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | En partie : 1,3 à 2 fois plus rapide, 16,6 ms dans une partie des vues |
-| [MA8](docs/roadmap/MATIERE.md#ma8) | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | À faire |
+| MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
 | [MA9](docs/roadmap/MATIERE.md#ma9) | Planète de glace | L | MA7 | Très élevé | À faire |
 | [MA10](docs/roadmap/MATIERE.md#ma10) | Vaisseau à l'échelle | M | — | Très élevé | À faire |
 | [MA11](docs/roadmap/MATIERE.md#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé | À faire |
@@ -297,11 +297,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA6 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
-Prochaine action : MA8 (ombres du gaz), ou MA10, indépendant
+Lot : chantier Matière, MA1–MA6, MA8 et MA15 faits, MA7 en partie ; branche feat/rust-gpui
+Prochaine action : MA10 (vaisseau à l'échelle), indépendant, ou MA9
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 30 ms par image à
+Limites : gaz en volume en Kerr Cinéma seulement ; 15 à 33 ms par image à
   1280 × 720 dans le gaz et sur la planète (le pilote baisse la résolution) ;
   vitesse de la matière jamais comparée au film ;
   HDR du web actif, mais jamais vu sur un écran HDR

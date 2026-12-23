@@ -31,6 +31,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA5 | Première image en 3,3 s à froid : les pipelines se compilent un par un, les autres scènes en arrière-plan |
 | MA6 | Audit : 16 défauts d'état corrigés, tests tirés au hasard sur le moteur |
 | MA7 (en partie) | Deux échelles : vues proches 1,3 à 2 fois plus rapides ; gaz crémeux, rendu de film et HDR |
+| MA8 | Gaz qui se porte ombre : les bancs s'ombrent les uns les autres, leurs bords brillent à contre-jour |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
@@ -38,7 +39,6 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
 | [MA7](#ma7) | Finir les 60 i/s sans baisse de résolution | M | — | Élevé |
-| [MA8](#ma8) | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé |
 | [MA9](#ma9) | Planète de glace | L | MA7 | Très élevé |
 | [MA10](#ma10) | Vaisseau à l'échelle | M | — | Très élevé |
 | [MA11](#ma11) | Vague qui déferle, embruns | M | MA7 | Élevé |
@@ -69,17 +69,6 @@ troisième passe au quart pour les bancs lisses, sans perdre l'anneau fin.
 *Fini quand* : p95 ≤ 16,6 ms sur les vues gaz, bord, survol et ras des vagues ;
 écart moyen avec la référence pleine résolution ≤ 1/255 et pas de traînée
 derrière la planète.
-
-### MA8
-
-**Gaz qui s'éclaire et se porte ombre.** Aujourd'hui, l'éclairage vient d'une
-simple pente de densité. Cuire une petite grille (R, φ, hauteur) de lumière
-reçue du bord interne, mise à jour lentement, et la lire dans la marche. Les
-volutes proches du trou passent à contre-jour et des rayons traversent les
-trouées.
-
-*Fini quand* : une volute isolée porte une ombre du bon côté dans un test à
-géométrie fixée ; surcoût ≤ 2 ms.
 
 ### MA9
 
