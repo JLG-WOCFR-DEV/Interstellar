@@ -13,8 +13,8 @@ const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const file = path.join(root, 'tools/fixtures/sound.json');
 const clips = JSON.parse(fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/const SOUND_CLIPS = (\{[^}]+\});/)[1]);
-const { soundBank, soundCues, soundFront, soundNear, soundBurn } = new Function('SOUND_CLIPS',
-  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn };')(clips);
+const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE } = new Function('SOUND_CLIPS',
+  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE };')(clips);
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
 assert.deepEqual(soundBurn(0.9, 0.2), [], 'throttling down');
@@ -31,9 +31,17 @@ const bank = soundBank.make.map(make => {
   });
   return { length: data.length, levels: levels.map(x => +x.toFixed(8)) };
 });
-const cues = soundCues(0, 120, true);
+const aboard = soundCues(0, 120, SOUND_DUSTY), cues = aboard.concat(soundCues(0, 120, SOUND_ICE));
+// [ice, altitude, before the crest, its height, its foam], then what is heard of it.
+const air = [
+  [0, 0.003, 0.0312, 0.008, 0.7], [0, 0.0092, -0.001, 0.008, 1], [0, 0.003, 1, 0, 0], [0, 0.032, 0.02, 0.0078, 0.4],
+  [0, 0.09, -0.03, 0.007, 0.2], [0, 0.9, 0.01, 0.007, 1], [1, 0.005, 0.01, 0.007, 1], [1, 0.0178, 0, 0, 0], [1, 0.06, 0, 0, 0],
+].map(([ice, high, s, crest, breaks]) => {
+  const at = { ice: ice > 0, high, s, crest, breaks };
+  return [ice, high, s, crest, breaks, ...soundAir(at), soundWave(at)];
+});
 if (process.argv.includes('--write')) {
-  fs.writeFileSync(file, '{"bank": [\n' + bank.map(x => JSON.stringify(x)).join(',\n') + '\n], "cues": [\n' + cues.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n');
+  fs.writeFileSync(file, '{"bank": [\n' + bank.map(x => JSON.stringify(x)).join(',\n') + '\n], "cues": [\n' + cues.map(x => JSON.stringify(x)).join(',\n') + '\n], "air": [\n' + air.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n');
   console.log('wrote tools/fixtures/sound.json');
   process.exit(0);
 }
@@ -44,14 +52,21 @@ for (const [i, { length, levels }] of bank.entries()) {
   levels.forEach((x, k) => assert.ok(Math.abs(x - fixture.bank[i].levels[k]) < 1e-5, `sound ${i}, part ${k}: ${x}`));
 }
 assert.deepEqual(cues, fixture.cues);
+assert.deepEqual(air, fixture.air);
 let cut = 0;
-for (let i = 0; i < 7200; i++) cut += soundCues(i/60, (i + 1)/60, true).length;
-assert.equal(cut, cues.length, 'cut in images, the time starts the same sounds');
-assert.ok(soundCues(0, 120, false).every(([sound]) => sound < 12), 'dust only in Cinema');
+for (let i = 0; i < 7200; i++) cut += soundCues(i/60, (i + 1)/60, SOUND_DUSTY).length;
+assert.equal(cut, aboard.length, 'cut in images, the time starts the same sounds');
+assert.ok(soundCues(0, 120, SOUND_ABOARD).every(([sound]) => sound < 12), 'dust only in Cinema');
 // Every 21 units of the disk's time, and never on a jump of it.
 let fronts = 0;
 for (let t = 0; t < 84; t += 0.016) fronts += soundFront(t, t + 0.016, 12.6);
 assert.equal(fronts, 4);
 assert.equal(soundFront(0, 50, 12.6), false);
 assert.ok(soundNear(17) === 0 && soundNear(3) === 1);
+// Silence in space, and one crash when a crest goes by, none when the view jumps.
+assert.deepEqual(soundAir({ ice: false, high: 0.12, s: 0.01, crest: 0.008, breaks: 1 }).slice(0, 4), [0, 0, 0, 0]);
+assert.deepEqual(soundAir({ ice: true, high: 0.9, s: 1, crest: 0, breaks: 0 }).slice(0, 4), [0, 0, 0, 0]);
+const at = (x, ice = false) => ({ ice, high: 0.009, s: 0.008*x, crest: 0.008, breaks: 1 });
+assert.ok(soundCaught(at(0.1), at(-0.1)) && !soundCaught(at(-0.1), at(0.1)) && !soundCaught(at(20), at(-20)));
+assert.ok(!soundCaught(null, at(-0.1)) && !soundCaught(at(0.1, true), at(-0.1, true)) && !soundCaught(at(-0.1), at(-0.2)));
 console.log('ok    sounds and cues match the fixture');

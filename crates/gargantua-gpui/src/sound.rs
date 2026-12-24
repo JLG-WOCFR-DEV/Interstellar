@@ -150,7 +150,7 @@ mod tests {
     #[ignore = "plays two seconds on the default output"]
     fn plays_aboard() {
         let settings = Settings { sound: true, ..Settings::interstellar() };
-        let heard = Heard { playing: true, aboard: true, r: Some(12.6), cinema: true, front: None, load: 0.5 };
+        let heard = Heard { playing: true, aboard: true, r: Some(12.6), cinema: true, front: None, load: 0.5, air: None };
         let mut sound = Sound::default();
         for i in 0..120 {
             sound.step(Some(heard), &settings, i as f64 * 16.0).unwrap();

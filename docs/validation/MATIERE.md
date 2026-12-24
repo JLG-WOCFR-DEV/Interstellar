@@ -865,9 +865,39 @@ opaque le cache. Il se voyait également en direct, plus discret, dans les trois
 inchangé, à 0,1 ms près, sur cinq vues.
 
 Limites : les étoiles que la lentille déplace très vite laissent une traînée
-pointillée (`--instants 32` la resserre) ; à fort grossissement, de fines lignes
-horizontales restent dans le gaz rasant, un à deux pixels en 4K, d'origine non
-trouvée ; le HDR n'a pas été vu sur un écran HDR ; pas de son.
+pointillée (`--instants 32` la resserre) ; le HDR n'a pas été vu sur un écran
+HDR ; pas de son.
+
+## Pavés dans le gaz rasant
+
+Près du disque, des pavés ternes et de fins traits horizontaux coupaient les
+filaments. Le rendu y calcule d'abord un rayon sur quatre, puis remplit les pixels
+dont les neuf rayons voisins s'accordent. Ces rayons lisaient le gaz deux fois plus
+flou que les autres, parce qu'ils sont deux pixels plus écartés. Un gaz flou
+s'accorde presque toujours : le remplissage effaçait des filaments que le rayon
+d'à côté dessinait net. Tous les rayons lisent maintenant le gaz avec la même
+finesse, et le remplissage ne prend plus que ce qui est vraiment uni.
+
+Part des pixels qui s'écartent de plus de 12 sur 255 d'une référence (un rayon par
+pixel, huit images), à 1280 × 720 au temps 54, et coût d'une image sur GTX 1070 :
+
+| Vue | Avant | Après | Coût avant | Coût après |
+|---|---|---|---|---|
+| Rasante | 4,36 ‰ | 2,01 ‰ | 23,4 ms | 23,5 ms |
+| Bord | 6,74 ‰ | 1,90 ‰ | 11,35 ms | 11,8 ms |
+| Survol | 6,34 ‰ | 1,82 ‰ | 13,2 ms | 13,65 ms |
+| Approche | 4,76 ‰ | 1,57 ‰ | 18,9 ms | 19,2 ms |
+| Nappe | 3,26 ‰ | 1,38 ‰ | 15,95 ms | 16,1 ms |
+| Vue large | | | 2,1 ms | 2,15 ms |
+| Cockpit | | | 18,5 ms | 18,9 ms |
+
+Pendant une éruption, la vue rasante passe de 36,6 à 37,0 ms et le survol de 20,8 à
+21,2 ms.
+
+Limite : là où le gaz passe derrière son propre horizon (bord, survol), un damier de
+deux à trois pixels de haut reste visible en mouvement ; l'accumulation le lisse à
+l'arrêt. Des pas plus fins, un départ sans décalage et une lecture plus large n'y
+changent rien.
 
 ## Pellicule surexposée
 
@@ -1105,10 +1135,54 @@ Tests : `sounds_are_those_of_the_web` et `silence_outside` (cœur), `test-sound.
 pages : à bord, dehors, retour, pause, arrêt). `plays_aboard`, à lancer à la main,
 essaie la sortie native.
 
-Les planètes, le Soleil et l’outil de film restent muets. Sous Linux, compiler
+Le Soleil et l’outil de film restent muets ; les planètes ont leurs sons (SON2). Sous Linux, compiler
 l’application native demande les en-têtes ALSA.
 
-### Crénelage du cockpit
+## Sons des planètes (SON2)
+
+Là où il y a de l'air, le son revient. Il s'éteint en montant, de façon continue, et il
+n'y en a plus aucun à partir de 0,12 rayon de planète d'altitude. L'échelle est
+artistique : la vraie atmosphère serait bien plus mince.
+
+- **Vent** : une boucle de 19 s à rafales. Au-dessus des nuages il est faible ; près
+  de la mer et sous une vague, il monte en niveau et en vitesse.
+- **Vagues** : le grondement et l'écume suivent la vague dessinée (`sea::swell`) : la
+  distance à la crête, sa hauteur, et combien elle déferle. Quand la crête rattrape la
+  caméra, elle tombe une fois ; sauter par-dessus d'un coup de souris ne compte pas.
+- **Glace** : trois sifflements qui dérivent, les plus forts à la hauteur des
+  falaises de nuages. Au loin, des craquements dont le cri descend, parce que dans une
+  plaque de glace les sons aigus voyagent plus vite que les graves, et une plaque qui
+  gémit. Trois échos les renvoient.
+
+Tout est calculé, sans aucun enregistrement : huit sons de plus, quatre boucles et
+quatre sons courts. Les niveaux, les instants et les formules de `web/sound.js` et de
+`gargantua-core/src/sound.rs` sont comparés à la même référence,
+`tools/fixtures/sound.json`.
+
+Niveau efficace au volume par défaut, par seconde et une fois le son
+monté, sur des visites enregistrées avec
+l'exemple `sound` :
+
+| Lieu | Niveau |
+|---|---|
+| Cockpit, pour comparer | −27 à −21 dBFS |
+| Ras des vagues | −28 à −21 dBFS |
+| Mer de nuages | −45 à −30 dBFS |
+| Falaises de glace | −34 à −27 dBFS |
+| Ras de la glace | −39 à −28 dBFS |
+| Arrivée, sur les deux planètes | silence |
+
+Au passage de la vague, 229 s après l'arrivée au « Ras des vagues », le niveau atteint
+−22 dBFS, puis descend à −33 derrière la crête ; la crête du signal vaut 0,43 de la
+pleine échelle.
+
+Tests : `silence_outside` (six vues, dont le silence vu de l'espace et en pause),
+`one_crash_per_wave` (dix minutes de mer : deux vagues, deux chutes),
+`sounds_are_those_of_the_web`, `test-sound.js`, et `test-web-sound.js` sur le son qui
+sort des deux pages. Le rendu sonore a été réglé sur des mesures et des
+spectrogrammes ; il n'a pas été jugé à l'oreille.
+
+## Crénelage du cockpit
 
 Les chiffres et les barres changeaient d’état en bloc au passage d’un pixel.
 Le shader intègre désormais la largeur couverte par chaque trait. Les détails

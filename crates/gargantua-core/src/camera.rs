@@ -483,6 +483,8 @@ pub struct RenderState {
     pub sun_options: [f32; 3],
     /// The ship, where the view shows it (ship.wgsl).
     pub ship: Option<ShipView>,
+    /// Over a planet: yaw, pitch and altitude of the camera, in planet radii.
+    pub over: Option<[f64; 3]>,
 }
 
 impl RenderState {
@@ -1487,6 +1489,11 @@ impl CameraController {
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
             ship: self.ship(settings, now_ms),
+            over: (settings.cam == CameraMode::Planet).then(|| {
+                let c = planet_center(settings, self.disk_time);
+                let from: f64 = (0..3).map(|i| (self.planet_pos[i] - c[i]).powi(2)).sum();
+                [self.planet_yaw, self.planet_pitch, from.sqrt() / PLANET_RADIUS as f64 - 1.0]
+            }),
             burst: if Self::can_burst(settings) {
                 let far = cam.cam_pos.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt();
                 burst::events(self.disk_time, self.burst_asked, far, self.reduced_motion)
