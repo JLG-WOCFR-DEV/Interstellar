@@ -79,6 +79,10 @@ Dans `scene_views`, la vue `vagues` prend `TIME=secondes`, `SEA=hauteurs de vagu
 
 Ces niveaux grossiers sont lus par une B-spline cubique (`splined`) : amplifiée, une lecture bilinéaire laisse voir leur grille dans le trou. Une image fixe garde sa scène mais est redessinée une fois si le voile manquait (`held_veil`). `BURN=1` l’allume dans `scene_views`.
 
+## Lumière volumétrique
+
+`Settings::gas_glow` (`gasGlow` dans `index.html`) choisit les pipelines `GLOW_SCENES`, avec la constante `glowScene`. `glow_for` les demande à la première activation, puis cuit la grille `gasGlow` (`bakeGasGlow`). Tant qu’ils ne sont pas prêts, l’image reste celle sans l’option ; `late_arrived` redémarre ensuite l’accumulation. `GLOW=1` l’allume dans `scene_views`.
+
 ## Sortie HDR
 
 En HDR, ce que la courbe de tons écrase sous le blanc repasse au-dessus, jusqu’à environ trois fois la lumière du blanc (`shone` dans `final.wgsl`). La sortie PQ convertit en BT.2020 avec un blanc à 203 nits. En SDR, l’image est bornée à 1 après la saturation et le grain. Le test `near_gas_hdr_and_two_scales` contrôle les deux crêtes sur une cible flottante. Aucun écran HDR n’a servi à juger le résultat.

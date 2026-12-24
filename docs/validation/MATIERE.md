@@ -943,3 +943,46 @@ image fixe est identique au bit près, Physique et la vue large ne changent pas)
 
 Limites : la poussière est un décor, elle ne vient pas du gaz traversé ; de loin,
 dans le survol, elle ne se voit presque plus.
+
+## Lumière volumétrique (MA18)
+
+Une option, éteinte par défaut, en Cinéma et dans le gaz proche seulement.
+
+- **Nuages éclairés** : `bakeGasGlow` calcule une fois ce que chaque point du gaz
+  reçoit des nuages chauds autour de lui, à travers le gaz qui les sépare (grille
+  256 × 128 × 16, 32 directions). Elle est cuite à la première activation :
+  43 à 47 ms.
+- **Cœurs brûlants** : des noyaux clairs dans l'épaisseur de certains nuages.
+- **Vagues d'énergie** : un front part du trou toutes les 21 unités de temps du
+  disque et éclaire jusqu'aux creux sombres. Il avance à 0,47 c : au-delà de c,
+  on le verrait courir vers le trou au lieu de venir vers la caméra.
+- Une éruption éclaire aussi le gaz autour de ses pieds.
+
+La scène a ses propres pipelines (`glowScene`). Option éteinte, l'image est
+identique au bit près à celle du commit précédent sur douze vues, au même coût.
+
+Coût à 1280 × 720 (GTX 1070), éteinte puis allumée, au même instant, deux
+passages alternés :
+
+| Vue | Instant 34 | Instant 54 | Écart |
+| --- | --- | --- | --- |
+| Approche | 18,1 → 20,7 ms | 19,0 → 21,5 ms | 2,5 ms |
+| Rasant | 21,8 → 25,2 ms | 23,4 → 27,2 ms | 3,4 à 3,9 ms |
+| Survol à la main | 13,5 → 15,1 ms | 13,3 → 14,5 ms | 1,2 à 1,6 ms |
+| Dans la nappe | 12,8 → 14,3 ms | 16,0 → 18,0 ms | 1,5 à 2,0 ms |
+| Dessus | 8,7 → 10,0 ms | 8,5 → 9,6 ms | 1,1 à 1,3 ms |
+| Vaisseau | 16,6 → 17,7 ms | 15,5 → 16,3 ms | 0,8 à 1,1 ms |
+| Survol, 16 s | 15,5 → 17,4 ms | 15,5 → 17,5 ms | 1,8 à 2,0 ms |
+
+Défauts trouvés en route : au milieu d'un nuage, cette lumière noyait les noirs ;
+elle s'efface maintenant près de l'œil, sauf au passage d'une vague. Un premier
+lancement avec `?film=1` ou `?glow=1` seul ouvrait, en édition JS, l'ancien trou
+sans rotation.
+
+Tests : `the_volumetric_light_is_asked_for` (image fixe identique au bit près,
+Physique et vue large inchangées, plus de lumière au passage du front),
+`volumetric_light_only_on_demand`, et la case et le lien dans `test-v1.js`.
+
+Limites : c'est un effet artistique, pas un transfert de lumière exact ; la grille
+ne suit pas les éruptions, qui ajoutent leur lueur à part ; l'arche lointaine ne
+reçoit que les vagues.

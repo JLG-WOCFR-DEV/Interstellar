@@ -463,6 +463,8 @@ pub struct RenderState {
     pub bloom_on: bool,
     /// The overexposed film (final.wgsl), around the hole only.
     pub film_burn: bool,
+    /// The volumetric light of the gas (glowScene in scene.wgsl).
+    pub gas_glow: bool,
     pub expo: f32,
     pub bloom: f32,
     pub ana: bool,
@@ -1430,6 +1432,7 @@ impl CameraController {
             film_burn: settings.film_burn
                 && settings.style == ImageStyle::Cinema
                 && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun),
+            gas_glow: settings.gas_glow && settings.style == ImageStyle::Cinema,
             expo,
             bloom: settings.bloom,
             ana: settings.ana,
@@ -2371,6 +2374,23 @@ mod tests {
         let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
         old.as_object_mut().unwrap().remove("film_burn");
         assert!(!serde_json::from_value::<Settings>(old).unwrap().film_burn);
+    }
+
+    /// The volumetric light is off unless asked for, and only Cinema has it.
+    #[test]
+    fn volumetric_light_only_on_demand() {
+        let glow = |set: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::interstellar();
+            set(&mut settings);
+            CameraController::default().step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6).gas_glow
+        };
+        assert!(!glow(&|_| {}));
+        assert!(glow(&|s| s.gas_glow = true));
+        assert!(!glow(&|s| (s.gas_glow, s.style) = (true, ImageStyle::Physics)));
+        assert!(!glow(&|s| { s.gas_glow = true; s.apply_interstellar(); }));
+        let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
+        old.as_object_mut().unwrap().remove("gas_glow");
+        assert!(!serde_json::from_value::<Settings>(old).unwrap().gas_glow);
     }
 
     /// SOL6: a flare asked for at the Sun starts at the disc time, on a

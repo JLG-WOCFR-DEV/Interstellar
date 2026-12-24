@@ -215,6 +215,7 @@ MA1 à MA16 sont livrés.
 | MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
 | MA16 | Film hors ligne en 4K | M | — | Moyen | Fait ([mesures](docs/validation/MATIERE.md#film-hors-ligne-ma16)) |
 | MA17 | Air et particules autour du vaisseau | S | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#air-autour-du-vaisseau-ma17)) |
+| MA18 | Lumière volumétrique dans l'anneau, en option | M | MA9 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#lumière-volumétrique-ma18)) |
 
 ## Étalonner les solveurs contre PhysStudio
 

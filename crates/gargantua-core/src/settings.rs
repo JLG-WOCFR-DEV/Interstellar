@@ -226,6 +226,9 @@ pub struct Settings {
     /// Around the hole in Cinema, the image as an overexposed film takes it.
     #[serde(default)]
     pub film_burn: bool,
+    /// Among the gas in Cinema, clouds that burn from inside and light each other.
+    #[serde(default)]
+    pub gas_glow: bool,
 }
 
 fn sun_activity_default() -> u8 {
@@ -287,6 +290,7 @@ impl Settings {
             sun_loops: true,
             sun_corona: true,
             film_burn: false,
+            gas_glow: false,
         }
     }
 
@@ -302,6 +306,7 @@ impl Settings {
         self.planet = false;
         self.worm = false;
         self.film_burn = false;
+        self.gas_glow = false;
         match preset {
             BlackHolePreset::Interstellar => {
                 self.metric = Metric::Kerr;

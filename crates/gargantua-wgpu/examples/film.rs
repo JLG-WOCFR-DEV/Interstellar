@@ -24,6 +24,7 @@ SORTIE      un film .mp4 ou .mkv, ou une image .png (celle de --de)
 --de, --a   début et fin, en secondes                             [tout le plan]
 --spin      spin du trou noir, 0 = sans rotation                  [0.6]
 --rapide    gaz tracé à demi-taille comme en direct : deux fois plus vite
+--lumiere   lumière volumétrique dans l'anneau
 --pellicule rendu « pellicule surexposée »
 --hdr       film HDR10 (BT.2020, PQ)
 --h264      H.264 8 bits, lu partout, au lieu de HEVC 10 bits
@@ -45,6 +46,7 @@ struct Options {
     spin: f32,
     fast: bool,
     burn: bool,
+    glow: bool,
     hdr: bool,
     h264: bool,
     crf: u32,
@@ -64,6 +66,7 @@ fn options(args: &[String]) -> Result<Options> {
         spin: film::settings().spin,
         fast: false,
         burn: false,
+        glow: false,
         hdr: false,
         h264: false,
         crf: 16,
@@ -93,6 +96,7 @@ fn options(args: &[String]) -> Result<Options> {
             "--crf" => o.crf = value()?.parse()?,
             "--rapide" => o.fast = true,
             "--pellicule" => o.burn = true,
+            "--lumiere" => o.glow = true,
             "--hdr" => o.hdr = true,
             "--h264" => o.h264 = true,
             v if v.starts_with("--") => bail!("option inconnue : {v}\n\n{AIDE}"),
@@ -162,6 +166,7 @@ fn main() -> Result<()> {
 
     let mut settings = film::settings();
     settings.film_burn = o.burn;
+    settings.gas_glow = o.glow;
     settings.hdr_mode = if o.hdr { 2 } else { 0 };
     settings.spin = o.spin;
     if o.spin == 0.0 {

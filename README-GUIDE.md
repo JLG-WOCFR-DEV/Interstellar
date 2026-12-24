@@ -275,6 +275,13 @@ orangé, grande lueur pâle, brume bleu nuit jusque dans le trou. L'image par
 défaut, brune, noire et orange, n'en change pas. Ni la planète ni le Soleil ne
 la prennent. `?film=1` l'allume dans les deux éditions Web.
 
+**Lumière volumétrique** (réglage à part, éteint au départ, Cinéma, pour un GPU
+puissant) : dans le gaz, les nuages les plus chauds brûlent de l'intérieur et
+éclairent leurs voisins ; de temps en temps, une vague d'énergie part du trou et
+traverse l'anneau. `?glow=1` l'allume dans les deux éditions Web, `--lumiere`
+dans l'outil de film. La première activation compile des shaders : la lumière
+peut mettre quelques secondes à arriver.
+
 **Le vaisseau** donne l'échelle (`shaders/wgsl/ship.wgsl`) : un anneau de
 0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre

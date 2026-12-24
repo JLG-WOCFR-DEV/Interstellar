@@ -1794,6 +1794,43 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// The volumetric light: only in Cinema and among the gas, still on a still
+    /// image, with a front that crosses the ring as time goes by.
+    #[test]
+    fn the_volumetric_light_is_asked_for() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut draw = |shot: &str, physics: bool, glow: bool, time: f64| {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = time;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            settings.gas_glow = glow;
+            if physics {
+                settings.style = gargantua_core::ImageStyle::Physics;
+            }
+            let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            state.ship = None;
+            assert_eq!(state.gas_glow, glow && !physics);
+            gpu.render_and_read_rgba(&state).expect("view")
+        };
+        let light = |a: &[u8]| a.iter().step_by(4).map(|&r| r as f64).sum::<f64>() / (w * h) as f64;
+        // Asked for first, so that what follows is not without it by lateness.
+        let lit = draw("ship", false, true, 47.0);
+        assert_eq!(lit, draw("ship", false, true, 47.0), "a still image moves");
+        for (shot, physics) in [("ship", true), ("wide", false)] {
+            assert_eq!(draw(shot, physics, true, 47.0), draw(shot, physics, false, 47.0), "{shot}, physics {physics}");
+        }
+        let gain = |lit: &[u8], plain: &[u8]| light(lit) - light(plain);
+        let still = gain(&lit, &draw("ship", false, false, 47.0));
+        let crossed = gain(&draw("ship", false, true, 54.0), &draw("ship", false, false, 54.0));
+        eprintln!("the light adds {still:.1} levels of red, {crossed:.1} as a front goes by");
+        assert!(still > 1.0 && crossed > 1.3 * still, "{still} {crossed}");
+    }
+
     /// A picture of a film is the light of its instants added up.
     #[test]
     fn a_film_adds_up_its_instants() {
@@ -1855,7 +1892,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// falls outwards, leans with the shear, and nowhere else.
     #[test]
     fn a_bank_of_gas_casts_its_shadow_outwards() {
-        use crate::renderer::{GAS_LIGHT_SIZE, bake_gas_light, scene_source};
+        use crate::renderer::{GAS_LIGHT_SIZE, bake_gas_light, gas_light_texture, scene_source};
         let gpu = HeadlessGpu::new(16, 16).expect("headless GPU init");
         let texture = |usage, side: u32| {
             gpu.device.create_texture(&wgpu::TextureDescriptor {
@@ -1905,7 +1942,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let light = bake_gas_light(&gpu.device, &gpu.queue, &module, &sampler, &noise.create_view(&Default::default()));
+        let light = gas_light_texture(&gpu.device);
+        bake_gas_light(&gpu.device, &gpu.queue, &module, &sampler, &noise.create_view(&Default::default()), None, &light);
         let [w, h, d] = GAS_LIGHT_SIZE;
         let buffer = gpu.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -2099,7 +2137,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// size, FOV the field in degrees,
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
-    /// STEPS= of integration, COMPARE=1 with both holes side by side, BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
+    /// STEPS= of integration, COMPARE=1 with both holes side by side, BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, GLOW=1 with the volumetric light, AIR=0 without the air around the ship, RING=0 without the pass along the edge of the shadow.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -2131,6 +2169,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 let (way, place) = gargantua_core::burst::place(state.cam_pos, state.cam_rot, state.focal, 0.5 * settings.hole_spin() as f64);
                 state.burst = gargantua_core::burst::events(cam.disk_time, Some((cam.disk_time - age - way, place)), 20.0, false);
             }
+            state.gas_glow = env("GLOW").is_some();
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
             gpu.renderer.set_two_scales(env("ONE").is_none());

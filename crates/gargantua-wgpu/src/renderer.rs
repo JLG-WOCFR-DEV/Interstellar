@@ -448,6 +448,14 @@ pub struct GargantuaRenderer {
     inv_tex: (wgpu::Texture, wgpu::TextureView),
     noise_view: wgpu::TextureView,
     gas_light_view: wgpu::TextureView,
+    /// The light clouds send to each other: empty until `glow_for` asks for it.
+    gas_glow: wgpu::Texture,
+    gas_glow_view: wgpu::TextureView,
+    glow_baked: std::cell::Cell<bool>,
+    /// Whole and half size, by `GLOW_SCENES`.
+    p_glow: [[LazyPipeline; 2]; GLOW_SCENES.len()],
+    glow_drawn: bool,
+    glow_module: wgpu::ShaderModule,
     table_ready: bool,
 
     // Cached scene bind groups for stars_on = [false, true]
@@ -611,6 +619,53 @@ fn half_pipelines(
         HALF_SCENES.map(|(_, label, constants)| make(layout, label, "fsHalf", constants, false)),
         make(fill_layout, "fill", "fsFill", &[], true),
     )
+}
+
+/// Scenes among the gas that can take the volumetric light, whole then half size.
+#[allow(clippy::type_complexity)]
+const GLOW_SCENES: [(Scene, [&str; 2], [&[(&str, f64)]; 2]); 3] = [
+    (
+        Scene::KerrCinema,
+        ["glow_kerr_cinema", "half_glow_kerr_cinema"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+    (
+        Scene::KerrPlunge,
+        ["glow_kerr_plunge", "half_glow_kerr_plunge"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+    (
+        Scene::KerrBurst,
+        ["glow_kerr_burst", "half_glow_kerr_burst"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+];
+
+fn glow_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+) -> [[LazyPipeline; 2]; GLOW_SCENES.len()] {
+    GLOW_SCENES.map(|(_, labels, constants)| {
+        [0, 1].map(|i| {
+            let (device, layout, vs, module) =
+                (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
+            LazyPipeline::new(move || {
+                let depth = Some(scene_depth(false));
+                make_scene_pipeline(&device, &layout, &vs, &module, labels[i], ["fs", "fsHalf"][i], constants[i], None, depth)
+            })
+        })
+    })
 }
 
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
@@ -833,6 +888,7 @@ impl GargantuaRenderer {
                 bgl_tex_2d_array_u32(7),
                 bgl_tex_3d(8),
                 bgl_tex_3d(9),
+                bgl_tex_3d(10),
             ],
         });
         let scene_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -901,6 +957,7 @@ impl GargantuaRenderer {
             immediate_size: 0,
         });
         let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
+        let p_glow = glow_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
@@ -1115,8 +1172,10 @@ impl GargantuaRenderer {
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
         let noise_view = bake_volume_noise(&device, &queue);
-        let gas_light_view = bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view)
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let gas_light = gas_light_texture(&device);
+        bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view, None, &gas_light);
+        let gas_light_view = gas_light.create_view(&wgpu::TextureViewDescriptor::default());
+        let gas_glow = gas_light_texture(&device);
 
         let targets = RenderTargets::new(&device, scene_w, scene_h);
         let ts_timer = TimestampTimer::new(&device, &queue);
@@ -1182,6 +1241,12 @@ impl GargantuaRenderer {
             inv_tex,
             noise_view,
             gas_light_view,
+            gas_glow_view: gas_glow.create_view(&wgpu::TextureViewDescriptor::default()),
+            gas_glow,
+            glow_baked: std::cell::Cell::new(false),
+            p_glow,
+            glow_drawn: false,
+            glow_module: scene_mod.clone(),
             table_ready: false,
             scene_bgs: [None, None],
             targets,
@@ -1542,6 +1607,10 @@ impl GargantuaRenderer {
                         binding: 9,
                         resource: wgpu::BindingResource::TextureView(&self.gas_light_view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(&self.gas_glow_view),
+                    },
                 ],
             });
             self.scene_bgs[usize::from(stars_on)] = Some(bg);
@@ -1670,6 +1739,23 @@ impl GargantuaRenderer {
         }
     }
 
+    /// What draws a view among the gas with the volumetric light, whole and half
+    /// size, once compiled. They and its volume are asked for here.
+    fn glow_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 2]> {
+        if !state.gas_glow || !state.near_disk() {
+            return None;
+        }
+        let wanted = self.wanted_scene(state);
+        let [whole, half] = &self.p_glow[GLOW_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        // One after the other: each takes seconds the first time.
+        let ready = [self.once_ready(whole)?, self.once_ready(half)?];
+        if !self.glow_baked.replace(true) {
+            let light = Some(&self.gas_light_view);
+            bake_gas_light(&self.device, &self.queue, &self.glow_module, &self.samp_sky, &self.noise_view, light, &self.gas_glow);
+        }
+        Some(ready)
+    }
+
     /// The half-size pipeline and the fill of a view among the gas or by the
     /// planet, once compiled. They are asked for here.
     fn two_scales_for(&self, state: &RenderState) -> Option<(&wgpu::RenderPipeline, &wgpu::RenderPipeline)> {
@@ -1678,6 +1764,9 @@ impl GargantuaRenderer {
         }
         let wanted = self.wanted_scene(state);
         let half = &self.p_halves[HALF_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        if let Some([_, half]) = self.glow_for(state) {
+            return Some((half, self.once_ready(&self.p_fill)?));
+        }
         if !self.background {
             return Some((half.get(), self.p_fill.get()));
         }
@@ -1708,6 +1797,8 @@ impl GargantuaRenderer {
     pub fn late_arrived(&mut self, state: &RenderState) -> bool {
         let drawn = self.ring_for(state).is_some();
         let ring = std::mem::replace(&mut self.ring_drawn, drawn) != drawn;
+        let drawn = self.glow_for(state).is_some();
+        let ring = ring | (std::mem::replace(&mut self.glow_drawn, drawn) != drawn);
         let wanted = self.ship && state.ship.is_some();
         let missed = wanted
             && (self.ship_for(state).is_none() || (self.wants_air(state) && self.air_for(state).is_none()));
@@ -1831,6 +1922,9 @@ impl GargantuaRenderer {
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
+        if let Some([whole, _]) = self.glow_for(state) {
+            return whole;
+        }
         let wanted = self.wanted_scene(state);
         self.background
             .then(|| self.ready_scene(wanted))
@@ -3036,16 +3130,10 @@ pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> w
 /// Turns around the disk, log radius, height: see `gasLight` in scene.wgsl.
 pub(crate) const GAS_LIGHT_SIZE: [u32; 3] = [256, 128, 16];
 
-/// Light and shadow among the gas of the near disk (bakeGasLight), once: 2 MB.
-pub(crate) fn bake_gas_light(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    module: &wgpu::ShaderModule,
-    sampler: &wgpu::Sampler,
-    noise: &wgpu::TextureView,
-) -> wgpu::Texture {
+/// 2 MB each: what `bake_gas_light` fills.
+pub(crate) fn gas_light_texture(device: &wgpu::Device) -> wgpu::Texture {
     const SIZE: [u32; 3] = GAS_LIGHT_SIZE;
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("gas_light"),
         size: wgpu::Extent3d { width: SIZE[0], height: SIZE[1], depth_or_array_layers: SIZE[2] },
         mip_level_count: 1,
@@ -3057,13 +3145,26 @@ pub(crate) fn bake_gas_light(
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    });
+    })
+}
+
+/// Light and shadow among the gas of the near disk (bakeGasLight), once; or,
+/// from that light, what the clouds send to each other (bakeGasGlow).
+pub(crate) fn bake_gas_light(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    module: &wgpu::ShaderModule,
+    sampler: &wgpu::Sampler,
+    noise: &wgpu::TextureView,
+    light: Option<&wgpu::TextureView>,
+    tex: &wgpu::Texture,
+) {
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("gas_light"),
         layout: None,
         module,
-        entry_point: Some("bakeGasLight"),
+        entry_point: Some(if light.is_some() { "bakeGasGlow" } else { "bakeGasLight" }),
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
     });
@@ -3074,10 +3175,12 @@ pub(crate) fn bake_gas_light(
             entries,
         })
     };
-    let from = group(0, &[
+    let mut from = vec![
         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
         wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(noise) },
-    ]);
+    ];
+    from.extend(light.map(|v| wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(v) }));
+    let from = group(0, &from);
     let to = group(1, &[wgpu::BindGroupEntry {
         binding: 7,
         resource: wgpu::BindingResource::TextureView(&view),
@@ -3088,11 +3191,10 @@ pub(crate) fn bake_gas_light(
     pass.set_pipeline(&pipeline);
     pass.set_bind_group(0, &from, &[]);
     pass.set_bind_group(1, &to, &[]);
-    let [x, y, z] = SIZE.map(|n| n / 4);
+    let [x, y, z] = GAS_LIGHT_SIZE.map(|n| n / 4);
     pass.dispatch_workgroups(x, y, z);
     drop(pass);
     queue.submit(std::iter::once(encoder.finish()));
-    tex
 }
 
 fn bgl_tex_2d(binding: u32) -> wgpu::BindGroupLayoutEntry {

@@ -987,6 +987,11 @@ fn render_options_panel(
                             this.settings.film_burn = *v;
                             cx.notify();
                         })))
+                        .child(toggle_row("Lumière volumétrique (Cinéma, GPU puissant)", "sw-gas-glow", s.gas_glow, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.gas_glow = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
                         .child(toggle_row("Étoiles", "sw-stars", s.stars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                             this.settings.stars = *v;
                             this.camera.reset_accum();
