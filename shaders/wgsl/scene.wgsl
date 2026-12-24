@@ -2648,6 +2648,8 @@ var<private> runLeft: f32 = 0.0;
 // Share of its distance to the critical curve that a ray of fsRingTrace stands for,
 // and the footprint this gives on the disk to the image being shaded.
 var<private> ringShare: f32 = 0.0;
+// What the disk let through of the light behind it, once a ray is traced.
+var<private> rayThrough: f32 = 1.0;
 var<private> ringFoot: f32 = 0.0;
 // Closed runs, in ray order: xz, delay and path; then the slope of the ray,
 // what reaches the eye past the other matter, and the dimming of this image.
@@ -3539,6 +3541,7 @@ inGas = false; nHit = nHit + 1; }
   // From afar its strands are as thin as pixels.
   if (burstScene && arcSeen && !nearGas) { rayMet = 0.0; }
   let diskT = Tr;
+  rayThrough = Tr;
   var limbT = 1.0;
   if (cinemaLook() > 0.5 && !captured) {
     let w = max(coneWidth()*1.7, 0.005);
@@ -3763,6 +3766,7 @@ fn tableSchwarzschildSky(pos: vec3f, photon: vec4f, er: vec3f, ep: vec3f, s: vec
       }
     }
   }
+  rayThrough = T;
   if (captured) { return TraceResult(col, pos, photon.xyz, vec4f(1.0, 0.0, 0.0, 0.0)); }
   if (T < 0.012) { return TraceResult(col, pos, photon.xyz, vec4f(3.0, 0.0, 0.0, 0.0)); }
   let look = sampleDeflection(e2, uu);
@@ -4239,7 +4243,8 @@ const RING_STEP = 0.5;
 const RING_FIRST = -6; // stands for all that is closer to the curve
 const RING_LAST = 7;
 const RING_REACH = 4.0; // pixels outside the curve
-// The row before them holds the light in front of the shadow.
+// The row before them holds the light in front of the shadow, and what comes
+// through there.
 const RING_ROWS = RING_LAST - RING_FIRST + 2;
 fn ringRow(k: i32) -> vec2f {
   let far = select(RING_NEAR + f32(k)*RING_STEP, RING_NEAR*exp(f32(k)*RING_LOG), k < 0);
@@ -4325,7 +4330,7 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
     light = traceSchwarzschildSky(start.pos, start.photon, time, u.rot2_physy.w, steps, true).color;
   }
   if (planetOn()) { light = planetApply(light, time); }
-  return vec4f(min(light, vec3f(65504.0)), 1.0);
+  return vec4f(min(light, vec3f(65504.0)), select(1.0, rayThrough, far < 0.0));
 }
 @fragment fn fsRing(inp: FSIn) -> @location(0) vec4f {
   gUvX = inp.uv.x;
@@ -4359,11 +4364,11 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   // the light that comes from there.
   let depth = 1.0 - min(abs(at), 1.0);
   let shadow = select(0.5*depth*depth, 1.0 - 0.5*depth*depth, at < 0.0);
-  if (at >= 0.0) {
-    light = mix(light, mix(textureLoad(ringTexture, vec2i(left, 0), 0), textureLoad(ringTexture, vec2i(right, 0), 0), fract(x)), shadow);
-  }
-  // Where a column was not traced its alpha is zero.
-  let over = smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(RING_REACH - 1.5, RING_REACH, at))*select(1.0, 1.0 - shadow, at < 0.0);
+  let front = mix(textureLoad(ringTexture, vec2i(left, 0), 0), textureLoad(ringTexture, vec2i(right, 0), 0), fract(x));
+  if (at >= 0.0) { light = vec4f(mix(light.rgb, front.rgb, shadow), light.a); }
+  // Behind thick gas there is no edge to see: the unrolled light, coarser than
+  // the gas, would draw a line over it. An untraced column has no alpha.
+  let over = smoothstep(0.05, 0.35, front.a)*smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(RING_REACH - 1.5, RING_REACH, at))*select(1.0, 1.0 - shadow, at < 0.0);
   return light*over;
 }
 

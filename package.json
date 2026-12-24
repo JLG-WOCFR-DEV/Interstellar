@@ -16,6 +16,7 @@
     "diagnose:kerr": "node tools/kerr-diagnose.js",
     "test:stats": "node tools/trace-stats.js",
     "benchmark": "node tools/benchmark.js",
+    "film": "cargo run --release -q -p gargantua-wgpu --example film --",
     "embed": "node tools/embed-shaders.js && node tools/embed-navigator.js",
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "python3 tools/build-hyg.py",

@@ -6,6 +6,8 @@
 //! headless GPU verification/benchmarking on native hardware.
 
 #[cfg(not(target_family = "wasm"))]
+pub mod film;
+#[cfg(not(target_family = "wasm"))]
 pub mod headless;
 pub mod renderer;
 mod lazy;

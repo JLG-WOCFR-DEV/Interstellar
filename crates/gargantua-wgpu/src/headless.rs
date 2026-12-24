@@ -81,20 +81,7 @@ impl HeadlessGpu {
             width,
             height,
         )?;
-        let output_tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("headless_output"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
+        let output_tex = output_texture(&device, format, width, height);
         let output_view = output_tex.create_view(&wgpu::TextureViewDescriptor::default());
 
         Ok(Self {
@@ -109,6 +96,27 @@ impl HeadlessGpu {
         })
     }
 
+    /// Same renderer drawing into `format`, of four bytes a pixel.
+    pub fn with_format(mut self, format: wgpu::TextureFormat) -> Self {
+        self.renderer.set_output_format(format);
+        self.output_tex = output_texture(&self.device, format, self.width, self.height);
+        self.output_view = self.output_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        self
+    }
+
+    /// Adds up the instants of a picture (`film::Film`) and reads it.
+    pub fn expose(&mut self, instants: &[RenderState]) -> Result<Vec<u8>> {
+        let (last, first) = instants.split_last().context("a picture of no instant")?;
+        self.renderer.reset_history();
+        for state in first {
+            self.renderer.render_to_view(&self.output_view, self.width, self.height, state);
+            // One at a time, so that the desktop gets its turn on the GPU.
+            self.poll_wait();
+        }
+        self.render_and_read_rgba(last)
+    }
+
+    /// Four bytes a pixel, as the output format packs them.
     pub fn render_and_read_rgba(&mut self, state: &RenderState) -> Result<Vec<u8>> {
         self.renderer
             .render_to_view(&self.output_view, self.width, self.height, state);
@@ -180,6 +188,19 @@ impl HeadlessGpu {
             timeout: None,
         });
     }
+}
+
+fn output_texture(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32, height: u32) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("headless_output"),
+        size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    })
 }
 
 #[cfg(test)]
@@ -1729,6 +1750,63 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             assert!((0..2).all(|i| (middle[i] - place[i]).abs() < 0.07), "{shot}: {middle:?} for {place:?}");
             assert!(ends.iter().all(|(a, b)| b - a < 2.2 * size + 0.03), "{shot}: {ends:?} for a size of {size}");
         }
+    }
+
+    /// A picture of a film is the light of its instants added up.
+    #[test]
+    fn a_film_adds_up_its_instants() {
+        use crate::film::{self, Film};
+        let (w, h) = (320, 180);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        // The film curve would bend the sum; stars are smaller than a pixel.
+        let mut settings = film::settings();
+        (settings.tonemap, settings.bloom_on, settings.stars) = (gargantua_core::ToneMap::Reinhard, false, false);
+        let mut film = Film::new(settings, gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(4.0, 1.0, 4);
+        (0..52).for_each(|_| drop(film.next_picture()));
+        let instants = film.next_picture();
+        let blurred = gpu.expose(&instants).expect("picture");
+        let alone: Vec<Vec<u8>> =
+            instants.iter().map(|s| gpu.expose(&[RenderState { sample_count: 1, history_weight: 0.0, ..s.clone() }]).expect("instant")).collect();
+        let gap = |a: &dyn Fn(usize) -> f32| {
+            (0..blurred.len()).filter(|i| i % 4 != 3).map(|i| (a(i) - blurred[i] as f32).abs()).sum::<f32>() / (w * h * 3) as f32
+        };
+        let sum = gap(&|i| alone.iter().map(|p| p[i] as f32).sum::<f32>() / 4.0);
+        let one = gap(&|i| alone[0][i] as f32);
+        eprintln!("film: {sum:.2} from the sum of its instants, {one:.2} from the first");
+        assert!(sum < 1.0 && one > 3.0 * sum, "{sum} {one}");
+        // Drawn again, it is the same to the bit.
+        assert_eq!(blurred, gpu.expose(&instants).expect("picture"));
+    }
+
+    /// Thick gas in front of the edge of the shadow hides it: laid over the
+    /// gas, the unrolled ring drew a line down each side of the hole.
+    #[test]
+    fn no_ring_over_thick_gas() {
+        use crate::film::{self, Film};
+        let (w, h) = (1280u32, 720u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut film =
+            Film::new(film::settings(), gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(120.0);
+        (0..24 * 13).for_each(|_| drop(film.next_picture()));
+        let state = film.next_picture();
+        let shots = [true, false].map(|ring| {
+            gpu.renderer.set_ring(ring);
+            gpu.expose(&state).expect("picture")
+        });
+        let far = |shots: &[Vec<u8>; 2], rows: std::ops::Range<u32>| {
+            let (a, b) = ((rows.start * w * 4) as usize, (rows.end * w * 4) as usize);
+            (a..b).filter(|&i| shots[0][i].abs_diff(shots[1][i]) > 5).count()
+        };
+        let (above, below) = (far(&shots, 60..330), far(&shots, 395..500));
+        eprintln!("ring: {above} values changed above the gas, {below} over it");
+        assert!(above > 200, "no ring at all: {above}");
+        assert_eq!(below, 0);
     }
 
     /// A lone bank of gas hides the hole from what lies behind it: its shadow

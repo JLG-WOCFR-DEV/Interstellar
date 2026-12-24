@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA15
+# MATIERE — MA1 à MA16
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -808,6 +808,66 @@ différaient par leur matière autant que par leur spin.
 
 Limites : pas de gaz en Physique, par choix ; la comparaison près du disque est
 tracée d'une seule passe, donc presque deux fois plus lente que Kerr seul.
+
+## Film hors ligne (MA16)
+
+`npm run film -- films/survol.mp4` calcule un plan filmé image par image, puis
+l'encode sur la machine. Même moteur, même `scene.wgsl` que le direct.
+
+![Image du survol en 4K, et le trait de l'anneau avant et après](film-4k.webp)
+
+À gauche, l'image à 13 s. À droite, un détail au bord de l'ombre : en haut avant
+la correction de l'anneau, en bas après.
+
+### Une image
+
+- 16 instants pendant que l'obturateur est ouvert (180°, soit 1/48 s à 24 i/s).
+  Leur lumière s'additionne en linéaire, avant le bloom et la courbe : un point
+  brillant laisse une traînée, il ne pâlit pas.
+- Chaque instant tombe aussi à un autre endroit du pixel : l'anticrénelage est
+  compris dans le même coût.
+- 220 pas, gaz en pleine résolution, pas de cache de rayons.
+- Sortie 10 bits, sans conversion par le processeur ; HEVC 10 bits en BT.709, ou
+  BT.2020 et PQ avec `--hdr`, ou H.264 8 bits avec `--h264`.
+
+### Contrôles
+
+- La caméra passe aux mêmes endroits avec 1 et 16 instants
+  (`blur_does_not_bend_the_path`) ; l'obturateur est ouvert la moitié du temps et
+  chaque instant pèse autant (`the_shutter_is_open_half_of_the_time`).
+- Une image est la somme de ses instants : 0,46 niveau d'écart moyen, contre 1,49
+  avec le premier instant seul (`a_film_adds_up_its_instants`).
+- Film arrêté net après deux tronçons puis repris : identique au bit près à celui
+  fait d'une traite.
+- Aucune image en trop, en moins ou décalée au collage des tronçons.
+- Couleurs relues dans le film, comparées à l'image PNG : 39,9 dB.
+- Survol entier passé en revue (816 images) : aucun saut.
+
+### Coût
+
+Survol entier, 34 s, sur la GTX 1070 :
+
+| Film | Par image | En tout | Fichier |
+| --- | ---: | ---: | ---: |
+| 3840 × 2160, 16 instants | 4,1 s | 55 min | 57 Mo |
+| Brouillon : 960 × 540, 4 instants, `--rapide`, 140 pas | 0,09 s | 1 min 13 s | — |
+
+Le bureau reste utilisable : pendant le calcul en 4K, une image légère en
+1280 × 720 passe de 2,6 à 5,2 ms.
+
+### Défaut trouvé en route
+
+En 4K, un trait vertical descendait de chaque côté de l'ombre, par-dessus le
+gaz. La passe qui redessine l'anneau photonique le posait aussi là où un gaz
+opaque le cache. Il se voyait également en direct, plus discret, dans les trois
+éditions. L'anneau s'efface maintenant là où presque rien ne traverse le gaz
+(`no_ring_over_thick_gas` : 107 valeurs changées sur le gaz avant, 0 après). Coût
+inchangé, à 0,1 ms près, sur cinq vues.
+
+Limites : les étoiles que la lentille déplace très vite laissent une traînée
+pointillée (`--instants 32` la resserre) ; à fort grossissement, de fines lignes
+horizontales restent dans le gaz rasant, un à deux pixels en 4K, d'origine non
+trouvée ; le HDR n'a pas été vu sur un écran HDR ; pas de son.
 
 ## Pellicule surexposée
 

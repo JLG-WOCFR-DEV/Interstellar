@@ -39,18 +39,11 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA13 | Éruptions du disque : une boucle de gaz arrachée au disque, qui s'allume, passe devant l'ombre et se cisaille ; plan « Éruption » et touche `E` |
 | MA14 | Le gaz sans rotation : volume, chute, éruptions et plans rapprochés en Schwarzschild aussi, et des deux côtés de la comparaison |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
+| MA16 | Film hors ligne : survol ou chute en 4K, flou de bougé de 16 instants, HEVC 10 bits ou HDR10, reprise après un arrêt (`npm run film`) |
 
-## À faire, dans l'ordre
+## À faire
 
-| ID | Livrable | Effort | Dépendances | Rendement |
-| --- | --- | --- | --- | --- |
-| [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA16
-
-**Film hors ligne en 4K.** `scene_views` rend déjà des images à temps fixé.
-Ajouter un export du survol image par image, avec flou de bougé (16 instants
-par image), puis un encodage local.
+Rien : le chantier est terminé.
 
 ## Ce qui n'est pas prévu
 

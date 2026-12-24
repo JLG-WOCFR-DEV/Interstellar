@@ -367,6 +367,28 @@ la taille du rendu et `SUN_OPTIONS=2,1,0` les options (activité, boucles,
 couronne) ; `node tools/bench-sun.js` mesure les mêmes vues dans l’édition
 JS, passe par passe, au chronomètre GPU (`OPTIONS=` pour les options).
 
+## Film hors ligne
+
+`npm run film -- films/survol.mp4` calcule le survol de 34 secondes image par
+image, en 3840 × 2160 et 24 images par seconde, puis l’encode sur la machine
+avec `ffmpeg`. Chaque image additionne la lumière de 16 instants, obturateur
+ouvert la moitié du temps : le flou de bougé est celui d’une caméra, ajouté
+avant l’éclat de l’objectif et la courbe de la pellicule. Le gaz est tracé en
+pleine résolution, sans les deux échelles du direct.
+
+```bash
+npm run film -- films/chute.mp4 --plan chute       # la chute, 40 s
+npm run film -- films/essai.mp4 --taille 1280x720 --de 12 --a 16
+npm run film -- films/affiche.png --de 13          # une seule image
+npm run film -- films/survol-hdr.mp4 --hdr         # HDR10
+npm run film -- films/survol.mp4 --h264            # lu partout, 8 bits
+```
+
+Sans option, la commande affiche toute l’aide. Le film s’écrit par tronçons de
+deux secondes : après un arrêt, la même commande reprend au dernier tronçon
+fini. `films/` n’est pas suivi par git. Durées et preuves :
+[MATIERE](docs/validation/MATIERE.md#film-hors-ligne-ma16).
+
 ## Organisation du projet
 
 ```text
