@@ -1883,7 +1883,7 @@ impl GargantuaRenderer {
         scene_bg: &wgpu::BindGroup,
     ) {
         if let Some(ring) = self.ring_for(state) {
-            self.draw_ring(encoder, ring, &target.view, scene_bg);
+            self.draw_ring(encoder, ring, target, scene_bg);
         }
         let (Some(pipeline), Some(ship)) = (self.ship_for(state), &state.ship) else { return };
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
@@ -1931,11 +1931,19 @@ impl GargantuaRenderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         [trace, over]: [&wgpu::RenderPipeline; 2],
-        target: &wgpu::TextureView,
+        target: &Tex2D,
         scene_bg: &wgpu::BindGroup,
     ) {
-        draw_fullscreen(encoder, trace, &self.ring_tex.view, scene_bg, None, self.pass_ts());
-        let mut pass = over_pass(encoder, "ring_pass", target, None, self.pass_ts());
+        {
+            // `ringColumns` of scene.wgsl.
+            let columns = (64 * (target.height * 512).div_ceil(46080)).clamp(128, RING_SIZE[0]);
+            let mut pass = over_pass(encoder, "ring_trace_pass", &self.ring_tex.view, None, self.pass_ts());
+            pass.set_viewport(0.0, 0.0, columns as f32, RING_SIZE[1] as f32, 0.0, 1.0);
+            pass.set_pipeline(trace);
+            pass.set_bind_group(0, scene_bg, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let mut pass = over_pass(encoder, "ring_pass", &target.view, None, self.pass_ts());
         pass.set_pipeline(over);
         pass.set_bind_group(0, scene_bg, &[]);
         pass.set_bind_group(1, &self.ring_bg, &[]);

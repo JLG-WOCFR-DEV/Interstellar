@@ -311,9 +311,7 @@ impl App {
         let (scale, base_steps) = match self.settings.quality {
             QualityPreset::Auto => (self.pilot.scale, self.pilot.steps),
             QualityPreset::Custom => (self.settings.scale, self.settings.steps),
-            preset => preset
-                .params()
-                .map_or((self.settings.scale, self.settings.steps), |(q, s, _)| (q, s)),
+            preset => preset.trace(out_w, out_h).unwrap_or((self.settings.scale, self.settings.steps)),
         };
         let sw = ((out_w as f32 * scale).round() as u32).max(2);
         let sh = ((out_h as f32 * scale).round() as u32).max(2);
@@ -324,9 +322,7 @@ impl App {
         let eff_motion_scale = if self.settings.quality == QualityPreset::Auto {
             self.pilot.motion_scale
         } else {
-            self.pilot
-                .motion_scale
-                .min(self.settings.quality.motion_scale_cap())
+            self.settings.quality.motion_scale_cap()
         };
         let mut state = self.camera.step(
             &self.settings,

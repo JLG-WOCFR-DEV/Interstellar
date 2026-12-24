@@ -415,10 +415,7 @@ impl GpuViewport {
         let (scale, base_steps) = match settings.quality {
             QualityPreset::Auto => (pilot.scale, pilot.steps),
             QualityPreset::Custom => (settings.scale, settings.steps),
-            preset => preset
-                .params()
-                .map(|(q, s, _)| (q, s))
-                .unwrap_or((settings.scale, settings.steps)),
+            preset => preset.trace(out_w, out_h).unwrap_or((settings.scale, settings.steps)),
         };
 
         match self.ensure_gpu(out_w, out_h, scale, camera) {
@@ -469,7 +466,7 @@ impl GpuViewport {
         let eff_motion_scale = if settings.quality == QualityPreset::Auto {
             pilot.motion_scale
         } else {
-            pilot.motion_scale.min(settings.quality.motion_scale_cap())
+            settings.quality.motion_scale_cap()
         };
         let state = camera.step(
             settings,

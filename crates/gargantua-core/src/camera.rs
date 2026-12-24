@@ -771,6 +771,10 @@ impl CameraController {
 
     pub fn apply_preset(&mut self, preset: BlackHolePreset, settings: &mut Settings, now_ms: f64) {
         settings.apply_preset(preset);
+        if preset == BlackHolePreset::LowPower {
+            self.reset_accum();
+            return;
+        }
         self.glide = None;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
@@ -778,7 +782,8 @@ impl CameraController {
         self.look_yaw = 0.0;
         self.look_pitch = 0.0;
         match preset {
-            BlackHolePreset::Interstellar | BlackHolePreset::LowPower => {
+            BlackHolePreset::LowPower => {}
+            BlackHolePreset::Interstellar => {
                 self.yaw = INTERSTELLAR_YAW;
                 self.pitch = INTERSTELLAR_PITCH;
                 self.dist = INTERSTELLAR_DIST;
@@ -1418,7 +1423,8 @@ impl CameraController {
         } else if settings.kerr_rays() {
             (eff_steps_base + kerr_extra).min(300.0)
         } else {
-            (eff_steps_base + extra).min(220.0)
+            // Little effort stays little at rest (thrift in scene.wgsl).
+            (eff_steps_base + if eff_steps_base <= 58.0 { kerr_extra } else { extra }).min(220.0)
         };
         let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
 

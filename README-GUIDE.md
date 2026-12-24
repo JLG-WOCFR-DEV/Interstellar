@@ -302,6 +302,11 @@ heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'a
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
 
+**Sur un petit PC**, choisissez « PC léger » dans les options (touche 0 dans
+l'édition Rust). La vue, la rotation du trou et le halo restent ; seuls les effets
+les plus chers s'éteignent et l'image se calcule avec moins de détails. En « Auto »,
+le programme fait le même choix de lui-même quand la carte graphique peine.
+
 **Le son** est éteint au départ. Activez-le avec le bouton haut-parleur, la touche
 U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
 puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se

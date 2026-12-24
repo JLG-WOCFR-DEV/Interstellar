@@ -306,6 +306,14 @@ fn coneWidth() -> f32 {
 fn pixAng() -> f32 {
   return 2.0 / max(u.camPos_focal.w * max(u.res_time_steps.y, 8.0), 1.0);
 }
+// 1 where little work is asked for (quality Low) or the picture is small, in
+// motion or on a weak GPU: matter is then read as if pixels were twice as wide
+// (readAng), marched in longer steps, and filled more freely (fsFill). What is
+// left is spent on more pixels, which show more.
+fn thrift() -> f32 {
+  return max(1.0 - smoothstep(82.0, 98.0, u.res_time_steps.w), 1.0 - smoothstep(300.0, 440.0, u.res_time_steps.y));
+}
+fn readAng() -> f32 { return pixAng()*(1.0 + thrift()); }
 fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   let pix = pixAng();
   var foot = pix;
@@ -659,7 +667,8 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
   waveMet.hit = false;
   waveMet.mist = 0.0;
   let near = start > -900.0; // else the camera is far, its distance unknown here
-  waveMet.pix = select(foot, max(tSea - start, 0.0)*pixAng(), near);
+  let ang = readAng();
+  waveMet.pix = select(foot, max(tSea - start, 0.0)*ang, near);
   const TOP = 1.0 + 2.4*PLANET_WAVE;
   let disc = TOP*TOP - b2;
   if (disc <= 0.0) { return tSea; }
@@ -690,7 +699,7 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
         let w = mix(here.at, there.at, (at - t)/(next - t));
         let r = length(p);
         let gap = waveBody(w.x/w.y, (r - 1.0)/w.y, w.w)*w.y;
-        let pix = select(foot, (at - start)*pixAng(), near);
+        let pix = select(foot, (at - start)*ang, near);
         if (gap < 0.25*pix) {
           var lo = last;
           var hi = at;
@@ -1012,7 +1021,8 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 7.0);
     // How much of the billows the pixel resolves.
     let near = 1.0 - smoothstep(0.0005, 0.0036, ray.foot);
-    let steps = i32(clamp((leave - enter)/max(CLOUD_DEEP*0.10, ray.foot*2.5), 2.0, mix(9.0, 36.0, near)));
+    // As many as ever when thrifty: fewer would show as dots.
+    let steps = i32(clamp((leave - enter)/max(CLOUD_DEEP*0.10, ray.foot*2.5/(1.0 + thrift())), 2.0, mix(9.0, 36.0, near)));
     let dt = (leave - enter)/f32(steps);
     var T = 1.0;
     var sumT = 0.0;
@@ -1258,11 +1268,12 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
   var graze = vec3f(1.0, t1, 0.0); // the nearest miss: gap in pixels, place, cloud
   var t = t0;
   var last = t0;
+  let ang = readAng();
   for (var i = 0; i < 110; i++) {
     if (t >= t1) { break; }
     let p = o + t*d;
     let r = length(p);
-    let pix = select(foot, (t - t0)*pixAng(), near);
+    let pix = select(foot, (t - t0)*ang, near);
     let high = r - 1.0;
     var step = 1.0;
     if (high < ICE_HIGH*1.05) {
@@ -1294,7 +1305,7 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
       let m = 0.5*(lo + hi);
       let p = o + m*d;
       let r = length(p);
-      let pix = select(foot, (m - t0)*pixAng(), near);
+      let pix = select(foot, (m - t0)*ang, near);
       var inside = false;
       if (out.cloud) { inside = iceCloud(p, clamp(log2(0.0018/max(pix, 1e-5)), 0.0, 4.0)) > 0.0; }
       else { inside = r - 1.0 < iceLand(p/r, clamp(log2(0.5/(23.0*max(pix, 1e-5))), 1.0, 5.0)).x; }
@@ -1335,7 +1346,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     let p = o + met.t*d;
     let r = length(p);
     let q = p/r;
-    let pix = max(select(ray.foot, (met.t - ray.start)*pixAng(), near), 1e-5);
+    let pix = max(select(ray.foot, (met.t - ray.start)*readAng(), near), 1e-5);
     var n = q;
     var tint = vec3f(0.80, 0.84, 0.88);
     var open = 1.0;  // to the sky
@@ -1724,7 +1735,7 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   planetRay.g = diskG(u.probe.y, E, Ln, doppler);
   planetRay.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
   let spot = seg.c + (seg.o - select(0.0, sqrt(max(1.0 - dot(seg.o, seg.o), 0.0)), hit)*seg.d)*u.probe.w;
-  planetRay.foot = max(distance(spot, camWorld())*pixAng()/u.probe.w, 1e-6);
+  planetRay.foot = max(distance(spot, camWorld())*readAng()/u.probe.w, 1e-6);
   return vec4f(col, select(T, 0.0, hit));
 }
 // Colour of a finished ray with the recorded planet in front of what it met later.
@@ -2676,6 +2687,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let din = diskIn();
   let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
   let rise = max(abs(b.y - a.y)/len, 0.25);
+  let ang = readAng();
+  let longer = 1.0 + 0.3*thrift();
   // A step starts where the last one ended; the first in the gas reads both of
   // its ends, in one loop: the tone is a lot of code to hold twice.
   var ta = toneLast;
@@ -2717,7 +2730,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       hitDelay = segmentStart + s*segmentDuration;
       gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
-      let gas = gasAt(p, R, H, time - hitDelay, far*pixAng());
+      let gas = gasAt(p, R, H, time - hitDelay, far*ang);
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
@@ -2746,7 +2759,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     // from one ray to the next, and inside keep to the depth of view.
     let stride = select(mix(0.20, 0.45, smoothstep(0.0, 0.6, gasLeft)), mix(0.20, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
     volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R));
-    volumePace = max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), min(0.016, 0.45*H));
+    volumePace = longer*max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), min(0.016, 0.45*H));
     volumeWas = here;
     s += volumePace/len;
   }
@@ -4376,6 +4389,8 @@ fn ringRow(k: i32) -> vec2f {
   let far = select(RING_NEAR + f32(k)*RING_STEP, RING_NEAR*exp(f32(k)*RING_LOG), k < 0);
   return vec2f(far, select(RING_STEP, far*select(RING_LOG, exp(0.5*RING_LOG), k == RING_FIRST), k < 0));
 }
+// Directions in use: a small picture shows fewer.
+fn ringColumns() -> i32 { return clamp(64*((i32(u.res_time_steps.y)*512 + 46079)/46080), 128, 512); }
 struct Launch { pos: vec3f, photon: vec4f, dir: vec3f }
 fn launchAt(uv: vec2f) -> Launch {
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
@@ -4470,10 +4485,10 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   let spot = ringSpot(uv);
   let at = spot.x;
   if (!(at > -1.0 && at < RING_REACH)) { return vec4f(0.0); }
-  let size = vec2i(textureDimensions(ringTexture));
-  let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(size.x) - 0.5;
-  let left = (i32(floor(x)) + size.x) % size.x;
-  let right = (left + 1) % size.x;
+  let wide = ringColumns();
+  let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(wide) - 0.5;
+  let left = (i32(floor(x)) + wide) % wide;
+  let right = (left + 1) % wide;
   // A tent one pixel wide on each side weighs the light around the pixel.
   var light = vec4f(0.0);
   var total = 0.0;
@@ -4565,7 +4580,7 @@ fn fillTone(c: vec3f) -> f32 {
   let ground = select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
-  if (!(high - low <= select(gas, ground, byPlanet))) { discard; }
+  if (!(high - low <= (1.0 + 1.5*thrift())*select(gas, ground, byPlanet))) { discard; }
   gSkyW = 0.0;
   if (met == 2.0 || met == 34.0) {
     var d = array<vec3f, 9>();

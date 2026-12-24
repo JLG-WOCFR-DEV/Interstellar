@@ -2205,14 +2205,15 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
-                let ms = (0..8)
+                // Short runs, the best of many: others may be using the GPU.
+                let ms = (0..60)
                     .map(|_| {
                         let t0 = std::time::Instant::now();
-                        for _ in 0..12 {
+                        for _ in 0..2 {
                             gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
                         }
                         gpu.poll_wait();
-                        t0.elapsed().as_secs_f64() * 1e3 / 12.0
+                        t0.elapsed().as_secs_f64() * 1e3 / 2.0
                     })
                     .fold(f64::INFINITY, f64::min);
                 eprintln!("{name}: {ms:.2} ms");

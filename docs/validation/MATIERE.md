@@ -899,6 +899,47 @@ deux à trois pixels de haut reste visible en mouvement ; l'accumulation le liss
 l'arrêt. Des pas plus fins, un départ sans décalage et une lecture plus large n'y
 changent rien.
 
+## Mode « PC léger » (OPT1)
+
+La qualité « Basse » calculait très peu de pixels (35 % de la largeur, et 12 % dès que
+la caméra bougeait) avec tout le travail par pixel. Le préréglage retirait en plus la
+rotation du trou et le halo. Mesurée de près, cette rotation ne coûte presque rien :
+6,9 ms avec, 7,3 ms sans, en vue rasante. Le mode garde donc maintenant la vue et
+l'image du film, et économise ailleurs :
+
+- **la matière est lue comme si les pixels étaient deux fois plus larges** (`thrift`,
+  `readAng` dans `scene.wgsl`) : la plus fine couche de bruit disparaît, les pas dans
+  le gaz s'allongent de 30 % et le remplissage accepte des écarts plus grands ;
+- **l'anneau autour du trou se calcule selon la taille de l'image** (`ringColumns`) :
+  de 128 à 512 directions. Il coûtait 1,2 à 1,8 ms même pour une vignette ;
+- **le temps gagné paie des pixels** : 45 % de la largeur au repos et 34 % en
+  mouvement, sans jamais dépasser 280 000 pixels, quel que soit l'écran.
+
+Le même allègement agit dans toutes les qualités quand l'image calculée descend sous
+440 lignes, donc en « Auto » sur une carte modeste. Au-dessus, rien ne change : douze
+vues à 1280 × 720 sont identiques au bit près, pour le même temps.
+
+Coût d'une image sur GTX 1070, en ms (le meilleur de 60 passes) :
+
+| Vue | Basse 720p avant (448 × 252) | après (576 × 324) | en mouvement avant (157 × 88) | après (432 × 243) | Auto à 512 × 288 avant | après |
+|---|---|---|---|---|---|---|
+| Large | 1,0 | 0,8 | 1,0 | 0,7 | 1,1 | 0,8 |
+| Approche | 5,0 | 5,0 | 2,5 | 3,7 | 6,6 | 4,8 |
+| Rasante | 6,9 | 6,2 | 3,3 | 4,7 | 8,6 | 5,9 |
+| Survol | 4,9 | 4,0 | 2,6 | 3,8 | 6,2 | 5,1 |
+| Près de la mer | 6,0 | 6,5 | 2,7 | 4,7 | 7,3 | 6,1 |
+| Ras des vagues | 4,6 | 4,9 | 2,5 | 3,7 | 5,7 | 4,4 |
+| Glace | 4,9 | 4,9 | 2,1 | 3,6 | 6,0 | 4,5 |
+| Cockpit | 4,9 | 5,4 | 2,5 | 4,0 | 6,0 | 5,0 |
+
+À 1920 × 1080, la qualité « Basse » passe de 7,7 à 6,5 ms en approche et de 9,8 à
+7,9 ms en vue rasante.
+
+Limites : aucune carte modeste n'a servi aux mesures. En comptant quatre fois plus
+lent que la GTX 1070, les vues proches donneraient 40 à 60 images par seconde en 720p
+et 28 à 50 en 1080p ; c'est une estimation. En mouvement, le mode coûte plus qu'avant,
+le prix d'une image lisible. Une légère trame reste dans le gaz sombre.
+
 ## Pellicule surexposée
 
 Réglage à part, éteint au départ. Il suit les dernières images du film données

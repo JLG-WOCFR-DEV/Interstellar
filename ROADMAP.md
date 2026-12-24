@@ -220,6 +220,7 @@ MA1 à MA16 sont livrés.
 | MA20 | Cockpit d'après le film : pénombre, écrans, console, baies | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#cockpit-daprès-le-film-ma20)) |
 | SON1 | Sons du vaisseau, silence dehors | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#sons-du-vaisseau-son1)) |
 | SON2 | Sons des planètes : vent, vagues, glace | M | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#sons-des-planètes-son2)) |
+| OPT1 | Mode « PC léger » : la même image, moins de travail par pixel | M | MA20 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#mode--pc-léger--opt1)) |
 | SON3 | Nappe d'orgue en option | S | SON1 | Moyen | À faire |
 
 ## Étalonner les solveurs contre PhysStudio

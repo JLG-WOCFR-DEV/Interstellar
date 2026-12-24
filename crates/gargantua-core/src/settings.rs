@@ -139,7 +139,7 @@ impl QualityPreset {
     pub fn params(self) -> Option<(f32, f32, f32)> {
         // (scale, steps, dpr_cap)
         match self {
-            Self::Low => Some((0.35, 56.0, 1.0)),
+            Self::Low => Some((0.45, 56.0, 1.0)),
             Self::Medium => Some((0.60, 100.0, 1.0)),
             Self::High => Some((0.85, 140.0, 1.25)),
             Self::Ultra => Some((1.00, 185.0, 1.5)),
@@ -148,9 +148,18 @@ impl QualityPreset {
         }
     }
 
+    /// Scale and steps of a preset, for an output of that size. Low never traces
+    /// more than LOW_PIXELS: a large screen would cost a small GPU as much more.
+    pub fn trace(self, width: u32, height: u32) -> Option<(f32, f32)> {
+        const LOW_PIXELS: f32 = 280_000.0;
+        let (scale, steps, _) = self.params()?;
+        let most = (LOW_PIXELS / (width as f32 * height as f32).max(1.0)).sqrt();
+        Some((if self == Self::Low { scale.min(most) } else { scale }, steps))
+    }
+
     pub fn motion_scale_cap(self) -> f32 {
         match self {
-            Self::Low => 0.30,
+            Self::Low => 0.75,
             Self::Medium => 0.45,
             _ => DEFAULT_MOTION_SCALE,
         }
@@ -338,26 +347,17 @@ impl Settings {
                 self.cam = CameraMode::Orbit;
             }
             BlackHolePreset::LowPower => {
+                // The same view, without what costs more than it shows. The spin
+                // and the bloom cost next to nothing.
                 self.quality = QualityPreset::Low;
-                self.metric = Metric::Schwarzschild;
-                self.spin = 0.0;
-                self.style = ImageStyle::Cinema;
-                self.tonemap = ToneMap::Agx;
-                self.doppler = false;
-                self.expo = 0.0625;
-                self.speed = 1.0;
-                self.bloom_on = false;
-                self.point_stars = 0;
                 self.ray_cache = true;
+                self.gas_glow = false;
                 self.ana = false;
                 self.ghost = false;
                 self.ca = false;
-                self.vig = true;
                 self.jets = false;
-                self.probe = false;
                 self.bundles = false;
-                self.fov = 46.0;
-                self.cam = CameraMode::Orbit;
+                self.compare = false;
             }
             BlackHolePreset::M87 => {
                 self.metric = Metric::Kerr;
@@ -528,5 +528,39 @@ pub fn history_weight(count: u32, dt: f32, speed: f32) -> f32 {
         progressive.min((-dt * speed / 0.045).exp())
     } else {
         progressive
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::camera::CameraController;
+
+    /// Low keeps to its size on a large screen, and the light mode to the view.
+    #[test]
+    fn light_mode_costs_less_and_keeps_the_view() {
+        assert_eq!(QualityPreset::Low.trace(1280, 720), Some((0.45, 56.0)));
+        for (w, h) in [(1920, 1080), (3840, 2160), (1170, 2532)] {
+            let (scale, _) = QualityPreset::Low.trace(w, h).unwrap();
+            assert!((scale * scale * (w * h) as f32 - 280_000.0).abs() < 1.0, "{w}x{h}: {scale}");
+        }
+        assert_eq!(QualityPreset::High.trace(3840, 2160), Some((0.85, 140.0)));
+        assert_eq!(QualityPreset::Auto.trace(1280, 720), None);
+
+        let (mut cam, mut settings) = (CameraController::default(), Settings::interstellar());
+        cam.shoot(&mut settings, crate::Shot::find("sea").unwrap(), 0.0, false);
+        (settings.gas_glow, settings.ghost) = (true, true);
+        let was = (settings.cam, settings.metric, settings.spin, settings.bloom_on, cam.planet_yaw, cam.planet_dist);
+        cam.apply_preset(BlackHolePreset::LowPower, &mut settings, 0.0);
+        assert_eq!(was, (settings.cam, settings.metric, settings.spin, settings.bloom_on, cam.planet_yaw, cam.planet_dist));
+        assert!(settings.quality == QualityPreset::Low && !settings.gas_glow && !settings.ghost);
+        // The effort asked for stays the same at rest, whatever the metric.
+        for metric in [Metric::Kerr, Metric::Schwarzschild] {
+            settings.metric = metric;
+            for _ in 0..12 {
+                let state = cam.step(&settings, 1e6, 16.0, 576, 324, 56.0, 0.75);
+                assert!(state.steps <= 82.0, "{metric:?}: {}", state.steps);
+            }
+        }
     }
 }
