@@ -216,6 +216,7 @@ MA1 à MA16 sont livrés.
 | MA16 | Film hors ligne en 4K | M | — | Moyen | Fait ([mesures](docs/validation/MATIERE.md#film-hors-ligne-ma16)) |
 | MA17 | Air et particules autour du vaisseau | S | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#air-autour-du-vaisseau-ma17)) |
 | MA18 | Lumière volumétrique dans l'anneau, en option | M | MA9 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#lumière-volumétrique-ma18)) |
+| MA19 | Vue depuis le cockpit du vaisseau | M | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#cockpit-ma19)) |
 
 ## Étalonner les solveurs contre PhysStudio
 

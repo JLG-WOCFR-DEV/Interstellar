@@ -42,6 +42,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA16 | Film hors ligne : survol ou chute en 4K, flou de bougé de 16 instants, HEVC 10 bits ou HDR10, reprise après un arrêt (`npm run film`) |
 | MA17 | Air autour du vaisseau : tremblement de chaleur derrière les moteurs, voile de gaz chaud, poussières et étincelles qui filent |
 | MA18 | Lumière volumétrique, en option : nuages qui s'éclairent entre eux, cœurs brûlants, vagues d'énergie qui traversent l'anneau |
+| MA19 | Cockpit : le trou derrière la verrière, une cabine en relief éclairée par le disque, la tête tourne |
 
 ## Ce qui n'est pas prévu
 

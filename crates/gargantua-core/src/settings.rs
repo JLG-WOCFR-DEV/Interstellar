@@ -119,6 +119,8 @@ pub enum CameraMode {
     Sun,
     /// Follows the ship over the gas of the disk (ship.rs).
     Ship,
+    /// Aboard it, in the cockpit (cabin.wgsl).
+    Cabin,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

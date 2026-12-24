@@ -131,7 +131,7 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, éruption, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
+  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues ; arrivée,
   falaises, ras de la glace ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
@@ -292,6 +292,12 @@ demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
 ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
 autour de lui.
+
+**Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord : deux sièges, des
+écrans et des manettes, et le trou noir derrière la verrière, dont la lumière
+entre dans la cabine. Glisser tourne la tête, jusqu'au sas à l'arrière ; la
+molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
+(`?cam=cabin&cyaw=&cpitch=&cdist=`).
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

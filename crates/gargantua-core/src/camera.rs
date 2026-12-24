@@ -7,7 +7,7 @@ use crate::settings::{
     history_weight,
 };
 use crate::{fall, ice, sea};
-use crate::ship::{
+use crate::ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX,
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
 
@@ -65,6 +65,8 @@ const SEA_HEIGHT: f64 = 0.0030;
 const SEA_LEAVE: f64 = 1.03;
 /// Where an approach to the ship starts.
 const SHIP_FAR: [f64; 3] = [-1.2, 0.42, 1.9];
+/// Where the shot of the cockpit starts: at the back, turned to the side.
+const CABIN_FAR: [f64; 3] = [0.75, -0.12, 3.4];
 const SHOT_GLIDE_MS: f64 = 9000.0;
 /// Over the sea of clouds, Gargantua behind it.
 const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
@@ -342,7 +344,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 16] = [
+pub const SHOTS: [Shot; 17] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -350,6 +352,7 @@ pub const SHOTS: [Shot; 16] = [
     Shot { id: "fall", place: "gargantua", name: "Chute", hint: "Un film de 40 secondes : le gaz, l’anneau, puis le noir" },
     Shot { id: "burst", place: "gargantua", name: "Éruption", hint: "Une boucle de gaz arrachée au disque (E)" },
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
+    Shot { id: "cabin", place: "gargantua", name: "Cockpit", hint: "À bord du vaisseau, le trou noir derrière la verrière" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
@@ -530,6 +533,10 @@ pub struct CameraController {
     pub planet_vpitch: f64,
     pub planet_pos: [f64; 3],
     glide: Option<Glide>,
+    /// Aboard it: yaw and pitch of the head, distance to the glass, and speeds.
+    pub cabin: [f64; 3],
+    pub cabin_v: [f64; 2],
+    pub cabin_pos: [f64; 3],
     pub ship_yaw: f64,
     pub ship_pitch: f64,
     pub ship_dist: f64,
@@ -615,6 +622,9 @@ impl Default for CameraController {
             planet_vpitch: 0.0,
             planet_pos: [0.0, 0.0, 12.0],
             glide: None,
+            cabin: ship::CABIN_VIEW,
+            cabin_v: [0.0; 2],
+            cabin_pos: [0.0, 0.0, 10.0],
             ship_yaw: SHIP_YAW,
             ship_pitch: SHIP_PITCH,
             ship_dist: SHIP_DIST,
@@ -812,6 +822,7 @@ impl CameraController {
             CameraMode::Wormhole => self.worm_pos,
             CameraMode::Sun => self.sun_pos,
             CameraMode::Ship => self.ship_pos,
+            CameraMode::Cabin => self.cabin_pos,
             CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
@@ -845,6 +856,8 @@ impl CameraController {
             self.set_from_pos(self.worm_pos);
         } else if settings.cam == CameraMode::Ship && mode != CameraMode::Ship {
             self.set_from_pos(self.ship_pos);
+        } else if settings.cam == CameraMode::Cabin && mode != CameraMode::Cabin {
+            self.set_from_pos(self.cabin_pos);
         }
         // Leaving the Sun returns to the last orbit: its positions are in
         // solar radii, not in the hole's units.
@@ -913,12 +926,12 @@ impl CameraController {
                 self.sun_vyaw = 0.0;
                 self.sun_vpitch = 0.0;
             }
-            CameraMode::Ship => {
+            CameraMode::Ship | CameraMode::Cabin => {
                 settings.planet = false;
                 settings.worm = false;
                 settings.compare = false;
                 self.intro = false;
-                (self.ship_vyaw, self.ship_vpitch) = (0.0, 0.0);
+                (self.ship_vyaw, self.ship_vpitch, self.cabin_v) = (0.0, 0.0, [0.0; 2]);
             }
             CameraMode::Orbit => {}
         }
@@ -940,13 +953,20 @@ impl CameraController {
             }
             _ => {}
         }
-        let cam = if shot.id == "ship" { CameraMode::Ship } else { place.cam };
+        let cam = match shot.id {
+            "ship" => CameraMode::Ship,
+            "cabin" => CameraMode::Cabin,
+            _ => place.cam,
+        };
         let other_planet = cam == CameraMode::Planet && settings.ice != place.is_ice();
         if settings.cam != cam || other_planet {
             settings.ice = place.is_ice();
             self.set_mode(settings, cam, now_ms);
             if cam == CameraMode::Ship {
                 [self.ship_yaw, self.ship_pitch, self.ship_dist] = SHIP_FAR;
+            }
+            if cam == CameraMode::Cabin {
+                self.cabin = CABIN_FAR;
             }
         }
         let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
@@ -956,6 +976,7 @@ impl CameraController {
             "edge" => ([self.yaw, 0.12, 4.6], 0.0),
             "burst" => ([self.yaw, 0.07, 9.5], 0.0),
             "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
+            "cabin" => (ship::CABIN_VIEW, 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
             "sea" => {
                 let (yaw, pitch) = sea::view(self.disk_time + ms / 1000.0 * settings.speed as f64);
@@ -987,6 +1008,10 @@ impl CameraController {
             CameraMode::Ship => {
                 (self.ship_vyaw, self.ship_vpitch) = (0.0, 0.0);
                 [&mut self.ship_yaw, &mut self.ship_pitch, &mut self.ship_dist]
+            }
+            CameraMode::Cabin => {
+                self.cabin_v = [0.0; 2];
+                self.cabin.each_mut()
             }
             CameraMode::Planet => {
                 (self.planet_vyaw, self.planet_vpitch) = (0.0, 0.0);
@@ -1087,6 +1112,7 @@ impl CameraController {
             CameraMode::Wormhole => (self.worm_vyaw, self.worm_vpitch),
             CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
             CameraMode::Ship => (self.ship_vyaw, self.ship_vpitch),
+            CameraMode::Cabin => self.cabin_v.into(),
             CameraMode::Orbit | CameraMode::Free => (self.vyaw, self.vpitch),
             CameraMode::Geodesic | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => (0.0, 0.0),
         };
@@ -1100,6 +1126,7 @@ impl CameraController {
             CameraMode::Planet => [self.planet_yaw, self.planet_pitch, self.planet_dist] = p,
             CameraMode::Sun => [self.sun_yaw, self.sun_pitch, self.sun_dist] = p,
             CameraMode::Ship => [self.ship_yaw, self.ship_pitch, self.ship_dist] = p,
+            CameraMode::Cabin => self.cabin = p,
             CameraMode::Orbit => [self.yaw, self.pitch, self.dist] = p,
             _ => {}
         }
@@ -1167,6 +1194,11 @@ impl CameraController {
             self.ship_vpitch = dy * 0.006;
             self.ship_yaw += self.ship_vyaw;
             self.ship_pitch = (self.ship_pitch + self.ship_vpitch).clamp(-1.35, 1.35);
+        } else if settings.cam == CameraMode::Cabin {
+            // The head turns: what is seen follows the hand.
+            self.cabin_v = [-dx * 0.003, dy * 0.003];
+            self.cabin[0] += self.cabin_v[0];
+            self.cabin[1] = (self.cabin[1] + self.cabin_v[1]).clamp(-CABIN_PITCH_MAX, CABIN_PITCH_MAX);
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_vyaw = -dx * 0.006;
             self.worm_vpitch = dy * 0.006;
@@ -1203,6 +1235,8 @@ impl CameraController {
                 + ((self.sun_dist - 1.0) * factor).clamp(SUN_DIST_MIN - 1.0, SUN_DIST_MAX - 1.0);
         } else if settings.cam == CameraMode::Ship {
             self.ship_dist = (self.ship_dist * factor).clamp(SHIP_DIST_MIN, SHIP_DIST_MAX);
+        } else if settings.cam == CameraMode::Cabin {
+            self.cabin[2] = (self.cabin[2] * factor).clamp(CABIN_DIST_MIN, CABIN_DIST_MAX);
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_move(factor.ln());
         } else if settings.cam == CameraMode::Free {
@@ -1475,6 +1509,11 @@ impl CameraController {
             CameraMode::Ship => {
                 (ship::over_gas(planet_spin_a(settings), self.disk_time), SHIP_SIZE, false)
             }
+            CameraMode::Cabin => {
+                let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
+                let view = ship::view(pose, self.cabin[2], self.visual_time, false);
+                return Some(ShipView { turn: 0.0, inside: true, ..view });
+            }
             CameraMode::Flyby => {
                 let elapsed = now_ms - self.flyby_t0_ms?;
                 // The first turn of the film starts where the camera was.
@@ -1649,6 +1688,10 @@ impl CameraController {
                 &mut self.ship_vpitch,
                 1.35,
             ),
+            CameraMode::Cabin => {
+                let ([yaw, pitch, _], [vyaw, vpitch]) = (&mut self.cabin, &mut self.cabin_v);
+                (yaw, pitch, vyaw, vpitch, CABIN_PITCH_MAX)
+            }
             _ => (&mut self.yaw, &mut self.pitch, &mut self.vyaw, &mut self.vpitch, 1.35),
         };
         if settings.paused || (vyaw.abs() < 2e-4 && vpitch.abs() < 2e-4) {
@@ -1705,6 +1748,24 @@ impl CameraController {
                 CameraFrame {
                     cam_pos: pos.map(|x| x as f32),
                     cam_rot: look_matrix_toward(norm3([to[0], to[1] + lift, to[2]])),
+                    beta: [0.0; 3],
+                    cam_moved: !settings.paused && settings.speed > 0.0,
+                    worm: 0,
+                }
+            }
+            CameraMode::Cabin => {
+                self.step_inertia(settings);
+                let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
+                self.cabin_pos = pose[0];
+                let [ahead, above] = ship::head(pose, self.cabin[0], self.cabin[1]);
+                let right = cross3(ahead, above);
+                let mut rot = [0.0; 9];
+                for j in 0..3 {
+                    (rot[j], rot[3 + j], rot[6 + j]) = (right[j] as f32, above[j] as f32, -ahead[j] as f32);
+                }
+                CameraFrame {
+                    cam_pos: pose[0].map(|x| x as f32),
+                    cam_rot: rot,
                     beta: [0.0; 3],
                     cam_moved: !settings.paused && settings.speed > 0.0,
                     worm: 0,
@@ -2571,7 +2632,8 @@ mod tests {
         assert_eq!(next(&settings, Some("gas")), "edge");
         assert_eq!(next(&settings, Some("flyby")), "fall");
         assert_eq!(next(&settings, Some("fall")), "burst");
-        assert_eq!(next(&settings, Some("ship")), "wide");
+        assert_eq!(next(&settings, Some("ship")), "cabin");
+        assert_eq!(next(&settings, Some("cabin")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
         assert_eq!(next(&settings, Some("gas")), "flare");

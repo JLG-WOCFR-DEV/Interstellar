@@ -986,3 +986,40 @@ Physique et vue large inchangées, plus de lumière au passage du front),
 Limites : c'est un effet artistique, pas un transfert de lumière exact ; la grille
 ne suit pas les éruptions, qui ajoutent leur lueur à part ; l'arche lointaine ne
 reçoit que les vagues.
+
+## Cockpit (MA19)
+
+Le plan « Cockpit » suit le plan « Vaisseau ». Le vaisseau y vole plus haut et plus
+loin (12,5 Rs, 1,25 Rs au-dessus du disque), l'étrave vers le trou, avec un
+léger roulis. La cabine se dessine par-dessus la scène, en une passe
+(`cabin.wgsl`) ; le ciel, le trou et le gaz ne changent pas.
+
+- **Cabine** : des parois planes, trois vitres à l'avant et une de chaque côté ;
+  les sièges, le pupitre, les manettes, le plafonnier et le sas sont des volumes
+  suivis par rayon.
+- **Lumière** : le disque et la nappe de gaz éclairent à travers les vitres, avec
+  l'ombre des montants ; deux lampes faibles éclairent le reste.
+- **Écrans** : horizon, orbite, tracés et chiffres sont calculés. L'horizon suit
+  le roulis réel du vaisseau ; les autres sont un décor.
+
+Coût à 1280 × 720 (GTX 1070), image complète, sans puis avec la cabine :
+
+| Regard | Sans | Avec | Écart |
+| --- | --- | --- | --- |
+| Devant, au fond de la cabine | 14,7 ms | 18,0 ms | 3,3 ms |
+| Vers le pupitre | 13,4 ms | 16,0 ms | 2,6 ms |
+| Contre la vitre | 14,7 ms | 16,1 ms | 1,4 ms |
+| De côté | 11,2 ms | 14,6 ms | 3,4 ms |
+| Vers le sas | 2,0 ms | 5,6 ms | 3,6 ms |
+| Vers le plafond | 2,1 ms | 4,4 ms | 2,3 ms |
+
+Les autres vues sont identiques au bit près à celles d'avant le cockpit (37 vues).
+
+Tests : `its_cockpit_faces_the_hole` (le trou reste devant, la tête tourne du bon
+côté), `the_cockpit_frames_the_view` (image fixe identique au bit près, trou
+inchangé derrière la vitre, cabine pleine vers l'arrière), et la touche J dans
+`test-navigator.js`.
+
+Limites : dessin original, sans équipage ; la gravité artificielle de l'anneau
+n'est pas montrée ; les vitres n'ont pas de reflets ; pas de cockpit au-dessus des
+planètes.

@@ -1794,6 +1794,33 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// The cockpit covers what is not a window, whatever way the head turns; the
+    /// hole stays as it is behind the glass, and a still image does not move.
+    #[test]
+    fn the_cockpit_frames_the_view() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, gargantua_core::Shot::find("cabin").unwrap(), 0.0, false);
+        for (head, hidden) in [([0.0, 0.0, 2.6], 0.40..0.85), ([3.0, 0.0, 1.6], 0.97..1.01)] {
+            cam.cabin = head;
+            let state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+            let mut draw = |state: &RenderState, on: bool| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(state).expect("cockpit view")
+            };
+            let (with, without) = (draw(&state, true), draw(&state, false));
+            assert_eq!(with, draw(&state, true), "a still image moves");
+            let apart = |i: usize| (0..3).map(|c| with[i + c].abs_diff(without[i + c])).max().unwrap();
+            let share = (0..with.len()).step_by(4).filter(|&i| apart(i) > 2).count() as f64 / (w * h) as f64;
+            let middle = ((h / 2 * w + w / 2) * 4) as usize;
+            eprintln!("head {head:?}: {share:.3} of the view changes, {} in its middle", apart(middle));
+            assert!(hidden.contains(&share), "{head:?}: {share}");
+            assert!(head[0] > 0.0 || apart(middle) < 12, "the glass hides the hole");
+        }
+    }
+
     /// The volumetric light: only in Cinema and among the gas, still on a still
     /// image, with a front that crosses the ring as time goes by.
     #[test]
@@ -2327,6 +2354,16 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 (cam.ship_yaw, cam.ship_pitch, cam.ship_dist) = (v[0], v[1], v[2]);
             }
             shot("vaisseau", &mut cam, &settings, None);
+        }
+        // Its cockpit, HEAD=yaw,pitch,distance to the glass.
+        if kept("cabine") {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.shoot(&mut settings, Shot::find("cabin").unwrap(), 0.0, false);
+            if let Some(v) = env("HEAD") {
+                cam.cabin = std::array::from_fn(|i| v.split(',').nth(i).unwrap().parse().unwrap());
+            }
+            shot("cabine", &mut cam, &settings, None);
         }
         let mut settings = Settings::interstellar();
         settings.film_burn = env("BURN").is_some();

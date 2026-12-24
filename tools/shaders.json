@@ -4,6 +4,7 @@
   {"name": "WGSL_NOISE", "file": "shaders/wgsl/noise.wgsl", "stage": null},
   {"name": "WGSL_SUN", "file": "shaders/wgsl/sun.wgsl", "stage": null},
   {"name": "WGSL_SHIP", "file": "shaders/wgsl/ship.wgsl", "stage": null},
+  {"name": "WGSL_CABIN", "file": "shaders/wgsl/cabin.wgsl", "stage": null},
   {"name": "WGSL_UPSCALE", "file": "shaders/wgsl/upscale.wgsl", "stage": null},
   {"name": "WGSL_ACCUM", "file": "shaders/wgsl/accum.wgsl", "stage": null},
   {"name": "WGSL_BRIGHT", "file": "shaders/wgsl/bright.wgsl", "stage": null},

@@ -27,6 +27,8 @@ const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
 const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
 /// The ship, appended to WGSL_SCENE in a module of its own.
 const WGSL_SHIP: &str = include_str!("../../../shaders/wgsl/ship.wgsl");
+/// Its cockpit, appended to both in a module of its own.
+const WGSL_CABIN: &str = include_str!("../../../shaders/wgsl/cabin.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
@@ -407,6 +409,7 @@ pub struct GargantuaRenderer {
     ship_missed: bool,
     /// Ship, air, dust.
     p_ship: [LazyPipeline; 3],
+    p_cabin: LazyPipeline,
     ship_ub: wgpu::Buffer,
     ship_bg: wgpu::BindGroup,
     air_bgl: wgpu::BindGroupLayout,
@@ -762,6 +765,42 @@ fn ship_pipelines(
     ]
 }
 
+/// The cockpit, laid over the whole picture (cabin.wgsl).
+fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
+    let (device, layout) = (device.clone(), layout.clone());
+    LazyPipeline::new(move || {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gargantua_cabin"),
+            source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SHIP + WGSL_CABIN).into()),
+        });
+        let stage = |entry| (Some(entry), wgpu::PipelineCompilationOptions::default());
+        let ((vs, vs_options), (fs, fs_options)) = (stage("vsCabin"), stage("fsCabin"));
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("cabin"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &module, entry_point: vs, buffers: &[], compilation_options: vs_options },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: fs,
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: HDR_FORMAT,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::COLOR,
+                    }),
+                    Some(wgpu::ColorTargetState { format: HULL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() }),
+                ],
+                compilation_options: fs_options,
+            }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
+}
+
 /// In the order of `Scene`.
 fn scene_pipelines(
     device: &wgpu::Device,
@@ -957,6 +996,7 @@ impl GargantuaRenderer {
             immediate_size: 0,
         });
         let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
+        let p_cabin = cabin_pipeline(&device, &ship_pl);
         let p_glow = glow_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
@@ -1205,6 +1245,7 @@ impl GargantuaRenderer {
             ring_drawn: false,
             ship_missed: false,
             p_ship,
+            p_cabin,
             ship_ub,
             ship_bg,
             air_bgl,
@@ -1657,6 +1698,7 @@ impl GargantuaRenderer {
             Some(&self.p_ship[0]),
             Some(&self.p_ship[1]),
             Some(&self.p_ship[2]),
+            Some(&self.p_cabin),
             scene(Scene::KerrBurst),
             half(Scene::KerrBurst),
             ring(Scene::KerrBurst),
@@ -1807,7 +1849,8 @@ impl GargantuaRenderer {
 
     /// What draws the ship of this view, once compiled. It is asked for here.
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
-        if !self.ship || state.ship.is_none() { None } else { self.once_ready(&self.p_ship[0]) }
+        let ship = state.ship.as_ref().filter(|_| self.ship)?;
+        self.once_ready(if ship.inside { &self.p_cabin } else { &self.p_ship[0] })
     }
 
     /// The same for the air around it, which only Cinema shows: air and dust.
@@ -1820,7 +1863,7 @@ impl GargantuaRenderer {
     }
 
     fn wants_air(&self, state: &RenderState) -> bool {
-        self.ship && self.air && state.ship.is_some() && state.style != ImageStyle::Physics
+        self.ship && self.air && state.ship.is_some_and(|s| !s.inside) && state.style != ImageStyle::Physics
     }
 
     fn once_ready<'a>(&self, pipeline: &'a LazyPipeline) -> Option<&'a wgpu::RenderPipeline> {
