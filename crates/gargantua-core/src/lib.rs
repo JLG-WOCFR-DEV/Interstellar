@@ -12,6 +12,7 @@ pub mod sea;
 pub mod settings;
 pub mod ship;
 pub mod sky;
+pub mod sound;
 pub mod tables;
 
 pub use camera::{

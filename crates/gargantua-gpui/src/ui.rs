@@ -621,6 +621,7 @@ pub fn render_overlay(
                                          P / C      Lecture géodésique / Circulariser\n\
                                          N          Destinations (flèches, Entrée)\n\
                                          J          Vue suivante du lieu\n\
+                                         U          Son\n\
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
                                          E          Éruption du disque ou du Soleil\n\
@@ -834,6 +835,7 @@ fn render_options_panel(
                                 .child(cam_btn("Survol", CameraMode::Flyby, s.cam, cx))
                                 .child(cam_btn("Chute", CameraMode::Fall, s.cam, cx))
                                 .child(cam_btn("Vaisseau", CameraMode::Ship, s.cam, cx))
+                                .child(cam_btn("Cockpit", CameraMode::Cabin, s.cam, cx))
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
@@ -987,6 +989,26 @@ fn render_options_panel(
                             this.settings.film_burn = *v;
                             cx.notify();
                         })))
+                        .child(toggle_row("Lumière volumétrique (Cinéma, GPU puissant)", "sw-gas-glow", s.gas_glow, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            this.settings.gas_glow = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Son (U)", "sw-sound", s.sound, p.fg_soft, cx.listener(|this, _: &bool, _, cx| this.toggle_sound(cx))))
+                        .child(stepper_row(
+                            &format!("Volume ({:.0} %)", 100.0 * s.sound_volume),
+                            "volume",
+                            p.fg_soft,
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.sound_volume = (this.settings.sound_volume - 0.1).max(0.0);
+                                cx.notify();
+                            }),
+                            cx.listener(|this, _, _, cx| {
+                                this.settings.sound_volume = (this.settings.sound_volume + 0.1).min(1.0);
+                                cx.notify();
+                            }),
+                            None,
+                        ))
                         .child(toggle_row("Étoiles", "sw-stars", s.stars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                             this.settings.stars = *v;
                             this.camera.reset_accum();

@@ -119,7 +119,8 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
             { binding: 0, resource: { buffer: ub } }, { binding: 6, resource: { buffer: output } },
             { binding: 2, resource: device.createSampler() },
             { binding: 8, resource: device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView() },
-            { binding: 9, resource: device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView() }
+            { binding: 9, resource: device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView() },
+            { binding: 10, resource: device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView() }
           ] });
           const values = [];
           for(const c of cases){

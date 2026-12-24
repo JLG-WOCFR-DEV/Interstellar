@@ -131,7 +131,7 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, éruption, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
+  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues ; arrivée,
   falaises, ras de la glace ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
@@ -275,6 +275,13 @@ orangé, grande lueur pâle, brume bleu nuit jusque dans le trou. L'image par
 défaut, brune, noire et orange, n'en change pas. Ni la planète ni le Soleil ne
 la prennent. `?film=1` l'allume dans les deux éditions Web.
 
+**Lumière volumétrique** (réglage à part, éteint au départ, Cinéma, pour un GPU
+puissant) : dans le gaz, les nuages les plus chauds brûlent de l'intérieur et
+éclairent leurs voisins ; de temps en temps, une vague d'énergie part du trou et
+traverse l'anneau. `?glow=1` l'allume dans les deux éditions Web, `--lumiere`
+dans l'outil de film. La première activation compile des shaders : la lumière
+peut mettre quelques secondes à arriver.
+
 **Le vaisseau** donne l'échelle (`shaders/wgsl/ship.wgsl`) : un anneau de
 0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
@@ -282,7 +289,27 @@ blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
 glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
 survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
-(`?cam=ship&hyaw=&hpitch=&hdist=`).
+(`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
+ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
+autour de lui.
+
+**Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
+deux sièges, une console suspendue, des baies d'équipement et le trou noir
+derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du
+pupitre pour lire les écrans : l'un donne la vraie distance au trou, en rayons
+de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
+heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la
+molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
+(`?cam=cabin&cyaw=&cpitch=&cdist=`).
+
+**Le son** est éteint au départ. Activez-le avec le bouton haut-parleur, la touche
+U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
+puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
+redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
+tournez la tête. Avec la lumière volumétrique, une pulsation grave accompagne
+le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
+très grave près du trou. Les bruitages originaux sont intégrés aux pages et à
+l’application native. Aucun son du film n’est utilisé.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

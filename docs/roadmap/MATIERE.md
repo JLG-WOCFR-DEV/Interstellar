@@ -40,10 +40,10 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA14 | Le gaz sans rotation : volume, chute, éruptions et plans rapprochés en Schwarzschild aussi, et des deux côtés de la comparaison |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 | MA16 | Film hors ligne : survol ou chute en 4K, flou de bougé de 16 instants, HEVC 10 bits ou HDR10, reprise après un arrêt (`npm run film`) |
-
-## À faire
-
-Rien : le chantier est terminé.
+| MA17 | Air autour du vaisseau : tremblement de chaleur derrière les moteurs, voile de gaz chaud, poussières et étincelles qui filent |
+| MA18 | Lumière volumétrique, en option : nuages qui s'éclairent entre eux, cœurs brûlants, vagues d'énergie qui traversent l'anneau |
+| MA19 | Cockpit : le trou derrière la verrière, une cabine en relief éclairée par le disque, la tête tourne |
+| MA20 | Cockpit d'après le film : pénombre, vitres arrondies cerclées de métal, écrans cyan lisibles, console suspendue, baies d'équipement |
 
 ## Ce qui n'est pas prévu
 

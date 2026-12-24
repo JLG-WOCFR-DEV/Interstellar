@@ -26,7 +26,7 @@ function fixture(selector = '', pstars){
     applyUrlPhysics(){}, clampOrbitDist(){}, wireMenu(){}, saveSettings(){},
     sceneOptions: () => ({kerr: true, style: 'cinema', lensing: true}),
     console: {warn(){}}, hdrMode: () => 0, hdrOn: () => false,
-    GPUShaderStage: {VERTEX: 1, FRAGMENT: 2}, WGSL_NOISE: '', WGSL_SHIP: '', WGSL_VS: '', WGSL_SCENE: '', WGSL_ACCUM: '', WGSL_UPSCALE: '', WGSL_FINAL: '',
+    GPUShaderStage: {VERTEX: 1, FRAGMENT: 2}, WGSL_NOISE: '', WGSL_SHIP: '', WGSL_CABIN: '', WGSL_VS: '', WGSL_SCENE: '', WGSL_ACCUM: '', WGSL_UPSCALE: '', WGSL_FINAL: '',
     WGSL_BRIGHT: '', WGSL_BLUR: '', WGSL_BLOOM_DOWN: '', WGSL_BLOOM_UP: ''
   });
   vm.runInContext(urls + gpu + recovery, context);

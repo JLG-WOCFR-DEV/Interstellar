@@ -905,3 +905,224 @@ Tests : `overexposed_film` (brume froide, crème, image tenue),
 
 Limites : la sortie HDR n'a pas été jugée sur un écran HDR. Dans le film, la
 lueur noie presque le trou sur les plans larges ; ici il reste lisible.
+
+## Air autour du vaisseau (MA17)
+
+Le vaisseau semblait posé sur l'image. Il traverse maintenant quelque chose : en
+Cinéma seulement, dans le plan « Vaisseau », le survol et au-dessus de la planète.
+
+- **Air brûlant** : derrière les quatre modules à moteurs, et un peu autour de la
+  coque, l'image tremble. La coque écrit sa profondeur (`hullFar`), ce qui permet
+  de déplacer le fond sans toucher à ce qui se trouve devant.
+- **Gaz léger** : une onde ambrée devant l'anneau, des lambeaux dans le sillage.
+- **Poussières et étincelles** : 600 traits, un petit quad chacun, allongés par la
+  vitesse, éclairés à contre-jour. Au-dessus de la planète, pas d'étincelles.
+
+Tout est calculé d'après l'heure du vaisseau : une image fixe ne bouge pas, et le
+motif se referme toutes les 200 s, comme les feux.
+
+Coût à 1280 × 720 (GTX 1070), image complète, avec et sans l'air, meilleure de
+huit séries de douze images, deux passages alternés :
+
+| Vue | Sans | Avec | Écart |
+| --- | --- | --- | --- |
+| Vaisseau | 16,1 ms | 16,5 ms | 0,45 ms |
+| Vaisseau, au plus près (0,06) | 17,8 ms | 18,6 ms | 0,7 ms |
+| Survol, 13 s | 18,6 ms | 18,9 ms | 0,35 ms |
+| Survol, 16 s | 14,5 ms | 14,8 ms | 0,3 ms |
+| Ras des vagues | 16,2 ms | 16,4 ms | 0,2 ms |
+| Ras de la glace | 13,7 ms | 14,0 ms | 0,2 ms |
+
+Défauts trouvés en route : les tuyères et le bord arrière des modules ondulaient
+eux aussi ; l'échantillonnage du fond rebouclait et tirait un liseré en bas de
+l'image.
+
+Tests : `the_air_streams_past_the_ship` (l'air bouge d'un instant à l'autre, une
+image fixe est identique au bit près, Physique et la vue large ne changent pas).
+`the_ship_stands_where_it_flies` juge la coque seule.
+
+Limites : la poussière est un décor, elle ne vient pas du gaz traversé ; de loin,
+dans le survol, elle ne se voit presque plus.
+
+## Lumière volumétrique (MA18)
+
+Une option, éteinte par défaut, en Cinéma et dans le gaz proche seulement.
+
+- **Nuages éclairés** : `bakeGasGlow` calcule une fois ce que chaque point du gaz
+  reçoit des nuages chauds autour de lui, à travers le gaz qui les sépare (grille
+  256 × 128 × 16, 32 directions). Elle est cuite à la première activation :
+  43 à 47 ms.
+- **Cœurs brûlants** : des noyaux clairs dans l'épaisseur de certains nuages.
+- **Vagues d'énergie** : un front part du trou toutes les 21 unités de temps du
+  disque et éclaire jusqu'aux creux sombres. Il avance à 0,47 c : au-delà de c,
+  on le verrait courir vers le trou au lieu de venir vers la caméra.
+- Une éruption éclaire aussi le gaz autour de ses pieds.
+
+La scène a ses propres pipelines (`glowScene`). Option éteinte, l'image est
+identique au bit près à celle du commit précédent sur douze vues, au même coût.
+
+Coût à 1280 × 720 (GTX 1070), éteinte puis allumée, au même instant, deux
+passages alternés :
+
+| Vue | Instant 34 | Instant 54 | Écart |
+| --- | --- | --- | --- |
+| Approche | 18,1 → 20,7 ms | 19,0 → 21,5 ms | 2,5 ms |
+| Rasant | 21,8 → 25,2 ms | 23,4 → 27,2 ms | 3,4 à 3,9 ms |
+| Survol à la main | 13,5 → 15,1 ms | 13,3 → 14,5 ms | 1,2 à 1,6 ms |
+| Dans la nappe | 12,8 → 14,3 ms | 16,0 → 18,0 ms | 1,5 à 2,0 ms |
+| Dessus | 8,7 → 10,0 ms | 8,5 → 9,6 ms | 1,1 à 1,3 ms |
+| Vaisseau | 16,6 → 17,7 ms | 15,5 → 16,3 ms | 0,8 à 1,1 ms |
+| Survol, 16 s | 15,5 → 17,4 ms | 15,5 → 17,5 ms | 1,8 à 2,0 ms |
+
+Défauts trouvés en route : au milieu d'un nuage, cette lumière noyait les noirs ;
+elle s'efface maintenant près de l'œil, sauf au passage d'une vague. Un premier
+lancement avec `?film=1` ou `?glow=1` seul ouvrait, en édition JS, l'ancien trou
+sans rotation.
+
+Tests : `the_volumetric_light_is_asked_for` (image fixe identique au bit près,
+Physique et vue large inchangées, plus de lumière au passage du front),
+`volumetric_light_only_on_demand`, et la case et le lien dans `test-v1.js`.
+
+Limites : c'est un effet artistique, pas un transfert de lumière exact ; la grille
+ne suit pas les éruptions, qui ajoutent leur lueur à part ; l'arche lointaine ne
+reçoit que les vagues.
+
+## Cockpit (MA19)
+
+Le plan « Cockpit » suit le plan « Vaisseau ». Le vaisseau y vole plus haut et plus
+loin (12,5 Rs, 1,25 Rs au-dessus du disque), l'étrave vers le trou, avec un
+léger roulis. La cabine se dessine par-dessus la scène, en une passe
+(`cabin.wgsl`) ; le ciel, le trou et le gaz ne changent pas.
+
+- **Cabine** : des parois planes, trois vitres à l'avant et une de chaque côté ;
+  les sièges, le pupitre, les manettes, le plafonnier et le sas sont des volumes
+  suivis par rayon.
+- **Lumière** : le disque et la nappe de gaz éclairent à travers les vitres, avec
+  l'ombre des montants ; deux lampes faibles éclairent le reste.
+- **Écrans** : horizon, orbite, tracés et chiffres sont calculés. L'horizon suit
+  le roulis réel du vaisseau ; les autres sont un décor.
+
+Coût à 1280 × 720 (GTX 1070), image complète, sans puis avec la cabine :
+
+| Regard | Sans | Avec | Écart |
+| --- | --- | --- | --- |
+| Devant, au fond de la cabine | 14,7 ms | 18,0 ms | 3,3 ms |
+| Vers le pupitre | 13,4 ms | 16,0 ms | 2,6 ms |
+| Contre la vitre | 14,7 ms | 16,1 ms | 1,4 ms |
+| De côté | 11,2 ms | 14,6 ms | 3,4 ms |
+| Vers le sas | 2,0 ms | 5,6 ms | 3,6 ms |
+| Vers le plafond | 2,1 ms | 4,4 ms | 2,3 ms |
+
+Les autres vues sont identiques au bit près à celles d'avant le cockpit (37 vues).
+
+Tests : `its_cockpit_faces_the_hole` (le trou reste devant, la tête tourne du bon
+côté), `the_cockpit_frames_the_view` (image fixe identique au bit près, trou
+inchangé derrière la vitre, cabine pleine vers l'arrière), et la touche J dans
+`test-navigator.js`.
+
+Limites : dessin original, sans équipage ; la gravité artificielle de l'anneau
+n'est pas montrée ; les vitres n'ont pas de reflets ; pas de cockpit au-dessus des
+planètes.
+
+## Cockpit d'après le film (MA20)
+
+La cabine de MA19 est redessinée en regardant l'intérieur du vaisseau dans un
+extrait du film. Aucun dessin, texte ni image du film n'est repris.
+
+- **Vitres** : trapèzes à coins arrondis, avec un joint noir, un cerclage de métal
+  clair et une bride boulonnée. Chaque vitre s'arrête à son propre panneau.
+- **Écrans** : six pages au trait cyan, avec une police de 3 × 5 points. L'orbite
+  donne la distance réelle au trou (Rs) et le rapport des temps d'une orbite
+  circulaire de Kerr, `(1 + a/r^1,5) / √(1 − 3/r + 2a/r^1,5)` avec r en GM/c².
+  L'horizon et le roulis sont ceux du vaisseau. Moteurs, ergols, tableaux et
+  tracés sont un décor.
+- **Cabine** : console suspendue devant la verrière, touches éclairées par
+  l'arrière, voyants ambre, baies d'équipement entre les arceaux, sièges de cuir
+  gris-bleu abaissés pour dégager les vitres latérales, sas au pochoir.
+- **Lumière** : moins de lumière diffuse, pour que le disque et les écrans
+  éclairent presque seuls.
+- **Finesse** : un mot trop petit s'efface en une ligne pâle, sans scintiller.
+
+Coût à 1280 × 720 (GTX 1070), image complète, mesures faites à la suite :
+
+| Regard | Sans cabine | MA19 | MA20 |
+| --- | --- | --- | --- |
+| Devant, au fond de la cabine | 14,8 ms | 18,7 ms | 18,8 ms |
+| Vers le pupitre | 13,5 ms | 16,3 ms | 16,3 ms |
+| Contre la vitre | 14,9 ms | 16,5 ms | 16,5 ms |
+| De côté | 11,6 ms | 14,9 ms | 15,3 ms |
+| Vers le sas | 2,0 ms | 5,8 ms | 6,3 ms |
+| Vers le plafond | 2,2 ms | 4,6 ms | 4,8 ms |
+
+Loin des parois, la marche ignore les vitres et les cadres ; la sortie d'un rayon
+par les parois est écrite plan par plan. Ce gain paie les nouveaux détails.
+
+`test-cockpit-aa.js` compte les pixels qui changent de plus de 32/255 entre une
+image seule et douze accumulées, à 768 × 432 : 133 devant (limite 160) et 32 sur
+les instruments (limite 80), contre 95 et 23 avant.
+
+Limites : textes lisibles à partir de 1280 × 720, ou en s'approchant ; une seule
+disposition des baies, répétée en miroir de l'autre côté ; pas d'équipage.
+
+## Sons du vaisseau (SON1)
+
+Une option, éteinte par défaut. Le vide ne porte pas le son : le vaisseau s'entend à
+bord, dans le plan « Cockpit », et tout s'arrête en 0,1 s quand on en sort. Près du
+trou reste une note très basse (31 à 82 Hz), une licence artistique. En pause et
+fenêtre cachée, rien.
+
+Le mix associe quatre boucles à treize sons courts. Trois prises créées avec
+Sound fournissent les quatre fichiers mono de `assets/sound`. La vanne et le
+souffle continu viennent de la même prise de cabine. Le réacteur et les vibrations
+des panneaux proviennent chacun d’une prise distincte. La coque, les contacts,
+les instruments, les poussières et le grave du trou restent procéduraux.
+
+- Les deux boucles enregistrées ont un raccord à puissance constante sur 1,35 s.
+  Les quatre fichiers sont en μ-law brut à 12 kHz (366 000 octets au total).
+  Le moteur les interpole à 24 kHz. `node tools/embed-navigator.js` les inclut
+  dans les deux pages. Rust les embarque avec `include_bytes!`.
+- Le tangage de la cabine sert d’indicateur de poussée. Ce choix artistique
+  suit le mouvement du vaisseau indépendamment de la direction du regard.
+  Le gain et la vitesse de lecture du réacteur suivent la charge avec une
+  constante de temps de 320 ms. À la montée, la vanne souffle à 56 % et les
+  panneaux vibrent à 82 %. Une coupe en pleine poussée ne rejoue pas ces attaques.
+- Les poussières s’entendent seulement en Cinéma. La pulsation grave suit les
+  fronts de `flashAt` quand la lumière volumétrique est active.
+- `web/sound.js` alimente Web Audio et `gargantua-core/src/sound.rs` alimente
+  la sortie native `cpal`. Les niveaux par tranche et les événements aléatoires
+  sont comparés à `tools/fixtures/sound.json`. Pour actualiser cette référence,
+  régénérer les pages puis lancer `node tools/test-sound.js --write`.
+
+`cargo run --release -p gargantua-core --example sound -- visite.wav cabin:23 ship:4 cabin:25`
+écrit une visite dans un fichier.
+
+Sur cette visite de 52 s au volume par défaut (0,6), la crête vaut 0,31 de la
+pleine échelle. Le niveau efficace est de −22,3 dBFS en poussée (7–13 s),
+−31,0 dBFS dehors (24–26 s) et −28,8 dBFS au régime bas (30–36 s).
+
+Tests : `sounds_are_those_of_the_web` et `silence_outside` (cœur), `test-sound.js`
+(édition JS contre la même référence), `test-web-sound.js` (le son qui sort des deux
+pages : à bord, dehors, retour, pause, arrêt). `plays_aboard`, à lancer à la main,
+essaie la sortie native.
+
+Les planètes, le Soleil et l’outil de film restent muets. Sous Linux, compiler
+l’application native demande les en-têtes ALSA.
+
+### Crénelage du cockpit
+
+Les chiffres et les barres changeaient d’état en bloc au passage d’un pixel.
+Le shader intègre désormais la largeur couverte par chaque trait. Les détails
+du cockpit et de la coque tiennent compte de l’angle de vue, et les stries
+usinées des tuyères s’estompent avant que leur période tombe sous deux pixels.
+Sur la verrière, les rayures font exactement six tours de texture entre −π et π.
+Les salissures restent fixées sur le vitrage quand le pas du rayon change.
+
+`node tools/test-cockpit-aa.js` fixe la caméra et les horloges, coupe les étoiles
+et la lumière volumétrique puis compare la première image à douze échantillons
+accumulés. À 768 × 432 en Ultra sur GTX 1070, les pixels dont la luminance
+diffère de plus de 32 sur 255 passent de 205 à 95 dans le cockpit et de 146 à 23
+sur le tableau de bord par rapport à `2c5c018`. En qualité moyenne, aux mêmes
+dimensions de sortie, les comptes passent respectivement de 38 à 30 et de 55
+à 12. Cet écart mesure la sensibilité à
+l’échantillonnage spatial. Il reste des écarts sur les silhouettes très contrastées
+et près du disque en vue extérieure.

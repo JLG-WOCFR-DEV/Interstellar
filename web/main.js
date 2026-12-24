@@ -58,6 +58,9 @@ const ui = {
   doppler: document.getElementById('doppler'),
   bloom: document.getElementById('bloom'),
   filmBurn: document.getElementById('filmBurn'),
+  gasGlow: document.getElementById('gasGlow'),
+  sound: document.getElementById('sound'),
+  volume: document.getElementById('volume'),
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
@@ -229,11 +232,12 @@ async function boot() {
   if (params.has('raycache')) patch.ray_cache = params.get('raycache') === '1';
   if (params.has('paused')) patch.paused = params.get('paused') === '1';
   if (params.has('film')) patch.film_burn = params.get('film') === '1';
+  if (params.has('glow')) patch.gas_glow = params.get('glow') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('ice')) patch.ice = params.get('ice') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
-  if (['orbit', 'flyby', 'fall', 'ship', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
+  if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
 
   const settings = () => JSON.parse(app.settings());
@@ -305,6 +309,10 @@ async function boot() {
     ui.doppler.checked = s.doppler;
     ui.bloom.checked = s.bloom_on;
     ui.filmBurn.checked = s.film_burn;
+    ui.gasGlow.checked = s.gas_glow;
+    ui.sound.checked = s.sound;
+    ui.volume.value = s.sound_volume;
+    sound.set(s.sound, s.sound_volume);
     ui.compare.checked = s.compare;
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
@@ -335,6 +343,17 @@ async function boot() {
     splitLab.hidden = !s.compare;
     splitKerr.textContent = `Kerr (a★ = ${Number(s.spin).toFixed(3)})`;
     syncOrbitSliders();
+  };
+  // Aboard the ship, and nearly nothing outside (sound.js).
+  const setSound = on => { app.set_settings(JSON.stringify({ sound: on })); syncControls(); };
+  const sound = createSound({ changed: setSound });
+  sound.button.className = 'pill-btn icon-btn';
+  ui.btnHelp.before(sound.button);
+  ui.sound.onchange = () => setSound(ui.sound.checked);
+  ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
+  const hear = now => {
+    const [playing, aboard, r, cinema, front, load] = app.heard();
+    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front }, now);
   };
   syncControls();
   ui.playback.disabled = false;
@@ -440,6 +459,7 @@ async function boot() {
   ui.doppler.onchange = () => app.set_settings(JSON.stringify({ doppler: ui.doppler.checked }));
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
   ui.filmBurn.onchange = () => app.set_settings(JSON.stringify({ film_burn: ui.filmBurn.checked }));
+  ui.gasGlow.onchange = () => app.set_settings(JSON.stringify({ gas_glow: ui.gasGlow.checked }));
   // The Sun's scene has no split screen, nor probe, planet or wormhole:
   // asking for one goes back to the hole.
   const leaveSun = patch => { if (settings().cam === 'sun') patch.cam = 'orbit'; return patch; };
@@ -580,6 +600,7 @@ async function boot() {
       if (key === 'j') { navigation.next(); return; }
       if (key === 'o') { setControlsOpen(controls.hidden); return; }
       if (key === '?') { shortcutsDialog.showModal(); return; }
+      if (key === 'u') { setSound(!ui.sound.checked); return; }
       if (key === 's' && settings().cam !== 'free') { downloadPng(app); return; }
     }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
@@ -595,6 +616,7 @@ async function boot() {
 
   window.gargantua = app;
   window.gargantuaAssets = assetsDone;
+  window.gargantuaSound = sound;
   assetsDone.catch(e => fail('Préparation du ciel impossible : ' + (e?.message || e)));
 
   let lastHud = 0;
@@ -631,6 +653,7 @@ async function boot() {
     let waitingSince = null;
     const tick = now => {
       app.frame(now);
+      hear(now);
       if (app.compiling()) {
         waitingSince ??= now;
         if (now - waitingSince > 300) {

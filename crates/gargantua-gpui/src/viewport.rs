@@ -13,6 +13,7 @@ use gargantua_core::{
     BakedAssets, CameraController, PointSky, QualityPilot, QualityPreset, RenderState,
     SchwarzschildTables, Settings, StarCatalog, Table2D, bake_sky,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
+    sound::Heard,
 };
 use gargantua_wgpu::GargantuaRenderer;
 use gpui_kit::*;
@@ -134,6 +135,11 @@ impl GpuViewport {
             init_error: None,
             cache_error: Arc::new(AtomicBool::new(false)),
         }
+    }
+
+    /// What the last image lets hear.
+    pub fn heard(&self, settings: &Settings) -> Option<Heard> {
+        self.last_state.as_ref().map(|state| Heard::of(state, settings))
     }
 
     pub fn now_ms(&self) -> f64 {

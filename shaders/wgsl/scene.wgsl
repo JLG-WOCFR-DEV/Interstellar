@@ -25,6 +25,8 @@ struct U {
 @group(0) @binding(8) var noiseTex: texture_3d<f32>;
 // Light that reaches the gas of the near disk (bakeGasLight).
 @group(0) @binding(9) var gasLight: texture_3d<f32>;
+// Light the clouds of that gas send to each other (bakeGasGlow).
+@group(0) @binding(10) var gasGlow: texture_3d<f32>;
 // Integer cache textures live in a separate group: fsCacheShade uses only
 // the scene uniform from group 0 (auto layouts omit its unused sky/tables).
 @group(1) @binding(0) var rcTex0: texture_2d<u32>;
@@ -44,6 +46,9 @@ override iceScene: bool = false;
 // With kerrCinemaSingle: the disk is erupting (burstAt). A pipeline of its own:
 // that code, even idle, slows every ray.
 override burstScene: bool = false;
+// With kerrCinemaSingle, among the gas: clouds that burn from inside light those
+// around them, and fronts of energy cross the ring. An option, off by default.
+override glowScene: bool = false;
 // With kerrCinemaSingle: two holes side by side, the left one without spin.
 override pairScene: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
@@ -2444,6 +2449,107 @@ const SHADE_DEPTH = 0.55; // well below VOLUME_SIGMA: light scatters into the ga
   }
   textureStore(gasLightOut, id, out);
 }
+// Where a bank burns from inside: small knots in the thick of some of them.
+fn heartAt(wide: f32, fine: f32) -> f32 {
+  return smoothstep(0.52, 0.70, wide)*smoothstep(0.60, 0.80, fine);
+}
+// What a point receives from the hot gas around it, through the gas between: on
+// the grid of gasLight, baked once too, when the option is first asked for.
+fn gasGlowAt(lr: f32, turn: f32, y: f32) -> vec4f {
+  let size = vec3f(textureDimensions(gasGlow));
+  let q = clamp(vec2f((lr - LIGHT_LOW)/(LIGHT_HIGH - LIGHT_LOW), 0.5 + 0.5*y/VOLUME_TOP), vec2f(0.0), vec2f(1.0));
+  return textureSampleLevel(gasGlow, skySamp, vec3f(turn, (q*(size.yz - 1.0) + 0.5)/size.yz), 0.0);
+}
+const GLOW_WAYS = 32;
+@compute @workgroup_size(4, 4, 4) fn bakeGasGlow(@builtin(global_invocation_id) id: vec3u) {
+  let size = vec3f(textureDimensions(gasLightOut));
+  let q = vec3f(id)/vec3f(size.x, size.yz - 1.0) + vec3f(0.5/size.x, 0.0, 0.0);
+  let lr = mix(LIGHT_LOW, LIGHT_HIGH, q.y);
+  let R0 = exp(lr);
+  let H0 = cinemaHeightAt(vec2f(R0, 0.0));
+  let y0 = (2.0*q.z - 1.0)*VOLUME_TOP;
+  var out = vec4f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let shift = f32(k & 1)*SHADE_SHIFT;
+    let c = select(0.25, 0.75, k > 1)*MATERIAL_PERIOD/(2.0*PI);
+    let turn0 = q.x + gasOmega(R0, 0.25)*c;
+    var sum = 0.0;
+    for (var w = 0; w < GLOW_WAYS; w++) {
+      // Even ways over the sphere: outwards, up, along the orbit.
+      let up = 1.0 - (2.0*f32(w) + 1.0)/f32(GLOW_WAYS);
+      let flat = sqrt(1.0 - up*up);
+      let a = 2.39996323*f32(w);
+      let way = vec3f(flat*cos(a), up, flat*sin(a));
+      var T = 1.0;
+      var s = 0.0;
+      var ds = 0.30*H0;
+      for (var i = 0; i < 9; i++) {
+        let m = s + 0.5*ds;
+        let across = vec2f(R0 + way.x*m, way.z*m);
+        let R = length(across);
+        let H = cinemaHeightAt(vec2f(R, 0.0));
+        let y = (y0*H0 + way.y*m)/H;
+        if (abs(y) > VOLUME_TOP || R < 1.0) { break; }
+        let turn = turn0 + atan2(across.y, across.x)/(2.0*PI) - gasOmega(R, 0.25)*c;
+        let bank = bankAt(log(R), turn, y, shift, 0.0);
+        let body = smoothstep(0.0, 0.80, bank.left);
+        if (body > 0.0) {
+          let shade = gasLightAt(log(R), turn, y)[k];
+          let ash = smokeAt(0.5 + 0.30*bank.n0.w - 0.10*bank.n1.w, bank.puff, R);
+          let heat = clamp(0.75*smoothstep(0.30, 0.68, bank.puff + 0.05*bank.left)*mix(0.08, 1.5, shade), 0.0, 1.0)*(1.0 - 0.93*ash);
+          let seen = exp(-SHADE_DEPTH*body*body*ds/H);
+          sum += T*(1.0 - seen)*(0.35*heat*heat + 6.0*heartAt(bank.n0.x, bank.n1.x))*exp(0.35*(R0 - R));
+          T *= seen;
+        }
+        s += ds;
+        ds *= 1.32;
+      }
+    }
+    out[k] = clamp(1.2*sum/f32(GLOW_WAYS), 0.0, 1.0);
+  }
+  textureStore(gasLightOut, id, out);
+}
+// A front of energy leaves the inner edge from time to time and crosses the
+// ring: how much of it a point receives as it goes by. Slower than light, or it
+// would be seen to run back to the hole.
+const FLASH_PERIOD = 21.0;
+const FLASH_LIGHT = 3.0;
+fn flashAt(p: vec3f, R: f32, time: f32) -> f32 {
+  let even = 1.2 + 0.47*(time - FLASH_PERIOD*floor(time/FLASH_PERIOD)) - R;
+  if (even < -1.15 || even > 5.5) { return 0.0; }
+  let phi = atan2(p.z, p.x);
+  let front = even + 0.55*sin(2.0*phi + 0.7) + 0.30*sin(5.0*phi - 1.9);
+  return FLASH_LIGHT*(0.7*exp(-3.0*max(front, 0.0)) + 0.3*exp(-0.9*max(front, 0.0)))*(1.0 - smoothstep(3.5, 5.5, even))*smoothstep(-0.30, 0.0, front)*(1.0 - smoothstep(6.0, 8.6, R));
+}
+// Of the last sample of gasAt, in glowScene: light of the banks around, light
+// that comes straight from the hole, its own burning heart, and its relief.
+// How much of the light of the banks counts at this sample, and whether the
+// camera is among the clouds.
+var<private> gasApart: f32 = 0.0;
+var<private> eyeAmong: f32 = 0.0;
+var<private> gasNear: f32 = 0.0;
+var<private> gasShone: f32 = 0.0;
+var<private> gasHeart: f32 = 0.0;
+var<private> gasRelief: f32 = 0.0;
+// Around the camera, light from every side would drown the dark of the gas, the
+// more so among the clouds.
+fn glowApart(far: f32) -> f32 {
+  return smoothstep(0.30, 2.80, far)*(1.0 - eyeAmong*(1.0 - smoothstep(3.0, 9.0, far)));
+}
+fn amongClouds(eye: vec3f) -> f32 {
+  return (1.0 - smoothstep(2.6, 4.4, abs(eye.y)/cinemaHeightAt(eye.xz)))*(1.0 - smoothstep(8.0, 10.0, length(eye.xz)));
+}
+// What this adds to magma().
+fn glowOf(p: vec3f, R: f32, time: f32, far: f32, own: vec3f) -> vec3f {
+  let flash = flashAt(p, R, time);
+  let spill = pow(clamp((gasNear - 0.05)/0.50, 0.0, 1.5), 1.5);
+  // Deep amber where little is left of it.
+  let amber = mix(vec3f(1.0, 0.36, 0.030), vec3f(1.0, 0.62, 0.13), smoothstep(0.15, 0.85, gasNear));
+  return amber*(0.95*gasApart*spill*(1.0 + flash)*(0.35 + 0.65*gasRelief))
+    + vec3f(1.0, 0.72, 0.26)*(0.95*gasApart*gasHeart*(1.0 + 1.5*flash)) + own*(0.45*flash*gasShone)
+    // The front shows by itself: it reaches the folds that nothing else lights.
+    + vec3f(1.0, 0.60, 0.20)*(0.34*flash*(0.25 + 0.75*gasRelief)*mix(0.35, 1.0, smoothstep(0.30, 2.80, far)));
+}
 // How far inside a bank the last sample was, negative in the clear.
 var<private> gasLeft: f32 = 0.0;
 // How much the ray heads for the hole, from -1 to 1: gas between the eye and
@@ -2459,6 +2565,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let keep = 1.0 - smoothstep(0.20, 0.60, foot*70.0/R);
   let ahead = max(gasFacing, 0.0);
   gasLeft = 0.0;
+  if (glowScene) { gasNear = 0.0; gasShone = 0.0; gasHeart = 0.0; gasRelief = 0.0; }
   var out = vec3f(0.0);
   for (var k = 0; k < 2; k++) {
     let phase = fract(cycle + f32(k)*0.5);
@@ -2478,12 +2585,24 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
     let shades = gasLightAt(lr, turn, y);
     let shade = mix(shades[k], shades[k + 2], clamp(2.0*phase - 0.5, 0.0, 1.0));
+    if (glowScene) {
+      if (gasApart > 0.0) {
+        let glows = gasGlowAt(lr, turn, y);
+        gasNear += weight*mix(glows[k], glows[k + 2], clamp(2.0*phase - 0.5, 0.0, 1.0));
+        gasHeart += weight*body*heartAt(n0.x, n1.x);
+      }
+      gasShone += weight*shade;
+      gasRelief += weight*smoothstep(0.34, 0.70, puff); // folds stay darker than domes
+    }
     let against = 1.0 + ahead*ahead*(1.6*shade*(1.0 - body) - 0.45*(1.0 - shade));
     let reached = mix(0.08, 1.5, shade)*against;
     let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left)*reached, 0.0, 1.0)*(1.0 - 0.93*ash);
     out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
-  if (burstScene && burstOn) { out.y += out.x*burstGlow(track, R); }
+  if (burstScene && burstOn) {
+    out.y += out.x*burstGlow(track, R);
+    if (glowScene) { gasNear += burstSpill; }
+  }
   return out;
 }
 // The same gas seen as a sheet, for the far side of the disk and its arch:
@@ -2555,6 +2674,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let len = length(b - a);
   if (span.y <= span.x || len < 1e-6) { volumeLeft = -1.0; toneKept = false; return vec4f(col, T); }
   let cam = camWorld();
+  if (glowScene) { eyeAmong = amongClouds(cam); }
   let din = diskIn();
   let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
   let rise = max(abs(b.y - a.y)/len, 0.25);
@@ -2598,13 +2718,16 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
       hitDelay = segmentStart + s*segmentDuration;
       gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
+      if (glowScene) { gasApart = glowApart(far); }
       let gas = gasAt(p, R, H, time - hitDelay, gasPixel(far)*pixAng());
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
         if (R < din) { tone *= fallGlow(R, din); }
         let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
-        here = vec4f(tone*magma(gas.y/gas.x), sigma);
+        var light = magma(gas.y/gas.x);
+        if (glowScene) { light += glowOf(p, R, time - hitDelay, far, light); }
+        here = vec4f(tone*light, sigma);
       }
     }
     // Between two samples the gas varies evenly: single ones drew contours.
@@ -2715,6 +2838,8 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     var d = vec4f(0.0);
     if (soft < 1.0) { d = diskAt(point, E, Lz, time - run.z, doppler); }
     if (soft > 0.0) { d = mix(d, magmaSheet(point, E, Lz, time - run.z, doppler, select(6.0, plain, runEye[k].z > 0.99)), soft); }
+    // The front of energy goes on past the volume.
+    if (glowScene) { d = vec4f(d.xyz*(1.0 + 0.55*soft*flashAt(point, length(run.xy), time - run.z)), d.w); }
     if (d.w >= 0.0002) {
       let seen = exp(-d.w*mix(0.50, 1.05, clamp(d.w, 0.0, 1.0))*(run.w/0.028));
       col += (T*runEye[k].y*runEye[k].z*(1.0 - seen))*d.xyz;
@@ -3226,7 +3351,9 @@ fn burstAt(b: Burst, p: vec3f, dir: vec3f, R: f32, age: f32, foot: f32) -> vec3f
 }
 // The gas under it glows: at its feet, and in ribbons along the rope.
 // Bearing and rate of the orbit come from gasTrack.
+var<private> burstSpill: f32 = 0.0; // of its light on the gas around, in glowScene
 fn burstGlow(track: Track, R: f32) -> f32 {
+  if (glowScene) { burstSpill = 0.0; }
   let b = burst;
   let age = b.age - hitDelay;
   let out = R - b.R;
@@ -3237,6 +3364,7 @@ fn burstGlow(track: Track, R: f32) -> f32 {
   let feet = vec2f(abs(g.x) - 0.92*burstSize(b, age).x, g.y);
   let under = g/vec2f(1.1, 0.55);
   let hot = burstHeat(b, age)*smoothstep(0.0, 0.5, age)*(1.0 - smoothstep(0.5*BURST_LIFE, 0.9*BURST_LIFE, age));
+  if (glowScene) { burstSpill = 0.8*hot*exp(-dot(g, g)/0.70)*(1.0 - smoothstep(1.1, 1.5, max(abs(g.x) - b.size.x, abs(g.y)))); }
   return hot*(1.1*exp(-dot(feet, feet)/0.050) + 0.35*exp(-dot(under, under)));
 }
 // Notes the step c(s) = a + s da + s^2 bend through the ball around the rope.

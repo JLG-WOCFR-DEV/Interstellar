@@ -8,6 +8,7 @@ use gargantua_core::{
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
+    sound::Heard,
 };
 use gargantua_wgpu::{CacheLayout, CachePreference, GargantuaRenderer, wgpu};
 use js_sys::{Object, Promise, Reflect, Uint8Array};
@@ -485,6 +486,15 @@ impl App {
         .to_string()
     }
 
+    /// What sound.js needs to know of the last image: `[playing, aboard, distance
+    /// of the hole, cinema, time of the disk, engine load]`, -1 for none.
+    pub fn heard(&self) -> Vec<f64> {
+        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0] };
+        let heard = Heard::of(state, &self.settings);
+        let is = |on: bool| f64::from(u8::from(on));
+        vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load]
+    }
+
     /// Applies one of the built-in astrophysical presets (`interstellar`, `m87`, `sgra`, `kerrextreme`, `plunge`).
     pub fn apply_preset(&mut self, name: &str) -> Option<String> {
         let preset = BlackHolePreset::from_name(name)?;
@@ -500,6 +510,7 @@ impl App {
         let Value::Object(patch) = patch else {
             return Err(js_err("settings patch must be a JSON object"));
         };
+        let only_sound = patch.keys().all(|key| key.starts_with("sound"));
         let mut merged = serde_json::to_value(&self.settings).map_err(js_err)?;
         if let Value::Object(m) = &mut merged {
             m.extend(patch);
@@ -519,7 +530,9 @@ impl App {
             self.camera.set_mode(&mut self.settings, mode, now_ms);
         }
         self.camera.clamp_orbit_dist(&self.settings);
-        self.camera.reset_accum();
+        if !only_sound {
+            self.camera.reset_accum();
+        }
         Ok(())
     }
 

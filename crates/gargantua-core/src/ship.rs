@@ -24,6 +24,16 @@ const SHIP_DRIFT: f64 = 0.035;
 /// Its turn on itself, in radians per second.
 const SHIP_TURN: f64 = 0.40;
 
+/// Aboard: yaw and pitch of the head from the bow, and how far the eye is
+/// behind the glass (m).
+pub const CABIN_VIEW: [f64; 3] = [0.0, 0.0, 2.6];
+pub const CABIN_DIST_MIN: f64 = 1.0;
+pub const CABIN_DIST_MAX: f64 = 3.4;
+pub const CABIN_PITCH_MAX: f64 = 1.1;
+/// It stands farther out than the ship's own view: the hole fits its windows.
+const CABIN_R: f64 = 12.5;
+const CABIN_Y: f64 = 1.25;
+
 /// The ship as ship.wgsl reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShipView {
@@ -36,6 +46,8 @@ pub struct ShipView {
     pub turn: f32,
     pub clock: f32,
     pub ocean: bool,
+    /// Seen from its cockpit: `pos` is the eye, `size` how far behind the glass.
+    pub inside: bool,
 }
 
 /// A place with a heading: position, forward, up.
@@ -52,6 +64,7 @@ pub fn view([pos, ahead, above]: Pose, size: f64, clock: f64, ocean: bool) -> Sh
         // The beacons repeat every 1 / 0.55 s: 200 s holds 110 of them.
         clock: clock.rem_euclid(200.0) as f32,
         ocean,
+        inside: false,
     }
 }
 
@@ -74,6 +87,25 @@ pub fn over_gas(a: f64, t: f64) -> Pose {
     let (s, c) = (SHIP_START + rate * t).rem_euclid(TAU).sin_cos();
     let y = SHIP_Y + 0.02 * (0.13 * t).sin();
     upright([SHIP_R * c, y, -SHIP_R * s], [-s - 1.8 * c, 0.10, 1.8 * s - c], [0.0, 1.0, 0.0], 0.0)
+}
+
+/// With the camera in its cockpit: on a wider and higher circle, the bow a little
+/// off the hole, rolling slowly.
+pub fn cabin(a: f64, t: f64) -> Pose {
+    let rate = 1.0 / (CABIN_R.powf(1.5) / 0.5f64.sqrt() + a);
+    let (s, c) = (SHIP_START + rate * t).rem_euclid(TAU).sin_cos();
+    let y = CABIN_Y + 0.03 * (0.11 * t).sin();
+    let bank = 0.030 * (0.17 * t).sin() + 0.012 * (0.43 * t).sin();
+    let nose = -0.045 + 0.008 * (0.29 * t).sin();
+    upright([CABIN_R * c, y, -CABIN_R * s], [-c - 0.04 * s, nose, s - 0.04 * c], [0.0, 1.0, 0.0], bank)
+}
+
+/// Forward and up of a head turned by yaw (to its right) and pitch (up) there.
+pub fn head([_, ahead, above]: Pose, yaw: f64, pitch: f64) -> [[f64; 3]; 2] {
+    let right = cross3(ahead, above);
+    let ((sy, cy), (sp, cp)) = (yaw.sin_cos(), pitch.sin_cos());
+    let flat: [f64; 3] = std::array::from_fn(|j| cy * ahead[j] + sy * right[j]);
+    [std::array::from_fn(|j| cp * flat[j] + sp * above[j]), std::array::from_fn(|j| cp * above[j] - sp * flat[j])]
 }
 
 /// Camera around it: yaw from behind, towards its right, the side of the hole.
@@ -221,6 +253,35 @@ mod tests {
                 let gap = length(std::array::from_fn(|j| state.ship.unwrap().pos[j] - state.cam_pos[j]));
                 assert!((gap as f64 / dist - 1.0).abs() < 1e-3, "{gap}");
             }
+        }
+    }
+
+    /// Aboard, the hole stays behind the glass, the eye outside the ring's thick
+    /// gas, and the head turns to its right and up without rolling.
+    #[test]
+    fn its_cockpit_faces_the_hole() {
+        for t in [0.0, 37.0, 9_000.0] {
+            let (mut cam, settings) = shown("cabin", t);
+            let state = cam.step(&settings, 1016.0, 16.0, 1280, 720, 120.0, 0.6);
+            let ship = state.ship.unwrap();
+            assert!(ship.inside && ship.pos == state.cam_pos);
+            let rot = state.cam_rot;
+            let row = |i: usize| [rot[3 * i], rot[3 * i + 1], rot[3 * i + 2]];
+            let hole = state.cam_pos.map(|x| -x);
+            let ahead = -dot(row(2), hole);
+            let [x, y] = [0, 1].map(|i| dot(row(i), hole) * state.focal / ahead);
+            assert!(ahead > 0.0 && x.abs() < 0.3 && y.abs() < 0.3, "{x} {y}");
+            for i in 0..3 {
+                for j in 0..=i {
+                    assert!((dot(row(i), row(j)) - f32::from(i == j)).abs() < 1e-5);
+                }
+            }
+            [cam.cabin[0], cam.cabin[1]] = [0.5, 0.0];
+            let right = cam.step(&settings, 1016.0, 0.0, 1280, 720, 120.0, 0.6);
+            assert!(-dot(row(0), [right.cam_rot[6], right.cam_rot[7], right.cam_rot[8]]) > 0.4);
+            [cam.cabin[0], cam.cabin[1]] = [0.0, 0.5];
+            let up = cam.step(&settings, 1016.0, 0.0, 1280, 720, 120.0, 0.6);
+            assert!(-dot(row(1), [up.cam_rot[6], up.cam_rot[7], up.cam_rot[8]]) > 0.4);
         }
     }
 

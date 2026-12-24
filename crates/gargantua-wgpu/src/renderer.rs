@@ -27,6 +27,8 @@ const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
 const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
 /// The ship, appended to WGSL_SCENE in a module of its own.
 const WGSL_SHIP: &str = include_str!("../../../shaders/wgsl/ship.wgsl");
+/// Its cockpit, appended to both in a module of its own.
+const WGSL_CABIN: &str = include_str!("../../../shaders/wgsl/cabin.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
@@ -108,6 +110,7 @@ impl Tex2D {
                 wgpu::TextureUsages::RENDER_ATTACHMENT
                     | wgpu::TextureUsages::TEXTURE_BINDING
                     | wgpu::TextureUsages::COPY_SRC
+                    | wgpu::TextureUsages::COPY_DST
             },
             view_formats: &[],
         });
@@ -127,6 +130,8 @@ struct RenderTargets {
     motion: Option<Tex2D>,
     /// Half of the traced size, for the first of two scales: light and sky.
     half: Option<[Tex2D; 2]>,
+    /// Depth of the ship's hull, and the picture under the air around it.
+    air: Option<[Tex2D; 2]>,
     /// Depth buffers of the scene pass, by size: fsFill closes in them the
     /// pixels that need no ray.
     depth: Vec<Tex2D>,
@@ -155,6 +160,7 @@ impl RenderTargets {
             ],
             motion: None,
             half: None,
+            air: None,
             depth: Vec::new(),
             bloom_a: Tex2D::new(device, "bloomA", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
             bloom_b: Tex2D::new(device, "bloomB", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
@@ -197,6 +203,12 @@ impl RenderTargets {
             ]);
         }
         (w, h)
+    }
+
+    fn ensure_air(&mut self, device: &wgpu::Device, w: u32, h: u32) {
+        if self.air.as_ref().is_none_or(|t| t[0].width != w || t[0].height != h) {
+            self.air = Some([Tex2D::new(device, "hull", w, h, HULL_FORMAT), Tex2D::new(device, "behind", w, h, HDR_FORMAT)]);
+        }
     }
 
     fn ensure_depth(&mut self, device: &wgpu::Device, w: u32, h: u32) {
@@ -395,10 +407,14 @@ pub struct GargantuaRenderer {
     /// `late_arrived`.
     ring_drawn: bool,
     ship_missed: bool,
-    p_ship: LazyPipeline,
+    /// Ship, air, dust.
+    p_ship: [LazyPipeline; 3],
+    p_cabin: LazyPipeline,
     ship_ub: wgpu::Buffer,
     ship_bg: wgpu::BindGroup,
+    air_bgl: wgpu::BindGroupLayout,
     ship: bool,
+    air: bool,
     film_look: bool,
     p_bright: wgpu::RenderPipeline,
     p_blur: wgpu::RenderPipeline,
@@ -435,6 +451,14 @@ pub struct GargantuaRenderer {
     inv_tex: (wgpu::Texture, wgpu::TextureView),
     noise_view: wgpu::TextureView,
     gas_light_view: wgpu::TextureView,
+    /// The light clouds send to each other: empty until `glow_for` asks for it.
+    gas_glow: wgpu::Texture,
+    gas_glow_view: wgpu::TextureView,
+    glow_baked: std::cell::Cell<bool>,
+    /// Whole and half size, by `GLOW_SCENES`.
+    p_glow: [[LazyPipeline; 2]; GLOW_SCENES.len()],
+    glow_drawn: bool,
+    glow_module: wgpu::ShaderModule,
     table_ready: bool,
 
     // Cached scene bind groups for stars_on = [false, true]
@@ -510,6 +534,11 @@ fn make_scene_pipeline(
 }
 
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
+/// How far the hull of the ship is, for the air around it.
+const HULL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+/// Vertices of `vsAir` (AIR_MESH squares a side) and instances of `vsDust`.
+const AIR_VERTICES: u32 = 6 * 8 * 8;
+const DUST: u32 = 600;
 
 /// Pipelines of the scene pass.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -595,6 +624,53 @@ fn half_pipelines(
     )
 }
 
+/// Scenes among the gas that can take the volumetric light, whole then half size.
+#[allow(clippy::type_complexity)]
+const GLOW_SCENES: [(Scene, [&str; 2], [&[(&str, f64)]; 2]); 3] = [
+    (
+        Scene::KerrCinema,
+        ["glow_kerr_cinema", "half_glow_kerr_cinema"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+    (
+        Scene::KerrPlunge,
+        ["glow_kerr_plunge", "half_glow_kerr_plunge"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+    (
+        Scene::KerrBurst,
+        ["glow_kerr_burst", "half_glow_kerr_burst"],
+        [
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0), ("glowScene", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0), ("glowScene", 1.0), ("skyApart", 1.0)],
+        ],
+    ),
+];
+
+fn glow_pipelines(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs_mod: &wgpu::ShaderModule,
+    scene_mod: &wgpu::ShaderModule,
+) -> [[LazyPipeline; 2]; GLOW_SCENES.len()] {
+    GLOW_SCENES.map(|(_, labels, constants)| {
+        [0, 1].map(|i| {
+            let (device, layout, vs, module) =
+                (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
+            LazyPipeline::new(move || {
+                let depth = Some(scene_depth(false));
+                make_scene_pipeline(&device, &layout, &vs, &module, labels[i], ["fs", "fsHalf"][i], constants[i], None, depth)
+            })
+        })
+    })
+}
+
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
 const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
     (Scene::General, "ring_general", &[]),
@@ -636,37 +712,87 @@ fn ring_pipelines(
     )
 }
 
-/// The ship, laid over the scene on a quad of its own (ship.wgsl).
-fn ship_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
+/// The ship, laid over the scene on a quad of its own (ship.wgsl), then the air
+/// around it and its dust, which read the picture and the depth of the hull.
+fn ship_pipelines(
+    device: &wgpu::Device,
+    ship_layout: &wgpu::PipelineLayout,
+    air_layout: &wgpu::PipelineLayout,
+) -> [LazyPipeline; 3] {
+    #[allow(clippy::arc_with_non_send_sync)]
+    let shared: Arc<OnceLock<wgpu::ShaderModule>> = Arc::default();
+    let colour = |blend| wgpu::ColorTargetState { format: HDR_FORMAT, blend, write_mask: wgpu::ColorWrites::COLOR };
+    let hull = wgpu::ColorTargetState { format: HULL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
+    let one = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+    let make = |label: &'static str, [vs, fs]: [&'static str; 2], layout: &wgpu::PipelineLayout, topology, targets: Vec<Option<wgpu::ColorTargetState>>| {
+        let (device, layout, shared) = (device.clone(), layout.clone(), Arc::clone(&shared));
+        LazyPipeline::new(move || {
+            let module = shared.get_or_init(|| {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                    label: Some("gargantua_ship"),
+                    source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SHIP).into()),
+                })
+            });
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(label),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module,
+                    entry_point: Some(vs),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module,
+                    entry_point: Some(fs),
+                    targets: &targets,
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState { topology, ..Default::default() },
+                depth_stencil: None,
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
+        })
+    };
+    let (strip, list) = (wgpu::PrimitiveTopology::TriangleStrip, wgpu::PrimitiveTopology::TriangleList);
+    let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    [
+        make("ship", ["vsShip", "fsShip"], ship_layout, strip, vec![Some(colour(over)), Some(hull)]),
+        make("air", ["vsAir", "fsAir"], air_layout, list, vec![Some(colour(None))]),
+        make("dust", ["vsDust", "fsDust"], air_layout, strip, vec![Some(colour(Some(wgpu::BlendState { color: one, alpha: one })))]),
+    ]
+}
+
+/// The cockpit, laid over the whole picture (cabin.wgsl).
+fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
     let (device, layout) = (device.clone(), layout.clone());
     LazyPipeline::new(move || {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-            label: Some("gargantua_ship"),
-            source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SHIP).into()),
+            label: Some("gargantua_cabin"),
+            source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SHIP + WGSL_CABIN).into()),
         });
+        let stage = |entry| (Some(entry), wgpu::PipelineCompilationOptions::default());
+        let ((vs, vs_options), (fs, fs_options)) = (stage("vsCabin"), stage("fsCabin"));
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("ship"),
+            label: Some("cabin"),
             layout: Some(&layout),
-            vertex: wgpu::VertexState {
-                module: &module,
-                entry_point: Some("vsShip"),
-                buffers: &[],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
-            },
+            vertex: wgpu::VertexState { module: &module, entry_point: vs, buffers: &[], compilation_options: vs_options },
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some("fsShip"),
-                targets: &[Some(wgpu::ColorTargetState {
-                    format: HDR_FORMAT,
-                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                    write_mask: wgpu::ColorWrites::COLOR,
-                })],
-                compilation_options: wgpu::PipelineCompilationOptions::default(),
+                entry_point: fs,
+                targets: &[
+                    Some(wgpu::ColorTargetState {
+                        format: HDR_FORMAT,
+                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                        write_mask: wgpu::ColorWrites::COLOR,
+                    }),
+                    Some(wgpu::ColorTargetState { format: HULL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() }),
+                ],
+                compilation_options: fs_options,
             }),
-            primitive: wgpu::PrimitiveState {
-                topology: wgpu::PrimitiveTopology::TriangleStrip,
-                ..Default::default()
-            },
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
             depth_stencil: None,
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
@@ -801,6 +927,7 @@ impl GargantuaRenderer {
                 bgl_tex_2d_array_u32(7),
                 bgl_tex_3d(8),
                 bgl_tex_3d(9),
+                bgl_tex_3d(10),
             ],
         });
         let scene_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -859,7 +986,18 @@ impl GargantuaRenderer {
             layout: &ship_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 8, resource: ship_ub.as_entire_binding() }],
         });
-        let p_ship = ship_pipeline(&device, &ship_pl);
+        let air_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_air_bgl"),
+            entries: &[bgl_uniform(8), bgl_tex_2d_unfilterable_f32(9), bgl_tex_2d(10)],
+        });
+        let air_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_air_pl"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&air_bgl)],
+            immediate_size: 0,
+        });
+        let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
+        let p_cabin = cabin_pipeline(&device, &ship_pl);
+        let p_glow = glow_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
         let make_simple = |label: &str, wgsl: &str, format: wgpu::TextureFormat| {
@@ -1074,8 +1212,10 @@ impl GargantuaRenderer {
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
         let noise_view = bake_volume_noise(&device, &queue);
-        let gas_light_view = bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view)
-            .create_view(&wgpu::TextureViewDescriptor::default());
+        let gas_light = gas_light_texture(&device);
+        bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view, None, &gas_light);
+        let gas_light_view = gas_light.create_view(&wgpu::TextureViewDescriptor::default());
+        let gas_glow = gas_light_texture(&device);
 
         let targets = RenderTargets::new(&device, scene_w, scene_h);
         let ts_timer = TimestampTimer::new(&device, &queue);
@@ -1105,9 +1245,12 @@ impl GargantuaRenderer {
             ring_drawn: false,
             ship_missed: false,
             p_ship,
+            p_cabin,
             ship_ub,
             ship_bg,
+            air_bgl,
             ship: true,
+            air: true,
             fill_bgl,
             two_scales: true,
             film_look: true,
@@ -1139,6 +1282,12 @@ impl GargantuaRenderer {
             inv_tex,
             noise_view,
             gas_light_view,
+            gas_glow_view: gas_glow.create_view(&wgpu::TextureViewDescriptor::default()),
+            gas_glow,
+            glow_baked: std::cell::Cell::new(false),
+            p_glow,
+            glow_drawn: false,
+            glow_module: scene_mod.clone(),
             table_ready: false,
             scene_bgs: [None, None],
             targets,
@@ -1499,6 +1648,10 @@ impl GargantuaRenderer {
                         binding: 9,
                         resource: wgpu::BindingResource::TextureView(&self.gas_light_view),
                     },
+                    wgpu::BindGroupEntry {
+                        binding: 10,
+                        resource: wgpu::BindingResource::TextureView(&self.gas_glow_view),
+                    },
                 ],
             });
             self.scene_bgs[usize::from(stars_on)] = Some(bg);
@@ -1542,7 +1695,10 @@ impl GargantuaRenderer {
             ring(wanted),
             Some(&self.p_fill),
             half(wanted),
-            Some(&self.p_ship),
+            Some(&self.p_ship[0]),
+            Some(&self.p_ship[1]),
+            Some(&self.p_ship[2]),
+            Some(&self.p_cabin),
             scene(Scene::KerrBurst),
             half(Scene::KerrBurst),
             ring(Scene::KerrBurst),
@@ -1625,6 +1781,23 @@ impl GargantuaRenderer {
         }
     }
 
+    /// What draws a view among the gas with the volumetric light, whole and half
+    /// size, once compiled. They and its volume are asked for here.
+    fn glow_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 2]> {
+        if !state.gas_glow || !state.near_disk() {
+            return None;
+        }
+        let wanted = self.wanted_scene(state);
+        let [whole, half] = &self.p_glow[GLOW_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        // One after the other: each takes seconds the first time.
+        let ready = [self.once_ready(whole)?, self.once_ready(half)?];
+        if !self.glow_baked.replace(true) {
+            let light = Some(&self.gas_light_view);
+            bake_gas_light(&self.device, &self.queue, &self.glow_module, &self.samp_sky, &self.noise_view, light, &self.gas_glow);
+        }
+        Some(ready)
+    }
+
     /// The half-size pipeline and the fill of a view among the gas or by the
     /// planet, once compiled. They are asked for here.
     fn two_scales_for(&self, state: &RenderState) -> Option<(&wgpu::RenderPipeline, &wgpu::RenderPipeline)> {
@@ -1633,6 +1806,9 @@ impl GargantuaRenderer {
         }
         let wanted = self.wanted_scene(state);
         let half = &self.p_halves[HALF_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        if let Some([_, half]) = self.glow_for(state) {
+            return Some((half, self.once_ready(&self.p_fill)?));
+        }
         if !self.background {
             return Some((half.get(), self.p_fill.get()));
         }
@@ -1663,21 +1839,39 @@ impl GargantuaRenderer {
     pub fn late_arrived(&mut self, state: &RenderState) -> bool {
         let drawn = self.ring_for(state).is_some();
         let ring = std::mem::replace(&mut self.ring_drawn, drawn) != drawn;
+        let drawn = self.glow_for(state).is_some();
+        let ring = ring | (std::mem::replace(&mut self.glow_drawn, drawn) != drawn);
         let wanted = self.ship && state.ship.is_some();
-        let missed = wanted && self.ship_for(state).is_none();
+        let missed = wanted
+            && (self.ship_for(state).is_none() || (self.wants_air(state) && self.air_for(state).is_none()));
         ring | (std::mem::replace(&mut self.ship_missed, missed) && wanted && !missed)
     }
 
     /// What draws the ship of this view, once compiled. It is asked for here.
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
-        if !self.ship || state.ship.is_none() {
+        let ship = state.ship.as_ref().filter(|_| self.ship)?;
+        self.once_ready(if ship.inside { &self.p_cabin } else { &self.p_ship[0] })
+    }
+
+    /// The same for the air around it, which only Cinema shows: air and dust.
+    fn air_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 2]> {
+        if !self.wants_air(state) {
             return None;
         }
+        let [air, dust] = [1, 2].map(|i| self.once_ready(&self.p_ship[i]));
+        Some([air?, dust?])
+    }
+
+    fn wants_air(&self, state: &RenderState) -> bool {
+        self.ship && self.air && state.ship.is_some_and(|s| !s.inside) && state.style != ImageStyle::Physics
+    }
+
+    fn once_ready<'a>(&self, pipeline: &'a LazyPipeline) -> Option<&'a wgpu::RenderPipeline> {
         if !self.background {
-            return Some(self.p_ship.get());
+            return Some(pipeline.get());
         }
-        self.p_ship.start(&self.device);
-        self.p_ship.ready()
+        pipeline.start(&self.device);
+        pipeline.ready()
     }
 
     /// Lays what stands apart from the scene over `target`: ring, then ship.
@@ -1685,19 +1879,46 @@ impl GargantuaRenderer {
         &self,
         encoder: &mut wgpu::CommandEncoder,
         state: &RenderState,
-        target: &wgpu::TextureView,
+        target: &Tex2D,
         scene_bg: &wgpu::BindGroup,
     ) {
         if let Some(ring) = self.ring_for(state) {
-            self.draw_ring(encoder, ring, target, scene_bg);
+            self.draw_ring(encoder, ring, &target.view, scene_bg);
         }
         let (Some(pipeline), Some(ship)) = (self.ship_for(state), &state.ship) else { return };
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
-        let mut pass = over_pass(encoder, "ship_pass", target, self.pass_ts());
-        pass.set_pipeline(pipeline);
+        let [hull, behind] = self.targets.air.as_ref().expect("targets of the ship");
+        {
+            let mut pass = over_pass(encoder, "ship_pass", &target.view, Some(&hull.view), self.pass_ts());
+            pass.set_pipeline(pipeline);
+            pass.set_bind_group(0, scene_bg, &[]);
+            pass.set_bind_group(1, &self.ship_bg, &[]);
+            pass.draw(0..4, 0..1);
+        }
+        let Some([air, dust]) = self.air_for(state) else { return };
+        encoder.copy_texture_to_texture(target._tex.as_image_copy(), behind._tex.as_image_copy(), target._tex.size());
+        let view = |binding, view| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) };
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("air_bg"),
+            layout: &self.air_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 8, resource: self.ship_ub.as_entire_binding() },
+                view(9, &hull.view),
+                view(10, &behind.view),
+            ],
+        });
+        let mut pass = over_pass(encoder, "air_pass", &target.view, None, self.pass_ts());
         pass.set_bind_group(0, scene_bg, &[]);
-        pass.set_bind_group(1, &self.ship_bg, &[]);
-        pass.draw(0..4, 0..1);
+        pass.set_bind_group(1, &bg, &[]);
+        pass.set_pipeline(air);
+        pass.draw(0..AIR_VERTICES, 0..1);
+        pass.set_pipeline(dust);
+        pass.draw(0..4, 0..DUST);
+    }
+
+    /// Whether the air around the ship is drawn (`fsAir`, `fsDust`); on by default.
+    pub fn set_air(&mut self, on: bool) {
+        self.air = on;
     }
 
     /// Whether the ship is drawn where the view has one; on by default.
@@ -1714,7 +1935,7 @@ impl GargantuaRenderer {
         scene_bg: &wgpu::BindGroup,
     ) {
         draw_fullscreen(encoder, trace, &self.ring_tex.view, scene_bg, None, self.pass_ts());
-        let mut pass = over_pass(encoder, "ring_pass", target, self.pass_ts());
+        let mut pass = over_pass(encoder, "ring_pass", target, None, self.pass_ts());
         pass.set_pipeline(over);
         pass.set_bind_group(0, scene_bg, &[]);
         pass.set_bind_group(1, &self.ring_bg, &[]);
@@ -1744,6 +1965,9 @@ impl GargantuaRenderer {
     }
 
     fn select_scene_pipeline(&self, state: &RenderState) -> &wgpu::RenderPipeline {
+        if let Some([whole, _]) = self.glow_for(state) {
+            return whole;
+        }
         let wanted = self.wanted_scene(state);
         self.background
             .then(|| self.ready_scene(wanted))
@@ -1932,17 +2156,21 @@ impl GargantuaRenderer {
             if !state.sun {
                 self.targets.ensure_depth(&self.device, color_w, color_h);
             }
+            if state.ship.is_some() {
+                self.targets.ensure_air(&self.device, color_w, color_h);
+            }
             let scene_bg = self.scene_bgs[usize::from(state.stars)]
                 .as_ref()
                 .expect("scene bind group initialized");
             let pipeline = self.select_scene_pipeline(state);
-            let target_view = if reduced {
-                &self.targets.motion.as_ref().unwrap().view
+            let target = if reduced {
+                self.targets.motion.as_ref().unwrap()
             } else if use_history {
-                &self.targets.scene.view
+                &self.targets.scene
             } else {
-                &self.targets.accum[dest_i].view
+                &self.targets.accum[dest_i]
             };
+            let target_view = &target.view;
             if state.sun {
                 // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
                 let above = state.style != ImageStyle::Physics;
@@ -1974,7 +2202,7 @@ impl GargantuaRenderer {
                 let fill = fill.as_ref().map(|(p, bg)| (*p, bg));
                 let depth = depth(color_w, color_h);
                 draw_scene(encoder, fill, (pipeline, scene_bg), &[target_view], depth, self.pass_ts());
-                self.draw_over(encoder, state, target_view, scene_bg);
+                self.draw_over(encoder, state, target, scene_bg);
             }
 
             if reduced {
@@ -2226,6 +2454,9 @@ impl GargantuaRenderer {
             self.ray_cache.builds += 1;
         }
 
+        if state.ship.is_some() {
+            self.targets.ensure_air(&self.device, self.targets.scene.width, self.targets.scene.height);
+        }
         let dst_tex = if use_history {
             &self.targets.scene
         } else {
@@ -2245,7 +2476,7 @@ impl GargantuaRenderer {
         );
         self.ray_cache.shades += 1;
         let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
-        self.draw_over(encoder, state, &dst_tex.view, scene_bg);
+        self.draw_over(encoder, state, dst_tex, scene_bg);
 
         if allow_probe
             && !self.ray_cache.probe_verified
@@ -2801,16 +3032,17 @@ fn over_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     label: &str,
     target: &wgpu::TextureView,
+    hull: Option<&wgpu::TextureView>,
     timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) -> wgpu::RenderPass<'a> {
+    let attach = |view, load| {
+        let ops = wgpu::Operations { load, store: wgpu::StoreOp::Store };
+        Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops })
+    };
+    let views = [attach(target, wgpu::LoadOp::Load), hull.and_then(|view| attach(view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))];
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
-        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-            view: target,
-            depth_slice: None,
-            resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Load, store: wgpu::StoreOp::Store },
-        })],
+        color_attachments: &views[..1 + usize::from(hull.is_some())],
         depth_stencil_attachment: None,
         timestamp_writes,
         occlusion_query_set: None,
@@ -2818,10 +3050,11 @@ fn over_pass<'a>(
     })
 }
 
+/// The vertices of the ship and of the air around it read the scene too, hence
+/// the visibility of these entries.
 fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        // The vertices of the ship read the camera too.
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Buffer {
             ty: wgpu::BufferBindingType::Uniform,
@@ -2835,7 +3068,7 @@ fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn bgl_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
         count: None,
     }
@@ -2844,7 +3077,7 @@ fn bgl_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::Cube,
@@ -2857,7 +3090,7 @@ fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: true },
             view_dimension: wgpu::TextureViewDimension::D3,
@@ -2940,16 +3173,10 @@ pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> w
 /// Turns around the disk, log radius, height: see `gasLight` in scene.wgsl.
 pub(crate) const GAS_LIGHT_SIZE: [u32; 3] = [256, 128, 16];
 
-/// Light and shadow among the gas of the near disk (bakeGasLight), once: 2 MB.
-pub(crate) fn bake_gas_light(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    module: &wgpu::ShaderModule,
-    sampler: &wgpu::Sampler,
-    noise: &wgpu::TextureView,
-) -> wgpu::Texture {
+/// 2 MB each: what `bake_gas_light` fills.
+pub(crate) fn gas_light_texture(device: &wgpu::Device) -> wgpu::Texture {
     const SIZE: [u32; 3] = GAS_LIGHT_SIZE;
-    let tex = device.create_texture(&wgpu::TextureDescriptor {
+    device.create_texture(&wgpu::TextureDescriptor {
         label: Some("gas_light"),
         size: wgpu::Extent3d { width: SIZE[0], height: SIZE[1], depth_or_array_layers: SIZE[2] },
         mip_level_count: 1,
@@ -2961,13 +3188,26 @@ pub(crate) fn bake_gas_light(
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
-    });
+    })
+}
+
+/// Light and shadow among the gas of the near disk (bakeGasLight), once; or,
+/// from that light, what the clouds send to each other (bakeGasGlow).
+pub(crate) fn bake_gas_light(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    module: &wgpu::ShaderModule,
+    sampler: &wgpu::Sampler,
+    noise: &wgpu::TextureView,
+    light: Option<&wgpu::TextureView>,
+    tex: &wgpu::Texture,
+) {
     let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
     let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("gas_light"),
         layout: None,
         module,
-        entry_point: Some("bakeGasLight"),
+        entry_point: Some(if light.is_some() { "bakeGasGlow" } else { "bakeGasLight" }),
         compilation_options: wgpu::PipelineCompilationOptions::default(),
         cache: None,
     });
@@ -2978,10 +3218,12 @@ pub(crate) fn bake_gas_light(
             entries,
         })
     };
-    let from = group(0, &[
+    let mut from = vec![
         wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(sampler) },
         wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(noise) },
-    ]);
+    ];
+    from.extend(light.map(|v| wgpu::BindGroupEntry { binding: 9, resource: wgpu::BindingResource::TextureView(v) }));
+    let from = group(0, &from);
     let to = group(1, &[wgpu::BindGroupEntry {
         binding: 7,
         resource: wgpu::BindingResource::TextureView(&view),
@@ -2992,17 +3234,22 @@ pub(crate) fn bake_gas_light(
     pass.set_pipeline(&pipeline);
     pass.set_bind_group(0, &from, &[]);
     pass.set_bind_group(1, &to, &[]);
-    let [x, y, z] = SIZE.map(|n| n / 4);
+    let [x, y, z] = GAS_LIGHT_SIZE.map(|n| n / 4);
     pass.dispatch_workgroups(x, y, z);
     drop(pass);
     queue.submit(std::iter::once(encoder.finish()));
-    tex
+}
+
+fn bgl_tex_2d(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    let sample_type = wgpu::TextureSampleType::Float { filterable: true };
+    let ty = wgpu::BindingType::Texture { sample_type, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false };
+    wgpu::BindGroupLayoutEntry { ty, ..bgl_tex_2d_unfilterable_f32(binding) }
 }
 
 fn bgl_tex_2d_unfilterable_f32(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Float { filterable: false },
             view_dimension: wgpu::TextureViewDimension::D2,
@@ -3015,7 +3262,7 @@ fn bgl_tex_2d_unfilterable_f32(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn bgl_tex_2d_array_u32(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Uint,
             view_dimension: wgpu::TextureViewDimension::D2Array,
@@ -3054,7 +3301,7 @@ fn bgl_storage_read(binding: u32) -> wgpu::BindGroupLayoutEntry {
 fn bgl_tex_2d_u32(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
-        visibility: wgpu::ShaderStages::FRAGMENT,
+        visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
         ty: wgpu::BindingType::Texture {
             sample_type: wgpu::TextureSampleType::Uint,
             view_dimension: wgpu::TextureViewDimension::D2,

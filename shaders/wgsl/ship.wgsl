@@ -61,17 +61,15 @@ fn shipMiss(uv: vec2f, camRot: mat3x3f) -> vec2f {
 }
 // Hull and flames fit in a sphere of this radius.
 const SHIP_REACH = 1.30;
-@vertex fn vsShip(@builtin(vertex_index) i: u32) -> ShipOut {
-  var out: ShipOut;
-  out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+// Where the picture shows it, from the straight line to the bent ray that meets
+// it, and how far it is; nothing (0) behind the camera, or finer than a pixel.
+fn shipSpot() -> vec3f {
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let to = ship.place.xyz - u.camPos_focal.xyz;
   let far = length(to);
   let seen = transpose(camRot)*to;
   let zoom = u.camPos_focal.w;
-  // Nothing behind the camera, nor finer than a pixel.
-  if (-seen.z < 0.2*far || far < 1.2*ship.place.w || ship.place.w*zoom*u.res_time_steps.y < 1.2*far) { return out; }
-  // Where light brings it: from the straight line to the bent ray that meets it.
+  if (-seen.z < 0.2*far || far < 1.2*ship.place.w || ship.place.w*zoom*u.res_time_steps.y < 1.2*far) { return vec3f(0.0); }
   var uv = seen.xy*(zoom/-seen.z);
   for (var k = 0; k < 4; k++) {
     let e = 0.004*zoom;
@@ -79,10 +77,25 @@ const SHIP_REACH = 1.30;
     let x = (shipMiss(uv + vec2f(e, 0.0), camRot) - miss)/e;
     let y = (shipMiss(uv + vec2f(0.0, e), camRot) - miss)/e;
     let det = x.x*y.y - x.y*y.x;
-    if (abs(det) < 1e-12) { return out; }
+    if (abs(det) < 1e-12) { return vec3f(0.0); }
     let step = vec2f(miss.x*y.y - miss.y*y.x, x.x*miss.y - x.y*miss.x)/det;
     uv -= step*min(1.0, 0.8*zoom/max(length(step), 1e-9));
   }
+  return vec3f(uv, far);
+}
+// A place of the picture, as the rasteriser wants it.
+fn shipPlace(uv: vec2f) -> vec4f {
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  return vec4f((uv - vec2f(u.jitter_pad.x*wide, u.jitter_pad.y))/vec2f(wide, 1.0), 0.0, 1.0);
+}
+@vertex fn vsShip(@builtin(vertex_index) i: u32) -> ShipOut {
+  var out: ShipOut;
+  out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  let spot = shipSpot();
+  if (spot.z == 0.0) { return out; }
+  var uv = spot.xy;
+  let far = spot.z;
+  let zoom = u.camPos_focal.w;
   let corner = vec2f(f32(i & 1u), f32(i >> 1u))*2.0 - 1.0;
   let sine = min(SHIP_REACH*ship.place.w/far, 0.95);
   let reach = sine/sqrt(1.0 - sine*sine)*zoom*(1.0 + dot(uv, uv)/(zoom*zoom)) + 4.0/u.res_time_steps.y;
@@ -100,8 +113,7 @@ const SHIP_REACH = 1.30;
   out.below = L.below;
   out.sky = L.sky;
   out.down = L.down;
-  let wide = u.res_time_steps.x/u.res_time_steps.y;
-  out.pos = vec4f((uv - vec2f(u.jitter_pad.x*wide, u.jitter_pad.y))/vec2f(wide, 1.0), 0.0, 1.0);
+  out.pos = shipPlace(uv);
   return out;
 }
 fn boxAt(p: vec3f, half: vec3f, round: f32) -> f32 {
@@ -476,7 +488,8 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
   } else if (kind == 3.0) {
     // A dark bell with turned rings; its bowl is beaten metal, white hot.
     let off = bellOff(q);
-    let ring = 0.5 + 0.5*cos(q.x*900.0);
+    // Fade the lathe marks to their mean before the spacing drops below two pixels.
+    let ring = 0.5 + 0.5*cos(q.x*900.0)*(1.0 - smoothstep(0.5*PI, PI, 900.0*foot));
     out.albedo = vec3f(0.34, 0.36, 0.39)*(1.0 - 0.6*near*ring);
     out.metal = 0.9;
     out.rough = 0.32;
@@ -544,7 +557,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
 const SHIP_FIRE = 3.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let flat = hullNormal(p, max(0.0012, 0.8*foot));
-  var paint = shipPaint(p, kind, foot);
+  var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
   if (shipFine > 0.0 && kind != 3.0) {
     // Paint wears off along the edges: a step inwards comes out again.
     let worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -hullAt(p - 0.006*flat).x/0.006));
@@ -657,7 +670,11 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
   }
   return sum*ship.light.xyz*1.6;
 }
-@fragment fn fsShip(inp: ShipOut) -> @location(0) vec4f {
+// Its light over the scene, and how far its hull is, for the air around it
+// (fsAir): 0 where there is none.
+struct ShipSeen { @location(0) light: vec4f, @location(1) hull: vec4f }
+@fragment fn fsShip(inp: ShipOut) -> ShipSeen {
+  let none = ShipSeen(vec4f(0.0), vec4f(0.0));
   let d = normalize(inp.d);
   // Where the ray passes closest to the centre, there and in the hole's space.
   let o = inp.eye - d*dot(inp.eye, d);
@@ -671,7 +688,7 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
   let mid = -dot(o.yz, d.yz)/across;
   let off = o.yz + mid*d.yz;
   let wide = tube*tube - dot(off, off);
-  if (b2 > SHIP_REACH*SHIP_REACH) { return vec4f(0.0); }
+  if (b2 > SHIP_REACH*SHIP_REACH) { return none; }
   var hit = vec2f(1e3, 0.0);
   var best = 1e3;
   var near = 1e3;
@@ -698,7 +715,7 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
   let cover = 1.0 - smoothstep(0.12, 0.85, best/foot);
   let stop = select(1e3, near, cover > 0.5);
   let lamps = beacons(o, d, stop, foot) + flames(o, d, stop);
-  if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return vec4f(0.0); }
+  if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
   let L = ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down);
   var body = vec3f(0.0);
   if (cover > 0.0) {
@@ -707,7 +724,240 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
     // The air in front of it, over the ocean.
     if (overSea()) { body = mix(0.30*L.sky, body, exp(-5.0*distance(at, u.camPos_focal.xyz)/u.probe.w)); }
   }
-  if (overSea() && waveBefore(shipAxes()*(o - inp.eye)*ship.place.w)) { return vec4f(0.0); }
+  if (overSea() && waveBefore(shipAxes()*(o - inp.eye)*ship.place.w)) { return none; }
   let gas = gasBefore(at, inp.photon);
-  return vec4f(min(cover*(gas.xyz + gas.w*body) + gas.w*lamps, vec3f(65504.0)), cover);
+  return ShipSeen(vec4f(min(cover*(gas.xyz + gas.w*body) + gas.w*lamps, vec3f(65504.0)), cover),
+    vec4f(select(0.0, near - dot(inp.eye, d), cover > 0.5)));
+}
+
+// The air around it (Cinema): what shows that it moves, and that the place is
+// hot. A second pass over a copy of the picture: the exhaust and a thin veil of
+// hot gas bend what lies behind them, and the veil glows a little. Dust and
+// sparks are drawn apart, one small quad each.
+@group(1) @binding(9) var hullFar: texture_2d<f32>; // fsShip, location 1
+@group(1) @binding(10) var behind: texture_2d<f32>;
+// Lengths are in radii of the ring, along axes that do not turn with it:
+// forward, up, right. Speeds are per second.
+fn airAxes() -> mat3x3f {
+  return mat3x3f(ship.ahead.xyz, ship.above.xyz, cross(ship.ahead.xyz, ship.above.xyz));
+}
+// The camera as the ship sees it: a pinhole which, close to the ship, draws the
+// same picture as the bent rays. Direction of a pixel: d + dx x + dy y.
+struct AirEye { spot: vec3f, eye: vec3f, d: vec3f, dx: vec3f, dy: vec3f, photon: vec2f }
+fn airEye() -> AirEye {
+  let spot = shipSpot();
+  if (spot.z == 0.0) { return AirEye(); }
+  let e = 0.05*u.camPos_focal.w;
+  let axes = airAxes();
+  let ray = shipRay(spot.xy);
+  let x = shipRay(spot.xy + vec2f(e, 0.0)).d;
+  let y = shipRay(spot.xy + vec2f(0.0, e)).d;
+  return AirEye(spot, (ray.p - ship.place.xyz - spot.z*ray.d)*axes/ship.place.w, ray.d*axes,
+    (x/dot(x, ray.d) - ray.d)*axes/e, (y/dot(y, ray.d) - ray.d)*axes/e, ray.photon);
+}
+// Where that pinhole shows a point, and its depth.
+fn airSeen(cam: AirEye, p: vec3f) -> vec3f {
+  let q = p - cam.eye;
+  let z = dot(q, cam.d);
+  let miss = q/max(z, 1e-3) - cam.d;
+  let xx = dot(cam.dx, cam.dx);
+  let xy = dot(cam.dx, cam.dy);
+  let yy = dot(cam.dy, cam.dy);
+  let to = vec2f(dot(miss, cam.dx), dot(miss, cam.dy));
+  return vec3f(cam.spot.xy + vec2f(to.x*yy - to.y*xy, to.y*xx - to.x*xy)/max(xx*yy - xy*xy, 1e-12), z);
+}
+// What the gas, a wave or the ice lets through of a point around the ship.
+fn airClear(p: vec3f, photon: vec2f) -> f32 {
+  let at = ship.place.xyz + airAxes()*p*ship.place.w;
+  if (overSea()) { return select(1.0, 0.0, waveBefore(at - u.camPos_focal.xyz)); }
+  return gasBefore(at, photon).w;
+}
+struct AirOut {
+  @builtin(position) pos: vec4f,
+  @location(0) d: vec3f,
+  @location(1) clear: f32,
+  @location(2) @interpolate(flat) eye: vec3f,
+  @location(3) @interpolate(flat) hot: vec3f,  // glow of the veil
+  @location(4) @interpolate(flat) side: vec3f, // one pixel sideways, and up, for
+  @location(5) @interpolate(flat) up: vec3f,   // a ring radius of offset
+}
+// The veil fits in this ellipsoid, and most of the exhaust.
+const AIR_AT = vec3f(-0.75, 0.0, 0.0);
+const AIR_HALF = vec3f(2.05, 1.55, 1.55);
+const AIR_MESH = 8u;
+@vertex fn vsAir(@builtin(vertex_index) i: u32) -> AirOut {
+  var out: AirOut;
+  out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  let cam = airEye();
+  if (cam.spot.z == 0.0) { return out; }
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  let frame = vec2f(1.02*wide, 1.02);
+  var low = frame;
+  var high = -frame;
+  for (var k = 0u; k < 8u; k++) {
+    let side = vec3f(f32(k & 1u), f32((k >> 1u) & 1u), f32(k >> 2u))*2.0 - 1.0;
+    let at = airSeen(cam, AIR_AT + side*AIR_HALF);
+    if (at.z < 0.05) { low = -frame; high = frame; break; }
+    low = min(low, at.xy);
+    high = max(high, at.xy);
+  }
+  low = max(low, -frame);
+  high = min(high, frame);
+  if (low.x >= high.x || low.y >= high.y) { return out; }
+  let cell = i/6u;
+  let corner = array<vec2u, 6>(vec2u(0u, 0u), vec2u(1u, 0u), vec2u(0u, 1u), vec2u(0u, 1u), vec2u(1u, 0u), vec2u(1u, 1u))[i%6u];
+  let uv = mix(low, high, vec2f(vec2u(cell%AIR_MESH, cell/AIR_MESH) + corner)/f32(AIR_MESH));
+  let to = uv - cam.spot.xy;
+  out.d = cam.d + cam.dx*to.x + cam.dy*to.y;
+  out.eye = cam.eye;
+  out.clear = airClear(cam.eye + out.d*(length(cam.eye)/length(out.d)), cam.photon);
+  let L = shipLight();
+  // The gas it runs into heats up: the colour of its embers, as bright as the
+  // deck; over the ocean, vapour that the sky lights.
+  out.hot = select(dot(L.below, vec3f(0.30, 0.59, 0.11))*vec3f(2.6, 0.92, 0.26) + 0.10*L.bright*vec3f(1.0, 0.62, 0.34), 0.5*L.sky + 0.02*L.bright, overSea());
+  let scale = 0.5*u.res_time_steps.y/length(cam.eye);
+  out.side = cam.dx*(scale/max(dot(cam.dx, cam.dx), 1e-12));
+  out.up = cam.dy*(scale/max(dot(cam.dy, cam.dy), 1e-12));
+  out.pos = shipPlace(uv);
+  return out;
+}
+// How fast the gas goes by, a whole number of noise tiles in the 200 seconds
+// after which the clock starts again.
+const AIR_SPEED = 4.8;
+fn airNoise(p: vec3f, f: f32, foot: f32) -> vec4f {
+  return grain(vec3f(p.x + AIR_SPEED*ship.above.w, p.yz), f, foot);
+}
+@fragment fn fsAir(inp: AirOut) -> @location(0) vec4f {
+  let d = normalize(inp.d);
+  let at = vec2i(inp.pos.xy);
+  let hull = textureLoad(hullFar, at, 0).x;
+  let stop = select(hull, 1e3, hull == 0.0);
+  let foot = length(inp.eye)*pixAng();
+  var bend = vec3f(0.0);
+  var first = 1e3;
+  // The exhaust of the four engine modules, where the ray passes closest to
+  // the axis of each: no steps, no bands.
+  const LONG = 2.3;
+  let sine2 = max(dot(d.yz, d.yz), 1e-3);
+  for (var i = 0; i < 4; i++) {
+    let a = ship.ahead.w + array<f32, 4>(1.0471976, 2.0943951, 4.1887902, 5.2359878)[i];
+    let axis = POD_R*vec2f(cos(a), sin(a));
+    let x = clamp(inp.eye.x + d.x*dot(axis - inp.eye.yz, d.yz)/sine2, -0.24 - LONG, -0.24);
+    let t = dot(vec3f(x, axis) - inp.eye, d);
+    if (t > stop || t < 0.1) { continue; }
+    let along = (-0.24 - x)/LONG;
+    let wide = 0.105 + 0.20*along;
+    let p = inp.eye + t*d;
+    let off = p - vec3f(x, axis);
+    let much = exp(-dot(off, off)/(wide*wide))*(1.0 - along)*(1.0 - along)*(0.30 + 0.70*smoothstep(0.0, 0.20, along))*smoothstep(0.1, 0.6, t)*smoothstep(0.0, 0.3, stop - t)*(1.0 - smoothstep(-0.32, -0.19, p.x));
+    if (much < 0.004) { continue; }
+    bend += much*(airNoise(p*vec3f(0.55, 1.0, 1.0), 9.0, foot).yzw + 0.45*airNoise(p*vec3f(0.55, 1.0, 1.0) + 3.1, 19.0, foot).yzw);
+    first = min(first, t);
+  }
+  // The veil: a bow wave ahead of the ring, then shreds along its wake.
+  var veil = 0.0;
+  let o = (inp.eye - AIR_AT)/AIR_HALF;
+  let v = d/AIR_HALF;
+  let B = dot(o, v)/dot(v, v);
+  let root = B*B - (dot(o, o) - 1.0)/dot(v, v);
+  if (root > 0.0) {
+    let near = max(-B - sqrt(root), 0.05);
+    let far = min(-B + sqrt(root), stop);
+    const STEPS = 9.0;
+    let ds = (far - near)/STEPS;
+    for (var i = 0.5; i < STEPS && ds > 0.0; i += 1.0) {
+      let p = inp.eye + (near + i*ds)*d;
+      let e = (p - AIR_AT)/AIR_HALF;
+      let edge = max(1.0 - dot(e, e), 0.0);
+      let r2 = dot(p.yz, p.yz);
+      let front = p.x - 0.78 + 0.52*r2;
+      let bow = exp(-front*front/0.050);
+      let wake = (1.0 - smoothstep(-0.45, 0.05, front))*exp(0.75*min(p.x, 0.0))*exp(-3.0*(sqrt(r2) - 0.95)*(sqrt(r2) - 0.95));
+      let much = edge*edge*(bow + 0.55*wake);
+      if (much < 0.01) { continue; }
+      let n = airNoise(p*vec3f(0.30, 1.0, 1.0), 5.0, foot);
+      let m = airNoise(p*vec3f(0.22, 1.0, 1.0) + 7.7, 13.0, foot);
+      veil += much*ds*smoothstep(0.42, 0.95, 0.65*n.x + 0.45*m.x);
+      bend += (0.35*much*ds)*n.yzw;
+      first = min(first, near + i*ds);
+    }
+  }
+  bend *= inp.clear;
+  let size = vec2f(textureDimensions(behind));
+  var shift = 0.030*vec2f(dot(bend, inp.side), -dot(bend, inp.up));
+  // The hull does not spread over what lies behind it.
+  let there = textureLoad(hullFar, vec2i(clamp(inp.pos.xy + shift, vec2f(0.5), size - 0.5)), 0).x;
+  if (there > 0.0 && there < first + 0.3) { shift = vec2f(0.0); }
+  let seen = textureSampleLevel(behind, skySamp, clamp(inp.pos.xy + shift, vec2f(0.5), size - 0.5)/size, 0.0).xyz;
+  let glow = inp.clear*(1.0 - exp(-1.3*veil));
+  return vec4f(min(seen*(1.0 - 0.4*glow) + inp.hot*glow, vec3f(65504.0)), 0.0);
+}
+
+// Dust that flies past, and sparks torn from the gas: a stroke each, as long as
+// it goes during an instant of the eye.
+const DUST = 600u;
+struct DustOut {
+  @builtin(position) pos: vec4f,
+  @location(0) at: vec2f,
+  @location(1) @interpolate(flat) light: vec3f,
+  @location(2) @interpolate(flat) far: f32,
+}
+@vertex fn vsDust(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> DustOut {
+  var out: DustOut;
+  out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  let cam = airEye();
+  if (cam.spot.z == 0.0) { return out; }
+  const SPAN = 9.0;
+  let id = f32(k);
+  let spark = k%6u == 0u && !overSea();
+  // It crosses the box a whole number of times in the 200 seconds.
+  let turns = round(200.0/SPAN*AIR_SPEED*(1.0 + 0.6*shipHash(vec2f(id, 1.0), 0.3)));
+  let run = shipHash(vec2f(id, 2.0), 0.3) + ship.above.w*turns/200.0;
+  let lap = floor(run)%turns;
+  let x = 3.6 - SPAN*fract(run);
+  let speed = SPAN*turns/200.0;
+  let r = 2.5*sqrt(shipHash(vec2f(id, lap), 0.7));
+  let a = 2.0*PI*shipHash(vec2f(id, lap), 1.1);
+  var p = vec3f(x, r*cos(a), r*sin(a));
+  // It parts before the bow.
+  let part = 0.10*exp(-2.0*(r - 0.8)*(r - 0.8))*(1.0 - smoothstep(-0.4, 1.6, x));
+  p += vec3f(0.0, cos(a), sin(a))*part*sign(r - 0.8);
+  let flutter = select(0.0, 0.05, spark);
+  p.y += flutter*sin(5.0*x + id);
+  p.z += flutter*cos(4.0*x + 1.7*id);
+  let head = airSeen(cam, p);
+  let tail = airSeen(cam, p + vec3f(speed*select(0.022, 0.036, spark), 0.0, 0.0));
+  if (min(head.z, tail.z) < 0.15) { return out; }
+  let pixel = 2.0/u.res_time_steps.y;
+  let grown = select(0.0045, 0.0060, spark)*(0.45 + 1.1*pow(shipHash(vec2f(id, 3.0), 0.3), 3.0));
+  let width = grown/(head.z*length(cam.dx));
+  let wide = max(width, 0.8*pixel);
+  let way = tail.xy - head.xy;
+  let long = length(way);
+  let along = select(vec2f(1.0, 0.0), way/long, long > 1e-6);
+  let corner = vec2f(f32(i & 1u), f32(i >> 1u))*2.0 - 1.0;
+  let uv = 0.5*(head.xy + tail.xy) + along*(corner.x*(0.5*long + wide)) + vec2f(-along.y, along.x)*(corner.y*wide);
+  let L = shipLight();
+  // Dust shines most against the light.
+  let sight = normalize(p - cam.eye);
+  let facing = dot(sight, (shipAxes()*L.sun)*airAxes());
+  let tint = select(vec3f(1.0, 0.70, 0.40), vec3f(1.0), overSea());
+  let lit = tint*L.bright*(0.05 + 0.55*pow(max(facing, 0.0), 6.0)) + 0.10*(L.below + L.sky);
+  let heat = 0.35 + 0.65*shipHash(vec2f(id, lap), 2.3);
+  let burn = ship.light.xyz*mix(vec3f(1.0, 0.26, 0.05), vec3f(1.0, 0.62, 0.24), heat)*(2.6*heat);
+  let ends = (1.0 - smoothstep(2.2, 3.6, x))*smoothstep(-5.4, -2.6, x)*smoothstep(0.6, 2.4, head.z);
+  // Finer than a pixel, or stretched, it is fainter by as much.
+  out.light = select(lit, burn, spark)*(ends*min(width/wide, 1.0)*min(1.0, 5.0*wide/(long + wide) + 0.25));
+  out.light *= airClear(p, cam.photon);
+  out.far = distance(p, cam.eye);
+  out.at = vec2f(corner.x, corner.y);
+  out.pos = shipPlace(uv);
+  return out;
+}
+@fragment fn fsDust(inp: DustOut) -> @location(0) vec4f {
+  let hull = textureLoad(hullFar, vec2i(inp.pos.xy), 0).x;
+  if (hull > 0.0 && hull < inp.far) { return vec4f(0.0); }
+  let across = max(1.0 - inp.at.y*inp.at.y, 0.0);
+  let along = max(1.0 - inp.at.x*inp.at.x, 0.0);
+  return vec4f(inp.light*(across*across*along), 0.0);
 }
