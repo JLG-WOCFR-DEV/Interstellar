@@ -21,7 +21,9 @@ const views=[
 ];
 function slabHalfHeight(x){
   const rho=Math.hypot(x[0],x[2]),t=Math.min(Math.max((Math.min(rho,9)-3)/6,0),1);
-  return Math.max(.02,3*Math.max(rho,.2)*(.01+.02*t));
+  // The falling gas swells by up to .018 (FALL_SWELL) towards the hole.
+  const near=Math.min(Math.max((2.1-Math.min(rho,9))/1.2,0),1),swell=.018*near*near*(3-2*near);
+  return Math.max(.02,3*(Math.max(rho,.2)*(.01+.02*t)+swell));
 }
 // Continue a stopped GPU state in f64 down to the stop radius rs.
 function continuation(record,a,rs){

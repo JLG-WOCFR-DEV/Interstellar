@@ -194,7 +194,7 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA12**, puis le reste.
+Ordre : **MA13**, puis le reste.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -209,7 +209,7 @@ Ordre : **MA12**, puis le reste.
 | MA9 | Planète de glace | L | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#planète-de-glace-ma9)) |
 | MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
 | MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
-| [MA12](docs/roadmap/MATIERE.md#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | À faire |
+| MA12 | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#plongée-jusquà-lhorizon-ma12)) |
 | [MA13](docs/roadmap/MATIERE.md#ma13) | Éruptions du disque | M | MA8 | Élevé | À faire |
 | [MA14](docs/roadmap/MATIERE.md#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen | À faire |
 | MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
@@ -296,11 +296,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA11 et MA15 faits ; branche feat/rust-gpui
-Prochaine action : MA12 (plongée jusqu'à l'horizon) ou MA13 (éruptions du disque)
+Lot : chantier Matière, MA1–MA12 et MA15 faits ; branche feat/rust-gpui
+Prochaine action : MA13 (éruptions du disque)
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 24 ms par image à
+Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 26 ms par image à
   1280 × 720 en vue rasante, à l'arrivée à la planète, près de la mer et des
   nuages (le pilote baisse la résolution) ;
   vitesse de la matière jamais comparée au film ;

@@ -307,7 +307,7 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
     let p = cam + s*way;
     let R = diskR(p);
     let H = cinemaHeightAt(p.xz);
-    if (R <= diskIn() || R >= DISK_OUT || abs(p.y) > VOLUME_TOP*H) { continue; }
+    if (R <= gasIn(diskIn()) || R >= DISK_OUT || abs(p.y) > VOLUME_TOP*H) { continue; }
     let far = s*len;
     let gas = gasAt(p, R, H, u.res_time_steps.z - far, far*pixAng());
     if (gas.x < 0.001) { continue; }

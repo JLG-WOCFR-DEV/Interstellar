@@ -82,7 +82,8 @@ const cases=require('./fixtures/kerr-diagnostic.json').cases;
       // The near volume counts gas below 3% transmission as opaque: aim above.
       const witnessBudget=128,target=.034,calibration=[];
       let low=0,high=64,densityScale;
-      for(let i=0;i<12;i++){
+      // This ray winds through the falling gas: only a very thin one lets it by.
+      for(let i=0;i<20;i++){
         densityScale=(low+high)/2;
         const s=(await R.trace(page,o,api,view,[c],{budget:witnessBudget,densityScale,noRace:true})).records[0];
         assert(Number.isFinite(s.transmission)&&s.transmission>=0&&s.transmission<=1,'density calibration transmission');

@@ -12,7 +12,7 @@ const SHIP_SIZE_SEA: f64 = 0.0006;
 /// Its own view: circles of the camera around it, from behind, outside and above.
 pub const SHIP_DIST_MIN: f64 = 0.055;
 pub const SHIP_DIST_MAX: f64 = 2.4;
-pub const SHIP_YAW: f64 = 0.55;
+pub const SHIP_YAW: f64 = -0.55;
 pub const SHIP_PITCH: f64 = 0.14;
 pub const SHIP_DIST: f64 = 0.14;
 /// Its orbit over the deck of gas: radius, height, bearing at time 0, and how
@@ -68,24 +68,24 @@ fn upright(pos: [f64; 3], heading: [f64; 3], zenith: [f64; 3], bank: f64) -> Pos
 /// bow turned towards the hole.
 /// a: spin parameter, t: disk time.
 pub fn over_gas(a: f64, t: f64) -> Pose {
-    // The gas turns at the Keplerian rate (gasOmega in scene.wgsl).
+    // The gas turns at the Keplerian rate (gasOmega in scene.wgsl), like the
+    // hole: from x towards -z (azimuth).
     let rate = 1.0 / (SHIP_R.powf(1.5) / 0.5f64.sqrt() + a) + SHIP_DRIFT / SHIP_R;
     let (s, c) = (SHIP_START + rate * t).rem_euclid(TAU).sin_cos();
     let y = SHIP_Y + 0.02 * (0.13 * t).sin();
-    upright([SHIP_R * c, y, SHIP_R * s], [-s - 1.8 * c, 0.10, c - 1.8 * s], [0.0, 1.0, 0.0], 0.0)
+    upright([SHIP_R * c, y, -SHIP_R * s], [-s - 1.8 * c, 0.10, 1.8 * s - c], [0.0, 1.0, 0.0], 0.0)
 }
 
-/// Camera around it: yaw from behind, towards the outside.
+/// Camera around it: yaw from behind, towards its right, the side of the hole.
 pub fn chase([pos, ahead, _]: Pose, yaw: f64, pitch: f64, dist: f64) -> [f64; 3] {
     let flat = norm3([ahead[0], 0.0, ahead[2]]);
-    // Outside: away from the hole, on the right of a ship that goes with the gas.
-    let out = [flat[2], 0.0, -flat[0]];
+    let right = [flat[2], 0.0, -flat[0]];
     let (sp, cp) = pitch.sin_cos();
     let (sy, cy) = yaw.sin_cos();
     [
-        pos[0] + dist * cp * (out[0] * sy - flat[0] * cy),
+        pos[0] + dist * cp * (right[0] * sy - flat[0] * cy),
         pos[1] + dist * sp,
-        pos[2] + dist * cp * (out[2] * sy - flat[2] * cy),
+        pos[2] + dist * cp * (right[2] * sy - flat[2] * cy),
     ]
 }
 

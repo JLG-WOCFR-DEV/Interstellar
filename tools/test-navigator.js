@@ -72,7 +72,7 @@ async function visit(browser, url, options, [width, height], edition) {
     return { id: el.dataset.shot, hit: document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el, on: el.hasAttribute('aria-current') };
   }));
   const seen = await shots();
-  assert.deepEqual(seen.map(s => s.id), ['wide', 'gas', 'edge', 'flyby', 'ship']);
+  assert.deepEqual(seen.map(s => s.id), ['wide', 'gas', 'edge', 'flyby', 'fall', 'ship']);
   assert.ok(seen.every(s => s.hit && !s.on), JSON.stringify(seen));
   await page.keyboard.press('j');
   assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['gas'], 'J first leaves the view the place opens on');
@@ -81,6 +81,8 @@ async function visit(browser, url, options, [width, height], edition) {
   assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['edge']);
   await page.keyboard.press('j');
   assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['flyby'], 'J takes the next shot');
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['fall']);
   await page.keyboard.press('j');
   assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['ship']);
   await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.settings()).cam : settings.cam) === 'ship', edition);

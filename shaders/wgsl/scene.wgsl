@@ -199,7 +199,7 @@ fn periodicNoise2D(q: vec2f, cells: f32) -> f32 {
 // Returns (density multiplier, broad sheet envelope).
 // Broad octaves (0..3) carry slow brightness waves; fine octaves (4..8) ride
 // predominantly on the crests of those sheets when close in Cinema mode.
-fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> vec2f {
+fn diskNoise(r: f32, xz: vec2f, t: f32, octaves: f32, close: f32) -> vec2f {
   let LANE_FLOOR = select(0.14, 0.24, cinemaLook() > 0.5);
   const LANE_CREST = 1.28;
   const LANE_EDGE0 = 0.30;
@@ -208,10 +208,8 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> vec
   const FILAMENT_CONTRAST = 2.40;
   let LANE_MEAN = 0.5*(LANE_FLOOR + LANE_CREST);
   if (octaves <= 0.0) { return vec2f(LANE_MEAN*FILAMENT_MEAN, LANE_MEAN); }
-  let Omega = 1.0 / (pow(max(r, 0.2), 1.5)/0.70710678118 + a);
-  let phi = atan2(xz.y, xz.x);
+  let track = gasTrack(xz, r);
   let Kphi = 8.0 / (2.0*PI);
-  let radial = log(max(r, 0.2)) * (10.0*Kphi);
   let cycle = fract(t/MATERIAL_PERIOD);
   var n = 0.0;
   var sheetSum = 0.0;
@@ -220,7 +218,7 @@ fn diskNoise(r: f32, xz: vec2f, t: f32, a: f32, octaves: f32, close: f32) -> vec
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.0) { continue; }
-    var q = vec2f(radial, (phi - Omega*(phase*MATERIAL_PERIOD))*Kphi);
+    var q = vec2f((track.lr + track.sink*(phase*MATERIAL_PERIOD))*10.0, track.turn - track.spin*(phase*MATERIAL_PERIOD))*Kphi;
     var cells = 8.0; var lanes = LANE_MEAN;
     var broad = 0.0; var fine = 0.0; var amplitude = 0.5;
     if (close > 0.005) {
@@ -1764,6 +1762,8 @@ fn diskR(p: vec3f) -> f32 {
   let r2 = 0.5*(R2 - a2 + sqrt(max((R2-a2)*(R2-a2) + 4.0*a2*p.y*p.y, 0.0)));
   return sqrt(max(r2, 1e-8));
 }
+// Bearing around the hole, growing the way the hole and its disk turn (diskG).
+fn azimuth(xz: vec2f) -> f32 { return atan2(-xz.y, xz.x); }
 fn ptLogTerm(x: f32, x0: f32, astar: f32, xi: f32, xj: f32, xk: f32) -> f32 {
   if (abs(xi) < 1e-8) { return 0.0; }
   let den = xi * (xi - xj) * (xi - xk);
@@ -1818,7 +1818,83 @@ fn diskEnvelope(R: f32, din: f32) -> f32 {
   if (cinemaLook() < 0.5) { return body; }
   let rim = smoothstep(0.0, 0.15*DISK_OUT, DISK_OUT-R);
   let inner = 1.0 + 0.20*(1.0-smoothstep(din, din+1.5, R));
+  if (R < din + 0.20 && kerrOn() > 0.5) { return fallShare(R, din)*rim*inner; }
   return body * rim * inner;
+}
+// ---- Gas that falls (Cinema, Kerr) ----
+// No circle holds inside the ISCO. Gas that leaves it keeps the energy and the
+// momentum it had there, and falls freely: with x^2 = din/r - 1, its radial
+// speed is exactly -x^3/sqrt(3 din). In Kerr-Schild coordinates everything
+// about it is finite down to the horizon.
+const FALL_EDGE = 0.75; // density at the ISCO, over the disk's
+const FALL_RIM = 0.06;  // where the light of the rim is read, past the ISCO
+struct Fall { ut: f32, inward: f32, turn: f32, Em: f32, Lm: f32 }
+fn fallFlow(r: f32, din: f32, a: f32) -> Fall {
+  let Em = sqrt(1.0 - 1.0/(3.0*din));
+  let Lm = (1.0 + 2.0*sqrt(6.0*din - 2.0))/(3.0*1.73205080757);
+  let x2 = max(din/r - 1.0, 0.0);
+  let s = r*r*x2*sqrt(x2/(3.0*din)); // r^2 times the speed inwards
+  let j = Lm - a*Em;
+  let q = (r*r + j*j)/(Em*(r*r + a*a) - a*Lm + s);
+  return Fall((a*j + (r*r + a*a)*q + s)/(r*r), s/(r*r), (j + a*q)/(r*r), Em, Lm);
+}
+// Set by the tracer: Carter's constant of the ray, and the delay at which it
+// turned back, negative for one that left the camera outwards.
+var<private> rayK: f32 = 0.0;
+var<private> rayTurned: f32 = 1e30;
+fn rayFalls() -> bool { return (hitDelay < abs(rayTurned)) == (rayTurned > 0.0); }
+// diskG for the falling gas: the product of the two momenta. Light that climbs
+// out loses more and more, all of it at the horizon; the form for light that
+// falls in keeps clear of the difference of two large numbers.
+fn fallG(R: f32, din: f32, E: f32, Lz: f32, inward: bool, doppler: f32) -> f32 {
+  let a = u.jitter_pad.w*0.5;
+  let m = fallFlow(R, din, a);
+  let ra = R*R + a*a;
+  let D = max(ra - R, 1e-5);
+  let P = E*ra - a*Lz;
+  let Pm = m.Em*ra - a*m.Lm;
+  let j = m.Lm - a*m.Em;
+  let Km = R*R + j*j;
+  let both = P*Pm + sqrt(max(P*P - D*rayK, 0.0))*R*R*m.inward;
+  let radial = select((P*P*Km + Pm*Pm*rayK - D*rayK*Km)/max(both, 1e-6), both/D, inward);
+  let g = R*R/max(radial - (Lz - a*E)*j, 1e-4);
+  // The film shows the disk without its shift: only what the fall adds is left.
+  return clamp(select(g/diskG(din, E, Lz, 1.0), g, doppler > 0.5), 0.02, 2.15);
+}
+fn fallX(R: f32, din: f32) -> f32 { return sqrt(max(din/R - 1.0, 0.0)); }
+// Where the pattern of the gas is read: bearing, log radius, and how fast each
+// slides back as the pattern ages. In the disk it turns with its orbit. The flow
+// of the gas that falls never changes, so the pattern rides it for good: along
+// the bearing it left with, in the frame that turns with the ISCO, and along the
+// time since then. Both are fits, in x, of the integrals of fallFlow. At the ISCO
+// they agree with the disk, whose banks draw out into streams on their own.
+struct Track { turn: f32, lr: f32, spin: f32, sink: f32 }
+const FALL_PACE = 0.011; // log radius for a unit of time
+fn gasTrack(xz: vec2f, R: f32) -> Track {
+  let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  let din = diskIn();
+  let orbit = max(R, din);
+  // x starts like a root, and would draw a crease along the ISCO.
+  let past = max(din/R - 1.0, 0.0);
+  let x = past*inverseSqrt(past + 0.02);
+  let bend = 6.0*x/(1.0 + (0.90 - 0.95/din)*x);
+  // Next to the ISCO the fall takes for ever to start: its age is held back.
+  let age = 32.0*x/(x + 0.3/din - 0.03);
+  return Track(azimuth(xz) - bend, log(orbit) - FALL_PACE*age, gasOmega(orbit, a), FALL_PACE*min(2.5*x, 1.0));
+}
+// The faster it falls, the thinner it gets: what passes a circle in a unit of
+// time is the same all the way down.
+fn fallShare(R: f32, din: f32) -> f32 {
+  if (R >= din) { return mix(FALL_EDGE, 1.0, smoothstep(din, din + 0.20, R)); }
+  let x = 3.0*fallX(R, din);
+  return FALL_EDGE/(1.0 + x*x*x)*smoothstep(fallEnd, mix(fallEnd, din, 0.25), R);
+}
+// What is left of its light: it cools as it thins, and past a point the
+// reddening takes the rest.
+fn fallGlow(R: f32, din: f32) -> f32 { return 1.0 - 0.93*smoothstep(0.0, 0.34, fallX(R, din)); }
+fn fallRed(R: f32, din: f32, g: f32) -> f32 {
+  let red = min(g/0.80, 1.0);
+  return mix(1.0, red*red*red, smoothstep(0.0, 0.4, fallX(R, din)));
 }
 fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
   const LUMA = vec3f(0.2126, 0.7152, 0.0722);
@@ -1843,10 +1919,11 @@ fn cinemaDiskColor(R: f32, din: f32, temp: f32, g: f32) -> vec3f {
 // Emission at a point for a cached Doppler/gravitational factor.
 fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   let din = diskIn();
-  let R = diskR(pos);
-  if (R < din || R > DISK_OUT) { return vec4f(0.0); }
-  let env = diskEnvelope(R, din);
+  let R0 = diskR(pos);
+  if (R0 < gasIn(din) || R0 > DISK_OUT) { return vec4f(0.0); }
+  let env = diskEnvelope(R0, din);
   if (env < 0.001) { return vec4f(0.0); }
+  let falls = R0 < din;
   // coneWidth already includes camera distance: recover its angular aperture,
   // then project at this point and convert to the base log-radius frequency.
   let camW = camWorld();
@@ -1856,17 +1933,17 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
   // Interstellar filaments remain crisp in Kerr Cinema as well as Schwarzschild.
   let effRayFoot = rayFoot * mix(1.0, select(0.004, 0.10, kerrOn() > 0.5), smoothstep(0.05, 0.65, close));
   let footprint = max(coneWidth()*length(pos - camW)/max(length(camW), 1.0), effRayFoot);
-  let Kfreq = (10.0*8.0/(2.0*PI))/max(R, 0.2);
+  let Kfreq = (10.0*8.0/(2.0*PI))/max(R0, 0.2);
   let octaveLimit = select(4.0, 6.0 + 3.0 * close, cinemaLook() > 0.5);
   let octaves = clamp(-log2(max(footprint*Kfreq, 1e-6)), 0.0, octaveLimit);
-  var a = 0.0;
-  if (kerrOn() > 0.5) { a = u.jitter_pad.w*0.5; }
-  let ns = diskNoise(R, pos.xz, time, a, octaves, close);
+  let ns = diskNoise(R0, pos.xz, time, octaves, close);
+  // Inside the ISCO the gas has the light of the rim, less what the fall takes.
+  let R = select(R0, max(R0, din + FALL_RIM), kerrOn() > 0.5 && cinemaLook() > 0.5);
   let n = ns.x;
   let sheet = ns.y;
   let F = ntFlux(R, din);
   let temp = pow(max(F/NT_PEAK, 0.0), 0.38);
-  let gSafe = clamp(select(1.0, g, g == g), 0.05, 4.0);
+  let gSafe = clamp(select(1.0, g, g == g), 0.02, 4.0);
   var c: vec3f;
   var beam: f32;
   var dens: f32;
@@ -1908,6 +1985,7 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
       let lumRaw = max(emis.r, max(emis.g, emis.b));
       emis *= 1.0 / (1.0 + max(lumRaw - 10.0, 0.0) * 0.038 * close);
     }
+    if (falls) { emis *= fallGlow(R0, din)*fallRed(R0, din, gSafe); }
   } else {
     let tPhys = pow(max(F / NT_PEAK, 0.0), 0.25) * clamp(gSafe, 0.2, 2.5);
     c = bbColor(clamp(tPhys, 0.0, 1.0));
@@ -1919,8 +1997,14 @@ fn diskAtG(pos: vec3f, g: f32, time: f32) -> vec4f {
 }
 fn diskAt(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let R = diskR(pos);
-  if (R < diskIn() || R > DISK_OUT) { return vec4f(0.0); }
-  return diskAtG(pos, diskG(R, E, Lz, doppler), time);
+  let din = diskIn();
+  if (R < gasEdge(din) || R > DISK_OUT) { return vec4f(0.0); }
+  return diskAtG(pos, gasG(R, din, E, Lz, doppler), time);
+}
+// Shift of the gas at R on the ray being traced, falling or in orbit.
+fn gasG(R: f32, din: f32, E: f32, Lz: f32, doppler: f32) -> f32 {
+  if (R < din) { return fallG(R, din, E, Lz, rayFalls(), doppler); }
+  return diskG(R, E, Lz, doppler);
 }
 // Six layers. Physique and Schwarzschild: up to three traversals, the first
 // segment of each in its front layer, the joined segments in its back layer,
@@ -1963,9 +2047,12 @@ fn cinemaSlabMayHit(a: vec3f, b: vec3f) -> bool {
   return all(min(a,b) <= bound) && all(max(a,b) >= -bound);
 }
 // The Cinema scale height flares from 1% at the ISCO to 3% at the rim.
+const FALL_SWELL = 0.018;
 fn cinemaHeightAt(xz: vec2f) -> f32 {
   let R = min(length(xz), DISK_OUT);
-  return max(R, 0.2) * mix(0.01, 0.03, clamp((R-DISK_IN)/(DISK_OUT-DISK_IN), 0.0, 1.0));
+  // Nothing holds the gas flat once it falls: it swells a little.
+  return max(R, 0.2) * mix(0.01, 0.03, clamp((R-DISK_IN)/(DISK_OUT-DISK_IN), 0.0, 1.0))
+    + FALL_SWELL*smoothstep(0.0, 1.2, 2.1 - R);
 }
 fn cinemaHeight(a: vec3f, b: vec3f) -> f32 {
   return cinemaHeightAt(mix(a.xz, b.xz, 0.5));
@@ -2227,7 +2314,23 @@ const VOLUME_NEAR = 4.8;
 const VOLUME_FAR = 7.0;
 const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
 var<private> nearGas: bool = false; // volumeOn() for this ray
-var<private> marched: bool = false; // and for the image it is in
+// Once wound around the hole, a ray draws an image a few pixels thick. The
+// steps of the march, made for the first image, met its gas in some pixels and
+// missed it in others: the sheet replaces it, by as much as the ray winds.
+// It takes over behind the hole and keeps what comes after.
+var<private> marched: f32 = 0.0; // what the march still has where the step starts
+var<private> marchedEnd: f32 = 0.0; // and where it ends
+var<private> winds: f32 = 0.0;   // what it leaves on the way behind
+var<private> allMarched: bool = false; // no sheet in this step
+const BEHIND = -0.2; // cosine, seen from the hole, where it starts to
+fn sideOf(p: vec3f) -> f32 {
+  let cam = camWorld();
+  return dot(p, cam)*inverseSqrt(max(dot(p, p)*dot(cam, cam), 1e-12));
+}
+fn marchShare(p: vec3f) -> f32 {
+  if (winds*marched == 0.0) { return marched; }
+  return min(marched, 1.0 - winds*(1.0 - smoothstep(BEHIND - 0.4, BEHIND, sideOf(p))));
+}
 var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
 var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
 var<private> volumePace: f32 = 0.0; // path since then
@@ -2257,18 +2360,29 @@ fn magma(heat: f32) -> vec3f {
 // Near the hole the gas blinds.
 fn magmaGlare(R: f32, din: f32) -> f32 { return 0.72 + 6.5*exp(-(R - din)/0.90); }
 // What only changes slowly along a step: brightness and colour of the gas.
+// The glow of the falling gas drops too fast for that (fallGlow).
 struct GasTone { light: vec3f, thick: f32 }
 fn gasTone(p: vec3f, E: f32, Lz: f32, doppler: f32) -> GasTone {
   let din = diskIn();
-  let R = clamp(diskR(p), din + 0.02, DISK_OUT);
-  let g = clamp(diskG(R, E, Lz, doppler), 0.05, 4.0);
+  let R0 = diskR(p);
+  var g: f32;
+  var red = 1.0;
+  if (R0 < din && fallEnd > 0.0) {
+    g = fallG(max(R0, fallEnd), din, E, Lz, rayFalls(), doppler);
+    red = fallRed(R0, din, g);
+  } else {
+    g = clamp(diskG(clamp(R0, din, DISK_OUT), E, Lz, doppler), 0.05, 4.0);
+  }
+  // Inside the ISCO the gas has the light of the rim, less what the fall takes.
+  let R = clamp(R0, din + FALL_RIM, DISK_OUT);
   let temp = pow(max(ntFlux(R, din)/NT_PEAK, 0.0), 0.38);
   let b = pow(g, 3.15);
   let beam = 0.22 + 1.65*b/(1.0 + 0.48*b);
   let inner = exp(-pow((R - (din + 0.10))/0.14, 2.0));
   // Amber turns khaki once dim: outwards it leans to orange.
   let lean = mix(vec3f(1.0), vec3f(1.06, 0.82, 0.62), smoothstep(2.8, 6.0, R));
-  return GasTone(lean*cinemaDiskColor(R, din, temp, min(g, 1.08))*(beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner)*2.7*magmaGlare(R, din)), 0.32 + 0.95*temp);
+  let light = red*beam*(0.10 + 3.4*temp)*(1.0 + 1.35*inner)*2.7*magmaGlare(R, din);
+  return GasTone(lean*cinemaDiskColor(R, din, temp, min(g, 1.08))*light, 0.32 + 0.95*temp);
 }
 // Gas at p: density in x (0 to 1), light it gives in y, smoke in z.
 // A thick deck with rounded tops, like clouds of molten rock: three octaves,
@@ -2358,10 +2472,7 @@ var<private> gasLeft: f32 = 0.0;
 // the light glows at its rims, and turns its dark side to us.
 var<private> gasFacing: f32 = 0.0;
 fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
-  let a = u.jitter_pad.w*0.5;
-  let Omega = gasOmega(R, a);
-  let phi = atan2(p.z, p.x)/(2.0*PI);
-  let lr = log(max(R, 0.2));
+  let track = gasTrack(p.xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
   let y = p.y/H;
   let side = select(-1.0, 1.0, y >= 0.0);
@@ -2375,7 +2486,8 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.002) { continue; }
-    let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
+    let turn = (track.turn - track.spin*phase*MATERIAL_PERIOD)/(2.0*PI);
+    let lr = track.lr + track.sink*phase*MATERIAL_PERIOD;
     let bank = bankAt(lr, turn, y, f32(k)*SHADE_SHIFT, keep);
     let n0 = bank.n0; let n1 = bank.n1; let n2 = bank.n2;
     let puff = bank.puff; let left = bank.left;
@@ -2399,10 +2511,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
 // heat and density. The banks of gasAt, combed by the shear into fine strands
 // that part on the cooler rim. foot is what a pixel covers.
 fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
-  let a = u.jitter_pad.w*0.5;
-  let Omega = gasOmega(R, a);
-  let phi = atan2(xz.y, xz.x)/(2.0*PI);
-  let lr = log(max(R, 0.2));
+  let track = gasTrack(xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
   let keep = 1.0 - smoothstep(vec2f(0.25), vec2f(0.75), foot*vec2f(34.0, 90.0)/R);
   var out = vec2f(0.0);
@@ -2410,7 +2519,8 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
     let phase = fract(cycle + f32(k)*0.5);
     let weight = 1.0 - abs(2.0*phase - 1.0);
     if (weight <= 0.002) { continue; }
-    let turn = phi - Omega*phase*MATERIAL_PERIOD/(2.0*PI);
+    let turn = (track.turn - track.spin*phase*MATERIAL_PERIOD)/(2.0*PI);
+    let lr = track.lr + track.sink*phase*MATERIAL_PERIOD;
     let shift = f32(k)*13.7;
     let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, shift));
     let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
@@ -2431,14 +2541,28 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
 }
 // The rays of fsHalf stand two pixels apart.
 fn gasPixel(size: f32) -> f32 { return select(size, 2.0*size, skyApart); }
+// Where the gas ends, inwards.
+var<private> fallEnd: f32 = 0.0;
+fn gasIn(din: f32) -> f32 {
+  if (cinemaLook() < 0.5 || kerrOn() < 0.5) { return din; }
+  if (fallEnd == 0.0) {
+    // From outside, the last of the fall is too red to see.
+    let deep = smoothstep(0.75, 1.40, length(camWorld())/din);
+    fallEnd = mix(rHorizon(clamp(u.jitter_pad.w, 0.0, 0.998)), din, mix(0.02, 0.34, deep));
+  }
+  return fallEnd;
+}
+// The same once a ray has called gasIn.
+fn gasEdge(din: f32) -> f32 { return select(din, fallEnd, fallEnd > 0.0); }
 // diskAt for that sheet. Later images are squeezed: folded widens their footprint.
 fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32) -> vec4f {
   let R = diskR(pos);
   let din = diskIn();
-  if (R < din || R > DISK_OUT) { return vec4f(0.0); }
+  if (R < gasEdge(din) || R > DISK_OUT) { return vec4f(0.0); }
   let far = strands(pos.xz, R, time, max(ringFoot, gasPixel(folded)*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
   let tone = gasTone(pos, E, Lz, doppler);
-  return vec4f(tone.light*magma(far.x), diskEnvelope(R, din)*tone.thick*far.y);
+  let lit = select(1.0, fallGlow(R, din), R < din);
+  return vec4f(tone.light*(lit*magma(far.x)), diskEnvelope(R, din)*tone.thick*far.y);
 }
 var<private> toneLast: GasTone; // at the end of the last step,
 var<private> toneKept: bool = false; // if it was in the gas
@@ -2454,10 +2578,18 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let din = diskIn();
   let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
   let rise = max(abs(b.y - a.y)/len, 0.25);
-  // A step starts where the last one ended.
+  // A step starts where the last one ended; the first in the gas reads both of
+  // its ends, in one loop: the tone is a lot of code to hold twice.
   var ta = toneLast;
-  if (!(toneKept && span.x == 0.0)) { ta = gasTone(a + span.x*da + span.x*span.x*bend, E, Lz, doppler); }
-  let tb = gasTone(a + span.y*da + span.y*span.y*bend, E, Lz, doppler);
+  var tb = toneLast;
+  var started = toneKept && span.x == 0.0;
+  loop {
+    let e = select(span.x, span.y, started);
+    ta = tb;
+    tb = gasTone(a + e*da + e*e*bend, E, Lz, doppler);
+    if (started) { break; }
+    started = true;
+  }
   toneLast = tb;
   toneKept = span.y == 1.0;
   var out = vec4f(col, T);
@@ -2480,7 +2612,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let far = distance(p, cam);
     let H = cinemaHeightAt(p.xz);
     let R = diskR(p);
-    let env = select(0.0, diskEnvelope(R, din), R > din && R < DISK_OUT);
+    let env = select(0.0, diskEnvelope(R, din), R > fallEnd && R < DISK_OUT);
     var here = vec4f(0.0); // light and extinction at this sample
     gasLeft = -2.0;
     if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
@@ -2489,8 +2621,9 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       let gas = gasAt(p, R, H, time - hitDelay, gasPixel(far)*pixAng());
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
-        let tone = mix(ta.light, tb.light, k);
-        let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far);
+        var tone = mix(ta.light, tb.light, k);
+        if (R < din) { tone *= fallGlow(R, din); }
+        let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
         here = vec4f(tone*magma(gas.y/gas.x), sigma);
       }
     }
@@ -2499,9 +2632,11 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     if (tau > 1e-5) {
       let seen = exp(-tau);
       let glow = (volumeWas.xyz*volumeWas.w + here.xyz*here.w)/(volumeWas.w + here.w);
-      out = vec4f(out.xyz + out.w*glow*(1.0 - seen)*fade, out.w*seen);
-      // The little that is left goes to the gas that stops the ray.
-      if (out.w < 0.03) { out = vec4f(out.xyz + out.w*glow*fade, 0.0); break; }
+      // The gas stops a ray at VOLUME_STOP, and light counts from there: what
+      // shines behind it fades out before, or that limit would draw a line.
+      let left = max(out.w*seen, VOLUME_STOP);
+      out = vec4f(out.xyz + ((out.w - left)/(1.0 - VOLUME_STOP))*glow*fade, left);
+      if (left == VOLUME_STOP) { out.w = 0.0; break; }
     }
     // Steps grow with distance: the eye resolves less and less of the gas.
     // A ray across the layer still gets its dozen samples there.
@@ -2510,13 +2645,14 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     // from one ray to the next, and inside keep to the depth of view.
     let stride = select(mix(0.20, 0.45, smoothstep(0.0, 0.6, gasLeft)), mix(0.20, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
     volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R));
-    volumePace = max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), 0.016);
+    volumePace = max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), min(0.016, 0.45*H));
     volumeWas = here;
     s += volumePace/len;
   }
   volumeLeft = max((s - span.y)*len, 0.0);
   return out;
 }
+const VOLUME_STOP = 0.03;
 const VOLUME_SIGMA = 1.6;
 const VOLUME_LIGHT = 1.0;
 // Traced directly, the slab is read once per run rather than once per step. A
@@ -2570,6 +2706,8 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var col = vec3f(0.0);
   var T = 1.0;
   let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
+  // Seen from inside, the arch is squeezed as much as a later image is afar.
+  let plain = select(1.0, mix(20.0, 1.0, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
   for (var k = 0; k < runCount; k++) {
     col += T*runLight[k];
     let run = runs[k];
@@ -2585,7 +2723,7 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
     }
     var d = vec4f(0.0);
     if (soft < 1.0) { d = diskAt(point, E, Lz, time - run.z, doppler); }
-    if (soft > 0.0) { d = mix(d, magmaSheet(point, E, Lz, time - run.z, doppler, select(6.0, 1.0, runEye[k].z > 0.99)), soft); }
+    if (soft > 0.0) { d = mix(d, magmaSheet(point, E, Lz, time - run.z, doppler, select(6.0, plain, runEye[k].z > 0.99)), soft); }
     if (d.w >= 0.0002) {
       let seen = exp(-d.w*mix(0.50, 1.05, clamp(d.w, 0.0, 1.0))*(run.w/0.028));
       col += (T*runEye[k].y*runEye[k].z*(1.0 - seen))*d.xyz;
@@ -2632,14 +2770,15 @@ fn rcRuns(E: f32, Lz: f32, doppler: f32) {
     let R = rcRunRadius(k, din);
     rcPoint[k] = runs[k].xyz;
     rcPath[k] = depth[k]/max(rcExtinction(R, din), 1e-6);
-    rcSrc[k] = rcPath[k]*vec3f(runEye[k].z, 1.0, diskG(R, E, Lz, doppler));
+    hitDelay = runs[k].z;
+    rcSrc[k] = rcPath[k]*vec3f(runEye[k].z, 1.0, gasG(R, din, E, Lz, doppler));
     rcAlong[k/3] += light[k]*vec2f(log2(clamp(runEye[k].x, 1.0, 256.0)), 1.0);
   }
   rcCount = n;
   rcSign = -1.0;
 }
 fn rcRunRadius(k: i32, din: f32) -> f32 {
-  return clamp(diskR(vec3f(runs[k].x, 0.0, runs[k].y)), din + 0.01, DISK_OUT);
+  return clamp(diskR(vec3f(runs[k].x, 0.0, runs[k].y)), gasEdge(din) + 0.01, DISK_OUT);
 }
 // Adds the chord a-b, which spans [t0,t1] of the integration step.
 fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32) -> vec4f {
@@ -2662,14 +2801,20 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   let cuts = select(vec4f(2.0), fa/(fa - fb), fa*fb < vec4f(0.0));
   let cam = camWorld();
   var s = max(inside.x, 0.0);
-  if (marched) {
+  if (nearGas && marched == 1.0) {
     // Before this distance the volume holds all the gas. Runs counted from the
     // end of the step that crossed it laid the material out in bricks.
     let v = b - a;
     let vv = max(dot(v, v), 1e-12);
     let av = dot(a - cam, v)/vv;
     let near = av*av - (dot(a - cam, a - cam) - VOLUME_NEAR*VOLUME_NEAR)/vv;
-    if (near > 0.0 && -av - sqrt(near) <= 0.0) { s = max(s, -av + sqrt(near)); }
+    var full = 0.0;
+    if (near > 0.0 && -av - sqrt(near) <= 0.0) { full = -av + sqrt(near); }
+    if (!allMarched) {
+      let side = vec2f(sideOf(a), sideOf(b));
+      full = min(full, clamp((side.x - BEHIND)/max(side.x - side.y, 1e-6), 0.0, 1.0));
+    }
+    s = max(s, full);
   }
   // Height at s in scale heights, and the Gaussian there: a piece ends where
   // the next one starts (cinemaPiece).
@@ -2708,7 +2853,7 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
     y0 = y1; g0 = g1;
     let far = distance(mid, cam);
     var w = path*smoothstep(0.08, 0.35, far);
-    if (marched) { w *= 1.0 - volumeShare(far); }
+    if (nearGas) { w *= 1.0 - mix(marched, marchedEnd, mix(t0, t1, 0.5*(s + e)))*volumeShare(far); }
     let point = mix(a, b, centre);
     runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, centre)*segmentDuration, 1.0);
     runAlong += w*along;
@@ -2728,12 +2873,13 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
     if (runCell > 0) { return slabFlush(vec4f(col, T), fade); }
     return vec4f(col, T);
   }
-  if (marched) {
+  allMarched = min(marched, marchedEnd) == 1.0;
+  if (max(marched, marchedEnd) > 0.0) {
     let cam = camWorld();
     let far = vec2f(distance(a, cam), distance(b, cam));
     if (min(far.x, far.y) < VOLUME_FAR) {
       let lit = volumeStep(col, T, a, h*da, b - a - h*da, E, Lz, time, doppler, fade);
-      if (max(far.x, far.y) < VOLUME_NEAR || lit.w <= 0.0) { return lit; }
+      if ((allMarched && max(far.x, far.y) < VOLUME_NEAR) || lit.w <= 0.0) { return lit; }
       col = lit.xyz; T = lit.w;
     }
   }
@@ -2927,8 +3073,8 @@ fn minoSlabBound(u: f32, us: f32, away: bool, Qhi: f32, Qlo: f32, L: f32, C: f32
 // (overshoot <= h|dx|/4). Above it (checked when slab is set): the ray
 // provably reaches rs (the cylinder, or the capture radius) before |y| can
 // enter the emitting slab, i.e. the Physique layer (|y| <= 0.02) or three
-// Cinema scale heights at a radius of at most sqrt(r^2+a^2) on every later
-// chord. That race uses Mino time, in which r and cos(theta) separate.
+// Cinema scale heights (VOLUME_TOP in the near volume), swell included, at a
+// radius of at most sqrt(r^2+a^2) on every later chord. That race uses Mino time, in which r and cos(theta) separate.
 fn capturedBeforeEmission(m: ptr<function, MinoRay>, E: f32, a: f32, rp: f32, L: f32,
                           cutoff2: f32, rs: f32, slab: bool) -> bool {
   let r = 1.0/(*m).q.w;
@@ -2939,8 +3085,8 @@ fn capturedBeforeEmission(m: ptr<function, MinoRay>, E: f32, a: f32, rp: f32, L:
   if (r*r < cutoff2) { return noRadialTurn(r,rp,a,E,L,Q); }
   if (!slab || r <= rs) { return false; }
   let rho = sqrt(r*r + a*a);
-  let scale = max(rho, 0.2)*mix(0.01, 0.03, clamp((min(rho, DISK_OUT) - DISK_IN)/(DISK_OUT - DISK_IN), 0.0, 1.0));
-  let us = (1.25*max(0.020, 3.0*scale) + 0.01)/rs;
+  let scale = max(rho, 0.2)*mix(0.01, 0.03, clamp((min(rho, DISK_OUT) - DISK_IN)/(DISK_OUT - DISK_IN), 0.0, 1.0)) + FALL_SWELL;
+  let us = (1.25*max(0.020, select(3.0, VOLUME_TOP, nearGas)*scale) + 0.01)/rs;
   if (u <= us) { return false; }
   let fall = minoFallBound(r, rs, rp, a, E, L, (*m).K);
   if (fall < 0.0) { return false; }
@@ -2992,13 +3138,16 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let carter = kerrCarterQ(x,p,pt,a,E,Lz);
   let volume = volumeOn();
   nearGas = volume;
-  marched = volume;
-  let wound = volume && criticalGap(a, E, Lz, carter) > -0.12;
+  marched = select(0.0, 1.0, volume); marchedEnd = marched;
+  let spun = Lz - a*E;
+  rayK = carter + spun*spun;
+  rayTurned = select(-1e30, 1e30, kerrRadialRate(rMin, x, vel0, a) < 0.0);
+  winds = select(0.0, smoothstep(-0.22, -0.06, criticalGap(a, E, Lz, carter)), volume);
   var inGas = false;
   var lastFade = 1.0;
   var attempts = 0.0; var accepted = 0.0; var invalid = false;
   var fall = vec3f(0.0); // radius, its rate and the length of the last step
-  let inner = diskIn();
+  let inner = gasIn(diskIn());
   // Once inward, rho <= sqrt(r^2+a^2). Leave 6% clearance from the
   // projected disk edge for the curved Cinema hit (overshoot <= h|dx|/4).
   let cutoff2 = 0.94*0.94*(inner*inner + a*a) - a*a;
@@ -3054,14 +3203,11 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     // The ray turned back within the last step: the ring painted from rMin
     // showed which radii the steps happened to end at.
     if (dr > 0.0 && fall.y < 0.0) { rMin = min(rMin, fall.x - 0.5*fall.z*fall.y*fall.y/(dr - fall.y)); }
+    if (i > 0 && dr*fall.y < 0.0) { rayTurned = sign(rayTurned)*elapsed; }
     fall = vec3f(r, dr, 0.0);
-    // Once wound around the hole, a ray draws an image a few pixels thick. The
-    // steps of the march, made for the first image, met its gas in some pixels
-    // and missed it in others: the sheet replaces it.
-    if (dr > 0.0 && wound) { marched = false; }
     if (dr < 0.0) { h = min(h,0.45*max(r-rp,0.004)/max(-dr,0.15)); }
     // The slab is sampled where it is crossed; the volume follows any step.
-    if (emission && x.y*dxp.y < 0.0 && !(marched && distance(x, pos) < VOLUME_NEAR)) {
+    if (emission && x.y*dxp.y < 0.0 && !(marched == 1.0 && distance(x, pos) < VOLUME_NEAR)) {
       let hCross = abs(x.y) / max(abs(dxp.y), 1e-5);
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
@@ -3102,6 +3248,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
           segmentDuration *= front;
         }
       }
+      marchedEnd = marchShare(end);
       var acc = hitKerrDisk(col, Tr, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
       // The body hides what follows: read the gas in front of it first.
       if (hDisk < h) { acc = slabFlush(acc, fade); }
@@ -3122,6 +3269,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     // The next image is dimmed, once the ray is out of the gas: a change
     // inside it would show as an arc across the disk.
     inGas = inGas || crossed;
+    marched = marchedEnd;
     if (inGas && abs(st.x.y) > select(3.0, VOLUME_TOP, volume)*cinemaHeightAt(st.x.xz)) {
 inGas = false; nHit = nHit + 1; }
     x = st.x;
@@ -3161,6 +3309,8 @@ inGas = false; nHit = nHit + 1; }
     if (finalR < rp + 0.008) { captured = true; }
     else if (finalR > 80.0 && dot(x,vel) > 0.0) { escaped = true; }
   }
+  // A ray that leaves outwards from near the hole never came closer to it.
+  if (rayTurned < -1e29) { rMin = max(rMin, 4.0); }
   // Images past the second are thinner than two pixels: trace them all.
   rayMet = select(0.0, select(2.0, 1.0, captured || absorbed), !invalid && nHit < 3);
   let diskT = Tr;
@@ -3600,7 +3750,7 @@ fn rcWrite(col: vec3f) -> CacheOut {
     if (rcPath[L] <= 0.0) { continue; }
     let src = rcSrc[L];
     let wSum = max(src.y, 1e-30);
-    var g = clamp(src.z/wSum, 0.18, 2.15);
+    var g = clamp(src.z/wSum, 0.02, 2.15);
     var kTau = rcPath[L];
     var e = src.x/wSum;
     let point = rcPoint[L];

@@ -832,6 +832,7 @@ fn render_options_panel(
                                 .gap(px(4.0))
                                 .child(cam_btn("Orbitale", CameraMode::Orbit, s.cam, cx))
                                 .child(cam_btn("Survol", CameraMode::Flyby, s.cam, cx))
+                                .child(cam_btn("Chute", CameraMode::Fall, s.cam, cx))
                                 .child(cam_btn("Vaisseau", CameraMode::Ship, s.cam, cx))
                                 .child(cam_btn("Cinématique", CameraMode::Cinematic, s.cam, cx))
                                 .child(cam_btn("Libre", CameraMode::Free, s.cam, cx))

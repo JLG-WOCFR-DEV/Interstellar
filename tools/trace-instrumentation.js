@@ -17,6 +17,9 @@ function instrument(source,api,variant={}){
       // So is the near volume.
       const sigma='let sigma = gas.x*gas.x*env*';
       s=once(s,sigma,`${sigma}${variant.densityScale.toExponential(8)}*`);
+      // And the sheet that takes over from it once a ray has wound around the hole.
+      const sheet='tone.thick*far.y);';
+      if(s.includes('fn magmaSheet'))s=once(s,sheet,`tone.thick*far.y*${variant.densityScale.toExponential(8)});`);
     }
   }
   const globals=`var<private> dCost:vec4f=vec4f(0); var<private> dTransfer:vec4f=vec4f(-1); var<private> dDisk:vec3f=vec3f(0); var<private> dArt:vec3f=vec3f(0); var<private> dSky:vec3f=vec3f(0); var<private> dSteps:vec4f=vec4f(1e30,0,0,0);`;

@@ -991,8 +991,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
 "#;
 
     /// What the compute entry of `wgsl`, added to the scene's shader, writes for
-    /// n points; it reads the volume noise.
-    fn ask_shader(wgsl: &str, entry: &str, n: usize) -> Vec<[f32; 4]> {
+    /// n points; it reads the volume noise, or the scene's uniform if given.
+    fn ask_shader(wgsl: &str, entry: &str, n: usize, scene: Option<&crate::uniforms::SceneUniform>) -> Vec<[f32; 4]> {
         let gpu = HeadlessGpu::new(8, 8).expect("headless GPU init");
         let device = &gpu.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -1022,14 +1022,24 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             ..Default::default()
         });
         let noise = crate::renderer::bake_volume_noise(device, &gpu.queue);
+        let uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("probe"),
+            size: std::mem::size_of::<crate::uniforms::SceneUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mut entries = vec![wgpu::BindGroupEntry { binding: 10, resource: out.as_entire_binding() }];
+        if let Some(scene) = scene {
+            gpu.queue.write_buffer(&uniform, 0, bytemuck::bytes_of(scene));
+            entries.push(wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() });
+        } else {
+            entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) });
+            entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) });
+        }
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("probe"),
             layout: &pipe.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) },
-                wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) },
-                wgpu::BindGroupEntry { binding: 10, resource: out.as_entire_binding() },
-            ],
+            entries: &entries,
         });
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: None });
         {
@@ -1051,12 +1061,75 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         bytemuck::cast_slice(&data).to_vec()
     }
 
+    const FALL_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> fallOut: array<vec4f>;
+@compute @workgroup_size(64) fn fallMap(@builtin(global_invocation_id) id: vec3u) {
+  let din = diskIn();
+  let rp = rHorizon(u.jitter_pad.w);
+  let R = mix(rp, din, (f32(id.x/64u) + 0.5)/64.0);
+  let Lz = -5.0 + 8.5*f32(id.x%8u)/7.0;
+  let a = u.jitter_pad.w*0.5;
+  let P = R*R + a*a - a*Lz;
+  let own = (Lz - a)*(Lz - a);
+  rayK = own + f32(id.x/8u%8u)/8.0*max(P*P/max(R*R + a*a - R, 1e-5) - own, 0.0);
+  let track = gasTrack(vec2f(R, 0.0), R);
+  fallOut[id.x] = vec4f(fallG(R, din, 1.0, Lz, true, 1.0), fallG(R, din, 1.0, Lz, false, 1.0), rayK, -track.turn);
+}
+"#;
+
+    /// The falling gas of the shader has the shift of fall.rs, itself checked
+    /// against the exact solution, and its pattern winds the way the gas falls.
+    #[test]
+    fn falling_gas_matches_cpu() {
+        use gargantua_core::fall::{flow, shift};
+        for spin in [0.0f64, 0.3, 0.6, 0.9, 0.97] {
+            let mut scene = <crate::uniforms::SceneUniform as bytemuck::Zeroable>::zeroed();
+            (scene.jitter_pad[2], scene.jitter_pad[3]) = (1.0, spin as f32);
+            scene.disk_spin = gargantua_core::disk_spin_constants(spin as f32);
+            let (hole, isco) = (gargantua_core::kerr_horizon_r(spin), gargantua_core::kerr_isco_r(spin));
+            let data = ask_shader(FALL_WGSL, "fallMap", 4096, Some(&scene));
+            let (mut off, mut rays, mut wound) = (0.0f64, 0, 0.0f64);
+            for (i, d) in data.iter().enumerate() {
+                let [out, inwards, carter, turn] = d.map(|x| x as f64);
+                let r = hole + (isco - hole) * ((i / 64) as f64 + 0.5) / 64.0;
+                let l = -5.0 + 8.5 * (i % 8) as f64 / 7.0;
+                for (g, up) in [(out, true), (inwards, false)] {
+                    let exact = shift(r, spin, [1.0, l, carter], up);
+                    // The shader keeps to 0.02 and 2.15.
+                    if exact > 0.025 && exact < 2.1 {
+                        off = off.max((g / exact - 1.0).abs());
+                        rays += 1;
+                    }
+                }
+                if i % 64 == 0 {
+                    // The bearing the gas has gained on the ISCO since it left.
+                    let a = 0.5 * spin;
+                    let edge = flow(isco, spin);
+                    let top = (isco / r - 1.0).sqrt();
+                    let gained: f64 = (0..400)
+                        .map(|k| {
+                            let x = (k as f64 + 0.5) / 400.0 * top;
+                            let m = flow(isco / (1.0 + x * x), spin);
+                            let speed = -m.radial * (1.0 + x * x).powi(2) / (2.0 * isco * x);
+                            (m.turn - edge.turn / edge.time * m.time) / speed * top / 400.0
+                        })
+                        .sum::<f64>()
+                        + (a / r).atan()
+                        - (a / isco).atan();
+                    wound = wound.max((turn - gained).abs());
+                }
+            }
+            eprintln!("spin {spin}: shift off {off:.5} over {rays} rays, bearing off {wound:.2} rad");
+            assert!(rays > 3000 && off < 0.01 && wound < 0.8);
+        }
+    }
+
     /// sea.rs reads the waves where the shader draws them, and never lets a
     /// camera into the water.
     #[test]
     fn the_core_knows_the_waves() {
         use gargantua_core::sea;
-        let data = ask_shader(SWELL_WGSL, "swellMap", 6 * 4096);
+        let data = ask_shader(SWELL_WGSL, "swellMap", 6 * 4096, None);
         let (mut off, mut high, mut least, mut waves) = (0.0f64, 0.0f64, f64::MAX, 0);
         for (i, d) in data.iter().enumerate() {
             let [s, h, b, top] = d.map(|x| x as f64);
@@ -1101,7 +1174,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     #[test]
     fn the_core_knows_the_ice() {
         use gargantua_core::{ice, sea};
-        let data = ask_shader(FROZEN_WGSL, "frozenMap", 128 * 128);
+        let data = ask_shader(FROZEN_WGSL, "frozenMap", 128 * 128, None);
         let (mut off, mut inside, mut cloudy, mut low) = (0.0f64, 0, 0, f64::MAX);
         for (i, d) in data.iter().enumerate() {
             let [land, from, to, _] = d.map(|x| x as f64);
@@ -1989,6 +2062,14 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 cam.flyby_t0_ms = Some(-at * 1000.0);
                 shot(name, &mut cam, &settings, None);
             }
+        }
+        // The fall, FALL=t,t,… seconds into the film.
+        for at in env("FALL").iter().flat_map(|v| v.split(',')) {
+            let mut cam = CameraController::default();
+            cam.reset_interstellar();
+            cam.set_mode(&mut settings, CameraMode::Fall, 0.001);
+            cam.flyby_t0_ms = Some(-at.parse::<f64>().unwrap() * 1000.0);
+            shot(&format!("chute-{at:0>4}"), &mut cam, &settings, None);
         }
     }
 

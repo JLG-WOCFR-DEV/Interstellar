@@ -131,7 +131,7 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
+  survol, chute, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
   falaises, ras de la glace ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `F` : caméra libre ;
@@ -238,9 +238,15 @@ moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep` dans
 fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Ils
 s'ombrent les uns les autres et leurs bords brillent à contre-jour. Entre
 4,8 et 7 Rs, il laisse la place à la nappe filamentaire. La caméra libre et les plans « Dans le
-gaz », « Au bord » et « Survol » y entrent ; ces plans passent en Kerr s'il le
+gaz », « Au bord », « Survol » et « Chute » y entrent ; ces plans passent en Kerr s'il le
 faut. Le volume est un choix artistique : en Physique, le disque reste une
 nappe grise.
+
+**La chute.** Sous la dernière orbite stable, le gaz ne s'arrête plus : il garde
+son énergie et son moment cinétique, tombe en spirale et rougit jusqu'à
+l'horizon. Son décalage suit la solution exacte de Kerr ; sa densité, son éclat
+et le dessin de ses filets sont artistiques. Le plan « Chute » (40 s, en boucle)
+y descend : le gaz, l'anneau de photons, puis le noir.
 
 Dans le gaz, l'image prend un rendu de pellicule (`film` dans `final.wgsl`) :
 halo chaud et large autour des zones brûlées, voile clair, blancs crème. Le

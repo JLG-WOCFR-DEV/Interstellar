@@ -35,26 +35,16 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA9 | Planète de glace : plaques de nuages gelés, canyons, glaciers et neige portée par le vent ; arrivée, falaises, ras de la glace |
 | MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
 | MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
+| MA12 | Plongée jusqu'à l'horizon : la matière tombe entre l'ISCO et l'horizon, plan « Chute » de 40 s qui passe par le gaz, l'anneau et le noir |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA12](#ma12) | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé |
 | [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
 | [MA14](#ma14) | Volume en Schwarzschild | S–M | — | Moyen |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA12
-
-**Plongée jusqu'à l'horizon.** La caméra géodésique traverse déjà la zone, mais
-le gaz s'arrête au bord interne. Ajouter la matière qui tombe entre l'ISCO et
-l'horizon (vitesses de chute libre, rougissement, densité qui chute), et un
-plan « Chute » de 40 s qui passe par le gaz, l'anneau et le noir.
-
-*Fini quand* : le décalage de la matière qui tombe suit la solution analytique
-à 1 % près, contrôlé sur CPU.
 
 ### MA13
 

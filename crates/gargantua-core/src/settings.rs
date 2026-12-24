@@ -107,6 +107,8 @@ pub enum CameraMode {
     Cinematic,
     /// 34-second flyby at constant FOV, down into the gas of the disk.
     Flyby,
+    /// 40-second film: through the gas and into the hole (fall.rs).
+    Fall,
     Free,
     Geodesic,
     /// Co-orbits the ocean planet (shares the probe orbit).

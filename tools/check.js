@@ -120,6 +120,25 @@ const shaderList = require('./shaders.json');
   if(failed === before) ok('WGSL functions are called or explicitly allowed');
 }
 {
+  // Tint refuses a && b || c without parentheses; naga lets it through.
+  const before = failed;
+  for(const s of shaderList){
+    const src = fs.readFileSync(path.join(root, s.file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, c => c.replace(/[^\n]/g, ' '));
+    let line = 1;
+    const groups = [''];
+    for(const [token] of src.matchAll(/\n|&&|\|\||[(){}[\],;]/g)){
+      if(token === '\n') line++;
+      else if('([{'.includes(token)) groups.push('');
+      else if(')]}'.includes(token)) groups.pop();
+      else if(token === ',' || token === ';') groups[groups.length - 1] = '';
+      else if(!groups.at(-1)) groups[groups.length - 1] = token;
+      else if(groups.at(-1) !== token) fail(s.file + ':' + line + ': && and || need parentheses');
+    }
+  }
+  if(failed === before) ok('WGSL && and || are never mixed');
+}
+{
   let count = 0;
   for(const s of shaderList){
     const src = fs.readFileSync(path.join(root, s.file), 'utf8');

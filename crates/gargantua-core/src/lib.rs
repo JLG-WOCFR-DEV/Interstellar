@@ -3,6 +3,7 @@
 //! and Web (WASM / WebGPU) builds of Gargantua.
 
 pub mod camera;
+pub mod fall;
 pub mod physics;
 pub mod quality;
 pub mod ice;

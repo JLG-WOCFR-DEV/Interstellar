@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA11 et MA15
+# MATIERE — MA1 à MA12 et MA15
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -587,6 +587,94 @@ Limites : le vaisseau ne porte pas d'ombre sur la glace et ne reçoit pas celle 
 nuages ; de petits morceaux de nuage flottent encore près des plaques ; la neige
 portée est un voile sur le sol, sans flocons dans l'air ; pas comparé au film
 image par image.
+
+## Plongée jusqu'à l'horizon (MA12)
+
+![Le plan « Chute »](chute.webp)
+
+Dans l'ordre de lecture : le plan « Chute » à 3, 9, 15, 21, 25, 29, 33, 36 et
+38 s. Moteur Rust, images accumulées, sans retouche.
+
+Le gaz s'arrêtait net à l'ISCO. Il garde maintenant son énergie et son moment
+cinétique et tombe : `fallFlow` donne sa vitesse exacte, `fallG` son décalage,
+`fallShare` et `fallGlow` sa densité et son éclat, qui baissent vers l'horizon
+(ces deux-là sont artistiques). Le disque et la chute partagent un seul dessin
+(`gasTrack`), sans raccord. En Physique, le disque reste une nappe grise qui
+s'arrête à l'ISCO.
+
+### Critère : 1 % sur le décalage
+
+| Contrôle | Écart le plus grand |
+| --- | ---: |
+| Décalage, CPU contre intégration indépendante de la géodésique | 2,5 × 10⁻¹² |
+| Vitesse radiale, même contrôle | 4,8 × 10⁻⁶ |
+| Décalage, shader contre CPU | 0,004 % |
+
+37 716 rayons, spins 0, 0,3, 0,6, 0,9 et 0,98. L'intégration indépendante se
+fait en coordonnées de Kerr-Schild, sans la formule du shader.
+
+Le dessin des filets, lui, est un ajustement : il s'écarte de la vraie
+trajectoire de 0,18 à 0,32 rad jusqu'au spin 0,9, et de 0,76 rad à 0,97.
+
+### Coût
+
+Somme des passes en ms, GTX 1070, 1280 × 720, sans vaisseau, mêmes instants,
+mesures alternées :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Large | 1,9 | 2,1 |
+| Au bord | 9,5 | 13,1 |
+| Approche | 15,3 | 18,8 |
+| Survol | 11,2 | 14,8 |
+| Rasante | 19,7 | 24,8 |
+| Nappe | 11,6 | 15,5 |
+| Vaisseau | 12,4 | 16,0 |
+| Dessus | 6,1 | 7,7 |
+| Tranche | 12,7 | 15,4 |
+
+**Les vues proches coûtent 20 à 40 % de plus.** L'approche passe au-dessus de
+16,6 ms et la vue rasante s'en éloigne encore : le pilote y baisse la
+résolution.
+
+Le plan « Chute », 95ᵉ centile de 27 images :
+
+| Instant | 9 s | 12 s | 15 s | 18 s | 21 s | 24 s | 27 s | 30 s | 33 s | 36 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ms | 20,9 | 18,4 | 11,8 | 10,0 | 9,1 | 8,7 | 8,3 | 10,3 | 11,6 | 10,6 |
+
+Il tient 60 i/s à partir de 15 s, pas à 9 ni à 12 s.
+
+### Défauts trouvés en route
+
+- le dessin du gaz tournait à l'envers du trou, alors que son décalage Doppler
+  était juste. Il tourne maintenant dans le bon sens, et le vaisseau avec lui :
+  les vues au bord et en survol changent donc un peu ;
+- un trait pointillé suivait l'ISCO, puis une coupure verticale apparaissait au
+  pied de l'arche entre 25 et 29 s : le passage du volume à la nappe dépendait
+  des pas d'intégration. C'est maintenant un mélange continu ;
+- vu de loin, le gaz tombant noyait l'anneau de photons : son éclat baisse plus
+  vite ;
+- l'arrêt anticipé des rayons capturés (spin proche de 1) ignorait que le gaz qui
+  tombe est plus épais : la borne compte ce gonflement et la hauteur du volume ;
+- Chromium refuse `&&` et `||` mêlés sans parenthèses, que naga accepte : les
+  pages web ne compilaient plus. `npm run check` le refuse maintenant.
+
+Tests : quatre dans `fall.rs` (solution exacte, raccord au disque et à
+l'horizon, descente du film, images de référence), `falling_gas_matches_cpu`
+pour le shader, les mêmes images de référence côté JS dans
+`tools/test-physics.js`, et le plan dans `test-navigator`.
+Deux outils de diagnostic complétés, sans toucher un seuil :
+`test-gpu-plunge` connaît l'épaisseur du gaz qui tombe, et `test-gpu-kerr` met
+aussi à l'échelle la densité de la nappe proche, avec 20 dichotomies au lieu de 12.
+
+Avec le décalage Doppler allumé (éteint par défaut), le ciel bleuit et s'avive en
+fin de film : c'est l'effet attendu près de l'horizon.
+
+Limites : un léger zigzag au pied de l'arche entre 20 et 24 s, et un fin trait
+vertical pâle dans les mêmes vues, tous deux plus anciens que ce lot ; le dessin
+des filets devient approximatif près du spin 1 ; les planètes tournent encore à
+l'envers du trou ; le vaisseau ne porte pas d'ombre sur le gaz.
 
 ## Pellicule surexposée
 

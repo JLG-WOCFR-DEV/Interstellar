@@ -5,7 +5,7 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
-use crate::{ice, sea};
+use crate::{fall, ice, sea};
 use crate::ship::{
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
@@ -63,7 +63,7 @@ const PLANET_GLIDE_MS: f64 = 7000.0;
 const SEA_HEIGHT: f64 = 0.0030;
 const SEA_LEAVE: f64 = 1.03;
 /// Where an approach to the ship starts.
-const SHIP_FAR: [f64; 3] = [1.2, 0.42, 1.9];
+const SHIP_FAR: [f64; 3] = [-1.2, 0.42, 1.9];
 const SHOT_GLIDE_MS: f64 = 9000.0;
 /// Over the sea of clouds, Gargantua behind it.
 const PLANET_CLOUDS: [f64; 3] = [1.75, 0.40, 1.032];
@@ -341,11 +341,12 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 14] = [
+pub const SHOTS: [Shot; 15] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
     Shot { id: "flyby", place: "gargantua", name: "Survol", hint: "Un film de 34 secondes, au ras du disque" },
+    Shot { id: "fall", place: "gargantua", name: "Chute", hint: "Un film de 40 secondes : le gaz, l’anneau, puis le noir" },
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
@@ -562,6 +563,8 @@ pub struct CameraController {
     pub flyby_yaw0: f64,
     pub flyby_pitch0: f64,
     pub flyby_dist0: f64,
+    /// How far the film of the fall opens the camera, 1 in every other mode.
+    film_light: f64,
     pub visual_time: f64,
     pub disk_time: f64,
     /// How deep in the gas the last frame was (RenderState::gas_depth).
@@ -630,6 +633,7 @@ impl Default for CameraController {
             flyby_yaw0: INTERSTELLAR_YAW,
             flyby_pitch0: INTERSTELLAR_PITCH,
             flyby_dist0: INTERSTELLAR_DIST,
+            film_light: 1.0,
             visual_time: 0.0,
             disk_time: 0.0,
             among: 0.0,
@@ -752,7 +756,7 @@ impl CameraController {
             CameraMode::Wormhole => self.worm_pos,
             CameraMode::Sun => self.sun_pos,
             CameraMode::Ship => self.ship_pos,
-            CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby => {
+            CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => {
                 pos_from_orbit(self.yaw, self.pitch, self.dist)
             }
         }
@@ -776,7 +780,7 @@ impl CameraController {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
         } else if settings.cam == CameraMode::Free
-            && matches!(mode, CameraMode::Cinematic | CameraMode::Flyby)
+            && matches!(mode, CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall)
         {
             self.set_from_pos(self.free_pos);
         } else if settings.cam == CameraMode::Planet && mode != CameraMode::Planet {
@@ -814,7 +818,10 @@ impl CameraController {
                 self.cinematic_pitch0 = self.pitch;
                 self.cinematic_dist0 = self.dist;
             }
-            CameraMode::Flyby => {
+            CameraMode::Flyby | CameraMode::Fall => {
+                if mode == CameraMode::Fall {
+                    settings.metric = Metric::Kerr;
+                }
                 self.intro = false;
                 self.vyaw = 0.0;
                 self.vpitch = 0.0;
@@ -870,6 +877,7 @@ impl CameraController {
         }
         match shot.id {
             "flyby" => return self.set_mode(settings, CameraMode::Flyby, now_ms),
+            "fall" => return self.set_mode(settings, CameraMode::Fall, now_ms),
             "flare" => {
                 if settings.cam != CameraMode::Sun {
                     self.travel(settings, place, now_ms, false);
@@ -1019,7 +1027,7 @@ impl CameraController {
             CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
             CameraMode::Ship => (self.ship_vyaw, self.ship_vpitch),
             CameraMode::Orbit | CameraMode::Free => (self.vyaw, self.vpitch),
-            CameraMode::Geodesic | CameraMode::Cinematic | CameraMode::Flyby => (0.0, 0.0),
+            CameraMode::Geodesic | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => (0.0, 0.0),
         };
         yaw.abs() + pitch.abs()
     }
@@ -1070,7 +1078,7 @@ impl CameraController {
     }
 
     pub fn on_drag(&mut self, settings: &mut Settings, dx: f64, dy: f64, now_ms: f64) {
-        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby) {
+        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall) {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
@@ -1113,7 +1121,7 @@ impl CameraController {
     }
 
     pub fn on_zoom(&mut self, settings: &mut Settings, delta: f64, now_ms: f64) {
-        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby) {
+        if matches!(settings.cam, CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall) {
             self.set_mode(settings, CameraMode::Orbit, now_ms);
         }
         self.intro = false;
@@ -1585,6 +1593,7 @@ impl CameraController {
     }
 
     fn advance_camera(&mut self, settings: &Settings, now_ms: f64, dt: f64) -> CameraFrame {
+        self.film_light = 1.0;
         match settings.cam {
             CameraMode::Wormhole => {
                 self.step_inertia(settings);
@@ -1801,6 +1810,20 @@ impl CameraController {
                 self.dist = dist;
                 flyby_pose(yaw, pitch, dist, aim_x, aim_y, !settings.paused)
             }
+            CameraMode::Fall => {
+                let t0 = *self.flyby_t0_ms.get_or_insert(now_ms);
+                let start = [self.flyby_yaw0, self.flyby_pitch0, self.flyby_dist0];
+                let frame = fall::film(start, (now_ms - t0) / 1000.0, settings.metric, settings.spin as f64);
+                [self.yaw, self.pitch, self.dist] = frame.orbit;
+                self.film_light = frame.light;
+                CameraFrame {
+                    cam_pos: frame.pos.map(|x| x as f32),
+                    cam_rot: frame.rot,
+                    beta: frame.beta,
+                    cam_moved: !settings.paused,
+                    worm: 0,
+                }
+            }
             CameraMode::Orbit => {
                 self.step_inertia(settings);
                 if self.intro {
@@ -1838,7 +1861,7 @@ impl CameraController {
         } else {
             1.0
         };
-        (settings.expo as f64 * factor) as f32
+        (settings.expo as f64 * factor * self.film_light) as f32
     }
 }
 
@@ -2460,7 +2483,7 @@ mod tests {
         };
         assert_eq!(next(&settings, None), "gas");
         assert_eq!(next(&settings, Some("gas")), "edge");
-        assert_eq!(next(&settings, Some("flyby")), "ship");
+        assert_eq!(next(&settings, Some("flyby")), "fall");
         assert_eq!(next(&settings, Some("ship")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
@@ -2587,12 +2610,13 @@ mod tests {
         }
     }
 
-    const MODES: [CameraMode; 9] = [
+    const MODES: [CameraMode; 10] = [
         CameraMode::Orbit,
         CameraMode::Free,
         CameraMode::Geodesic,
         CameraMode::Cinematic,
         CameraMode::Flyby,
+        CameraMode::Fall,
         CameraMode::Planet,
         CameraMode::Wormhole,
         CameraMode::Sun,
@@ -2823,7 +2847,7 @@ mod tests {
     /// A hidden tab does not make a filmed move jump, paused or not.
     #[test]
     fn a_gap_does_not_move_the_film() {
-        for mode in [CameraMode::Cinematic, CameraMode::Flyby] {
+        for mode in [CameraMode::Cinematic, CameraMode::Flyby, CameraMode::Fall] {
             for paused in [false, true] {
                 let mut cam = CameraController::default();
                 let mut s = Settings::interstellar();
