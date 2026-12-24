@@ -58,10 +58,14 @@ function reference(corner, x, y){
     const page = await run.browser.newPage();
     await page.goto(run.url + '/diagnostic');
     const src = H.source(options, 'shaders/wgsl/scene.wgsl');
-    const {rgb, adapter} = await page.evaluate(async ({src, stars, n, tile, step, focal}) => {
+    const builder = H.source(options, 'index.html').match(/^function buildStarAtlas\([\s\S]*?^}/m);
+    if(builder) await page.addScriptTag({content: builder[0]});
+    const {rgb, adapter} = await page.evaluate(async ({src, stars, n, tile, step, focal, faces}) => {
       const adapter = await navigator.gpu.requestAdapter();
       const device = await adapter.requestDevice();
       try {
+        const sky = src.includes('fn skyQuadStars(footprintScale:') ? 'skyQuadStars(1.0)' : 'skyQuadStars()';
+        const resolvesFullSky = src.includes('fn fullSky(');
         const code = src + `
 @vertex fn cornerVs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4f {
   return vec4f(array<vec2f, 3>(vec2f(-1, -1), vec2f(3, -1), vec2f(-1, 3))[i], 0, 1);
@@ -72,7 +76,7 @@ function reference(corner, x, y){
   let local = p.xy - vec2f(f32(k)*${tile}.0, 0) - ${tile/2}.0;
   gSkyDir = normalize(corner + vec3f(local*${step}, 0));
   gSkyW = 1.0;
-  return vec4f(skyQuadStars(), 1);
+  return vec4f(${sky}, 1);
 }`;
         const module = device.createShaderModule({code});
         const info = await module.getCompilationInfo();
@@ -81,21 +85,26 @@ function reference(corner, x, y){
         const pipe = await device.createRenderPipelineAsync({layout: 'auto',
           vertex: {module, entryPoint: 'cornerVs'},
           fragment: {module, entryPoint: 'cornerFs', targets: [{format: 'rgba32float'}]}});
-        const grid = device.createTexture({size: [n,n,6], format: 'rgba32uint',
-          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
-        const black = device.createTexture({size: [1,1,6], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING});
+        const cells = new Uint32Array(6*n*n*4);
         for(const {face,x,y,subcell} of stars){
           const channel = face >> 1;
-          const flux = new Uint32Array([channel === 0 ? 0x3c00 : channel === 1 ? 0x3c000000 : 0,
-            channel === 2 ? 0x3c00 : 0, subcell, 0]);
-          device.queue.writeTexture({texture: grid, origin: [x,y,face]}, flux, {}, [1,1,1]);
+          cells.set([channel === 0 ? 0x3c00 : channel === 1 ? 0x3c000000 : 0,
+            channel === 2 ? 0x3c00 : 0, subcell, 0], ((face*n+y)*n+x)*4);
         }
-        const u = new Float32Array(40), width = 8*tile, stride = width*16;
-        u[1] = tile; u[7] = focal; u[32] = 1;
+        // Historical baselines bind the source grid directly.
+        const atlas = typeof buildStarAtlas === 'function' ? buildStarAtlas({n,data:cells}, faces) : {data:cells,layers:6};
+        const grid = device.createTexture({size: [n,n,atlas.layers], format: 'rgba32uint',
+          usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST});
+        device.queue.writeTexture({texture:grid}, atlas.data, {bytesPerRow:n*16,rowsPerImage:n}, [n,n,atlas.layers]);
+        const black = device.createTexture({size: [1,1,6], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING});
+        const u = new Float32Array(44), width = 8*tile, stride = width*16;
+        u[1] = tile; u[7] = focal; u[32] = 1; u[33] = 1; u[35] = (2/(focal*tile))**2/100;
         const uniform = device.createBuffer({size: u.byteLength, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
         device.queue.writeBuffer(uniform, 0, u);
         const bind = device.createBindGroup({layout: pipe.getBindGroupLayout(0), entries: [
-          {binding: 0, resource: {buffer: uniform}}, {binding: 2, resource: device.createSampler()},
+          {binding: 0, resource: {buffer: uniform}},
+          ...(resolvesFullSky ? [{binding: 1, resource: black.createView({dimension: 'cube'})}] : []),
+          {binding: 2, resource: device.createSampler()},
           {binding: 6, resource: black.createView({dimension: 'cube'})},
           {binding: 7, resource: grid.createView({dimension: '2d-array'})}
         ]});
@@ -110,7 +119,7 @@ function reference(corner, x, y){
         await read.mapAsync(GPUMapMode.READ);
         return {rgb: Array.from(new Float32Array(read.getMappedRange())), adapter: adapter.info.vendor};
       } finally { device.destroy(); }
-    }, {src, stars: stars.map(({direction, ...cell}) => cell), n, tile, step, focal});
+    }, {src, stars: stars.map(({direction, ...cell}) => cell), n, tile, step, focal, faces});
     let maxError = 0, threeFaces = 0;
     for(const [k, corner] of corners.entries()){
       let allFacesAtCorner = 0;

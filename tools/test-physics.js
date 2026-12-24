@@ -195,3 +195,50 @@ for(const spin of [0,0.6,0.998]){
   }
 }
 console.log('ok    application geodesic camera and physical observer velocity');
+// The giant waves the camera and the ship ride: sea.rs holds the same numbers.
+const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
+const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly})');
+for(const [t,yaw,pitch,s,high,low] of [
+  [0.0, 1.807689, -0.09, 0.011601, 0.0086085, 0.0099858],
+  [37.0, 1.765362, -0.09, 0.008643, 0.0086085, 0.0099858],
+  [150.0, 1.623452, -0.09, 0.012495, 0.0084011, 0.0094989],
+  [400.0, 1.628996, -0.18, 0.009860, 0.0079255, 0.0091936],
+]){
+  const view=sea.seaView(t),q=sea.seaPlace(view.yaw+0.02,view.pitch),w=sea.seaSwell(q,t);
+  close(view.yaw,yaw,2e-6,'yaw of the sea view');close(view.pitch,pitch,1e-9,'pitch of the sea view');
+  close(w.s,s,2e-6,'distance of the crest');close(w.high,high,2e-7,'height of the crest');
+  close(sea.seaFloor(q,t),low,2e-7,'altitude over the wave');
+}
+console.log('ok    giant waves as gargantua-core knows them');
+// The land and the frozen clouds of the ice planet: ice.rs holds the same numbers.
+for(const [yaw,pitch,want,land,high] of [
+  [1.568, -0.072, 0.0178, 0.00111017, 0.01780000],
+  [1.66, 0.1, 0.005, 0.00429707, 0.00500000],
+  [1.66, 0.1, 0.0178, 0.00429707, 0.02439634],
+  [1.72, -0.21, 0.012, 0.00205751, 0.01200000],
+  [1.6, 0.25, 0.001, 0.00087411, 0.00157411],
+  [-0.4, 0.6, 0.02, 0.00042525, 0.02490025],
+]){
+  const q=sea.seaPlace(yaw,pitch);
+  close(sea.iceLand(q),land,2e-8,'height of the ice');close(sea.iceFly(q,want),high,2e-8,'altitude over the ice');
+}
+console.log('ok    ice planet as gargantua-core knows it');
+// The film of the fall: fall.rs holds the same frames.
+const cut=(from,to)=>{const i=html.indexOf(from);assert(i>0,from);return html.slice(i,html.indexOf(to,i));};
+const fallFilm=vm.runInNewContext([
+  cameraCode,cut('const FALL_PERIOD','// How far that film'),cut('const filmEase','function stepFlybyCamera'),
+  cut('function lookMatrixToward','// The same with the image'),cut('function posFromOrbit','function setCamFromPos'),
+  cut('const vNorm','\n'),cut('const vCross','\n'),cut('const vDot','\n'),'fallFilm'
+].join('\n'),{settings,yaw:0,pitch:0,dist:0});
+for(const [spin,t,want] of [
+  [0.6, 1.7, [0.410834, 0.091642, 16.897111, -0.396463, -0.091701, -0.913460, 0.000000, 0.000000, 0.000000, 1.000000]],
+  [0.6, 23.4, [2.005050, 0.081007, 2.758875, -0.864978, 0.052194, -0.499088, -0.003915, 0.000003, 0.124879, 1.000000]],
+  [0.6, 34.0, [4.214400, 0.080208, 1.246603, -0.398414, 0.085039, 0.913255, -0.312214, -0.009342, 0.686623, 2.600000]],
+  [0.95, 38.9, [5.841019, 0.075805, 0.833192, 0.948355, -0.010954, -0.317020, -0.644675, -0.005467, 0.509394, 1.742012]],
+  [0.0, 71.0, [3.400000, 0.080000, 1.650000, -0.888012, 0.064991, 0.455205, -0.260950, -0.013131, 0.699179, 2.398080]],
+]){
+  settings.spin=spin;
+  const f=fallFilm({yaw:0.4,pitch:0.1,dist:17.5},t);
+  [f.yaw,f.pitch,f.dist,-f.rot[6],-f.rot[7],-f.rot[8],...f.beta,f.light].forEach((x,j)=>close(x,want[j],2e-6,'frame '+t+' of the fall, '+j));
+}
+console.log('ok    film of the fall as gargantua-core knows it');

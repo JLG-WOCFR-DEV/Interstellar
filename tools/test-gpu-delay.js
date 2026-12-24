@@ -40,7 +40,8 @@ function reference(view, direction){
     const view={...F.catalog[0],pitch:.35};
 
     for(const [metric,table] of [['schwarzschild',true],['schwarzschild',false],['kerr',false]]){
-      Object.assign(view,{metric,spin:metric==='kerr' ? .3 : 0});
+      // Without spin only Physique leaves Kerr's tracer.
+      Object.assign(view,{metric,spin:metric==='kerr' ? .3 : 0,style:metric==='kerr' ? 'cinema' : 'physics'});
       const directions = metric === 'kerr' ? [[.07,-.20,-1],[.11,-.14,-1],[.15,-.08,-1]] :
         [[.07,-.18,-1],[.12,-.12,-1],[.16,-.04,-1]];
       const inputs=directions.map(direction=>({direction}));
@@ -56,7 +57,7 @@ function reference(view, direction){
     }
     // Neighbouring sight lines hit the disk just before and just after
     // periapsis (~4.25 Rs). Both table branches must meet continuously.
-    Object.assign(view,{metric:'schwarzschild',spin:0});
+    Object.assign(view,{metric:'schwarzschild',spin:0,style:'physics'});
     const seam = [.00272,.00284].map(y=>({direction:[.28,y,-1]}));
     const {records}=await R.trace(page,{...o,table:true},'webgpu',view,seam,{delays:true,densityScale:0});
     const join = records.map(r=>r.delays[0]);

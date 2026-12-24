@@ -1,7 +1,7 @@
 'use strict';
 // Development fixtures only. Coordinates: y is the spin axis; distances in Rs.
 const assert = require('node:assert/strict');
-const qualities = { low:{scale:.45,steps:80}, medium:{scale:.7,steps:130}, high:{scale:1,steps:150}, ultra:{scale:1,steps:190}, extreme:{scale:1,steps:220} };
+const qualities = { low:{scale:.35,steps:56}, medium:{scale:.6,steps:100}, high:{scale:.85,steps:140}, ultra:{scale:1,steps:185}, extreme:{scale:1,steps:220} };
 const catalog = [
   ['schwarzschild-far','schwarzschild',17.5,.068,0],
   ['schwarzschild-near','schwarzschild',4,.6,0],
@@ -13,7 +13,9 @@ const catalog = [
   ['kerr-high-physics','kerr',3,1,.998,'physics'],
   ['sch-equatorial','schwarzschild',17.5,0,0],
   ['kerr-equatorial','kerr',17.5,0,.6],
-  ['orbit-animation','schwarzschild',17.5,.068,0,'cinema',true]
+  ['orbit-animation','schwarzschild',17.5,.068,0,'cinema',true],
+  ['sch-far-physics','schwarzschild',17.5,.068,0,'physics'],
+  ['sch-near-physics','schwarzschild',4,.6,0,'physics']
 ].map(([name,metric,dist,pitch,spin,style='cinema',animated=false])=>({
   name,metric,dist,pitch,spin,style,yaw:.28,fov:46,beta:[0,0,0],animated,
   time:2,dt:1/60,speed:animated?1:0,expo:1,skyGain:1.25,
@@ -23,7 +25,7 @@ const catalog = [
 const groups = {
   benchmark:catalog.slice(0,5).map(v=>v.name),
   stats:catalog.slice(0,5).map(v=>v.name),
-  table:['schwarzschild-far','schwarzschild-near','schwarzschild-physics','kerr-far'],
+  table:['schwarzschild-far','schwarzschild-physics','sch-far-physics','sch-near-physics','kerr-far'],
   browser:['schwarzschild-far','kerr-far','kerr-zero-physics','kerr-high-physics','sch-equatorial','kerr-equatorial'],
   repeat:['schwarzschild-far','kerr-far','orbit-animation']
 };

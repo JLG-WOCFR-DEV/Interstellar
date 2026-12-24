@@ -1,0 +1,907 @@
+# MATIERE — MA1 à MA16
+
+Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
+Chromium headless-shell pour le web, sway headless isolé pour gpui.
+22 décembre 2026.
+
+![Vues rapprochées](matiere.webp)
+
+De gauche à droite : dans le gaz, survol (13 s), au bord, survol (21 s),
+arrivée à la planète, descente vers les vagues, mer de nuages, vue large.
+Images du moteur Rust, 16 images accumulées, sans retouche. Les quatre
+premières sont celles de MA7.
+
+## MA7 — deux échelles et rendu de film
+
+### Coût
+
+Temps GPU à 1280 × 720, une seule passe contre deux échelles, même image, même
+moment, pilote de qualité arrêté (`BENCH=1 FRAMES=1`, `ONE=1` pour la passe
+unique) :
+
+| Vue | Une passe | Deux échelles | Gain |
+| --- | ---: | ---: | ---: |
+| Globe entier | 8,6 ms | **5,0 ms** | 1,7 × |
+| Au bord | 23,1 ms | **14,9 ms** | 1,6 × |
+| Survol, 21 s | 25,4 ms | **15,8 ms** | 1,6 × |
+| Survol, 18 s | 26,7 ms | 17,2 ms | 1,6 × |
+| Descente vers les vagues | 30,4 ms | 17,3 ms | 1,8 × |
+| Survol, 7 s | 35,9 ms | 21,3 ms | 1,7 × |
+| Ras des vagues | 44,7 ms | 22,8 ms | 2,0 × |
+| Dans le gaz | 39,1 ms | 23,1 ms | 1,7 × |
+| Survol, 13 s | 40,3 ms | 23,1 ms | 1,7 × |
+| Mer de nuages | 38,5 ms | 24,7 ms | 1,6 × |
+| Arrivée à la planète | 40,0 ms | 30,2 ms | 1,3 × |
+
+En gras, les vues sous 16,6 ms. Ce sont les plus petites valeurs de cinq séries
+alternées, chaque valeur étant une moyenne de douze images : d'autres programmes
+occupaient le GPU. Le p95 a été mesuré plus tard : voir
+[60 i/s](#ma7--60-is-dans-le-gaz-et-au-ras-de-leau).
+
+L'objectif de 16,6 ms est atteint au bord, en fin de survol et sur le globe
+entier, **pas dans les autres vues**. Le pilote de qualité comble le reste
+en baissant la résolution en mouvement ; les applications affichent 40 à 60 i/s
+dans le gaz, et environ 30 à l'arrivée à la planète. La suite de MA7, plus bas,
+règle ce point pour les vues de la fiche.
+
+### Écart avec la passe unique
+
+Une image, sans accumulation, écart moyen sur 255 :
+
+| Vue | Moyen | 99ᵉ centile |
+| --- | ---: | ---: |
+| Globe entier | 0,16 | 3 |
+| Ras des vagues | 0,58 | 7 |
+| Descente vers les vagues | 0,70 | 9 |
+| Au bord | 1,07 | 10 |
+| Mer de nuages | 1,04 | 11 |
+| Dans le gaz | 1,48 | 15 |
+| Arrivée à la planète | 1,61 | 20 |
+| Survol (7, 13, 18, 21 s) | 1,66 à 2,35 | 15 à 18 |
+
+La cible de 1 sur 255 n'est donc tenue que dans trois vues. Les contrastes de la
+fumée l'ont creusé, et la tolérance du remplissage est passée de 0,11 à 0,15 pour
+ne pas payer ces contrastes en temps. Le reste vient du filtrage plus doux de la demi-passe, voulu : sans lui, les brins de l'arche se
+changent en pointillés.
+
+### Grain
+
+Le pas de marche était décalé au hasard par pixel contre les peignes, ce qui
+tissait une trame en mouvement. Il suit maintenant quatre niveaux sur 2 × 2
+rayons, que le remplissage moyenne, avec des pas plus courts dans les bancs.
+Contre une référence à pas quatre fois plus fins : grain 1,58 → 0,94 et écart
+moyen 1,98 → 1,40 au survol (13 s) ; 1,34 → 0,65 et 1,03 → 0,68 en approche.
+
+### Comparaison avec le film
+
+Six images fixes du film, vues au même cadrage côte à côte. Elles servent de
+référence et ne sont pas dans le dépôt.
+
+| Couleur moyenne, six images (sRGB) | Film | Rendu |
+| --- | --- | --- |
+| Tons moyens hauts | 238/193/141 | 246/194/130 |
+| Zones brûlées | 243/231/190 | 253/232/191 |
+
+- **Texture** : bancs crémeux, bords adoucis, comme dans le film.
+- **Fumée** (`smokeAt`) : en s'éloignant du trou, des bancs entiers passent à
+  l'orange, au brun puis presque au noir ; l'arche se défait en fils orange sur
+  du noir. Près du trou, le gaz reste blanc. Nos bruns sont plus rouges que
+  ceux du film (130/69/37 contre 98/73/51 sur l'image de l'arche).
+- **Vue large** (`diskAtG`) : la nappe lointaine suit les mêmes teintes, du blanc
+  à l'orange puis au brun, pour passer de loin à près sans saut de couleur.
+- **Déformation** : le repli entre le disque et l'arche est là, avec ses
+  volutes. L'arche du film monte plus droit et ses brins extérieurs sont plus
+  séparés et plus sombres.
+- **Lumière** : halo chaud, voile et blancs crème. En HDR, la crête monte entre
+  1,3 et 1,9 fois le blanc codé ; en SDR, elle reste à 1.
+- **Vitesse : non vérifiée.** La vidéo n'a pas pu être lue, et des images fixes
+  n'en disent rien. La matière est ralentie de moitié dans le gaz, au jugé.
+
+### Défauts trouvés en route
+
+- Bornes de `smoothstep` inversées dans deux bruits : résultat non défini en
+  WGSL, juste par chance sur ce pilote.
+- Le banc des rayons (`trace-runner.js`) donnait au gaz un bruit nul, que la
+  nouvelle densité lit comme un trou partout : plus aucun rayon ne touchait de
+  matière, et des tests passaient à vide. Il reçoit un bruit moyen.
+- La texture de profondeur au repos naissait à la demande ; elle est allouée
+  avec les autres.
+- `warmUp` lisait les réglages de la page depuis le moteur.
+- `J` depuis la vue d'ouverture rejouait la vue large au lieu d'aller dans le
+  gaz.
+
+
+## MA7 — 60 i/s dans le gaz et au ras de l'eau
+
+### Coût
+
+Temps GPU à 1280 × 720, sans vaisseau, pilote de qualité arrêté. « Avant » et
+« Après » : somme des passes, médiane. p95 : du premier au dernier horodatage
+d'une image, sur 27 images, GPU libre de tout autre programme.
+
+| Vue | Avant | Après | p95 |
+| --- | ---: | ---: | ---: |
+| Dans le gaz (approche) | 23,1 ms | 14,2 ms | **14,5 ms** |
+| Au bord | 14,3 ms | 8,5 ms | **8,8 ms** |
+| Survol | 16,1 ms | 11,0 ms | **11,4 ms** |
+| Survol, 13 s | 24,0 ms | 16,1 ms | **16,5 ms** |
+| Ras des vagues | 24,5 ms | 14,9 ms | **15,4 ms** |
+| Du dessus | 12,0 ms | 7,5 ms | **7,7 ms** |
+| Rasant | 24,1 ms | 16,6 ms | 17,0 ms |
+| Arrivée à la planète | 31,2 ms | 23,0 ms | — |
+| Près de la mer | 25 ms | 20,9 ms | — |
+
+La cible de 16,6 ms est tenue dans les quatre vues de la fiche : gaz, bord,
+survol et ras des vagues. Elle ne l'est pas en vue rasante (0,4 ms de trop), à
+l'arrivée à la planète, près de la mer ni au-dessus des nuages (18 ms) : le
+pilote y baisse encore un peu la résolution. Le vaisseau ajoute environ 0,2 ms.
+
+### Ce qui a changé
+
+- **Nouvel intégrateur de Kerr** (`minoRay`, `minoTrial`). L'inverse du rayon et
+  la direction suivent chacun une équation simple en temps de Mino, sans
+  vitesse dans la force ni pôle singulier. Un pas demande 3 forces courtes au
+  lieu de 6 évaluations complètes du flot, et presque aucun n'est rejeté.
+- **Pas plus longs** : 0,30 r au lieu de 0,22 r, et 0,15 r au lieu de 0,10 r
+  près du trou. Hors du disque, un ou deux pas mènent au ciel. Le gaz est lu sur
+  une parabole à la courbure moyenne du pas : partie de la tangente du départ,
+  elle amincissait le gaz.
+- **Rayons condamnés reconnus plus vite** : `capturedBeforeEmission` lit les
+  constantes du rayon au lieu de les recalculer.
+- **Dans l'air de la planète**, les nuages et les vagues sont lus avant le trou.
+  Les rayons qu'ils arrêtent ne vont pas plus loin.
+- **Nappe et gaz** : la fin d'un pas sert de début au suivant. Le reste de
+  lumière d'un rayon arrêté par le gaz (moins de 3 %) va à ce gaz ; il était
+  perdu, ce qui assombrissait un peu l'image.
+- Tolérance du remplissage de la planète : 0,045 → 0,080 (`SPREAD_PLANET`).
+
+### Écart avec la passe unique
+
+Une image, sans accumulation, écart moyen sur 255 : approche 0,75, bord 0,85,
+dessus 0,67, ras des vagues 0,54, rasant 0,75, survol 0,82, survol à 13 s 1,06.
+La cible de 1 est tenue, sauf à 13 s (1,07 avant : inchangé) et à l'arrivée à la planète, hors
+de la liste de la fiche (1,17).
+
+En contrepartie, des pas plus longs éloignent un peu l'image du calcul à pas
+très fins. Mesuré avant les deux dernières retouches de la nappe et du gaz, qui
+changent l'image de 0,1 en moyenne :
+
+| Écart moyen à l'image convergée | Avant | Après |
+| --- | ---: | ---: |
+| Bord | 0,52 | 0,93 |
+| Du dessus | 1,47 | 1,74 |
+| Nappe | 0,13 | 0,25 |
+| Rasant | 0,13 | 0,33 |
+| Survol | 0,33 | 0,82 |
+| Survol, 13 s | 0,24 | 0,49 |
+
+### Essayé et abandonné
+
+- Nuages lus un pas sur deux : 0,5 ms de gagnées sur la mer de nuages, mais des
+  rayures sur le plafond vu d'en dessous.
+- Arrêt du gaz à 5 % de lumière restante au lieu de 3 % : 0,3 ms, mais
+  `test-gpu-kerr` ne peut plus contrôler les rayons inachevés.
+- Bruit en huit bits, moins de coupes par rayon, anneau tracé avant la
+  demi-passe, tolérance du gaz à 0,20 : aucun gain, ou des tirets en plus.
+
+### Défauts trouvés en route
+
+- Le temps était supposé régulier le long d'un pas : sur un pas long, la planète
+  et ses vagues se décalaient. Il suit maintenant une parabole (`segEase`).
+- À la fin d'un rayon capturé, la position avait un peu dérivé de la quantité de
+  mouvement, énorme à cet endroit : le moment cinétique semblait changer de
+  1,5 × 10⁻³. Elle est relue depuis l'état : 4,3 × 10⁻⁵.
+- `warmUp` (édition JS) préparait toutes les scènes sauf la principale de Kerr :
+  en arrivant de Schwarzschild, les premières images passaient par le pipeline
+  général, plus lent, aux derniers bits différents. `test-repeatability` l'a
+  signalé ; Kerr se répète maintenant au bit près.
+
+### Contrôles
+
+`npm run verify`, `cargo test` (28 et 17), les 19 tests GPU et navigateur,
+compilation des éditions web et gpui : tous passent. Les trois éditions ont été
+lancées dans le gaz (60 i/s dans les deux éditions web) et au ras des vagues
+(gpui : 26 à 32 i/s, mais un autre programme prenait 20 à 60 % du GPU à chaque
+essai ; à refaire au calme).
+
+Seuils des tests inchangés. `trace-instrumentation` suit la nouvelle ligne de
+tolérance ; sa variante sans arrêt anticipé garde le test dans le code, sans quoi
+le compilateur arrondit la boucle autrement et les derniers bits diffèrent.
+
+## Coût avant MA7
+
+Temps GPU à 1280 × 720, `scene_views` (`BENCH=1 FRAMES=16`), pilote de qualité
+arrêté :
+
+| Vue | Temps |
+| --- | ---: |
+| Vue large, au repos (cache) | 1,0 ms |
+| Planète, globe entier | 8 ms |
+| Au bord | 27 ms |
+| Dans le gaz | 31 ms |
+| Survol, trois instants | 31 à 45 ms |
+| Mer de nuages | 41 ms |
+| Arrivée à la planète | 43 ms |
+| Ras des vagues | 47 ms |
+
+**Les vues rapprochées coûtent plus cher qu'avant** : la vue « dans le gaz »
+prenait environ 20 ms avec l'ancienne nappe. Le tracé de Kerr seul est passé de
+16,7 à 12,5 ms, ce qui n'absorbe pas le volume. Le pilote baisse donc la
+résolution en mouvement ; l'application native tient 39 à 61 i/s dans ces plans.
+C'est l'objet de MA7.
+
+Première image, cache de shaders du pilote vide : JS 9,5 → 3,3 s ;
+Rust/WASM 33,5 → 3,3 s. Les autres scènes se compilent ensuite en arrière-plan
+(jusqu'à 25 s pour la variante générale) ; l'image précédente reste affichée si
+on y va avant.
+
+## Défauts d'image trouvés et corrigés
+
+| Défaut | Cause | Correction |
+| --- | --- | --- |
+| Filaments déchirés à l'arrêt | Le cache échantillonnait la nappe autrement que le tracé direct | Mêmes runs dans le cache : écart 5,4 → 0,30 (RMSE sur 255) |
+| Plumes, coutures dans la bande avant | Points de lecture liés aux pas d'intégration | Runs bornés au bord du disque et aux strates |
+| Trame sur les volutes | Décalage tiré par pixel | Premier échantillon sur des sphères autour de la caméra |
+| Briques vues d'en haut | Première sphère plus loin que l'épaisseur du gaz | Échantillons à hauteurs fixes quand le rayon plonge |
+| Disque absent sur certains rayons | `break` quand la traversée tombe à mi-pas | `continue` |
+| Rayure sur l'océan vu d'orbite | Mur de vague plus fin que le pixel | Relief et écume pondérés par l'empreinte du pixel |
+
+## Défauts d'état corrigés (audit)
+
+1. Image noire après un redimensionnement en pause.
+2. Caméra géodésique sous l'horizon après un changement de spin.
+3. Caméra de la planète à travers l'horizon, orbite à travers la planète.
+4. Anciennes étoiles gardées par le cache de rayons.
+5. Ciel et tables non rechargés après une perte du GPU (gpui).
+6. Inertie d'une caméra inactive qui empêchait la convergence.
+7. Preset « Plongée » qui ne plongeait jamais.
+8. Temps propre nul dans l'ergosphère.
+9. HDR annoncé mais absent (Rust/WASM). Le canvas passe maintenant en
+   `rgba16float` étendu ; rendu non jugé sur un écran HDR.
+10. Films qui sautaient au retour d'un onglet caché.
+11. Deux cuissons du ciel en concurrence : la plus lente gagnait.
+12. Saut de la caméra à deux doigts, pas de pincement (Rust/WASM).
+13. Molette en caméra libre qui changeait une distance cachée.
+14. Liens partagés et réglages du Soleil perdus (JS).
+15. Raccourcis actifs avec Ctrl ou derrière l'aide (Rust/WASM).
+16. Glisser en pause : vitesse jamais amortie. Trouvé par les tests au hasard.
+
+## Contrôles
+
+| Contrôle | Résultat |
+| --- | --- |
+| `npm run verify` | ok |
+| `cargo test -p gargantua-core` | 20/20, dont les parcours tirés au hasard |
+| `cargo test -p gargantua-wgpu --release` | 12/12 |
+| Tests GPU JS (17 scripts), `test-web-wasm`, `test-navigator` | tous ok |
+| Référence Kerr | écart maximal 0,00297 rad, limite 0,003 inchangée |
+| Style Physique | aucune matière en volume, nappe grise |
+
+Tests adaptés, sans changement de seuil : `test-ray-cache` (une vue proche ne
+doit pas construire le cache) ; `test-gpu-kerr` (cible du rayon témoin et place
+de la sonde, le gaz proche étant opaque plus tôt) ; `test-webgpu-startup`
+(pipelines compilés à la demande).
+
+Pour MA7, seuils inchangés aussi : `test-bloom-render` et le test natif de la
+planète coupent le rendu de film (`filmLook`, `set_film_look`), que leur
+référence n'a pas ; ce dernier juge aussi le disque sur sa zone la plus chaude,
+son bord étant désormais brun ; `trace-instrumentation` suit la nouvelle ligne de densité ;
+`check.js` autorise les dérivées dans `sceneLight` et `fsFill`, et vérifie que
+seuls `fs` et `fsHalf` appellent `sceneLight`. `near_gas_hdr_and_two_scales`
+est nouveau.
+
+## Anneau photonique (MA15)
+
+Au bord de l'ombre, les images du disque s'empilent, chacune environ 23 fois
+plus fine que la précédente. Trois défauts s'ajoutaient :
+
+| Défaut | Cause | Correction |
+| --- | --- | --- |
+| Ligne fine en pointillés, même à l'arrêt | Image plus fine qu'un pixel, un seul rayon par pixel | `fsRingTrace` déroule le bord de l'ombre dans une texture de 512 directions × 15 distances, espacées en logarithme ; `fsRing` la pose sur la scène |
+| Bande large qui scintille de près | La marche dans le gaz, réglée pour la première image, rate celles qui sont comprimées | Après avoir contourné le trou près de la courbe critique (`criticalGap`), un rayon lit la nappe filtrée |
+| Force irrégulière de l'anneau peint | Rayon minimal relevé au bout des pas d'intégration | Point de retournement calculé à l'intérieur du pas |
+
+Écart d'une seule image à 256 rayons par pixel cumulés en HDR sous le même
+filtre, sur les pixels que la passe change (480 × 270, sur 255) :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large | 64,5 | 24,8 |
+| De haut | 58,7 | 13,8 |
+| Approche | 95,8 | 25,9 |
+
+Coût à 1280 × 720 (GTX 1070, partagée avec d'autres programmes ; meilleure de
+deux séries de huit) :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large, avec cache | 0,98 ms | 3,27 ms |
+| De haut, avec cache | 2,00 ms | 3,76 ms |
+| Au bord | 14,02 ms | 15,02 ms |
+| Survol, 13 s | 22,19 ms | 23,80 ms |
+| Survol, 21 s | 14,62 ms | 15,86 ms |
+| Planète, arrivée | 29,84 ms | 32,10 ms |
+
+Essais écartés : tracer les rayons l'un après l'autre dans chaque pixel (+ 30 à
+50 ms : quelques pixels très longs, le reste du GPU attend) ; un rayon par
+instance du triangle (+ 6 à 20 ms).
+
+Limites : le bord extérieur de la bande, au-delà de 4 pixels, garde un rayon par
+pixel ; les étoiles ponctuelles ne sont pas dessinées sur l'anneau ; la passe
+est absente en comparaison et au trou de ver.
+
+Tests : `edge_of_the_shadow_without_dots` est nouveau. `test-bloom-render` coupe
+la passe (`shadowRing`), que sa référence n'a pas. `test-bloom-passes` compte
+les pipelines par étiquette, l'anneau ayant les siens. Aucun seuil changé.
+
+## Ombres du gaz (MA8)
+
+Avant, un banc de gaz était éclairé d'après sa seule pente : il ne cachait rien
+à ce qui se trouvait derrière lui. La fiche prévoyait une petite grille mise à
+jour lentement. Elle est cuite une seule fois : le motif du gaz est fixe dans
+les coordonnées portées par l'orbite, et le retard de la lumière, différent en
+chaque point, ne décale donc pas les ombres.
+
+Pour chaque texel, quatre rayons partent vers le trou, deux vers l'arche du
+disque et deux vers son image du dessous (pentes 0,14 et 0,38), en 14 pas.
+L'extinction y est plus faible que dans l'image : la lumière diffuse dans le
+gaz. À contre-jour, les bords minces brillent et la face tournée vers nous
+s'assombrit.
+
+Moyenne et écart type de la moitié basse de l'image, en lumière linéaire :
+
+| Vue | Moyenne avant → après | Écart type avant → après |
+| --- | --- | --- |
+| Survol à basse hauteur | 0,149 → 0,143 | 0,181 → 0,196 |
+| De dessus | 0,211 → 0,164 | 0,235 → 0,203 |
+| Survol, 16 s | 0,182 → 0,171 | 0,219 → 0,230 |
+| Survol, 18 s | 0,229 → 0,228 | 0,208 → 0,235 |
+| Survol, 21 s | 0,308 → 0,289 | 0,228 → 0,238 |
+
+Coût à 1280 × 720 (GTX 1070, partagée ; médiane de six séries, ordre des deux
+versions alterné) :
+
+| Vue | Avant | Après |
+| --- | --- | --- |
+| Approche | 24,29 ms | 25,78 ms |
+| Rasante | 24,66 ms | 26,27 ms |
+| Survol à basse hauteur | 17,52 ms | 18,80 ms |
+| Dans la nappe | 19,70 ms | 20,97 ms |
+| De dessus | 12,89 ms | 14,50 ms |
+| Au bord | 15,84 ms | 16,91 ms |
+| Survol, 13 s | 24,51 ms | 26,10 ms |
+| Survol, 16 s | 18,70 ms | 20,05 ms |
+| Survol, 21 s | 16,62 ms | 18,12 ms |
+| Large, avec cache | 3,66 ms | 3,67 ms |
+
+Soit 1,1 à 1,6 ms de plus dans le gaz, sous les 2 ms de la fiche. La cuisson
+prend environ 5 ms au démarrage.
+
+Essais écartés : une brume éclairée entre les bancs (elle délavait les creux
+noirs) ; ne pas lire l'ombre dans la fumée épaisse (aucun gain mesurable) ; un
+volume deux fois plus petit par côté (aucun gain non plus).
+
+Limites : l'ombre des plus fins détails (troisième octave) vient toujours de la
+pente ; la nappe lointaine et l'arche ne portent pas d'ombre ; de dessus,
+l'image perd un cinquième de sa lumière ; pas de rayons visibles dans le vide.
+
+Tests : `a_bank_of_gas_casts_its_shadow_outwards` est nouveau : un banc isolé
+fait de l'ombre du côté opposé au trou, nulle part ailleurs, et cette ombre se
+décale avec le cisaillement. `test-bloom-render` compare deux halos sur une
+même scène ; son écart maximal montait de 1,96 à 2,25 pour une limite de 2,
+parce que le bord interne est plus clair. Il garde donc, des deux côtés,
+l'éclairage égal sous lequel cette limite a été fixée, et retrouve 1,96. Aucun
+seuil changé.
+
+## Vaisseau à l'échelle (MA10)
+
+Rien ne disait que le disque est immense. Un vaisseau en anneau de 0,06 Rs de
+diamètre traverse maintenant le survol (de 8,5 à 20,5 s, au plus près à
+16,5 s), a son propre plan au-dessus du gaz et longe la crête des vagues
+géantes. Il reprend l'allure de l'Endurance d'Interstellar : douze modules
+(quatre habitats, quatre capsules, quatre blocs de trois moteurs), tunnels et
+sas, un rayon vers le moyeu, deux navettes et deux atterrisseurs amarrés. La
+forme est calculée dans le shader : aucun modèle ni image du film n'est repris.
+
+Le détail suit la taille d'un pixel : plaques, relief, lattes et hublots de
+près ; panneaux creusés à moyenne distance ; panneaux seulement peints au loin.
+Chaque niveau s'efface en fondu, et ce qui ne se voit pas n'est pas calculé.
+
+Les matériaux sont physiques (GGX, source large, reflets selon la rugosité) et
+réglés sur les images du film : peinture blanche mate et salie, tuiles cousues
+des tunnels, tôle galvanisée des atterrisseurs, acier bleu brossé et céramique
+des navettes, verre, bols de moteur en métal battu. Taches, stries et grain
+viennent du bruit 3D du moteur, lu à la position sur la coque : rien ne s'étire,
+et ses niveaux réduits l'empêchent d'être plus fin qu'un pixel.
+
+Il ne passe pas par le traceur : un carré le couvre, posé là où la lumière
+courbée l'amène. Il est éclairé par le bord brûlant du disque et par la nappe
+sous lui, ou par la lumière et l'air de la planète. Le gaz et les vagues qui
+passent devant le cachent.
+
+Coût de sa passe à 1280 × 720 (GTX 1070). Avec et sans vaisseau, l'écart se
+perdait dans le bruit du bureau : la passe est donc dessinée 1 fois puis
+21 fois par image, et la différence divisée par 20 (médiane de cinq mesures).
+
+| Vue | Passe du vaisseau |
+| --- | --- |
+| Son plan (0,14 Rs) | 0,94 ms |
+| Survol, 16 s | 0,10 ms |
+| Ras des vagues | 0,13 ms |
+| De près (0,075 Rs), à contre-jour | 2,52 ms |
+| Au plus près (0,055 Rs), à contre-jour | 3,37 ms |
+| Au plus près, côté éclairé | 3,80 ms |
+
+La limite de 1 ms est tenue dans les trois plans prévus. Elle est dépassée si
+l'on s'approche à la molette. Hors de ces vues, aucune passe n'est lancée.
+
+Défauts trouvés en route :
+
+- la sphère de marche coupait le côté lointain de l'anneau : le point de départ,
+  interpolé entre les coins, n'était plus le plus proche du centre. Le carré
+  interpole maintenant un œil et une direction, exacts entre les coins ;
+- au-dessus de l'océan, le vaisseau flottait 12° trop haut : la planète file à
+  0,21 c, et la passe tenait compte de l'aberration sans le retard de la
+  lumière ;
+- la coque laissait passer 5 % de la lumière derrière elle, assez pour voir le
+  disque à travers : un rayon qui touche s'arrête maintenant sur une surface
+  opaque ;
+- l'ombre propre dessinait des veines : elle prenait pour un obstacle la
+  distance prudente rendue loin de l'anneau ou du moyeu ;
+- à contre-jour, les arêtes plus fines qu'un pixel brillaient en pointillés : le
+  reflet rasant du disque y est maintenant retenu.
+
+Tests : `the_ship_stands_where_it_flies` compare la place dessinée à celle que
+voit un observateur local, calculée à part ; il échoue si l'on retire le retard
+de la lumière (0,50 au lieu de 0,06, en demi-hauteurs d'image). Il vérifie
+aussi que l'image large ne change pas. `ship.rs` contrôle que le vaisseau entre
+et sort hors d'un cadre 21:9, reste au-dessus du gaz et loin de l'objectif.
+`test-navigator` ouvre le plan « Vaisseau » dans les deux éditions Web.
+
+Limites : le vaisseau ne projette pas d'ombre sur le gaz ; il n'a pas d'image
+secondaire autour du trou ; il est absent en comparaison, au trou de ver et
+sans lentille gravitationnelle. Son échelle est un choix de mise en scène.
+
+## Vague qui déferle (MA11)
+
+![La vague géante](vague.webp)
+
+Dans l'ordre de lecture : devant la vague, une section qui déferle, le passage
+de la crête (3 min 03 s après le début), la mer laissée derrière elle.
+
+Le front était un mur. La vague a maintenant une coupe : un long dos, une face
+creuse et une lèvre qui s'avance au-dessus du vide, plus ou moins selon
+l'endroit de la crête (`swellAt`, `waveBody`). Le haut laisse passer la lumière
+en vert ; l'écume coule le long de la face, reste sur le dos et file sur la mer
+devant. Le vent arrache des embruns à la crête, d'autres montent là où la lèvre
+retombe.
+
+La vue « Ras des vagues » choisit la plus haute vague sous Gargantua et vole
+devant elle. Quand le trou va se coucher, la vague rattrape la caméra, la
+soulève et la laisse sur une mer calme. À la main, la caméra descend plus bas
+qu'avant (0,0024 rayon au lieu de 0,0112), portée par l'eau qui passe. Le
+vaisseau vole entre la caméra et la vague, deux fois plus petit qu'avant sur
+cette vue, ce qui donne sa taille à la vague.
+
+Temps GPU à 1280 × 720, sans vaisseau, médiane de trois mesures par instant
+(chaque version à sa propre vue « Ras des vagues ») :
+
+| Temps du disque | Avant | Après |
+| --- | ---: | ---: |
+| 37 s | 23,1 ms | 24,9 ms |
+| 90 s | 22,6 ms | 26,6 ms |
+| 150 s | 25,4 ms | 26,0 ms |
+| 200 s | 22,4 ms | 24,0 ms |
+| 300 s | 18,3 ms | 24,0 ms |
+
+Soit 0,6 à 5,6 ms de plus. **La cible de 16,6 ms n'est pas tenue**, pas plus
+qu'avant : MA7 l'a atteinte ensuite. Au ras de l'eau, la tolérance du remplissage
+passe de 0,045 à 0,070 (`SPREAD_SEA`), sans quoi l'écume faisait retracer
+presque toute l'image (32,0 ms à 90 s). Écart avec la passe unique : 0,53 à
+0,61 sur 255 en moyenne, 5 à 6 au 99ᵉ centile.
+
+Les seize vues du trou comparées au commit précédent sont identiques à l'octet
+près, comme le globe entier. Vues d'altitude, les vagues ont changé.
+
+Défauts trouvés en route :
+
+- la caméra se retrouvait dans l'eau : le calcul du CPU prenait le bruit exact,
+  alors que la texture l'interpole entre quatre points par maille, ce qui
+  déplaçait la crête d'une demi-hauteur ;
+- la fin du dos dessinait un pointillé sur la mer ; elle plonge maintenant
+  dessous ;
+- les embruns, lus à des points tirés au hasard, tissaient une trame ; les points
+  suivent la vague ;
+- trois `smoothstep` aux bornes inversées, non définis en WGSL, signalés par
+  `npm run check`.
+
+Tests : `the_core_knows_the_waves` compare 24 576 points du GPU au Rust (crête à
+0,0005 rayon près, l'eau toujours sous la caméra) ; `the_wave_catches_the_sea_view`
+vit le passage image par image à trois vitesses, sans saut ni plongeon ;
+`tools/test-physics.js` tient le JS aux mêmes nombres. Les bornes de
+`skims_the_ocean` (hauteur et distance du vaisseau) ont suivi sa nouvelle place,
+et `any_input_keeps_the_camera_valid` compare la caméra à l'eau sous elle, au lieu
+d'une altitude fixe qui n'est plus la limite.
+
+Limites : l'eau ne se retire pas vraiment devant la vague, seule l'écume y est
+étirée ; aucune goutte sur l'objectif ; la lèvre retombe dans les embruns, sans
+rebond.
+
+## Planète de glace (MA9)
+
+![La planète de glace](glace.webp)
+
+Dans l'ordre de lecture : arrivée, globe en plein jour, au-dessus d'un canyon,
+descente, « Falaises », « Ras de la glace ». Moteur Rust, 16 images accumulées.
+
+Même orbite, même caméra et même lumière que l'océan (`iceLook` prend la place de
+`planetShade`). Sol et nuages sont marchés comme des surfaces (`iceMarch`) :
+`iceLand` donne des crêtes érodées et de la glace nue, `iceCloud` des plaques
+étirées par le vent, fendues par des canyons, avec des bosses, des cannelures et
+des strates. La lumière traverse les bords minces, les nuages portent ombre au
+sol, la neige court sur la glace avec le temps du disque.
+
+Temps GPU à 1280 × 720, sans vaisseau, GPU au repos, 95ᵉ centile de 27 images :
+
+| Vue de glace | ms | Vue de l'océan | ms |
+| --- | ---: | --- | ---: |
+| Arrivée | 23,2 | Arrivée | 23,5 |
+| Falaises | 17,8 | Mer de nuages | 18,1 |
+| Au-dessus d'un canyon | 16,7 | Mer de nuages | 18,1 |
+| Descente | 16,4 | Mer de nuages | 18,1 |
+| Ras de la glace | 13,5 | Ras des vagues | 15,3 |
+
+Les budgets de l'océan sont tenus. **L'arrivée et les falaises restent au-dessus
+de 16,6 ms**, comme l'arrivée à l'océan : le pilote baisse la résolution.
+
+L'océan et le trou n'ont pas bougé : les seize vues comparées au commit
+précédent sont identiques à l'octet près.
+
+Écart avec la passe unique : 0,6 à 1,5 sur 255 en moyenne, 13 à 21 au
+99ᵉ centile. C'est plus que sur l'océan (5 à 6) : la glace est creusée partout, et
+la tolérance du remplissage est plus large (`SPREAD_ICE`, 0,145), sans quoi l'arrivée
+prenait 27 ms. Les plus fins reliefs sont un peu plus doux.
+
+Défauts trouvés en route :
+
+- le sol proche était fait de carreaux : la carte pèse les texels par marches de
+  1/256, visibles de très près. `noiseF` lit sur une marche et finit avec la pente ;
+- les contours étaient déchiquetés au pixel : loin du trou, l'arrondi d'une
+  position vaut plusieurs pixels au ras du sol. Le rayon part maintenant de la
+  caméra elle-même (`planetMeet`, glace seulement) ;
+- la caméra se retrouvait dans une plaque : `ice.rs` connaît le sol et les nuages,
+  et la fait passer au-dessus ou au-dessous ;
+- des rayons à bout de pas laissaient des bandes claires dans les vallées ;
+- depuis l'orbite, un trait sombre cernait chaque plaque, comme sur une carte.
+
+Tests : `the_core_knows_the_ice` compare 16 384 points du GPU au Rust à sept
+altitudes (aucune caméra dans un nuage, sol à 0,0003 rayon près, moins que la
+marge de 0,0007) ; `flights_are_smooth_and_clear` et
+`the_ice_is_flown_without_a_jump` suivent des vols entiers ; `ice_renders_natively`
+compare les deux pipelines et vérifie que l'océan revient intact ;
+`tools/test-physics.js` tient le JS aux mêmes nombres ; `test-navigator` visite la
+planète dans les deux éditions web. Attentes complétées, sans toucher un seuil :
+listes de destinations et de pipelines, fonction factice de `test-startup`.
+
+Limites : le vaisseau ne porte pas d'ombre sur la glace et ne reçoit pas celle des
+nuages ; de petits morceaux de nuage flottent encore près des plaques ; la neige
+portée est un voile sur le sol, sans flocons dans l'air ; pas comparé au film
+image par image.
+
+## Plongée jusqu'à l'horizon (MA12)
+
+![Le plan « Chute »](chute.webp)
+
+Dans l'ordre de lecture : le plan « Chute » à 3, 9, 15, 21, 25, 29, 33, 36 et
+38 s. Moteur Rust, images accumulées, sans retouche.
+
+Le gaz s'arrêtait net à l'ISCO. Il garde maintenant son énergie et son moment
+cinétique et tombe : `fallFlow` donne sa vitesse exacte, `fallG` son décalage,
+`fallShare` et `fallGlow` sa densité et son éclat, qui baissent vers l'horizon
+(ces deux-là sont artistiques). Le disque et la chute partagent un seul dessin
+(`gasTrack`), sans raccord. En Physique, le disque reste une nappe grise qui
+s'arrête à l'ISCO.
+
+### Critère : 1 % sur le décalage
+
+| Contrôle | Écart le plus grand |
+| --- | ---: |
+| Décalage, CPU contre intégration indépendante de la géodésique | 2,5 × 10⁻¹² |
+| Vitesse radiale, même contrôle | 4,8 × 10⁻⁶ |
+| Décalage, shader contre CPU | 0,004 % |
+
+37 716 rayons, spins 0, 0,3, 0,6, 0,9 et 0,98. L'intégration indépendante se
+fait en coordonnées de Kerr-Schild, sans la formule du shader.
+
+Le dessin des filets, lui, est un ajustement : il s'écarte de la vraie
+trajectoire de 0,18 à 0,32 rad jusqu'au spin 0,9, et de 0,76 rad à 0,97.
+
+### Coût
+
+Somme des passes en ms, GTX 1070, 1280 × 720, sans vaisseau, mêmes instants,
+mesures alternées :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Large | 1,9 | 2,1 |
+| Au bord | 9,5 | 13,1 |
+| Approche | 15,3 | 18,8 |
+| Survol | 11,2 | 14,8 |
+| Rasante | 19,7 | 24,8 |
+| Nappe | 11,6 | 15,5 |
+| Vaisseau | 12,4 | 16,0 |
+| Dessus | 6,1 | 7,7 |
+| Tranche | 12,7 | 15,4 |
+
+**Les vues proches coûtent 20 à 40 % de plus.** L'approche passe au-dessus de
+16,6 ms et la vue rasante s'en éloigne encore : le pilote y baisse la
+résolution.
+
+Le plan « Chute », 95ᵉ centile de 27 images :
+
+| Instant | 9 s | 12 s | 15 s | 18 s | 21 s | 24 s | 27 s | 30 s | 33 s | 36 s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| ms | 20,9 | 18,4 | 11,8 | 10,0 | 9,1 | 8,7 | 8,3 | 10,3 | 11,6 | 10,6 |
+
+Il tient 60 i/s à partir de 15 s, pas à 9 ni à 12 s.
+
+### Défauts trouvés en route
+
+- le dessin du gaz tournait à l'envers du trou, alors que son décalage Doppler
+  était juste. Il tourne maintenant dans le bon sens, et le vaisseau avec lui :
+  les vues au bord et en survol changent donc un peu ;
+- un trait pointillé suivait l'ISCO, puis une coupure verticale apparaissait au
+  pied de l'arche entre 25 et 29 s : le passage du volume à la nappe dépendait
+  des pas d'intégration. C'est maintenant un mélange continu ;
+- vu de loin, le gaz tombant noyait l'anneau de photons : son éclat baisse plus
+  vite ;
+- l'arrêt anticipé des rayons capturés (spin proche de 1) ignorait que le gaz qui
+  tombe est plus épais : la borne compte ce gonflement et la hauteur du volume ;
+- Chromium refuse `&&` et `||` mêlés sans parenthèses, que naga accepte : les
+  pages web ne compilaient plus. `npm run check` le refuse maintenant.
+
+Tests : quatre dans `fall.rs` (solution exacte, raccord au disque et à
+l'horizon, descente du film, images de référence), `falling_gas_matches_cpu`
+pour le shader, les mêmes images de référence côté JS dans
+`tools/test-physics.js`, et le plan dans `test-navigator`.
+Deux outils de diagnostic complétés, sans toucher un seuil :
+`test-gpu-plunge` connaît l'épaisseur du gaz qui tombe, et `test-gpu-kerr` met
+aussi à l'échelle la densité de la nappe proche, avec 20 dichotomies au lieu de 12.
+
+Avec le décalage Doppler allumé (éteint par défaut), le ciel bleuit et s'avive en
+fin de film : c'est l'effet attendu près de l'horizon.
+
+Limites : un léger zigzag au pied de l'arche entre 20 et 24 s, et un fin trait
+vertical pâle dans les mêmes vues, tous deux plus anciens que ce lot ; le dessin
+des filets devient approximatif près du spin 1 ; les planètes tournent encore à
+l'envers du trou ; le vaisseau ne porte pas d'ombre sur le gaz.
+
+## Éruptions du disque (MA13)
+
+![Une éruption du disque](eruptions.webp)
+
+Dans l'ordre de lecture : une éruption vue d'approche 1, 2, 4, 6, 9, 13, 17 et
+21 s après l'arrivée de sa première lumière, puis une autre en vue large, à 5 s.
+Moteur Rust, 16 images accumulées, sans retouche.
+
+Une éruption ne dépend que du temps du disque (`burst.rs`, mêmes nombres dans
+`index.html`) : même temps, même image. Il y en a une à la fois, celle qu'on
+demande ou celle du calendrier (une toutes les 72 s de temps disque ; deux fois
+moins souvent près du gaz, où ce temps est ralenti). Elle dure 24 s.
+
+- La boucle vit dans le repère de l'orbite de chaque point : le cisaillement
+  vient tout seul.
+- La lumière met le temps qu'il faut pour arriver, retard de Shapiro compris.
+  Une éruption demandée part donc d'autant plus tôt, pour se voir aussitôt, et
+  son écho autour du trou s'allume plus tard.
+- `E` la place face à la caméra : à côté du centre, de profil, du bon côté du
+  disque, sans que le trou la cache.
+
+### Coût
+
+Temps par image en ms, GTX 1070, 1280 × 720, sans vaisseau ni cache de rayons,
+meilleure de trois séries :
+
+| Vue | Sans éruption | À 5 s | À 12 s |
+| --- | ---: | ---: | ---: |
+| Large | 12,7 | 14,9 | 15,0 |
+| Approche | 19,1 | 27,5 | 27,8 |
+| Rasante | 24,0 | 37,2 | 34,7 |
+| Nappe | 16,4 | 28,3 | 25,6 |
+| Tranche | 15,7 | 22,9 | 23,2 |
+| Dessus | 7,5 | 12,7 | 10,1 |
+
+**Sans éruption, rien ne change** : elle a son propre pipeline. **Pendant une
+éruption, les vues proches coûtent 34 à 73 % de plus** ; le pilote de qualité
+baisse alors la résolution. Dans la page, le plan « Éruption » tourne à 60 i/s
+en 1280 × 720, avec une scène tracée en 816 × 459.
+
+La vue large passe de 2 ms, avec le cache de rayons, à 15 ms : une éruption ne
+peut pas se lire dans ce cache. Elle reste sous 16,6 ms.
+
+### Défauts trouvés en route
+
+- dans l'édition Rust du web, un GPU trop lent mettait les images en file : la
+  page prenait jusqu'à 4 s de retard sur les gestes. Pas plus de deux images en
+  attente désormais, comme dans l'édition JS (40 ms de retard mesurés) ;
+- une vue au repos gardait sa résolution quand l'éruption commençait, et tombait
+  à 43 i/s : le pilote la baisse alors une fois, d'un coup jusqu'au budget, et la
+  remonte à la fin. Si l'éruption tient dans le budget, rien ne bouge ;
+- à basse résolution, la boucle pâlissait d'un tiers : les filets trop fins pour
+  un pixel sont remplacés par leur vraie moyenne (7 % d'écart entre 320 × 180 et
+  1280 × 720) ;
+- les tests natifs plantaient parfois à la fermeture (trois fois en trois
+  jours) : le fil qui chronomètre le GPU rendait le périphérique pendant l'arrêt
+  du pilote graphique. Il est maintenant attendu ;
+- le banc d'essai du web ne préparait pas les pipelines du spin 0,998 : l'un
+  d'eux arrivait au milieu de `test-ray-cache`, qui échouait par moments, déjà
+  sur la version précédente. Il les attend désormais, sans seuil changé.
+
+Tests : quatre dans `burst.rs` (calendrier, place, codage, cadrage depuis 224
+caméras), les mêmes nombres dans `tools/test-temporal.js`, `the_disk_erupts`
+sur le GPU, et le plan avec la touche `E` dans `test-navigator`.
+
+Limites : une demande remplace d'un coup l'éruption du calendrier ; un rayon ne
+garde qu'un passage près de la boucle, donc un petit bout de l'écho peut manquer
+derrière elle ; le trait fin de l'anneau de photons se voit encore à travers ;
+pas d'éruption en Physique, ni avec des jets, des faisceaux,
+la comparaison ou un corps en orbite.
+
+## Gaz sans rotation (MA14)
+
+![Avant, après, comparaison](sans-rotation.webp)
+
+À gauche, un trou noir sans rotation avant ; au milieu, après ; à droite, la
+comparaison (spin nul, puis 0,6) et, en bas, le bord interne à spin nul. Moteur
+Rust, 16 images accumulées, sans retouche.
+
+Un trou noir sans rotation est celui de Kerr à spin nul. Plutôt que de recopier
+le gaz dans le tracé de Schwarzschild, toutes les vues Cinéma passent par le
+tracé de Kerr : volume, gaz qui tombe, éruptions, deux échelles et anneau
+photonique viennent avec. Les tables de Schwarzschild ne servent plus qu'en
+Physique, et le code qui y peignait le disque du Cinéma est retiré. Les plans
+« Dans le gaz », « Au bord », « Survol », « Chute », « Éruption » et
+« Vaisseau » gardent le trou noir choisi ; seule la chute en Physique passe
+encore en Kerr. La caméra d'orbite descend à 2,55 Rs, comme en Kerr.
+
+### Critère : même image à 1/255 près
+
+`schwarzschild_has_the_gas_of_kerr` compare Schwarzschild et Kerr à spin nul
+sur quatre vues, de 17,5 à 4,6 Rs, avec et sans cache : 1/255 d'écart au plus.
+Il vérifie aussi que chaque moitié de la comparaison est l'image du trou noir
+qu'elle nomme (moins de dix pixels d'écart sur 57 600, là où un rayon s'enroule).
+
+### Coût
+
+Temps par image en ms, 1280 × 720, GPU libre, meilleure de plusieurs mesures ;
+versions d'avant et d'après prises en alternance.
+
+| Vue, sans rotation | Mouvement avant | après | Repos avant | après |
+| --- | --- | --- | --- | --- |
+| Large | 1,50 | 11,91 | 0,90 | 1,88 |
+| Haut | 2,17 | 17,87 | 1,23 | 2,89 |
+| Approche | 1,90 | 17,48 | 1,14 | 17,55 |
+| Rasant | 2,12 | 23,02 | 1,41 | 23,21 |
+| Dessus | 2,20 | 7,85 | 1,41 | 7,91 |
+
+C'est le coût de Kerr. Les autres modes ne ralentissent pas :
+
+| Vue | Kerr 0,6 avant | après | Comparaison avant | après | Physique avant | après |
+| --- | --- | --- | --- | --- | --- | --- |
+| Large | 12,65 | 12,50 | 15,59 | 11,56 | 1,87 | 1,78 |
+| Haut | 18,50 | 18,27 | 21,15 | 17,68 | 2,50 | 2,43 |
+| Approche | 19,01 | 18,75 | 31,21 | 28,72 | 2,21 | 2,13 |
+| Rasant | 23,99 | 23,52 | 41,97 | 40,28 | 2,29 | 2,20 |
+| Dessus | 7,41 | 7,26 | 17,03 | 13,87 | 2,32 | 2,32 |
+
+La comparaison a son propre pipeline : dans le pipeline général, le gaz de la
+moitié gauche la faisait passer à 63 ms en vue rasante.
+
+Le mode « PC léger » (Basse, 448 × 252, 56 pas) passe de 0,35–0,47 ms à
+2,3–6,1 ms sur cette carte. Il choisissait Schwarzschild parce que c'était le
+tracé rapide ; en Cinéma ce n'est plus le cas.
+
+### Défaut trouvé en route
+
+Dans la comparaison, seule la moitié droite avait le gaz : les deux trous noirs
+différaient par leur matière autant que par leur spin.
+
+Limites : pas de gaz en Physique, par choix ; la comparaison près du disque est
+tracée d'une seule passe, donc presque deux fois plus lente que Kerr seul.
+
+## Film hors ligne (MA16)
+
+`npm run film -- films/survol.mp4` calcule un plan filmé image par image, puis
+l'encode sur la machine. Même moteur, même `scene.wgsl` que le direct.
+
+![Image du survol en 4K, et le trait de l'anneau avant et après](film-4k.webp)
+
+À gauche, l'image à 13 s. À droite, un détail au bord de l'ombre : en haut avant
+la correction de l'anneau, en bas après.
+
+### Une image
+
+- 16 instants pendant que l'obturateur est ouvert (180°, soit 1/48 s à 24 i/s).
+  Leur lumière s'additionne en linéaire, avant le bloom et la courbe : un point
+  brillant laisse une traînée, il ne pâlit pas.
+- Chaque instant tombe aussi à un autre endroit du pixel : l'anticrénelage est
+  compris dans le même coût.
+- 220 pas, gaz en pleine résolution, pas de cache de rayons.
+- Sortie 10 bits, sans conversion par le processeur ; HEVC 10 bits en BT.709, ou
+  BT.2020 et PQ avec `--hdr`, ou H.264 8 bits avec `--h264`.
+
+### Contrôles
+
+- La caméra passe aux mêmes endroits avec 1 et 16 instants
+  (`blur_does_not_bend_the_path`) ; l'obturateur est ouvert la moitié du temps et
+  chaque instant pèse autant (`the_shutter_is_open_half_of_the_time`).
+- Une image est la somme de ses instants : 0,46 niveau d'écart moyen, contre 1,49
+  avec le premier instant seul (`a_film_adds_up_its_instants`).
+- Film arrêté net après deux tronçons puis repris : identique au bit près à celui
+  fait d'une traite.
+- Aucune image en trop, en moins ou décalée au collage des tronçons.
+- Couleurs relues dans le film, comparées à l'image PNG : 39,9 dB.
+- Survol entier passé en revue (816 images) : aucun saut.
+
+### Coût
+
+Survol entier, 34 s, sur la GTX 1070 :
+
+| Film | Par image | En tout | Fichier |
+| --- | ---: | ---: | ---: |
+| 3840 × 2160, 16 instants | 4,1 s | 55 min | 57 Mo |
+| Brouillon : 960 × 540, 4 instants, `--rapide`, 140 pas | 0,09 s | 1 min 13 s | — |
+
+Le bureau reste utilisable : pendant le calcul en 4K, une image légère en
+1280 × 720 passe de 2,6 à 5,2 ms.
+
+### Défaut trouvé en route
+
+En 4K, un trait vertical descendait de chaque côté de l'ombre, par-dessus le
+gaz. La passe qui redessine l'anneau photonique le posait aussi là où un gaz
+opaque le cache. Il se voyait également en direct, plus discret, dans les trois
+éditions. L'anneau s'efface maintenant là où presque rien ne traverse le gaz
+(`no_ring_over_thick_gas` : 107 valeurs changées sur le gaz avant, 0 après). Coût
+inchangé, à 0,1 ms près, sur cinq vues.
+
+Limites : les étoiles que la lentille déplace très vite laissent une traînée
+pointillée (`--instants 32` la resserre) ; à fort grossissement, de fines lignes
+horizontales restent dans le gaz rasant, un à deux pixels en 4K, d'origine non
+trouvée ; le HDR n'a pas été vu sur un écran HDR ; pas de son.
+
+## Pellicule surexposée
+
+Réglage à part, éteint au départ. Il suit les dernières images du film données
+en référence : disque brûlé jaune crème, bord orangé, lueur large, brume bleu
+nuit. Jugé à l'œil, à côté de ces images, sur la vue large, le survol, la nappe
+et le vaisseau.
+
+L'image par défaut n'en change pas : cinq vues comparées à la version d'avant,
+quatre identiques au bit près, la cinquième (le vaisseau) à un arrondi près sur
+un pixel.
+
+Passe finale à 1280 × 720 (GTX 1070), dessinée 1 fois puis 21 fois par image,
+médiane de sept mesures :
+
+| Vue | Sans | Avec |
+| --- | --- | --- |
+| Large | 0,13 ms | 0,31 ms |
+| Survol, 16 s | 0,19 ms | 0,30 ms |
+
+Le coût suit la taille de la fenêtre. Hors du gaz s'ajoutent les deux
+réductions du voile, à 1/32 de la résolution.
+
+Défauts trouvés en route :
+
+- la lueur large, prise en vingt points dans la passe finale, coûtait 1,31 ms :
+  elle vient maintenant de la chaîne du bloom ;
+- la grille du bloom se voyait dans le trou : lecture par B-spline, et un grain
+  fin à la place des lignes ;
+- le bord du trou était crénelé : les étoiles étaient retenues d'après l'image
+  déjà mêlée au bloom.
+
+Tests : `overexposed_film` (brume froide, crème, image tenue),
+`overexposed_film_around_the_hole_only`, et `test-v1` pour la case et le lien.
+
+Limites : la sortie HDR n'a pas été jugée sur un écran HDR. Dans le film, la
+lueur noie presque le trou sur les plans larges ; ici il reste lisible.

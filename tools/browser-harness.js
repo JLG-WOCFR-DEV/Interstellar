@@ -44,16 +44,25 @@ async function openApp(run,o,api,manual=true,table=o.table,context=null){
   const page=context?await context.newPage():await run.browser.newPage({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
   page.on('console',m=>{if(m.type()==='error'||(m.type()==='warning'&&m.text().startsWith('draw')))errors.push(m.text());});
-  await page.addInitScript(({manual,timestamps})=>{
+  await page.addInitScript(({manual,timestamps,waitForPipelines})=>{
     localStorage.clear();localStorage.setItem('gargantua_settings_v11',JSON.stringify({speed:0,cam:'orbit',hdrMode:0,skyRes:1024}));
     if(manual){
       window.fixtureRaf=window.requestAnimationFrame.bind(window);
       window.requestAnimationFrame=()=>0;
     }
+    if(waitForPipelines && window.GPUDevice){
+      window.fixturePipelines=[];
+      const create=GPUDevice.prototype.createRenderPipelineAsync;
+      GPUDevice.prototype.createRenderPipelineAsync=function(...args){
+        const pipeline=create.apply(this,args);
+        window.fixturePipelines.push(pipeline);
+        return pipeline;
+      };
+    }
     if(window.GPUAdapter){const request=GPUAdapter.prototype.requestDevice;
       GPUAdapter.prototype.requestDevice=async function(...args){window.testAdapter=this;if(timestamps&&this.features.has('timestamp-query')){const desc={...(args[0]||{})};desc.requiredFeatures=[...new Set([...(desc.requiredFeatures||[]),'timestamp-query'])];args=[desc];}
         const d=await request.apply(this,args);window.testGPU=d;return d;};}
-  },{manual,timestamps:!!o.timestamps});
+  },{manual,timestamps:!!o.timestamps,waitForPipelines:!!o.waitForPipelines});
   await page.goto(run.url+'/?nointro=1&quality='+o.quality+'&api='+api+(table?'':'&table=0')+(o.pointStars===0?'&pstars=0':''));
   await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
   await waitForAssets(page);
@@ -73,8 +82,14 @@ async function waitForAssets(page){
   await page.waitForFunction(()=>renderer && (renderer.assetsReady === true ||
     (!('assetsReady' in renderer) && document.getElementById('boot')?.classList.contains('hide'))),
   null,{timeout:90000,polling:100});
+  // Other scenes compile after the first image; tests step frames by hand and
+  // expect every one of them to draw.
+  await page.evaluate(()=>renderer.warmUp?.());
 }
 async function prepare(page,o,v){
+  // The pipelines of this spin (warmUp prepares one side of PLUNGE_RACE_SPIN):
+  // one that arrives between two compared frames changes the image.
+  await page.evaluate(spin=>renderer.warmUp?.(spin),v.metric==='kerr'?v.spin:0);
   await page.evaluate(({o,v})=>{
     Object.assign(settings,v,{quality:o.quality,cam:'orbit',sky:v.skyGain,hdrMode:v.hdr});
     yaw=v.yaw;pitch=v.pitch;dist=v.dist;vyaw=vpitch=0;intro=false;autoQuality=false;_steps=o.steps;

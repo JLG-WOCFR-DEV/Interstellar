@@ -29,4 +29,4 @@
 
 `npm run package` génère le paquet hors ligne dans `artifacts/gargantua/`
 avec le catalogue, le manifeste SHA-256 et la V1 WebGL2 de secours.
-[Instructions de lancement](README.md#lancer-lapplication)
+[Instructions de lancement](README-GUIDE.md#lancer-lapplication)

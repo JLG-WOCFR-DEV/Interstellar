@@ -19,7 +19,8 @@ const F=require('./fixtures'),H=require('./browser-harness');
         const row={name:view.name,...a.hardware,size:[a.w,a.h],...s};report.results.push(row);console.log(JSON.stringify(row));
         if(process.env.OUTPUT_DIR){fs.mkdirSync(process.env.OUTPUT_DIR,{recursive:true});
           for(const [name,pix] of [['table',pa],['numeric',pb]])fs.writeFileSync(path.join(process.env.OUTPUT_DIR,api+'-'+view.name+'-'+name+'.ppm'),Buffer.concat([Buffer.from(`P6\n${a.w} ${a.h}\n255\n`),pix]));}
-        if(view.metric==='kerr')assert(s.rmse<1.5,'Kerr table independence');
+        // Cinema never reads the tables: Kerr's tracer draws it, with or without spin.
+        if(view.metric==='kerr'||view.style==='cinema')assert(s.rmse<1.5,'table independence '+view.name);
         else{assert(s.rmse<12,'table RMSE '+view.name);assert(s.hotFrac<.06,'table hot fraction '+view.name);}
       });
     }

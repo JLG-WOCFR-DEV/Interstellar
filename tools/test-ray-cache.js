@@ -6,12 +6,13 @@
 const assert=require('node:assert/strict');
 const F=require('./fixtures'),H=require('./browser-harness');
 const names=['schwarzschild-far','schwarzschild-near','kerr-far','kerr-near','kerr-high-spin',
-  'schwarzschild-physics','kerr-high-physics','sch-equatorial','kerr-equatorial'];
+  'schwarzschild-physics','sch-near-physics','kerr-high-physics','sch-equatorial','kerr-equatorial'];
 const views=[...names.map(name=>({...F.catalog.find(v=>v.name===name)})),
   {...F.catalog.find(v=>v.name==='kerr-far'),name:'compare',compare:true}];
 // 8-bit canvas after tone mapping. Residuals: one density sample per layer
-// (front/back of a traversal), depth of 4th+ traversals lumped into the last
-// back layer, unorm16/half packing, terminal light kept behind an opaque disk.
+// (front/back of a traversal; in Kerr Cinema, runs joined past six), depth of
+// 4th+ traversals lumped into the last back layer, unorm12/half packing,
+// terminal light kept behind an opaque disk.
 // At a★=0.998 near the horizon, dragged rays sweep long arcs inside the slab:
 // only the one-pixel rim of the shadow keeps a visible difference.
 const LIMIT={rmse:0.75,hotFrac:0.0005},EXTREME={rmse:3,hotFrac:0.005};
@@ -64,7 +65,7 @@ const limit=v=>v.spin>0.99?EXTREME:LIMIT;
             const b1=renderer.cacheInfo().builds;
             await draw({...at(t1,{useCache:true}),camRot:rot});
             const b2=renderer.cacheInfo().builds;
-            return {size:[w,h],direct:b64(direct),held:b64(held),cached:b64(cached),builds:[b0,b1,b2],info:renderer.cacheInfo()};
+            return {near:!!base.nearDisk,size:[w,h],direct:b64(direct),held:b64(held),cached:b64(cached),builds:[b0,b1,b2],info:renderer.cacheInfo()};
           },{t0:v.time,t1:v.time+1.37});
           assert(!r.error,api+' '+v.name+': '+r.error+' '+JSON.stringify(r.info||{}));
           const buf=k=>Buffer.from(r[k],'base64');
@@ -76,6 +77,13 @@ const limit=v=>v.spin>0.99?EXTREME:LIMIT;
           }
           const row={api,name:v.name,...page.testHardware,builds:r.builds,cache:diff,held:{rmse:held.rmse,max:held.max},info:r.info};
           report.views.push(row);console.log(JSON.stringify(row));
+          if(r.near){
+            // Near the disk the gas is a volume, which the cache does not hold.
+            assert.deepEqual(r.builds,[0,0,0],api+' '+v.name+': no cache near the disk');
+            assert(diff.max<=1,api+' '+v.name+': same direct image');
+            H.check(page);
+            continue;
+          }
           assert(r.builds[1]-r.builds[0]===1,api+' '+v.name+': one build for two disk times');
           assert(r.builds[2]-r.builds[1]===1,api+' '+v.name+': camera change rebuilds');
           assert(diff.rmse<limit(v).rmse&&diff.hotFrac<limit(v).hotFrac,api+' '+v.name+': cache vs direct '+JSON.stringify(diff));

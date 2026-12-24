@@ -4,11 +4,17 @@
 
 Visualiser Gargantua, déplacer la caméra et comparer des solutions relativistes depuis le navigateur.
 
-*Version documentée sur la branche `main`, révision `e93f17c8`.*
+![Vues rapprochées : dans le gaz, survol, planète océan, vue large.](docs/validation/matiere.webp)
 
-![Vue de Gargantua obtenue dans Chrome à partir de la page autonome.](docs/readme/01-apercu.webp)
+*Images du moteur, sans retouche : le gaz du disque de près, le survol, la planète océan et la vue large.*
 
-*Vue de Gargantua obtenue dans Chrome à partir de la page autonome.* [Source](https://github.com/JLG-WOCFR-DEV/Interstellar/blob/e93f17c81c28273702e5d9372f6b54ad9bef48b9/index.html)
+## Ce qu’on peut visiter
+
+- **Gargantua**, de la vue large jusque dans le gaz du disque, avec un survol filmé, une chute jusqu’à l’horizon et des éruptions.
+- **Une planète océan**, au ras de vagues géantes, et **une planète de glace**, entre ses canyons.
+- **Le Soleil**, sa surface, ses boucles et sa couronne.
+
+Trois éditions partagent les mêmes shaders : la page autonome `index.html`, une version Rust/WebAssembly et une application native. `npm run film` calcule aussi le survol en 4K, hors ligne.
 
 ## L’idée centrale
 
@@ -16,14 +22,15 @@ L’image est construite en suivant la lumière depuis chaque pixel. La courbure
 
 ## Suivre le code
 
-- [`index.html`](https://github.com/JLG-WOCFR-DEV/Interstellar/blob/e93f17c81c28273702e5d9372f6b54ad9bef48b9/index.html)
-- [`shaders/wgsl/scene.wgsl`](https://github.com/JLG-WOCFR-DEV/Interstellar/blob/e93f17c81c28273702e5d9372f6b54ad9bef48b9/shaders/wgsl/scene.wgsl)
-- [`tools/physics-reference.js`](https://github.com/JLG-WOCFR-DEV/Interstellar/blob/e93f17c81c28273702e5d9372f6b54ad9bef48b9/tools/physics-reference.js)
-- [`RELEASE_V2_1.md`](https://github.com/JLG-WOCFR-DEV/Interstellar/blob/e93f17c81c28273702e5d9372f6b54ad9bef48b9/RELEASE_V2_1.md)
+- [`index.html`](index.html)
+- [`shaders/wgsl/scene.wgsl`](shaders/wgsl/scene.wgsl)
+- [`crates/`](crates/) : caméra, moteur `wgpu`, éditions web et native
+- [`tools/physics-reference.js`](tools/physics-reference.js)
+- [`RELEASE_V2_1.md`](RELEASE_V2_1.md)
 
 ## Stack technique
 
-HTML et JavaScript, WebGL2/GLSL et WebGPU/WGSL, référence numérique JavaScript, scripts de comparaison et de tests Playwright.
+HTML et JavaScript, Rust, WebGPU/WGSL (la V1 en WebGL2 reste livrée en secours), référence numérique JavaScript, scripts de comparaison et de tests Playwright.
 
 ## De chaque pixel à son point d’origine
 
@@ -45,5 +52,6 @@ python -m http.server 8000
 
 ## Pour aller plus loin
 
-- [Guide d’origine](README-GUIDE.md)
+- [Guide complet](README-GUIDE.md) : commandes, destinations, réglages, tests et limites
+- [Roadmap](ROADMAP.md)
 - [Tutoriel Nodevember de yapitw, modèle éditorial](https://github.com/yapitw/nodevember/blob/main/2026/day02-furniture-v3-corner/tutorial/README.md)

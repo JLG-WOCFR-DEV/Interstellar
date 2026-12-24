@@ -1,0 +1,112 @@
+  /* Navigator: where the camera is, and where it can go (web/navigator.js). */
+  .nav, .nav-card, .nav-shots { --tint: 245, 185, 99; }
+  .nav {
+    position: fixed; left: 50%; top: max(14px, env(safe-area-inset-top));
+    transform: translateX(-50%); z-index: 22;
+    display: inline-flex; align-items: center; gap: 2px; padding: 4px;
+    border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-size: 13px; line-height: 1.2;
+    max-width: calc(100vw - 24px); box-sizing: border-box;
+  }
+  .nav[data-at="planet"], .nav-shots[data-at="planet"], .nav-card[data-id="planet"] { --tint: 96, 190, 250; }
+  .nav[data-at="ice"], .nav-shots[data-at="ice"], .nav-card[data-id="ice"] { --tint: 202, 218, 226; }
+  .nav[data-at="sun"], .nav-shots[data-at="sun"], .nav-card[data-id="sun"] { --tint: 255, 196, 90; }
+  .nav button, .nav-card {
+    appearance: none; border: 0; margin: 0; font: inherit; color: inherit;
+    background: transparent; cursor: pointer;
+  }
+  .nav button:focus-visible, .nav-card:focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: 2px; }
+  .nav svg { display: block; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+  .nav-step {
+    display: grid; place-items: center; width: 34px; height: 38px;
+    border-radius: 999px; color: var(--fg-soft);
+    transition: background 180ms var(--ease), color 180ms var(--ease);
+  }
+  .nav-here {
+    display: flex; align-items: center; gap: 10px; min-width: 0;
+    padding: 3px 12px 3px 4px; border-radius: 999px; text-align: left;
+    transition: background 180ms var(--ease);
+  }
+  .nav-step:hover, .nav-here:hover, .nav-here[aria-expanded="true"] { background: var(--glass-btn-hover); color: var(--fg); }
+  .nav-orb {
+    flex: none; width: 32px; height: 32px; border-radius: 50%;
+    background: #000 center / 168% no-repeat;
+    box-shadow: 0 0 0 1.5px rgba(var(--tint), 0.85), 0 0 14px rgba(var(--tint), 0.42);
+    transition: box-shadow 400ms var(--ease);
+  }
+  .nav-name { font-weight: 600; white-space: nowrap; min-width: 102px; }
+  .nav-here svg { color: var(--dim); transition: transform 260ms var(--ease); }
+  .nav-here[aria-expanded="true"] svg { transform: rotate(180deg); }
+
+  /* Shots of the place, under the pill. */
+  .nav-shots {
+    position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 56px);
+    transform: translateX(-50%); z-index: 21; box-sizing: border-box;
+    display: flex; gap: 4px; max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none;
+    padding: 2px;
+  }
+  .nav-shots[hidden] { display: none; }
+  .nav-shots::-webkit-scrollbar { display: none; }
+  .nav-shots button {
+    appearance: none; flex: none; margin: 0; padding: 0 13px; min-height: 30px; cursor: pointer;
+    border-radius: 999px; border: 1px solid transparent; white-space: nowrap;
+    font: inherit; font-size: 12px; font-weight: 500; color: var(--fg-soft);
+    background: rgba(8, 9, 14, 0.62); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+    transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
+  }
+  .nav-shots button:hover { background: rgba(30, 32, 42, 0.72); color: var(--fg); }
+  .nav-shots button[aria-current="true"] { border-color: rgba(var(--tint), 0.75); color: rgb(var(--tint)); }
+  .nav-shots button:focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: -2px; }
+
+  .nav-panel {
+    position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 58px);
+    transform: translateX(-50%); z-index: 26; box-sizing: border-box;
+    width: min(980px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
+    padding: 10px; border-radius: 26px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;
+    animation: navIn 260ms var(--ease);
+  }
+  .nav-panel[hidden] { display: none; }
+  @keyframes navIn { from { opacity: 0; transform: translate(-50%, -8px) scale(0.985); } }
+  .nav-card {
+    position: relative; overflow: hidden; display: flex; flex-direction: column; justify-content: flex-end;
+    aspect-ratio: 8 / 6.4; padding: 14px; border-radius: 17px; text-align: left; color: var(--fg);
+    background: #000; isolation: isolate;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
+  .nav-shot {
+    position: absolute; inset: 0; z-index: -2;
+    background: center / cover no-repeat;
+    transition: transform 900ms var(--ease);
+  }
+  .nav-card::before {
+    content: ""; position: absolute; inset: 0; z-index: -1;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0) 38%, rgba(4, 5, 9, 0.86) 84%);
+  }
+  .nav-card::after {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14); transition: box-shadow 220ms var(--ease);
+  }
+  .nav-card:hover .nav-shot, .nav-card:focus-visible .nav-shot { transform: scale(1.07); }
+  .nav-card:hover::after { box-shadow: inset 0 0 0 1px rgba(var(--tint), 0.65); }
+  .nav-card[aria-current="true"]::after { box-shadow: inset 0 0 0 2px rgb(var(--tint)); }
+  .nav-card b { font-size: 15px; font-weight: 600; letter-spacing: 0.005em; }
+  .nav-card small { margin-top: 3px; font-size: 12px; line-height: 1.35; color: var(--fg-soft); }
+  .nav-badge {
+    position: absolute; top: 11px; left: 11px; padding: 3px 9px; border-radius: 999px;
+    background: rgb(var(--tint)); color: #0b0c11; font-size: 11px; font-weight: 600;
+  }
+  @media (max-width: 640px) {
+    .nav-panel { grid-template-columns: 1fr; gap: 8px; border-radius: 22px; }
+    .nav-card { aspect-ratio: auto; min-height: 92px; }
+    .nav-shot { background-position: 50% 42%; }
+    .nav-card::before { background: linear-gradient(90deg, rgba(4, 5, 9, 0.82) 0%, rgba(4, 5, 9, 0.12) 78%); }
+    .nav-badge { left: auto; right: 11px; }
+    .nav-step { width: 38px; height: 44px; }
+    .nav-here { min-height: 44px; }
+    .nav-shots button { min-height: 40px; padding: 0 15px; }
+  }

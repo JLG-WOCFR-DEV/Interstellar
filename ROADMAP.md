@@ -170,6 +170,51 @@ Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
 | [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
 | [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
 
+## Soleil (16 décembre 2026)
+
+But : une quatrième destination, réaliste de loin comme au ras du limbe, dans
+les trois éditions. Plan détaillé : [SOLEIL](docs/roadmap/SOLEIL.md) ; recettes
+et temps GPU validés par un [prototype](docs/roadmap/soleil/prototype.wgsl).
+Ordre : **SOL0 → SOL8**.
+
+| ID | Livrable | Effort | Dépendances | Statut |
+| --- | --- | --- | --- | --- |
+| SOL0 | Destination, caméra, pipeline, trois éditions | L | — | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL3 | Boucles coronales analytiques | L | SOL2 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL4 | Protubérances, filaments, spicules | L | SOL3 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL5 | Couronne, exposition, bloom | M | SOL4 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL6 | Éruptions et pluie coronale | M | SOL5 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | Fait ([mesures](docs/validation/SOL.md)) |
+| SOL8 | Image du menu, options, tests, documentation | S | SOL7 | Fait ([mesures](docs/validation/SOL.md)) |
+
+## Matière (22 décembre 2026) — chantier terminé
+
+But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
+les plans rapprochés d'*Interstellar*. Fiches et critères :
+[MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
+MA1 à MA16 sont livrés.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| MA1 | Gaz en volume dans le disque proche | L | — | Très élevé | Fait |
+| MA2 | Filaments continus, mêmes avec et sans cache | M | MA1 | Élevé | Fait |
+| MA3 | Planète océan jusqu'au ras des vagues | L | — | Très élevé | Fait |
+| MA4 | Plans à choisir et survol filmé | M | MA1, MA3 | Élevé | Fait |
+| MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
+| MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
+| MA7 | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ma7--60-is-dans-le-gaz-et-au-ras-de-leau)) |
+| MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
+| MA9 | Planète de glace | L | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#planète-de-glace-ma9)) |
+| MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
+| MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
+| MA12 | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#plongée-jusquà-lhorizon-ma12)) |
+| MA13 | Éruptions du disque | M | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#éruptions-du-disque-ma13)) |
+| MA14 | Volume en Schwarzschild | S–M | MA7 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#gaz-sans-rotation-ma14)) |
+| MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
+| MA16 | Film hors ligne en 4K | M | — | Moyen | Fait ([mesures](docs/validation/MATIERE.md#film-hors-ligne-ma16)) |
+
 ## Étalonner les solveurs contre PhysStudio
 
 [PhysStudio](https://github.com/zju3dv/PhysStudio) (Apache-2.0, révision `70338d9`) sert d’**étalon hors ligne**, jamais de dépendance : aucun code ni aucune image de PhysStudio n’entre dans ce dépôt.
@@ -281,17 +326,41 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
+Lot : chantier Matière terminé (MA1–MA16) ; branche feat/rust-gpui
+Prochaine action : à choisir
+Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
+Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
+Limites : gaz en volume en Cinéma seulement ; 17 à 26 ms par image à
+  1280 × 720 en vue rasante, à l'arrivée à la planète, près de la mer et des
+  nuages, 23 à 37 près du disque pendant une éruption (le pilote baisse la
+  résolution) ;
+  vitesse de la matière jamais comparée au film ;
+  fines lignes horizontales dans le gaz rasant, vues aussi par l'utilisateur :
+  à reprendre avec la prochaine passe d'optimisation ;
+  HDR du web actif, mais jamais vu sur un écran HDR
+Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
+  attaché au bout d'un pas d'intégration dessine des plumes ou des briques ;
+  du code en plus dans la boucle d'intégration ralentit tous les rayons, même
+  s'il ne sert pas : à mettre dans un pipeline à part ;
+  près de la planète, ce qui bouge avec elle se vise dans son repère
+  (planetLocate), sinon l'aberration le décale d'un quart de radian ;
+  de très près, la carte lit une texture par marches de 1/256 de texel : lire sur
+  une marche et finir avec la pente (noiseF)
+```
+
+Passation précédente (V2.1.0) :
+
+```text
 Version : v2.1.0 (tag), fusionnée dans main (PR #3) ; chantier E1–E6 livré
 Avant : V2.0.0 — N1–N3, I4–I9, U1–U2, F3, F4, F6 validés ; F7, F8 non retenus
 Preuves : docs/validation/E1.md … E6.md, V2.md ; paquet : npm run package
 Matériel testé : GTX 1070, Chromium headless-shell, WebGPU Vulkan
 Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
   Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
-  de 15 % ; LOD du fond diffus encore par skyFoot (E2, point 3 reporté) ;
-  sonde hors cache
-E7 (après v2.1.0) : étoiles ponctuelles en Kerr 2 × 2, sur feat/kerr-point-stars
-Correctif E1 : recherche sans doublons aux coins du cube (preuve dans E1.md)
-Prochain : LOD du fond diffus
+  de 15 % ; sonde hors cache
+Livré sur main (PR #4) : étoiles ponctuelles en Kerr 2 × 2 (E7),
+  recherche sans doublons aux coins du cube (E1)
+E2.3 : LOD du fond diffus par empreinte des rayons, sur feat/diffuse-sky-lod
 Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
   m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
   à porter ou archiver, aucune décision prise

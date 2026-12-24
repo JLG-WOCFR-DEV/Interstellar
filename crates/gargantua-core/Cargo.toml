@@ -1,0 +1,13 @@
+[package]
+name = "gargantua-core"
+version.workspace = true
+edition.workspace = true
+description = "Relativistic black-hole physics, cameras, HYG sky/star-atlas baking, and Schwarzschild tables for Gargantua (native + wasm32)"
+
+[dependencies]
+base64.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+rayon = "1.10"

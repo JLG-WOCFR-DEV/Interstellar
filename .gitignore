@@ -1,3 +1,7 @@
 node_modules/
 artifacts/
 docs/validation/raw/
+/target/
+
+/web/pkg/
+/films/

@@ -100,7 +100,7 @@ function grabConst(name){
 
 const shaderList = require('./shaders.json');
 {
-  const entryPoints = new Set(['vertex', 'fragment']);
+  const entryPoints = new Set(['vertex', 'fragment', 'compute']);
   const diagnosticFunctions = new Map([
     ['shaders/wgsl/scene.wgsl', new Set(['kerrRK4', 'orbitRK4'])]
   ]);
@@ -118,6 +118,25 @@ const shaderList = require('./shaders.json');
     }
   }
   if(failed === before) ok('WGSL functions are called or explicitly allowed');
+}
+{
+  // Tint refuses a && b || c without parentheses; naga lets it through.
+  const before = failed;
+  for(const s of shaderList){
+    const src = fs.readFileSync(path.join(root, s.file), 'utf8')
+      .replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, c => c.replace(/[^\n]/g, ' '));
+    let line = 1;
+    const groups = [''];
+    for(const [token] of src.matchAll(/\n|&&|\|\||[(){}[\],;]/g)){
+      if(token === '\n') line++;
+      else if('([{'.includes(token)) groups.push('');
+      else if(')]}'.includes(token)) groups.pop();
+      else if(token === ',' || token === ';') groups[groups.length - 1] = '';
+      else if(!groups.at(-1)) groups[groups.length - 1] = token;
+      else if(groups.at(-1) !== token) fail(s.file + ':' + line + ': && and || need parentheses');
+    }
+  }
+  if(failed === before) ok('WGSL && and || are never mixed');
 }
 {
   let count = 0;
@@ -180,10 +199,17 @@ const shaderList = require('./shaders.json');
       if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
     }
     for(const name of callers){
-      if(!['fs', 'rcTraceRay'].includes(name)){
+      if(!['sceneLight', 'fsFill', 'rcTraceRay', 'fsSun'].includes(name)){
         fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
         derOk = false;
       }
+    }
+    // sceneLight is the body shared by fs and fsHalf: nothing else may enter it.
+    for(const chunk of fns){
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(!name || ['sceneLight', 'fs', 'fsHalf'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
+      fail(s.name + ': ' + name + ' calls sceneLight (fs and fsHalf only)');
+      derOk = false;
     }
   }
   if(derOk) ok('WGSL derivatives confined to skyQuadStars at entry level');

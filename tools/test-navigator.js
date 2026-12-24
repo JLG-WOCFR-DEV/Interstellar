@@ -1,0 +1,175 @@
+'use strict';
+// Headless check of the destination menu in both web editions, at desktop and
+// phone sizes: cards, steps, keys, and a pill that covers no other control;
+// at the Sun, its three options (activity, loops, corona).
+// Build the Rust edition first (npm run build:web).
+const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
+const assert = require('node:assert/strict');
+const { chromium } = require('playwright');
+
+const root = path.join(__dirname, '..');
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm' };
+const ARGS = ['--no-sandbox', '--enable-unsafe-webgpu', '--ignore-gpu-blocklist',
+  '--enable-features=Vulkan,VulkanFromANGLE,DefaultANGLEVulkan', '--use-angle=vulkan'];
+
+function serve() {
+  const server = http.createServer((req, res) => {
+    const p = decodeURIComponent(new URL(req.url, 'http://localhost').pathname);
+    const file = path.join(root, p.endsWith('/') ? p + 'index.html' : p);
+    if (!file.startsWith(root + path.sep) || !fs.existsSync(file)) { res.writeHead(404).end(); return; }
+    res.setHeader('Content-Type', TYPES[path.extname(file)] || 'application/octet-stream');
+    fs.createReadStream(file).pipe(res);
+  });
+  return new Promise(resolve => server.listen(0, '127.0.0.1', () => resolve(server)));
+}
+
+// The Sun's options as each edition shows and stores them.
+function sunOptions([edition, set]) {
+  const ids = edition === 'rust' ? ['sunActivity', 'sunLoops', 'sunCorona'] : ['oSunActivity', 'oSunLoops', 'oSunCorona'];
+  const [activity, loops, corona] = ids.map(id => document.getElementById(id));
+  if (set) {
+    activity.value = String(set[0]);
+    loops.checked = set[1];
+    corona.checked = set[2];
+    for (const el of [activity, loops, corona]) el.dispatchEvent(new Event('change'));
+  }
+  const shown = edition === 'rust' ? !activity.hidden && !loops.hidden && !corona.hidden
+    : document.getElementById('sunRow').classList.contains('open');
+  let stored;
+  if (edition === 'rust') {
+    const s = JSON.parse(window.gargantua.settings());
+    stored = [s.sun_activity, s.sun_loops, s.sun_corona];
+  } else {
+    stored = [settings.sunActivity, settings.sunLoops, settings.sunCorona];
+  }
+  return { shown, stored, ui: [Number(activity.value), loops.checked, corona.checked] };
+}
+
+async function visit(browser, url, options, [width, height], edition) {
+  const page = await browser.newPage({ viewport: { width, height } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(url);
+  await page.evaluate(() => window.gargantuaReady);
+  await page.waitForSelector('.nav');
+  const at = id => page.waitForFunction(id => document.querySelector('.nav').dataset.at === id, id, { timeout: 5000 });
+  const open = () => page.evaluate(() => !document.querySelector('.nav-panel').hidden);
+  await at('gargantua');
+
+  // Each control of the page answers at its own centre, the pill included.
+  const covered = await page.evaluate(selectors => selectors.filter(selector => {
+    const el = document.querySelector(selector), r = el.getBoundingClientRect();
+    const top = document.elementFromPoint(r.x + r.width/2, r.y + r.height/2);
+    return !el.contains(top);
+  }), [options, '.nav-here', '.nav-step[data-step="1"]', '.nav-step[data-step="-1"]']);
+  assert.deepEqual(covered, [], 'controls covered or off screen');
+
+  // The shots of the place: each answers at its centre and moves the camera.
+  const shots = () => page.$$eval('.nav-shots button', els => els.map(el => {
+    el.scrollIntoView({ inline: 'center' });
+    const r = el.getBoundingClientRect();
+    return { id: el.dataset.shot, hit: document.elementFromPoint(r.x + r.width/2, r.y + r.height/2) === el, on: el.hasAttribute('aria-current') };
+  }));
+  const seen = await shots();
+  assert.deepEqual(seen.map(s => s.id), ['wide', 'gas', 'edge', 'flyby', 'fall', 'burst', 'ship']);
+  assert.ok(seen.every(s => s.hit && !s.on), JSON.stringify(seen));
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['gas'], 'J first leaves the view the place opens on');
+  await page.click('.nav-shots [data-shot="edge"]');
+  await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.camera_orbit()).dist : dist) < 4.7, edition, { timeout: 20000 });
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['edge']);
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['flyby'], 'J takes the next shot');
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['fall']);
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['burst']);
+  // The loop of the shot rises later: E tears one off now, and only one.
+  await page.keyboard.press('e');
+  assert.equal(await page.textContent('#toast'), 'Éruption');
+  await page.keyboard.press('e');
+  assert.equal(await page.textContent('#toast'), 'Éruption en cours');
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['ship']);
+  await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.settings()).cam : settings.cam) === 'ship', edition);
+  await at('gargantua');
+  await page.waitForTimeout(2500);
+  assert.deepEqual(errors, [], 'errors behind the ship');
+
+  await page.click('.nav-here');
+  const cards = await page.$$eval('.nav-card', els => els.map(el => {
+    const r = el.getBoundingClientRect();
+    return { id: el.dataset.id, top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
+      picture: getComputedStyle(el.querySelector('.nav-shot')).backgroundImage.startsWith('url("data:image/webp') };
+  }));
+  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sun']);
+  assert.ok(cards.every(c => c.inside && c.picture), JSON.stringify(cards));
+  // On a wide screen the four places fit on one row.
+  if (width >= 1200) assert.equal(new Set(cards.map(c => c.top)).size, 1, JSON.stringify(cards));
+  await page.click('.nav-card[data-id="planet"]');
+  await at('planet');
+  assert.equal(await open(), false, 'a choice closes the menu');
+  assert.deepEqual((await shots()).map(s => s.id), ['arrival', 'clouds', 'sea']);
+  await page.click('.nav-shots [data-shot="sea"]');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(errors, [], 'errors on the way down to the sea');
+  // The frozen planet: its own views, down between the clouds.
+  await page.click('.nav-step[data-step="1"]');
+  await at('ice');
+  assert.deepEqual((await shots()).map(s => s.id), ['ice-arrival', 'ice-cliffs', 'ice-ground']);
+  await page.click('.nav-shots [data-shot="ice-cliffs"]');
+  await page.waitForTimeout(2500);
+  await at('ice');
+  assert.deepEqual(errors, [], 'errors over the ice');
+  await page.click('.nav-step[data-step="1"]');
+  await at('sun');
+  // The Sun's own pipeline compiles and draws without a WebGPU error.
+  await page.waitForTimeout(2500);
+  assert.deepEqual(errors, [], 'errors at the Sun');
+  // Its options show there, start at their defaults, and are stored when set.
+  let o = await page.evaluate(sunOptions, [edition]);
+  assert.deepEqual(o, { shown: true, stored: [1, true, true], ui: [1, true, true] }, 'Sun options at the Sun');
+  o = await page.evaluate(sunOptions, [edition, [2, false, false]]);
+  assert.deepEqual(o.stored, [2, false, false], 'Sun options stored');
+  await page.waitForTimeout(500);
+  o = await page.evaluate(sunOptions, [edition, [0, true, true]]);
+  assert.deepEqual(o.stored, [0, true, true], 'Sun options stored');
+  await page.waitForTimeout(500);
+  assert.deepEqual(errors, [], 'errors with the Sun options');
+  await page.click('.nav-step[data-step="1"]');
+  await at('gargantua');
+  assert.equal((await page.evaluate(sunOptions, [edition])).shown, false, 'Sun options only at the Sun');
+
+  await page.keyboard.press('m');
+  await at('planet');
+  await page.keyboard.press('m');
+  await at('gargantua');
+  await page.keyboard.press('n');
+  assert.equal(await open(), true, 'N opens the menu');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter');
+  await at('planet');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('n');
+  await page.keyboard.press('Escape');
+  assert.equal(await open(), false, 'Escape closes the menu');
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+
+(async () => {
+  const server = await serve(), base = 'http://127.0.0.1:' + server.address().port;
+  const browser = await chromium.launch({ args: ARGS });
+  try {
+    for (const [name, url, options] of [['rust', '/web/', '#btnOptions'], ['js', '/?nointro=1', '#gear']]) {
+      for (const size of [[1440, 810], [390, 844]]) {
+        await visit(browser, base + url, options, size, name);
+        console.log(`ok    navigator ${name} ${size.join('x')}`);
+      }
+    }
+  } finally {
+    await browser.close();
+    server.close();
+  }
+})().catch(e => { console.error(e); process.exit(1); });

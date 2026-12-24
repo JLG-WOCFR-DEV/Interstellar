@@ -1,0 +1,24 @@
+[package]
+name = "gargantua-web"
+version.workspace = true
+edition.workspace = true
+description = "Web entry point of Gargantua: the shared wgpu renderer on a WebGPU canvas, built for wasm32-unknown-unknown"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# The entry point only exists on wasm32; native builds compile an empty crate
+# so `cargo check --workspace` keeps working.
+[target.'cfg(target_family = "wasm")'.dependencies]
+gargantua-core = { path = "../gargantua-core" }
+gargantua-wgpu = { path = "../gargantua-wgpu" }
+serde_json.workspace = true
+wgpu = { workspace = true, features = ["webgpu", "wgsl"] }
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4.80"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = [
+  "Window", "Document", "Element", "HtmlCanvasElement", "Performance",
+  "PointerEvent", "MouseEvent", "WheelEvent", "KeyboardEvent", "Event", "EventTarget",
+  "AddEventListenerOptions", "console",
+] }

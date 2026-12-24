@@ -112,8 +112,9 @@ const weights = temps.map(t => luma(S.kelvinRGB(t)));
 const mergedTemperature = (temps[0]*weights[0]+temps[1]*weights[1])/(weights[0]+weights[1]);
 assert(Math.abs(new Float32Array(grid.data.buffer)[offset+3]*10000/y - mergedTemperature) < 12, 'merged stellar temperature');
 
-// The faint level contains a 9th-magnitude star in both render modes, while
-// the resolved bright source appears only in the full cube and the grid.
+// Every catalogue star is a point source: the full cube still carries both
+// stars, the diffuse level under the points keeps only the Milky Way, and
+// both stars enter the per-pixel search.
 const pair = [[0, 0, 3, .6], [180, 0, 9, .6]], pairCatalog = catalog(pair);
 for(const faintOnly of [false,true]){
   const levels = S.bakeSky(1024, pairCatalog, 2, faintOnly);
@@ -121,8 +122,12 @@ for(const faintOnly of [false,true]){
   for(const [face,mag] of [[0,3],[1,9]]){
     const pixel = (face*n + (n>>1))*n + (n>>1);
     const red = half(sky[pixel*4]), rest = half(S.toHalf(background[pixel*4]));
-    if(faintOnly && mag===3) assert.equal(red,rest);
+    if(faintOnly) assert.equal(red,rest,'diffuse level without catalogue stars at V='+mag);
     else assert(red > rest, 'catalogue star visible in cube at V='+mag);
   }
 }
-assert.equal(S.bakeStarGrid(8,pairCatalog,2).stats.stars,1,'only bright sources enter the per-pixel search');
+assert.equal(S.bakeStarGrid(8,pairCatalog,2).stats.stars,2,'all sources enter the per-pixel search');
+// Two distinct stars in one cell keep their own positions: the second goes to
+// the overflow list instead of merging into the first.
+const shared = S.bakeStarGrid(8, catalog([[0, 0, 5, .6], [0, 2, 5, .6]]), 2);
+assert.deepEqual([shared.stats.merged, shared.stats.overflow, shared.extra.length], [0, 1, 5], 'overflow star');
