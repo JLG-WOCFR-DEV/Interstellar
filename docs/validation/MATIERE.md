@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA13 et MA15
+# MATIERE — MA1 à MA15
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -744,8 +744,70 @@ sur le GPU, et le plan avec la touche `E` dans `test-navigator`.
 Limites : une demande remplace d'un coup l'éruption du calendrier ; un rayon ne
 garde qu'un passage près de la boucle, donc un petit bout de l'écho peut manquer
 derrière elle ; le trait fin de l'anneau de photons se voit encore à travers ;
-pas d'éruption en Schwarzschild ni en Physique, ni avec des jets, des faisceaux,
+pas d'éruption en Physique, ni avec des jets, des faisceaux,
 la comparaison ou un corps en orbite.
+
+## Gaz sans rotation (MA14)
+
+![Avant, après, comparaison](sans-rotation.webp)
+
+À gauche, un trou noir sans rotation avant ; au milieu, après ; à droite, la
+comparaison (spin nul, puis 0,6) et, en bas, le bord interne à spin nul. Moteur
+Rust, 16 images accumulées, sans retouche.
+
+Un trou noir sans rotation est celui de Kerr à spin nul. Plutôt que de recopier
+le gaz dans le tracé de Schwarzschild, toutes les vues Cinéma passent par le
+tracé de Kerr : volume, gaz qui tombe, éruptions, deux échelles et anneau
+photonique viennent avec. Les tables de Schwarzschild ne servent plus qu'en
+Physique, et le code qui y peignait le disque du Cinéma est retiré. Les plans
+« Dans le gaz », « Au bord », « Survol », « Chute », « Éruption » et
+« Vaisseau » gardent le trou noir choisi ; seule la chute en Physique passe
+encore en Kerr. La caméra d'orbite descend à 2,55 Rs, comme en Kerr.
+
+### Critère : même image à 1/255 près
+
+`schwarzschild_has_the_gas_of_kerr` compare Schwarzschild et Kerr à spin nul
+sur quatre vues, de 17,5 à 4,6 Rs, avec et sans cache : 1/255 d'écart au plus.
+Il vérifie aussi que chaque moitié de la comparaison est l'image du trou noir
+qu'elle nomme (moins de dix pixels d'écart sur 57 600, là où un rayon s'enroule).
+
+### Coût
+
+Temps par image en ms, 1280 × 720, GPU libre, meilleure de plusieurs mesures ;
+versions d'avant et d'après prises en alternance.
+
+| Vue, sans rotation | Mouvement avant | après | Repos avant | après |
+| --- | --- | --- | --- | --- |
+| Large | 1,50 | 11,91 | 0,90 | 1,88 |
+| Haut | 2,17 | 17,87 | 1,23 | 2,89 |
+| Approche | 1,90 | 17,48 | 1,14 | 17,55 |
+| Rasant | 2,12 | 23,02 | 1,41 | 23,21 |
+| Dessus | 2,20 | 7,85 | 1,41 | 7,91 |
+
+C'est le coût de Kerr. Les autres modes ne ralentissent pas :
+
+| Vue | Kerr 0,6 avant | après | Comparaison avant | après | Physique avant | après |
+| --- | --- | --- | --- | --- | --- | --- |
+| Large | 12,65 | 12,50 | 15,59 | 11,56 | 1,87 | 1,78 |
+| Haut | 18,50 | 18,27 | 21,15 | 17,68 | 2,50 | 2,43 |
+| Approche | 19,01 | 18,75 | 31,21 | 28,72 | 2,21 | 2,13 |
+| Rasant | 23,99 | 23,52 | 41,97 | 40,28 | 2,29 | 2,20 |
+| Dessus | 7,41 | 7,26 | 17,03 | 13,87 | 2,32 | 2,32 |
+
+La comparaison a son propre pipeline : dans le pipeline général, le gaz de la
+moitié gauche la faisait passer à 63 ms en vue rasante.
+
+Le mode « PC léger » (Basse, 448 × 252, 56 pas) passe de 0,35–0,47 ms à
+2,3–6,1 ms sur cette carte. Il choisissait Schwarzschild parce que c'était le
+tracé rapide ; en Cinéma ce n'est plus le cas.
+
+### Défaut trouvé en route
+
+Dans la comparaison, seule la moitié droite avait le gaz : les deux trous noirs
+différaient par leur matière autant que par leur spin.
+
+Limites : pas de gaz en Physique, par choix ; la comparaison près du disque est
+tracée d'une seule passe, donc presque deux fois plus lente que Kerr seul.
 
 ## Pellicule surexposée
 

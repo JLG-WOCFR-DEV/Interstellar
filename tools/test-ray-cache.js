@@ -6,7 +6,7 @@
 const assert=require('node:assert/strict');
 const F=require('./fixtures'),H=require('./browser-harness');
 const names=['schwarzschild-far','schwarzschild-near','kerr-far','kerr-near','kerr-high-spin',
-  'schwarzschild-physics','kerr-high-physics','sch-equatorial','kerr-equatorial'];
+  'schwarzschild-physics','sch-near-physics','kerr-high-physics','sch-equatorial','kerr-equatorial'];
 const views=[...names.map(name=>({...F.catalog.find(v=>v.name===name)})),
   {...F.catalog.find(v=>v.name==='kerr-far'),name:'compare',compare:true}];
 // 8-bit canvas after tone mapping. Residuals: one density sample per layer

@@ -59,20 +59,22 @@ function instrument(source,api,variant={}){
     k=once(k,'if (h < 1e-7)','if (true)');
   }
   s=s.slice(0,start)+k+s.slice(end);
-  // Separate disk, artistic ring and sky also on the spherical paths. The
+  // Separate disk and sky also on the spherical paths, which only draw
+  // Physique: older revisions had an artistic ring there. The
   // direct radial special case has no transfer integration: dTransfer stays -1.
   const tableStart=s.indexOf('fn tableSchwarzschildSky');
   const schStart=s.indexOf('fn traceSchwarzschildSky',tableStart);
   let table=s.slice(tableStart,schStart),sch=s.slice(schStart);
   const ringTable='  if (cinemaLook() > 0.5 && emission && rMin';
-  table=once(table,ringTable,`  dDisk=col; dTransfer=vec4f(T,rMin,-1,0);\n`+ringTable);
-  const cap='  if (captured)';table=once(table,cap,'  dArt=col-dDisk;\n'+cap);
+  const cap='  if (captured)',endTable=table.includes(ringTable)?ringTable:cap;
+  table=once(table,endTable,`  dDisk=col; dTransfer=vec4f(T,rMin,-1,0);\n`+endTable);
+  table=once(table,cap,'  dArt=col-dDisk;\n'+cap);
   const finalTable=`return TraceResult(col, point, p, vec4f(2.0, 0.0, 0.0, 0.0));`;
   table=once(table,finalTable,'dSky=col-dDisk-dArt; '+finalTable);
   sch=once(sch,'if (error>1.0) { continue; }','if (error>1.0) { dCost.x+=1.0; continue; }');
   const ringSch='  if (cinemaLook() > 0.5 && emission && status>';
-  sch=once(sch,ringSch,`  dDisk=col; dTransfer=vec4f(Tr,rMin,-1,nextH);\n`+ringSch);
-  const bgSch='  if (status==2.0 && Tr>0.008)';
+  const bgSch='  if (status==2.0 && Tr>0.008)',endSch=sch.includes(ringSch)?ringSch:bgSch;
+  sch=once(sch,endSch,`  dDisk=col; dTransfer=vec4f(Tr,rMin,-1,nextH);\n`+endSch);
   sch=once(sch,bgSch,'  dArt=col-dDisk;\n'+bgSch);
   const finalSch=`return TraceResult(col,point,p,vec4f(status,attempts,accepted,drift));`;
   sch=once(sch,finalSch,'dSky=col-dDisk-dArt; '+finalSch);
@@ -82,6 +84,10 @@ function instrument(source,api,variant={}){
     const record='if(layerTimes.z<2.0){layerTimes[u32(layerTimes.z)]=hitDelay; layerTimes.z+=1.0;}';
     const tableHit='  let d = diskAt(pHit, E, Lz, time-hitDelay, doppler);';
     s=once(s,tableHit,'  '+record+'\n'+tableHit);
+    // The integrated ray goes through the slab of hitPlane in several steps:
+    // one of them crosses the plane.
+    const plane='  let d = diskAt(p, E, Lz, time-hitDelay, doppler);';
+    if(s.split(plane).length===2)s=s.replace(plane,'  if(y0*y1<0.0){'+record+'}\n'+plane);
     // Kerr Cinema samples the slab at density centres, which a step ending
     // just past the plane splits: record the delay where the step crosses.
     const kerrStep='  let bend = b - a - h*da;\n';

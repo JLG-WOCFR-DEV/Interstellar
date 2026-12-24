@@ -302,7 +302,7 @@ impl App {
 
         // GPU times of earlier frames, read back since the last frame.
         for (ms, tag) in self.renderer.take_gpu_times() {
-            if self.pilot.report(tag, ms, now_ms, self.settings.kerr_visual()).0 {
+            if self.pilot.report(tag, ms, now_ms, self.settings.kerr_rays()).0 {
                 self.camera.reset_accum();
             }
         }
@@ -379,7 +379,7 @@ impl App {
                 now_ms,
                 state.moving,
                 self.settings.quality == QualityPreset::Auto,
-                self.settings.kerr_visual(),
+                self.settings.kerr_rays(),
                 false,
             );
             if resized {

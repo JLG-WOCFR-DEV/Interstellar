@@ -64,14 +64,14 @@ impl QualityPilot {
 
     /// Observes the GPU time of a frame tagged by `track`. A frame tagged before
     /// the last change or restart is ignored: it ran at the old settings.
-    pub fn report(&mut self, tag: u64, ms: f32, now_ms: f64, kerr_visual: bool) -> (bool, bool) {
+    pub fn report(&mut self, tag: u64, ms: f32, now_ms: f64, kerr_rays: bool) -> (bool, bool) {
         let (Some(moving), Some(auto_quality)) = (self.motion, self.auto_mode) else {
             return (false, false);
         };
         if tag != self.epoch {
             return (false, false);
         }
-        self.observe(ms, now_ms, moving, auto_quality, kerr_visual, true)
+        self.observe(ms, now_ms, moving, auto_quality, kerr_rays, true)
     }
 
     /// Observes one GPU (or frame) timing in milliseconds.
@@ -82,7 +82,7 @@ impl QualityPilot {
         now_ms: f64,
         moving: bool,
         auto_quality: bool,
-        kerr_visual: bool,
+        kerr_rays: bool,
         from_gpu: bool,
     ) -> (bool, bool) {
         if self.motion != Some(moving) || self.auto_mode != Some(auto_quality) {
@@ -141,7 +141,7 @@ impl QualityPilot {
                 next_steps = (self.steps - 15.0).max(48.0);
             }
             if moving && next_scale == 1.0 && cur_scale == 1.0 && ratio > 1.0 {
-                let max_steps = if kerr_visual { 260.0 } else { 200.0 };
+                let max_steps = if kerr_rays { 260.0 } else { 200.0 };
                 next_steps = (self.steps + 15.0).min(max_steps);
             }
         }

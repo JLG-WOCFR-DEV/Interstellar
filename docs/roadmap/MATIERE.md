@@ -37,22 +37,14 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
 | MA12 | Plongée jusqu'à l'horizon : la matière tombe entre l'ISCO et l'horizon, plan « Chute » de 40 s qui passe par le gaz, l'anneau et le noir |
 | MA13 | Éruptions du disque : une boucle de gaz arrachée au disque, qui s'allume, passe devant l'ombre et se cisaille ; plan « Éruption » et touche `E` |
+| MA14 | Le gaz sans rotation : volume, chute, éruptions et plans rapprochés en Schwarzschild aussi, et des deux côtés de la comparaison |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA14](#ma14) | Volume en Schwarzschild | S–M | — | Moyen |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA14
-
-**Volume en Schwarzschild.** Les plans rapprochés basculent aujourd'hui en Kerr,
-seul mode qui possède le gaz. Brancher `volumeStep` sur le tracé direct sans
-spin.
-
-*Fini quand* : à spin nul, les deux chemins donnent la même image à 1/255 près.
 
 ### MA16
 

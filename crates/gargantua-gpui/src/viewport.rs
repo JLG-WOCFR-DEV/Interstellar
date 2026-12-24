@@ -452,7 +452,7 @@ impl GpuViewport {
         let mut resized = false;
         if let Some(r) = self.renderer.as_mut() {
             for (ms, tag) in r.take_gpu_times() {
-                resized |= pilot.report(tag, ms, now_ms, settings.kerr_visual()).0;
+                resized |= pilot.report(tag, ms, now_ms, settings.kerr_rays()).0;
             }
         }
         if resized {
@@ -524,7 +524,7 @@ impl GpuViewport {
                 now_ms,
                 state.moving,
                 settings.quality == QualityPreset::Auto,
-                settings.kerr_visual(),
+                settings.kerr_rays(),
                 false,
             );
             if resized {

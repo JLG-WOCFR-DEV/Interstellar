@@ -389,7 +389,7 @@ impl Shot {
 }
 
 /// What to tell where the disk cannot erupt.
-pub const NO_BURST: &str = "Éruptions : en Kerr et en Cinéma, sans jets ni corps en orbite";
+pub const NO_BURST: &str = "Éruptions : en Cinéma, sans jets ni corps en orbite";
 
 /// Eased move of the orbit or planet camera: yaw, pitch and distance.
 #[derive(Debug, Clone, Copy)]
@@ -495,7 +495,7 @@ impl RenderState {
     }
 
     fn gas_distance(&self) -> f32 {
-        if self.sun || !self.kerr || !self.lensing || self.style != ImageStyle::Cinema {
+        if self.sun || !self.lensing || self.style != ImageStyle::Cinema {
             return f32::INFINITY;
         }
         let [x, y, z] = self.cam_pos;
@@ -688,11 +688,10 @@ impl CameraController {
         best.1
     }
 
-    /// The disk erupts where it is gas, in Kerr only, and in a pipeline that
+    /// The disk erupts where it is gas, in Cinema, and in a pipeline that
     /// draws nothing else; a probe or a planet takes the place in the uniform.
     pub fn can_burst(settings: &Settings) -> bool {
-        settings.metric == Metric::Kerr
-            && settings.lensing
+        settings.lensing
             && settings.style == ImageStyle::Cinema
             && !settings.compare
             && !settings.jets
@@ -722,7 +721,7 @@ impl CameraController {
     /// Tears a loop off the disk before this camera; it shows in `wait` seconds
     /// of disc time.
     fn disk_burst(&mut self, settings: &Settings, pos: [f32; 3], rot: [f32; 9], focal: f32, wait: f64) {
-        let (way, place) = burst::place(pos, rot, focal, 0.5 * settings.spin as f64);
+        let (way, place) = burst::place(pos, rot, focal, 0.5 * settings.hole_spin() as f64);
         self.burst_asked = Some((self.disk_time + wait - way, place));
         self.burst_way = way;
     }
@@ -730,7 +729,7 @@ impl CameraController {
     pub fn orbit_min_dist(settings: &Settings) -> f64 {
         if settings.cam == CameraMode::Geodesic {
             GeodesicState::geo_rmin(settings.metric, settings.spin as f64)
-        } else if settings.kerr_visual() {
+        } else if settings.kerr_rays() {
             2.55
         } else {
             4.0
@@ -874,7 +873,8 @@ impl CameraController {
                 self.cinematic_dist0 = self.dist;
             }
             CameraMode::Flyby | CameraMode::Fall => {
-                if mode == CameraMode::Fall {
+                // Only Kerr's tracer follows it that far down.
+                if mode == CameraMode::Fall && !settings.kerr_rays() {
                     settings.metric = Metric::Kerr;
                 }
                 self.intro = false;
@@ -926,10 +926,6 @@ impl CameraController {
     /// Moves to a shot, at once or in a glide (which films skip).
     pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
         let place = Destination::find(shot.place).expect("a shot of a known place");
-        // The gas has depth in Kerr only.
-        if matches!(shot.id, "gas" | "edge" | "flyby" | "burst" | "ship") {
-            settings.metric = Metric::Kerr;
-        }
         match shot.id {
             "flyby" => return self.set_mode(settings, CameraMode::Flyby, now_ms),
             "fall" => return self.set_mode(settings, CameraMode::Fall, now_ms),
@@ -1381,7 +1377,7 @@ impl CameraController {
         // stops, and a weak GPU would slow down at rest.
         let eff_steps = if sun {
             eff_steps_base
-        } else if settings.kerr_visual() {
+        } else if settings.kerr_rays() {
             (eff_steps_base + kerr_extra).min(300.0)
         } else {
             (eff_steps_base + extra).min(220.0)
@@ -1400,7 +1396,7 @@ impl CameraController {
             lensing: settings.lensing && !sun,
             doppler: settings.doppler,
             kerr: settings.metric == Metric::Kerr,
-            spin: settings.spin,
+            spin: settings.hole_spin(),
             jets: settings.kerr_visual() && settings.jets,
             hdr_mode: settings.hdr_mode,
             tonemap: settings.tonemap,
@@ -2562,6 +2558,27 @@ mod tests {
     }
 
     #[test]
+    fn the_gas_needs_no_spin() {
+        let mut settings = Settings::interstellar();
+        settings.metric = Metric::Schwarzschild;
+        assert!(settings.kerr_rays() && settings.hole_spin() == 0.0);
+        assert!(CameraController::can_burst(&settings));
+        assert_eq!(CameraController::orbit_min_dist(&settings), 2.55);
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, Shot::find("edge").unwrap(), 0.0, false);
+        let state = cam.step(&settings, 16.0, 16.0, 64, 36, 120.0, 0.6);
+        assert!(state.gas_depth() == 1.0 && state.spin == 0.0 && !state.kerr);
+        cam.set_mode(&mut settings, CameraMode::Fall, 16.0);
+        assert!(settings.metric == Metric::Schwarzschild);
+        // Physique has no gas there, and its tables stay outside.
+        settings.style = ImageStyle::Physics;
+        assert!(!settings.kerr_rays() && !CameraController::can_burst(&settings));
+        assert_eq!(CameraController::orbit_min_dist(&settings), 4.0);
+        cam.set_mode(&mut settings, CameraMode::Fall, 32.0);
+        assert!(settings.metric == Metric::Kerr);
+    }
+
+    #[test]
     fn shots_are_reached() {
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
@@ -2570,13 +2587,12 @@ mod tests {
             for a in &SHOTS {
                 for b in &SHOTS {
                     cam.shoot(&mut settings, a, now, false);
-                    if matches!(b.id, "gas" | "edge" | "flyby" | "ship") {
-                        settings.metric = Metric::Schwarzschild;
-                    }
+                    let metric = if glide { Metric::Kerr } else { Metric::Schwarzschild };
+                    settings.metric = metric;
                     cam.shoot(&mut settings, b, now, glide);
                     assert_eq!(Destination::current(&settings).id, b.place);
                     assert!(Shot::here(&settings).any(|s| s == b));
-                    assert!(settings.metric == Metric::Kerr);
+                    assert!(settings.metric == metric, "the shot keeps the hole");
                     for _ in 0..if glide { 640 } else { 2 } {
                         now += 16.0;
                         let state = cam.step(&settings, now, 16.0, 64, 36, 120.0, 0.6);

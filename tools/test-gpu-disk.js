@@ -58,9 +58,10 @@ for(const style of [1, 0]) for(const mode of [1, 2]) for(const p of paths){
   }
 }
 
-for(const style of [0,1])for(const sy of [.1,.3,.7,1]){
-  const T=Math.exp(-.1*.61*.04*(style ? .9973002039 : 1)/(sy*.030));
-  cases.push({name:'table grey slab '+sy,mode:4,style,metric:0,y0:sy,expected:[1-T,1-T,1-T,T]});
+// The tables only draw Physique.
+for(const sy of [.1,.3,.7,1]){
+  const T=Math.exp(-.1*.61*.04/(sy*.030));
+  cases.push({name:'table grey slab '+sy,mode:4,style:0,metric:0,y0:sy,expected:[1-T,1-T,1-T,T]});
 }
 // Actual diskAt, same physical point and photon invariants in both metrics.
 for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[1,0],[.7,.5],[1.3,-.4]]){
@@ -86,7 +87,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
 @group(0) @binding(6) var<storage, read_write> result: vec4f;
 @compute @workgroup_size(1) fn test(){
   let ray = u.rot0_sky; let mode = u.rot1_physx.x; let R = u.rot1_physx.y;
-  if(mode > 3.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
+  if(mode > 3.5){ result=tableApplyHit(vec3f(0),1.0,vec3f(5,0,0),1.0,0.0,0.0,0.0,vec3f(sqrt(1.0-ray.x*ray.x),-ray.x,0.0)); return; }
   if(abs(mode-3.0) < 0.25){ result=diskAt(vec3f(R*cos(ray.z),0.0,R*sin(ray.z)),ray.x,ray.y,2.0,u.rot2_physy.w); return; }
   if(mode < 0.5){ result = vec4f(ntFlux(R,diskIn()),0,0,0); return; }
   var acc = vec4f(0,0,0,1);
@@ -94,7 +95,7 @@ for(const R of [3.02,4.775,8.5])for(const phase of [0,.7])for(const [E,Lz] of [[
   for(var i=0; i<64; i++){
     if(f32(i) >= ray.w){ break; }
     let a = start + delta*(f32(i)/ray.w); let b = start + delta*(f32(i+1)/ray.w);
-    if(mode < 1.5){ acc = hitPlane(acc.xyz,acc.w,a,b,1.0,0.0,0.0,0.0,0.0,ray.z); }
+    if(mode < 1.5){ acc = hitPlane(acc.xyz,acc.w,a,b,1.0,0.0,0.0,0.0,ray.z); }
     else { acc = hitKerrDisk(acc.xyz,acc.w,a,b,delta,1.0/ray.w,1.0,0.0,0.0,0.0,1.0,ray.z); }
   }
   // Kerr Cinema shades the slab once the ray is done.

@@ -184,10 +184,13 @@ sa taille. Les rayons capturés, échappés, absorbés ou restés sans budget so
 distingués ; un rayon inachevé ne prélève jamais une direction arbitraire dans
 le ciel.
 
-Kerr est sensiblement plus coûteux que Schwarzschild : ses équations sont plus
-complexes et plusieurs évaluations des forces sont nécessaires à chaque
-tentative et pour chaque pixel. Le RK4 de référence reste disponible dans les outils de
-validation CPU afin de contrôler la convergence de cette intégration.
+En Cinéma, un trou noir sans rotation passe lui aussi par le tracé de Kerr, à
+spin nul : c'est la même géométrie, et le seul tracé qui possède le gaz. Les
+tables ne servent plus qu'en Physique, où Kerr est sensiblement plus coûteux que
+Schwarzschild : ses équations sont plus complexes et plusieurs évaluations des
+forces sont nécessaires à chaque tentative et pour chaque pixel. Le RK4 de
+référence reste disponible dans les outils de validation CPU afin de contrôler
+la convergence de cette intégration.
 
 Le nombre de pas et la résolution interne changent selon le preset de qualité.
 Le mode Auto s’appuie sur le temps GPU, avec l’intervalle entre images
@@ -196,8 +199,8 @@ WebGPU (JS et Rust/WASM), temps de la soumission à sa fin dans l’application
 native, dont le device partagé avec GPUI n’offre pas les timestamps
 ([F3](docs/validation/F3.md#éditions-rust)). En mouvement, le tracé utilise une scène réduite puis un upscale
 Catmull–Rom. Au repos, caméra fixe et disque animé, le cache permet de
-ré-ombrer les trajectoires. Schwarzschild utilise un cache compact dans les
-configurations à faible qualité ou au-delà de 48 Mio pour le format complet.
+ré-ombrer les trajectoires. En Physique, Schwarzschild utilise un cache compact
+dans les configurations à faible qualité ou au-delà de 48 Mio pour le format complet.
 Le ciel et les tables se préparent en arrière-plan et sont conservés dans
 IndexedDB.
 
@@ -233,14 +236,14 @@ Le menu des destinations est une liste : en ajouter une demande une entrée dans
 cas dans `travel`, et une image `assets/destinations/<id>.webp` à intégrer
 avec `npm run embed` et à déclarer dans `crates/gargantua-gpui/src/navigator.rs`.
 
-**Gargantua de près.** En Kerr et en Cinéma, le disque n'est plus une nappe à
-moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep` dans
-`scene.wgsl`), des bancs de magma crémeux, blancs au bord interne, orange puis
-fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Ils
-s'ombrent les uns les autres et leurs bords brillent à contre-jour. Entre
-4,8 et 7 Rs, il laisse la place à la nappe filamentaire. La caméra libre et les plans « Dans le
-gaz », « Au bord », « Survol » et « Chute » y entrent ; ces plans passent en Kerr s'il le
-faut. Le volume est un choix artistique : en Physique, le disque reste une
+**Gargantua de près.** En Cinéma, avec ou sans rotation, le disque n'est plus
+une nappe à moins de 7 Rs de la caméra : c'est un gaz en volume (`volumeStep`
+dans `scene.wgsl`), des bancs de magma crémeux, blancs au bord interne, orange
+puis fumée brune à noire vers l'extérieur, portés et cisaillés par l'orbite. Ils
+s'ombrent les uns les autres et leurs bords brillent à contre-jour. Entre 4,8 et
+7 Rs, il laisse la place à la nappe filamentaire. La caméra libre et les plans
+« Dans le gaz », « Au bord », « Survol » et « Chute » y entrent, sans changer de
+trou noir. Le volume est un choix artistique : en Physique, le disque reste une
 nappe grise.
 
 **La chute.** Sous la dernière orbite stable, le gaz ne s'arrête plus : il garde
@@ -254,7 +257,7 @@ pieds s'allument, la lumière monte, elle passe devant l'ombre du trou, puis les
 orbites la cisaillent et elle s'éteint. Les rayons, le retard de la lumière et
 l'orbite des pieds sont ceux de Kerr ; la forme et l'éclat sont artistiques. Le
 plan « Éruption » et la touche `E` en déclenchent une face à la caméra. Il n'y en
-a qu'en Kerr et en Cinéma, sans jets, faisceaux, corps en orbite ni comparaison.
+a qu'en Cinéma, sans jets, faisceaux, corps en orbite ni comparaison.
 
 Dans le gaz, l'image prend un rendu de pellicule (`film` dans `final.wgsl`) :
 halo chaud et large autour des zones brûlées, voile clair, blancs crème. Le

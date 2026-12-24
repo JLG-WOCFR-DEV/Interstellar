@@ -302,6 +302,25 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    await page.goto(run.url+'/?kerr=1&doppler=0&expo=0.0625&yaw=0.5&nointro=1');
    await page.waitForFunction(()=>renderState==='ready',null,{polling:100,timeout:90000});
    assert.deepEqual(await state(),{metric:'kerr',spin:.6,style:'cinema',doppler:false,expo:.0625,yaw:.5,pitch:.068,dist:17.5});
+   // MA14 — Without spin the shots keep the hole, and its gas is Kerr's.
+   const still=await page.evaluate(()=>{
+    const view=(metric,spin,dist)=>{Object.assign(settings,{metric,spin});
+     return buildRenderState({camPos:new Float32Array([0,.12*dist,dist]),rot:[1,0,0,0,1,0,0,0,1]},
+      {dt:0,expo:1,t:0,jx:0,jy:0,cacheMode:false,reuseScene:false});};
+    const pick=s=>({kerr:s.kerr,spin:s.spin,nearDisk:s.nearDisk,gasDepth:s.gasDepth,steps:s.steps});
+    const near=pick(view('schwarzschild',.6,5)),kerr=pick(view('kerr',0,5)),far=pick(view('schwarzschild',.6,17.5));
+    settings.metric='schwarzschild';shoot('edge');
+    const kept=settings.metric,burst=canBurst(),closest=orbitDistMin();
+    settings.style='physics';
+    const grey=pick(view('schwarzschild',.6,5)),tables=orbitDistMin();
+    setCameraMode('fall');
+    return {near,kerr,far,kept,burst,closest,grey,tables,fall:settings.metric};
+   });
+   assert.deepEqual(still.near,{...still.kerr,kerr:false});
+   assert.equal(still.near.gasDepth,1);assert.equal(still.far.nearDisk,false);
+   assert.equal(still.kept,'schwarzschild');assert(still.burst);assert.equal(still.closest,2.55);
+   assert.equal(still.grey.gasDepth,0);assert.equal(still.tables,4);
+   assert.equal(still.fall,'kerr','in Physique only Kerr is traced that far down');
    assert.deepEqual(errors,[]);
    report.controls.push({freshInterstellar:true,persistedSettings:true,sharedLinkOverrides:true,shortcutHelp:true});
    await context.close();

@@ -57,7 +57,7 @@ pub enum CachePreference {
 pub enum CacheLayout {
     /// Four `rgba32uint` color targets (64 bytes per sample).
     Full,
-    /// Three `rgba32uint` color targets for Schwarzschild (48 bytes per sample).
+    /// Three `rgba32uint` color targets for Schwarzschild in Physique (48 bytes per sample).
     Compact,
     /// One `rgba32uint` target plus three storage buffers, for devices
     /// limited to 32 color bytes per sample such as GPUI Fast's.
@@ -516,12 +516,14 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 enum Scene {
     /// Draws every scene but the Sun; the others leave out what they never show.
     General,
+    /// Physique only: Cinema is always traced as Kerr.
     Schwarzschild,
-    SchwarzschildCinema,
     KerrCinema,
     KerrPlunge,
     /// Kerr, while the disk erupts.
     KerrBurst,
+    /// The comparison, in Cinema.
+    Pair,
     Planet,
     Ice,
     /// The Sun's surface and sky.
@@ -594,14 +596,9 @@ fn half_pipelines(
 }
 
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
-const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 8] = [
+const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
     (Scene::General, "ring_general", &[]),
     (Scene::Schwarzschild, "ring_schwarzschild", &[("schwarzschildOnly", 1.0)]),
-    (
-        Scene::SchwarzschildCinema,
-        "ring_schwarzschild_cinema",
-        &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
-    ),
     (Scene::KerrCinema, "ring_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
     (Scene::KerrPlunge, "ring_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
     (
@@ -720,16 +717,13 @@ fn scene_pipelines(
     [
         scene("scene_general", &[]),
         scene("scene_schwarzschild", &[("schwarzschildOnly", 1.0)]),
-        scene(
-            "scene_schwarzschild_cinema",
-            &[("schwarzschildOnly", 1.0), ("schwarzschildCinemaTable", 1.0)],
-        ),
         scene("scene_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
         scene("scene_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
         scene(
             "scene_kerr_burst",
             &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0)],
         ),
+        scene("scene_pair", &[("kerrCinemaSingle", 1.0), ("pairScene", 1.0)]),
         scene("scene_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
         scene("scene_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
         sun("scene_sun", "fsSun", None),
@@ -1602,19 +1596,20 @@ impl GargantuaRenderer {
     }
 
     fn wanted_scene(&self, state: &RenderState) -> Scene {
-        let cinema = state.style == ImageStyle::Cinema && state.lensing;
+        let cinema = state.style == ImageStyle::Cinema;
         if state.sun {
             Scene::Sun
-        } else if state.compare {
-            Scene::General
-        } else if !state.kerr {
-            if cinema && !state.probe && self.table_ready {
-                Scene::SchwarzschildCinema
-            } else {
-                Scene::Schwarzschild
-            }
-        } else if cinema && !state.bundles && !state.jets && (!state.probe || state.planet) {
-            if state.planet && state.ice {
+        } else if !state.compare && !state.kerr && !cinema {
+            Scene::Schwarzschild
+        } else if cinema
+            && state.lensing
+            && !state.bundles
+            && !state.jets
+            && (!state.probe || state.planet && !state.compare)
+        {
+            if state.compare {
+                Scene::Pair
+            } else if state.planet && state.ice {
                 Scene::Ice
             } else if state.planet {
                 Scene::Planet
@@ -2074,7 +2069,7 @@ impl GargantuaRenderer {
         let pipes = &self.ray_cache.pipelines;
         let layout = if self.ray_cache.preference == CachePreference::Storage {
             CacheLayout::Storage
-        } else if small && !state.kerr && !state.compare && pipes.compact.is_some() {
+        } else if small && !state.kerr && !state.compare && state.style == ImageStyle::Physics && pipes.compact.is_some() {
             CacheLayout::Compact
         } else if pipes.full.is_some() {
             CacheLayout::Full

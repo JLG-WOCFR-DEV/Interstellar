@@ -33,7 +33,7 @@ async function trace(page,o,api,view,inputs,variant={}){
  let rot=mat3x3f(u.rot0_sky.xyz,u.rot1_physx.xyz,u.rot2_physy.xyz);
  let photon=launchPhoton(normalize(inputs[i].xyz),rot,u.camPos_focal.xyz,u.beta_pad.xyz);
  var ray:TraceResult;
- if(u.jitter_pad.z>0.5){ray=traceKerrSky(u.camPos_focal.xyz,photon,0.0,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,u.beta_pad.w,true);}
+ if(kerrOn()>0.5){ray=traceKerrSky(u.camPos_focal.xyz,photon,0.0,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,u.beta_pad.w,true);}
  else{ray=traceSchwarzschildSky(u.camPos_focal.xyz,photon,u.res_time_steps.z,u.rot2_physy.w,u.res_time_steps.w,true);}
  let a=select(0.0,u.jitter_pad.w*0.5,u.jitter_pad.z>0.5);
  let Q=kerrCarterQ(ray.x,ray.p,photon.w,a,photon.w,-cross(u.camPos_focal.xyz,photon.xyz).y);

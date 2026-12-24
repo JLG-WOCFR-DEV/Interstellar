@@ -124,24 +124,23 @@ function state(extra={}){
     assert.equal(draw({kerr:true}), 'scene');
     assert.equal(draw({compare:true}), 'scene');
     assert.equal(draw({stars:true}), 'scene Schwarzschild');
-    const schwarzschildCinema = {style:'cinema', lensing:true};
-    assert.equal(draw(schwarzschildCinema), 'scene Schwarzschild', 'use the numerical path until tables arrive');
-    const table = {width:2, height:2, data:new Float32Array(16)};
-    renderer.setTables({defl:table, apsis:table, inv:table});
-    draw(schwarzschildCinema);
-    await new Promise(resolve => setImmediate(resolve));
-    assert.equal(draw(schwarzschildCinema), 'scene Schwarzschild Cinema');
-    for(const flags of [{probe:true}, {style:'physics'}, {lensing:false}]){
-      assert.equal(draw({...schwarzschildCinema, ...flags}), 'scene Schwarzschild');
-    }
     const cinema = {kerr:true, style:'cinema', lensing:true};
     assert.equal(draw(cinema), 'scene');
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(draw(cinema), 'scene Kerr Cinema');
-    for(const flags of [{compare:true}, {jets:true}, {probe:true}, {bundles:true}, {style:'physics'}, {lensing:false}]){
+    for(const flags of [{jets:true}, {probe:true}, {bundles:true}, {style:'physics'}, {lensing:false}]){
       assert.equal(draw({...cinema, ...flags}), 'scene');
     }
     assert.equal(draw({...cinema, stars:true, doppler:true}), 'scene Kerr Cinema');
+    draw({...cinema, compare:true});
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(draw({...cinema, compare:true}), 'scene pair');
+    for(const flags of [{jets:true}, {probe:true}, {style:'physics'}]) assert.equal(draw({...cinema, compare:true, ...flags}), 'scene');
+    // Cinema has gas without spin too: Kerr's pipelines draw it.
+    const still = {...cinema, kerr:false};
+    assert.equal(draw(still), 'scene Kerr Cinema');
+    for(const flags of [{probe:true}, {lensing:false}]) assert.equal(draw({...still, ...flags}), 'scene');
+    assert.equal(draw({...still, style:'physics'}), 'scene Schwarzschild');
     for(const label of ['scene Kerr Cinema', 'ring Kerr Cinema', 'ring over']) assert.equal(labelled(label).length, 1, label + ' compiles once');
     renderer.destroy();
     console.log('ok    WebGPU Schwarzschild: lazy specialization, matching layouts and metric switching');

@@ -39,7 +39,7 @@ fn overSea() -> bool { return ship.light.w > 1.5; }
 // the planet's frame (planetLocate), straight over so short a way.
 fn shipRay(uv: vec2f) -> ShipRay {
   let start = launchAt(uv);
-  let a = select(0.0, u.jitter_pad.w*0.5, kerrOn() > 0.5);
+  let a = 0.5*spinOn();
   var s = KerrS(start.pos, start.photon.xyz);
   let E = start.photon.w;
   var v = start.dir;

@@ -412,6 +412,17 @@ impl Settings {
         self.metric == Metric::Kerr || self.compare
     }
 
+    /// Whether Kerr's tracer draws the hole. In Cinema it always does, for it
+    /// has the gas: a hole that does not turn is Kerr's of zero spin.
+    pub fn kerr_rays(&self) -> bool {
+        self.kerr_visual() || self.style == ImageStyle::Cinema
+    }
+
+    /// Spin of the hole; in comparison, of the one on the right.
+    pub fn hole_spin(&self) -> f32 {
+        if self.kerr_visual() { self.spin } else { 0.0 }
+    }
+
     pub fn expo_ev(&self) -> f32 {
         self.expo.max(1.0 / 256.0).log2()
     }

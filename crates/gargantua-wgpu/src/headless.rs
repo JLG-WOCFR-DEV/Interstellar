@@ -216,8 +216,9 @@ mod tests {
             "unexpected Kerr mean luma: {kerr_mean}"
         );
 
-        // 2. Schwarzschild with tables + ray cache
+        // 2. Schwarzschild in Physique, with tables + ray cache
         settings.metric = Metric::Schwarzschild;
+        settings.style = gargantua_core::ImageStyle::Physics;
         cam.reset_accum();
         let state = cam.step(&settings, 100.0, 16.0, 320, 180, 120.0, 0.6);
         let sch_rgba = gpu
@@ -346,6 +347,7 @@ mod tests {
         let kerr = Settings::interstellar();
         let mut sch = Settings::interstellar();
         sch.metric = Metric::Schwarzschild;
+        sch.style = gargantua_core::ImageStyle::Physics;
         for (settings, spin, name) in [(&kerr, 0.6, "kerr 0.6"), (&kerr, 0.998, "kerr 0.998"), (&sch, 0.0, "schwarzschild")] {
             gpu.renderer.set_cache_preference(CachePreference::Auto);
             let attachments = cached_frame(&mut gpu, settings, spin);
@@ -356,6 +358,62 @@ mod tests {
             assert_eq!(gpu.renderer.cache_stats().layout, Some(CacheLayout::Storage), "{name}");
             let differing = attachments.iter().zip(&storage).filter(|(a, b)| a != b).count();
             assert_eq!(differing, 0, "{name}: storage cache differs from {auto:?} in {differing} bytes");
+        }
+    }
+
+    /// A hole that does not turn is Kerr's of zero spin, with the same gas, from
+    /// afar and from within, traced at once or from the cache. In comparison
+    /// each half is the hole it names.
+    #[test]
+    fn schwarzschild_has_the_gas_of_kerr() {
+        let (w, h) = (320, 180);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut draw = |metric, spin, compare, orbit: [f64; 3], direct: bool, simple: bool| {
+            let mut settings = Settings::interstellar();
+            (settings.metric, settings.spin, settings.compare) = (metric, spin, compare);
+            settings.expo_auto = false;
+            if simple {
+                (settings.bloom_on, settings.film_burn) = (false, false);
+                (settings.ana, settings.ghost, settings.ca, settings.vig) = (false, false, false, false);
+            }
+            let mut cam = CameraController::default();
+            cam.reset_interstellar();
+            (cam.yaw, cam.pitch, cam.dist) = (orbit[0], orbit[1], orbit[2]);
+            cam.disk_time = 37.0;
+            let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            (state.sample_count, state.jx, state.jy, state.history_weight) = (1, 0.0, 0.0, 0.0);
+            (state.reuse_scene, state.moving, state.use_cache) = (false, direct, !direct);
+            state.burst = [0.0; 4];
+            gpu.renderer.set_two_scales(!simple);
+            gpu.renderer.set_ring(!simple);
+            gpu.renderer.reset_history();
+            (state.gas_depth(), gpu.render_and_read_rgba(&state).expect("view"))
+        };
+        let gap = |a: &[u8], b: &[u8]| a.iter().zip(b).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+        for (orbit, depth) in [([0.28, 0.06, 17.5], 0.0), ([0.28, 0.09, 7.5], 1.0), ([0.9, 0.12, 4.6], 1.0), ([2.0, 1.1, 6.0], 0.3)] {
+            for direct in [true, false] {
+                let (gas, still) = draw(Metric::Schwarzschild, 0.6, false, orbit, direct, false);
+                let (_, kerr) = draw(Metric::Kerr, 0.0, false, orbit, direct, false);
+                let (_, turning) = draw(Metric::Kerr, 0.6, false, orbit, direct, false);
+                assert!(if depth == 0.0 { gas == 0.0 } else { gas >= depth }, "{orbit:?}: gas {gas}");
+                assert!(gap(&still, &kerr) <= 1, "{orbit:?} direct {direct}: {} apart", gap(&still, &kerr));
+                assert!(gap(&still, &turning) > 20, "{orbit:?}: the spin still shows");
+            }
+            let (_, both) = draw(Metric::Schwarzschild, 0.6, true, orbit, true, true);
+            let (_, left) = draw(Metric::Schwarzschild, 0.6, false, orbit, true, true);
+            let (_, right) = draw(Metric::Kerr, 0.6, false, orbit, true, true);
+            // The sky of a pixel next to the seam reads its neighbour, and a ray
+            // that winds around the hole feels how its pipeline rounds.
+            let far = (0..(w * h) as usize).filter(|i| {
+                let x = i % w as usize;
+                let half = if x < w as usize / 2 { &left } else { &right };
+                x.abs_diff(w as usize / 2) > 2 && gap(&both[i * 4..i * 4 + 3], &half[i * 4..i * 4 + 3]) > 1
+            });
+            let far = far.count();
+            assert!(far < 10, "{orbit:?}: {far} pixels of the comparison are off");
         }
     }
 
@@ -1921,7 +1979,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// size, FOV the field in degrees,
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
-    /// BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
+    /// STEPS= of integration, COMPARE=1 with both holes side by side, BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -1940,7 +1998,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_tables(&tables);
         let mut shot = |name: &str, cam: &mut CameraController, settings: &Settings, aim: Option<[[f64; 3]; 2]>| {
             cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
-            let mut state = cam.step(settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            let steps = env("STEPS").map_or(120.0, |v| v.parse().unwrap());
+            let mut state = cam.step(settings, 0.0, 16.0, w, h, steps, 0.6);
             if let Some([pos, at]) = aim {
                 look_at(&mut state, pos, at);
                 state.beta = [0.0; 3];
@@ -1949,7 +2008,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.burst = [0.0; 4];
             if let Some(age) = env("BURST") {
                 let age: f64 = age.parse().unwrap();
-                let (way, place) = gargantua_core::burst::place(state.cam_pos, state.cam_rot, state.focal, 0.5 * settings.spin as f64);
+                let (way, place) = gargantua_core::burst::place(state.cam_pos, state.cam_rot, state.focal, 0.5 * settings.hole_spin() as f64);
                 state.burst = gargantua_core::burst::events(cam.disk_time, Some((cam.disk_time - age - way, place)), 20.0, false);
             }
             state.moving = false;
@@ -1991,6 +2050,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             settings.style = ImageStyle::Physics;
         }
         settings.film_burn = env("BURN").is_some();
+        settings.compare = env("COMPARE").is_some();
         // SPIN=0 is Schwarzschild.
         if let Some(spin) = env("SPIN") {
             settings.spin = spin.parse().unwrap();

@@ -194,7 +194,7 @@ Ordre : **SOL0 → SOL8**.
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-Ordre : **MA14**, puis MA16.
+Reste : **MA16**.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -211,7 +211,7 @@ Ordre : **MA14**, puis MA16.
 | MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
 | MA12 | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#plongée-jusquà-lhorizon-ma12)) |
 | MA13 | Éruptions du disque | M | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#éruptions-du-disque-ma13)) |
-| [MA14](docs/roadmap/MATIERE.md#ma14) | Volume en Schwarzschild | S–M | MA7 | Moyen | À faire |
+| MA14 | Volume en Schwarzschild | S–M | MA7 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#gaz-sans-rotation-ma14)) |
 | MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
 | [MA16](docs/roadmap/MATIERE.md#ma16) | Film hors ligne en 4K | M | — | Moyen | À faire |
 
@@ -296,11 +296,11 @@ pour faire passer une variante.
 ## Passation active
 
 ```text
-Lot : chantier Matière, MA1–MA13 et MA15 faits ; branche feat/rust-gpui
-Prochaine action : MA14 (volume en Schwarzschild)
+Lot : chantier Matière, MA1–MA15 faits ; branche feat/rust-gpui
+Prochaine action : MA16 (film hors ligne en 4K)
 Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
 Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Kerr Cinéma seulement ; 17 à 26 ms par image à
+Limites : gaz en volume en Cinéma seulement ; 17 à 26 ms par image à
   1280 × 720 en vue rasante, à l'arrivée à la planète, près de la mer et des
   nuages, 23 à 37 près du disque pendant une éruption (le pilote baisse la
   résolution) ;
