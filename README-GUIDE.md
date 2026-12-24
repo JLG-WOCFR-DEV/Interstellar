@@ -293,9 +293,12 @@ demandé. L'URL de l'édition JS garde la vue
 ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
 autour de lui.
 
-**Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord : deux sièges, des
-écrans et des manettes, et le trou noir derrière la verrière, dont la lumière
-entre dans la cabine. Glisser tourne la tête, jusqu'au sas à l'arrière ; la
+**Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
+deux sièges, une console suspendue, des baies d'équipement et le trou noir
+derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du
+pupitre pour lire les écrans : l'un donne la vraie distance au trou, en rayons
+de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
+heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
 

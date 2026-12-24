@@ -8259,12 +8259,15 @@ const WALL_SIDE = vec4f(0.10025, 0.16040, 0.98195, 1.4600);
 const WALL_ROOF = vec4f(0.11915, 0.99288, 0.0, 0.9100);
 const WALL_CORNER = vec4f(0.05007, 0.72107, 0.69104, 1.3200);
 const WALL_NOSE = vec4f(0.94386, -0.33035, 0.0, 2.1284);   // under the windshield
-const WALL_FLOOR = vec4f(0.0, -1.0, 0.0, 1.1500);
 const WALL_KEEL = vec4f(0.0, -0.70014, 0.71400, 1.4600);
-const WALL_BACK = vec4f(-1.0, 0.0, 0.0, 2.3000);
 const CABIN_THICK = 0.050;
 fn beyond(q: vec3f, wall: vec4f) -> f32 { return dot(wall.xyz, q) - wall.w; }
 struct Wall { far: f32, glass: f32 }
+// Distance to a corner of radius r between two edges, u and v beyond them.
+fn rounded(u: f32, v: f32, r: f32) -> f32 {
+  let a = vec2f(u + r, v + r);
+  return min(max(a.x, a.y), 0.0) + length(max(a, vec2f(0.0))) - r;
+}
 // How far beyond the walls (negative inside), and the distance to the edge of
 // the nearest window, negative within it.
 fn wallAt(p: vec3f) -> Wall {
@@ -8275,13 +8278,17 @@ fn wallAt(p: vec3f) -> Wall {
   let roof = beyond(q, WALL_ROOF);
   let corner = beyond(q, WALL_CORNER);
   let far = max(max(max(front, flank), max(side, roof)), max(max(corner, beyond(q, WALL_NOSE)), max(max(-1.15 - q.y, beyond(q, WALL_KEEL)), -2.30 - q.x)));
+  // Within the cabin no window matters, and each ends close to its panel, or it
+  // would show on the next one.
+  if (far < -0.075) { return Wall(far, 1.0); }
   // Windshield, its sides, a port on each side, two panes in the roof: each
-  // runs through its own panel only.
+  // runs through its own panel only. Distances beyond a neighbouring panel are
+  // divided by the sine of their angle, to be true along the glass.
   let sill = -0.262 - q.y;
-  let a = max(max(max(flank, roof) + 0.040, sill), -0.10 - front);
-  let b = max(max(max(front + 0.040, side + 0.060), max(corner + 0.050, sill + 0.25*(q.z - 0.85))), -0.10 - flank);
-  let c = max(max(max(flank, corner) + 0.10, max(-0.17 - q.y, 0.10 - q.x + 0.35*q.y)), -0.10 - side);
-  let e = max(max(max(front + 0.12, corner + 0.09), max(0.52 - q.x, 0.055 - q.z)), -0.10 - roof);
+  let a = max(rounded(1.467*flank + 0.090, max(1.280*roof + 0.086, 1.176*sill), 0.075), -0.240 - 4.0*front);
+  let b = max(rounded(max(1.467*front + 0.090, 1.651*side + 0.104), max(1.679*corner + 0.100, 1.070*(sill + 0.25*(q.z - 0.85))), 0.075), -0.240 - 4.0*flank);
+  let c = max(rounded(max(1.651*flank + 0.130, 0.944*(0.10 - q.x + 0.35*q.y)), max(1.664*corner + 0.110, -0.17 - q.y), 0.085), -0.240 - 4.0*side);
+  let e = max(rounded(max(1.280*front + 0.120, 0.52 - q.x), max(1.385*corner + 0.110, 0.958*(0.42 - q.z + 0.30*(q.x - 1.0))), 0.080), -0.240 - 4.0*roof);
   return Wall(far, min(min(a, b), min(c, e)));
 }
 // The panel a point of the walls belongs to: 0 across the cabin, 1 the sides,
@@ -8294,21 +8301,20 @@ fn panelOf(p: vec3f) -> i32 {
   return select(4, 0, max(beyond(q, WALL_FRONT), beyond(q, WALL_FLANK)) > -0.02);
 }
 // Where a straight way from inside meets the walls.
-fn wallExit(p: vec3f, l: vec3f) -> f32 {
-  var s = 1e3;
-  let mirror = vec3f(1.0, 1.0, -1.0);
-  for (var i = 0; i < 2; i++) {
-    let q = select(p, p*mirror, i == 1);
-    let d = select(l, l*mirror, i == 1);
-    for (var k = 0; k < 9; k++) {
-      let wall = CABIN_WALL[k];
-      let speed = dot(wall.xyz, d);
-      if (speed > 1e-4) { s = min(s, (wall.w - dot(wall.xyz, q))/speed); }
-    }
-  }
-  return max(s, 0.0);
+fn reach(room: f32, speed: f32) -> f32 { return select(1e3, room/speed, speed > 1e-4); }
+// A pair of walls, one on each side.
+fn reachPair(wall: vec4f, p: vec3f, l: vec3f) -> f32 {
+  let room = wall.w - dot(wall.xy, p.xy);
+  let speed = dot(wall.xy, l.xy);
+  let z = wall.z*vec2f(p.z, l.z);
+  return min(reach(room - z.x, speed + z.y), reach(room + z.x, speed - z.y));
 }
-const CABIN_WALL = array<vec4f, 9>(WALL_FRONT, WALL_FLANK, WALL_SIDE, WALL_ROOF, WALL_CORNER, WALL_NOSE, WALL_FLOOR, WALL_KEEL, WALL_BACK);
+fn wallExit(p: vec3f, l: vec3f) -> f32 {
+  let ahead = min(min(reach(-beyond(p, WALL_FRONT), dot(WALL_FRONT.xyz, l)), reach(-beyond(p, WALL_ROOF), dot(WALL_ROOF.xyz, l))), reach(-beyond(p, WALL_NOSE), dot(WALL_NOSE.xyz, l)));
+  let ends = min(reach(1.15 + p.y, -l.y), reach(2.30 + p.x, -l.x));
+  let sides = min(min(reachPair(WALL_FLANK, p, l), reachPair(WALL_SIDE, p, l)), min(reachPair(WALL_CORNER, p, l), reachPair(WALL_KEEL, p, l)));
+  return max(min(min(ahead, ends), sides), 0.0);
+}
 fn turned(p: vec2f, a: f32) -> vec2f {
   let c = cos(a);
   let s = sin(a);
@@ -8319,79 +8325,85 @@ fn panelAt(p: vec3f) -> vec2f {
   let q = p.xy - vec2f(1.66, -0.36);
   return vec2f(dot(q, vec2f(0.399, 0.917)), dot(q, vec2f(0.917, -0.399)));
 }
-// Distance to what is aboard, and what it is made of: 0 padded walls, 1 frames
-// of the windows, 2 instrument panel, 3 dark metal, 4 seats, 5 pedestal,
-// 6 overhead panel, 7 rubber, 8 pipes, 9 hatch.
-fn cabinAt(p: vec3f) -> vec2f {
+// Where the seats, the pilots' screens and the hanging console are.
+const SEAT = vec3f(0.36, -0.63, 0.68);
+fn seatAt(p: vec3f) -> vec3f { return vec3f(turned(p.xy - SEAT.xy, 0.16), abs(p.z) - SEAT.z); }
+const CONSOLE = vec3f(0.115, 0.155, 0.345);
+fn consoleAt(p: vec3f) -> vec3f { return vec3f(turned(p.xy - vec2f(1.06, 0.665), 0.37), p.z); }
+// Distance to what is aboard, what it is made of, and how far beyond the walls:
+// 0 walls, 1 frames of the windows, 2 instrument panel, 3 dark metal, 4 seats,
+// 5 pedestal, 6 hanging console, 7 rubber, 8 pipes, 9 hatch, 10 ribs.
+fn cabinAt(p: vec3f) -> vec3f {
   let wall = wallAt(p);
   let q = vec3f(p.xy, abs(p.z));
-  // The frames stand out of the walls.
-  var best = vec2f(max(-wall.far, -wall.glass), 0.0);
-  let frame = max(max(-wall.far - 0.022, -wall.glass), wall.glass - 0.042);
-  if (frame < best.x || max(wall.far - 0.008, 0.044 - wall.glass) > 0.0) { best = vec2f(min(best.x, frame), 1.0); }
-  // Ribs across the cabin behind the pilots.
-  let rib = max(-wall.far - 0.045, abs(abs(p.x + 0.95) - 0.55) - 0.035);
-  if (rib < best.x) { best = vec2f(rib, 3.0); }
+  // Away from its panel the distance to a window is overrated. Far from the
+  // walls, what stands out of them is only allowed for.
+  var best = vec2f(max(-wall.far, -0.60*wall.glass), 0.0);
+  if (wall.far < -0.075) { best.x -= 0.056; } else {
+    // Around each window a machined lip stands out of a bolted flange.
+    let lip = max(-wall.far - 0.034, 0.60*(abs(wall.glass - 0.022) - 0.012));
+    let frame = min(lip, max(-wall.far - 0.010, 0.60*(abs(wall.glass - 0.031) - 0.031)));
+    if (frame < best.x || max(wall.far - 0.008, 0.062 - wall.glass) > 0.0) { best = vec2f(min(best.x, frame), 1.0); }
+    // Ribs across the cabin behind the pilots.
+    let rib = max(-wall.far - 0.055, abs(abs(p.x + 0.95) - 0.55) - 0.032);
+    if (rib < best.x) { best = vec2f(rib, 10.0); }
+  }
   var d: f32;
   if (p.x > 0.25 && p.y < 0.0) {
     // The panel, its hood, and the pedestal between the seats.
     let at = panelAt(p);
     d = max(max(-at.y, p.y + 0.335), max(q.z - 1.32, at.x - 0.02));
-    // The three bays of the instruments are a little sunk.
-    let bay = max(max(abs(q.z - 0.56) - 0.40, abs(at.x + 0.18) - 0.15), at.y - 0.018);
-    let mid = max(max(q.z - 0.125, abs(at.x + 0.18) - 0.15), at.y - 0.018);
-    d = max(d, -min(bay, mid));
+    // The screens of each pilot are a little sunk.
+    let bay = max(max(abs(q.z - 0.43) - 0.247, abs(at.x + 0.18) - 0.147), at.y - 0.018);
+    d = max(d, -bay);
     if (d < best.x) { best = vec2f(d, 2.0); }
     d = boxAt(p - vec3f(1.78, -0.318 + 0.03*q.z*q.z, 0.0), vec3f(0.24 - 0.05*q.z*q.z, 0.020, 1.34), 0.014);
     if (d < best.x) { best = vec2f(d, 7.0); }
-    let top = vec2f(dot(p.xy - vec2f(0.95, -0.66), vec2f(-0.15, 0.989)), 0.0);
-    d = max(max(top.x, q.z - 0.135), max(abs(p.x - 0.96) - 0.54, -1.2 - p.y));
+    let top = dot(p.xy - vec2f(0.95, -0.66), vec2f(-0.15, 0.989));
+    d = max(max(top, q.z - 0.165), max(abs(p.x - 0.96) - 0.54, -1.2 - p.y));
     if (d < best.x) { best = vec2f(d, 5.0); }
-    // Two levers on it, and a grip in front of each pilot.
+    // Two levers on it, and a stick by the hand of each pilot.
     let lever = p - vec3f(0.98, -0.600, 0.0);
     let arm = vec3f(turned(lever.xy, 0.35), abs(lever.z) - 0.045);
-    d = min(boxAt(arm, vec3f(0.009, 0.075, 0.005), 0.003), length(vec3f(arm.x, 0.0, 0.0) + vec3f(0.0, arm.y - 0.085, max(abs(arm.z) - 0.018, 0.0))) - 0.018);
-    let grip = vec3f(turned(p.xy - vec2f(1.10, -0.56), -0.30), q.z - 0.68);
-    let stem = boxAt(grip - vec3f(0.0, -0.16, 0.0), vec3f(0.016, 0.16, 0.016), 0.012);
-    let yoke = max(abs(length(vec2f(grip.y - 0.005, grip.z)*vec2f(1.35, 1.0)) - 0.105) - 0.015, abs(grip.x) - 0.017);
-    d = min(d, min(stem, max(yoke, -grip.y - 0.055)));
+    d = min(boxAt(arm, vec3f(0.009, 0.075, 0.005), 0.003), length(vec3f(arm.x, arm.y - 0.085, max(abs(arm.z) - 0.018, 0.0))) - 0.018);
+    let stick = vec3f(turned(p.xy - vec2f(0.84, -0.66), -0.20), q.z - 0.43);
+    d = min(d, min(boxAt(stick - vec3f(0.0, 0.03, 0.0), vec3f(0.020, 0.065, 0.017), 0.016), boxAt(stick - vec3f(0.0, -0.11, 0.0), vec3f(0.055, 0.080, 0.045), 0.012)));
     if (d < best.x) { best = vec2f(d, 7.0); }
   } else {
     best.x = min(best.x, max(0.41 - p.x, p.y + 0.28));
   }
   // The seats: a shell, cushions, a headrest on two rods.
-  let s = vec3f(turned(p.xy - vec2f(0.36, -0.36), 0.16), q.z - 0.68);
-  let near = boxAt(s, vec3f(0.62, 0.86, 0.32), 0.0);
+  let s = seatAt(p);
+  let near = boxAt(s, vec3f(0.62, 0.70, 0.32), 0.0);
   if (near < best.x) {
     if (near > 0.05) { best.x = near; } else {
-      let taper = 0.225 - 0.10*smoothstep(0.10, 0.46, s.y);
-      d = boxAt(s - vec3f(-0.035, 0.0, 0.0), vec3f(0.030, 0.44, taper), 0.028);
+      let taper = 0.225 - 0.07*smoothstep(0.04, 0.40, s.y);
+      d = boxAt(s - vec3f(-0.035, 0.0, 0.0), vec3f(0.030, 0.38, taper), 0.028);
       if (d < best.x) { best = vec2f(d, 3.0); }
-      let pad = boxAt(s - vec3f(0.030, 0.0, 0.0), vec3f(0.045, 0.40, 0.75*taper), 0.040);
-      let wing = boxAt(vec3f(s.x - 0.075, s.y + 0.03, abs(s.z) - 0.93*taper), vec3f(0.075, 0.30, 0.026), 0.024);
-      let head = boxAt(s - vec3f(0.005, 0.615, 0.0), vec3f(0.050, 0.095, 0.125), 0.045);
-      let under = boxAt(s - vec3f(0.30, -0.46, 0.0), vec3f(0.30, 0.070, 0.225), 0.050);
+      let pad = boxAt(s - vec3f(0.030, 0.0, 0.0), vec3f(0.045, 0.34, 0.75*taper), 0.040);
+      let wing = boxAt(vec3f(s.x - 0.075, s.y + 0.03, abs(s.z) - 0.93*taper), vec3f(0.075, 0.26, 0.026), 0.024);
+      let head = min(boxAt(s - vec3f(0.0, 0.545, 0.0), vec3f(0.050, 0.105, 0.150), 0.046), boxAt(vec3f(s.x - 0.045, s.y - 0.535, abs(s.z) - 0.140), vec3f(0.060, 0.078, 0.026), 0.024));
+      let under = boxAt(s - vec3f(0.30, -0.42, 0.0), vec3f(0.30, 0.070, 0.225), 0.050);
       d = min(min(pad, wing), min(head, under));
       if (d < best.x) { best = vec2f(d, 4.0); }
-      d = max(length(vec2f(s.x + 0.015, abs(s.z) - 0.055)) - 0.010, abs(s.y - 0.49) - 0.09);
+      d = max(length(vec2f(s.x + 0.015, abs(s.z) - 0.055)) - 0.010, abs(s.y - 0.42) - 0.09);
       d = min(d, boxAt(vec3f(s.x - 0.20, s.y + 0.17, abs(s.z) - 0.275), vec3f(0.20, 0.022, 0.030), 0.018));
       if (d < best.x) { best = vec2f(d, 3.0); }
     }
   }
-  // Overhead panel between the roof panes and the eyes.
+  // The console that hangs over the windshield, between the panes of the roof.
   if (p.y > 0.3) {
-    let over = vec3f(turned(p.xy - vec2f(0.12, 0.80), -0.20), p.z);
-    d = boxAt(over, vec3f(0.36, 0.065, 0.30), 0.012);
+    d = boxAt(consoleAt(p), CONSOLE, 0.014);
     if (d < best.x) { best = vec2f(d, 6.0); }
     // Pipes along the corners of the ceiling, held by clamps.
     let tube = q.yz - vec2f(0.720, 0.955);
     d = min(length(tube) - 0.020, length(tube - vec2f(-0.050, 0.046)) - 0.014);
-    d = max(d, p.x - 0.75);
+    d = max(d, p.x - 0.42);
     let clamp = max(boxAt(vec3f(0.0, tube - vec2f(-0.022, 0.022)), vec3f(1.0, 0.055, 0.045), 0.01), abs(fract(p.x*1.7) - 0.5)/1.7 - 0.016);
-    d = min(d, max(clamp, p.x - 0.75));
+    d = min(d, max(clamp, p.x - 0.42));
     if (d < best.x) { best = vec2f(d, 8.0); }
   } else {
-    best.x = min(best.x, 0.62 - p.y);
+    best.x = min(best.x, max(0.48 - p.y, 0.02));
   }
   // The hatch at the back.
   if (p.x < -1.9) {
@@ -8407,19 +8419,19 @@ fn cabinAt(p: vec3f) -> vec2f {
   } else {
     best.x = min(best.x, p.x + 2.12);
   }
-  return best;
+  return vec3f(best, wall.far);
 }
 fn cabinNormal(p: vec3f, e: f32) -> vec3f {
   let k = vec2f(1.0, -1.0);
   return normalize(k.xyy*cabinAt(p + e*k.xyy).x + k.yyx*cabinAt(p + e*k.yyx).x
     + k.yxy*cabinAt(p + e*k.yxy).x + k.xxx*cabinAt(p + e*k.xxx).x);
 }
-// What stands in the way of the light, roughly: seats, panel, overhead panel.
+// What stands in the way of the light, roughly: seats, panel, console.
 fn bulkAt(p: vec3f) -> f32 {
-  let s = vec3f(turned(p.xy - vec2f(0.36, -0.36), 0.16), abs(p.z) - 0.68);
-  let seat = min(boxAt(s - vec3f(0.01, 0.0, 0.0), vec3f(0.08, 0.46, 0.21), 0.05), boxAt(s - vec3f(0.005, 0.615, 0.0), vec3f(0.050, 0.095, 0.125), 0.045));
+  let s = seatAt(p);
+  let seat = min(boxAt(s - vec3f(0.01, 0.0, 0.0), vec3f(0.08, 0.40, 0.21), 0.05), boxAt(s - vec3f(0.005, 0.545, 0.0), vec3f(0.055, 0.105, 0.155), 0.045));
   let desk = max(max(-panelAt(p).y, p.y + 0.30), p.x - 2.1);
-  return min(min(seat, desk), boxAt(vec3f(turned(p.xy - vec2f(0.12, 0.80), -0.20), p.z), vec3f(0.36, 0.065, 0.30), 0.012));
+  return min(min(seat, desk), boxAt(consoleAt(p), CONSOLE, 0.014));
 }
 // How much of a wide source in that direction gets in by the windows. The cabin
 // is convex: a straight way leaves it at one place, through glass or not.
@@ -8443,87 +8455,285 @@ fn stroke(d: f32, wide: f32, foot: f32) -> f32 {
   let px = max(foot, 1e-5);
   return clamp((0.5*(wide + px) - abs(d))/px, 0.0, min(wide/px, 1.0));
 }
-const INK_AMBER = vec3f(1.0, 0.50, 0.12);
-const INK_BLUE = vec3f(0.30, 0.66, 1.0);
-const INK_PALE = vec3f(0.75, 0.88, 1.0);
-const INK_GREEN = vec3f(0.35, 1.0, 0.55);
-// Rows of figures, as small blocks that change now and then.
-fn figures(at: vec2f, cells: vec2f, t: f32, k: f32, foot: f32) -> f32 {
-  let g = at*cells;
-  let c = floor(g);
-  let f = abs(fract(g) - 0.5);
-  let on = step(0.42, shipHash(c + vec2f(0.0, 17.0*floor(t*(0.2 + shipHash(vec2f(c.y, 2.0), k)))), k))*step(c.x, 2.0 + 6.0*shipHash(vec2f(c.y, 5.0), k));
-  let px = foot*cells;
-  let show = 1.0 - smoothstep(0.25, 0.75, max(px.x, px.y));
-  return mix(0.22, on*stroke(f.x, 0.72, px.x)*stroke(f.y, 0.60, px.y), show);
+// Light of the screens and of the legends of the keys.
+const INK = vec3f(0.10, 0.74, 0.72);
+const INK_PALE = vec3f(0.66, 0.96, 0.92);
+const INK_GREEN = vec3f(0.30, 0.95, 0.42);
+const INK_KEY = vec3f(1.0, 0.84, 0.50);
+const INK_AMBER = vec3f(1.0, 0.47, 0.08);
+const INK_RED = vec3f(1.0, 0.09, 0.04);
+// Signs of three dots by five, from the lower right dot up, a bit each.
+fn glyph(c: u32) -> u32 {
+  switch (c) {
+    case 1u: { return 31599u; } // 0
+    case 2u: { return 11415u; } // 1
+    case 3u: { return 25255u; } // 2
+    case 4u: { return 25230u; } // 3
+    case 5u: { return 23497u; } // 4
+    case 6u: { return 31118u; } // 5
+    case 7u: { return 14831u; } // 6
+    case 8u: { return 29330u; } // 7
+    case 9u: { return 31727u; } // 8
+    case 10u: { return 31694u; } // 9
+    case 11u: { return 11245u; } // A
+    case 12u: { return 27566u; } // B
+    case 13u: { return 14627u; } // C
+    case 14u: { return 27502u; } // D
+    case 15u: { return 31143u; } // E
+    case 16u: { return 31140u; } // F
+    case 17u: { return 14699u; } // G
+    case 18u: { return 23533u; } // H
+    case 19u: { return 29847u; } // I
+    case 20u: { return 4714u; } // J
+    case 21u: { return 23469u; } // K
+    case 22u: { return 18727u; } // L
+    case 23u: { return 24557u; } // M
+    case 24u: { return 27501u; } // N
+    case 25u: { return 11114u; } // O
+    case 26u: { return 27556u; } // P
+    case 27u: { return 11123u; } // Q
+    case 28u: { return 27565u; } // R
+    case 29u: { return 14478u; } // S
+    case 30u: { return 29842u; } // T
+    case 31u: { return 23407u; } // U
+    case 32u: { return 23402u; } // V
+    case 33u: { return 23549u; } // W
+    case 34u: { return 23213u; } // X
+    case 35u: { return 23186u; } // Y
+    case 36u: { return 29351u; } // Z
+    case 37u: { return 2u; } // .
+    case 38u: { return 448u; } // -
+    case 39u: { return 4772u; } // /
+    default: { return 0u; }
+  }
+}
+// How much ink a sign leaves at a place, in dots from its lower left.
+fn inked(c: u32, at: vec2f, foot: f32) -> f32 {
+  if (c == 0u) { return 0.0; }
+  let bits = glyph(c);
+  let g = at - 0.5;
+  let cell = vec2i(floor(g));
+  let f = clamp((fract(g) - 0.5)/max(foot, 0.02) + 0.5, vec2f(0.0), vec2f(1.0));
+  var dots = vec4f(0.0);
+  for (var i = 0; i < 4; i++) {
+    let k = cell + vec2i(i & 1, i >> 1u);
+    if (k.x >= 0 && k.x < 3 && k.y >= 0 && k.y < 5) { dots[i] = f32((bits >> u32(2 - k.x + 3*k.y)) & 1u); }
+  }
+  // Too fine to be read, a word fades into a dim line.
+  let line = clamp((2.6 - abs(at - vec2f(1.5, 2.5)))/max(foot, 0.02) + 0.5, vec2f(0.0), vec2f(1.0));
+  let full = mix(mix(dots.x, dots.y, f.x), mix(dots.z, dots.w, f.x), f.y);
+  return mix(full*(1.0 - 0.40*smoothstep(0.7, 1.4, foot)), 0.26*line.y, smoothstep(0.9, 1.8, foot));
+}
+// A word of six signs in base 40, and a number with its point after some of
+// its digits. In dots: four across for each sign, five high.
+fn word(at: vec2f, code: u32, foot: f32) -> f32 {
+  if (at.x < 0.0 || at.x >= 24.0 || at.y < -1.0 || at.y > 6.0) { return 0.0; }
+  let i = u32(at.x*0.25);
+  var left = code;
+  for (var k = i; k < 5u; k++) { left /= 40u; }
+  return inked(left%40u, vec2f(at.x - 4.0*f32(i), at.y), foot);
+}
+fn number(at: vec2f, value: f32, digits: i32, after: i32, foot: f32) -> f32 {
+  let cells = digits + select(0, 1, after > 0);
+  if (at.x < 0.0 || at.x >= 4.0*f32(cells) || at.y < -1.0 || at.y > 6.0) { return 0.0; }
+  let i = i32(at.x*0.25);
+  let back = cells - 1 - i;
+  var c = 37u;
+  if (after == 0 || back != after) {
+    var left = u32(max(value, 0.0) + 0.5);
+    for (var k = select(back, back - 1, after > 0 && back > after); k > 0; k--) { left /= 10u; }
+    c = left%10u + 1u;
+  }
+  return inked(c, vec2f(at.x - 4.0*f32(i), at.y), foot);
+}
+fn plate(a: vec2f, half: vec2f) -> f32 { return max(abs(a.x) - half.x, abs(a.y) - half.y); }
+fn inside(d: f32, foot: f32) -> f32 { return clamp(0.5 - d/max(foot, 1e-5), 0.0, 1.0); }
+// Words of the tables.
+fn entry(k: f32) -> u32 {
+  switch (i32(k)) {
+    case 0: { return 1360159375u; }
+    case 1: { return 2735087597u; }
+    case 2: { return 1608808909u; }
+    case 3: { return 2896287400u; }
+    case 4: { return 2999616120u; }
+    case 5: { return 1696758400u; }
+    case 6: { return 3111915080u; }
+    case 7: { return 1832232000u; }
+    case 8: { return 2385263000u; }
+    default: { return 3306535000u; }
+  }
 }
 // What a screen shows: a from -1 to 1 up it, and as much across.
 fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
-  var c = vec3f(0.006, 0.010, 0.016);
-  let r = length(a);
+  let edge = plate(a, vec2f(wide, 1.0));
+  // The black of such a screen is never black.
+  var c = INK*(0.045 + 0.020*a.y);
+  var ink = 0.0;
+  var pale = 0.0;
+  let dot = 0.024;
+  let fine = foot/dot;
   if (kind == 0) {
-    // The hole, its orbits, and the ship on its own.
-    let turn = atan2(a.y*1.6, a.x);
-    let tilt = length(a*vec2f(1.0, 1.6));
-    c += INK_AMBER*(0.9*stroke(r - 0.17, 0.030, foot) + 0.35*exp(-9.0*max(r - 0.17, 0.0))*step(0.17, r));
-    c += INK_BLUE*(0.35*stroke(tilt - 0.52, 0.012, foot) + 0.30*stroke(tilt - 1.18, 0.012, foot));
-    let ship = 0.6 + 0.11*t;
-    let lag = fract((ship - turn)/(2.0*PI));
-    c += INK_PALE*stroke(tilt - 0.86, 0.020, foot)*(0.25 + 0.75*exp(-3.0*lag));
-    let dot = a - 0.86*vec2f(cos(ship), sin(ship)/1.6);
-    c += INK_PALE*(1.0 - smoothstep(0.045, 0.055 + foot, length(dot)));
-    c += INK_AMBER*0.5*figures(vec2f(a.x + wide - 0.06, a.y + 0.94)*vec2f(1.0, 1.0), vec2f(9.0, 8.0), t, 3.0, foot)*step(a.x, -wide + 0.85)*step(a.y, -0.55);
+    // The ship seen from ahead: its ring of twelve modules, and the seconds aboard.
+    let b = a - vec2f(0.0, 0.10);
+    let r = length(b);
+    let part = fract(atan2(b.y, b.x)/(2.0*PI))*12.0;
+    let k = floor(part);
+    let way = (k + 0.5)*(2.0*PI/12.0);
+    let m = vec2f(b.x*cos(way) + b.y*sin(way) - 0.575, b.y*cos(way) - b.x*sin(way));
+    let form = max(plate(m, vec2f(0.110, 0.108)), abs(m.x) + abs(m.y) - 0.180);
+    let hot = k == 2.0 || k == 7.0;
+    ink += 0.9*stroke(form, 0.013, foot) + 0.8*stroke(plate(m, vec2f(0.045, 0.030)), 0.010, foot);
+    ink += 0.8*stroke(plate(m + vec2f(0.158, 0.0), vec2f(0.040, 0.026)), 0.010, foot) + 0.7*stroke(r - 0.375, 0.010, foot);
+    pale += select(0.0, 0.55, hot)*inside(form, foot);
+    let arm = min(abs(b.x), abs(b.y));
+    ink += 0.7*stroke(arm - 0.022, 0.009, foot)*step(r, 0.37)*step(0.10, r);
+    pale += 0.8*stroke(plate(vec2f(abs(b.x) + abs(b.y), 0.0), vec2f(0.115, 1.0)), 0.012, foot);
+    pale += word((a - vec2f(-wide + 0.07, 0.850))/dot, 1189400471u, fine);
+    ink += number((a - vec2f(wide - 0.36, 0.850))/dot, floor(t), 3, 0, fine);
+    // Its locks underneath.
+    let slot = floor((a.x + wide)/(2.0*wide)*3.0);
+    let x = a.x + wide - (slot + 0.5)*2.0*wide/3.0;
+    let lock = plate(vec2f(x, a.y + 0.83), vec2f(0.225, 0.105));
+    ink += 0.8*stroke(lock, 0.012, foot);
+    if (slot == 1.0) { c += INK*0.75*inside(lock, foot); }
+    pale += (1.0 - 1.4*step(0.5, slot)*step(slot, 1.5))*word(vec2f(x + 0.150, a.y + 0.875)/(0.8*dot), select(select(2999616080u, 2999616120u, slot > 0.5), 2999616160u, slot > 1.5), fine/0.8);
   } else if (kind == 1) {
-    // Attitude: horizon and ladder, rolling with the ship.
-    let b = turned(a, 2.0*cross(ship.ahead.xyz, ship.above.xyz).y) - vec2f(0.0, -4.0*(ship.ahead.y + 0.045));
-    c += mix(vec3f(0.050, 0.020, 0.007), vec3f(0.006, 0.022, 0.052), smoothstep(-foot, foot, b.y));
-    c += INK_PALE*0.8*stroke(b.y, 0.022, foot);
-    let rung = abs(fract(b.y/0.28 + 0.5) - 0.5)*0.28;
-    c += INK_PALE*0.45*stroke(rung, 0.014, foot)*step(abs(b.x), 0.16 + 0.10*step(0.5, fract(b.y/0.56 + 0.25)))*step(abs(b.y), 0.80);
-    c += INK_AMBER*(stroke(abs(a.y) + 0.0, 0.034, foot)*step(abs(abs(a.x) - 0.42), 0.16) + (1.0 - smoothstep(0.030, 0.050, r)));
+    // Pages of the engines: tabs, then two frames with their tanks.
+    let slot = floor((a.x + wide)/(2.0*wide)*4.0);
+    let x = a.x + wide - (slot + 0.5)*0.5*wide;
+    let tab = plate(vec2f(x, a.y - 0.875), vec2f(0.165, 0.070));
+    ink += 0.8*stroke(tab, 0.012, foot);
+    c += INK*select(0.0, 0.85, slot == 2.0)*inside(tab, foot);
+    ink += 0.6*stroke(a.y - 0.875, 0.034, foot)*step(abs(x), 0.09)*select(1.0, 0.0, slot == 2.0);
+    let low = a.y < -0.10;
+    let b = a - vec2f(0.0, select(0.33, -0.51, low));
+    let box = plate(b, vec2f(wide - 0.06, 0.385));
+    ink += 0.9*stroke(box, 0.014, foot);
+    let bar = plate(b - vec2f(0.0, 0.315), vec2f(wide - 0.06, 0.070));
+    c += INK*0.20*inside(bar, foot);
+    c += INK*0.80*inside(plate(b - vec2f(-wide + 0.13, 0.315), vec2f(0.070, 0.070)), foot);
+    pale += word((b - vec2f(-wide + 0.26, 0.260))/dot, select(2421145268u, 3317023389u, low), fine);
+    // The engine, or the four thrusters, in outline.
+    let e = b - vec2f(-0.44, 0.060);
+    let bell = select(plate(e, vec2f(0.080 + 0.40*max(-e.y, 0.0), 0.125)), plate(abs(e) - vec2f(0.100, 0.068), vec2f(0.055, 0.040)), low);
+    ink += stroke(bell, 0.013, foot) + 0.7*stroke(e.y - 0.02, 0.012, foot)*inside(plate(e, vec2f(0.085, 0.13)), foot);
+    pale += word((b - vec2f(-0.14, 0.095))/dot, 1770965535u, fine) + word((b - vec2f(-0.14, -0.065))/dot, 1506911615u, fine);
+    let level = select(0.78 - 0.02*sin(0.13*t), 0.52 + 0.02*sin(0.17*t), low);
+    let tank = plate(b - vec2f(0.0, -0.285), vec2f(wide - 0.13, 0.040));
+    ink += 0.7*stroke(tank, 0.010, foot);
+    c += mix(INK_GREEN, INK, 0.3)*0.95*inside(max(tank, b.x + wide - 0.13 - level*2.0*(wide - 0.13)), foot);
+    ink += word((b - vec2f(-wide + 0.13, -0.222))/(0.7*dot), 1608808909u, fine/0.7);
   } else if (kind == 2) {
-    // Traces that run across.
-    for (var i = 0; i < 3; i++) {
-      let k = f32(i);
-      let x = a.x*3.0 + 0.7*t*(0.6 + 0.3*k);
-      let y = 0.55 - 0.52*k + 0.13*sin(x*(1.7 + k)) + 0.07*sin(x*(4.3 + 1.7*k) + k);
-      c += mix(INK_GREEN, INK_BLUE, 0.5*k)*(0.75*stroke(a.y - y, 0.026, foot) + 0.10*(1.0 - smoothstep(0.0, 0.35, y - a.y))*step(a.y, y));
+    // The orbit: the hole, the ship where it is around it, how far it is in
+    // radii of the hole and how much its time drags there.
+    let b = a - vec2f(0.0, 0.22);
+    let r = length(b);
+    let around = atan2(b.y, b.x);
+    let far = kerrBLR(ship.place.xyz, 0.5*spinOn());
+    let track = 0.60;
+    c += INK_PALE*(0.9*stroke(r - 0.125, 0.022, foot) + 0.22*exp(-11.0*max(r - 0.125, 0.0))*step(0.125, r));
+    c *= mix(1.0, step(0.125, r), 0.9);
+    let there = atan2(ship.place.z, ship.place.x);
+    let lag = fract((there - around)/(2.0*PI));
+    ink += 0.5*stroke(r - 0.28, 0.010, foot) + 0.35*stroke(r - 0.43, 0.010, foot)*step(0.5, fract(around*9.0));
+    ink += stroke(r - track, 0.016, foot)*(0.30 + 0.9*exp(-3.5*lag));
+    let spot = b - track*vec2f(cos(there), sin(there));
+    pale += inside(length(spot) - 0.036, foot) + 0.8*stroke(plate(spot, vec2f(0.080)), 0.012, foot);
+    ink += 0.4*stroke(b.y*cos(there) - b.x*sin(there), 0.008, foot)*step(0.15, r)*step(r, track - 0.09)*step(0.0, b.x*cos(there) + b.y*sin(there));
+    let R = max(2.0*far, 3.2);
+    let a0 = spinOn();
+    let rate = (1.0 + a0/pow(R, 1.5))/sqrt(max(1.0 - 3.0/R + 2.0*a0/pow(R, 1.5), 0.02));
+    ink += 0.7*stroke(a.y + 0.530, 0.010, foot)*step(abs(a.x), wide - 0.07);
+    ink += word((a - vec2f(-wide + 0.08, -0.690))/dot, 2897640960u, fine) + word((a - vec2f(-wide + 0.08, -0.880))/dot, 3111914760u, fine);
+    pale += number((a - vec2f(0.06, -0.695))/(1.15*dot), 100.0*far, 4, 2, fine/1.15) + number((a - vec2f(0.06, -0.885))/(1.15*dot), 1000.0*rate, 4, 3, fine/1.15);
+  } else if (kind == 3) {
+    // Attitude: horizon and ladder, rolling with the ship.
+    let roll = 2.0*cross(ship.ahead.xyz, ship.above.xyz).y;
+    let b = turned(a - vec2f(0.0, 0.10), roll) - vec2f(0.0, -4.0*(ship.ahead.y + 0.045));
+    c = mix(INK*0.10, INK*0.32, smoothstep(-foot, foot, b.y));
+    pale += 0.9*stroke(b.y, 0.020, foot);
+    let rung = abs(fract(b.y/0.22 + 0.5) - 0.5)*0.22;
+    ink += 0.9*stroke(rung, 0.012, foot)*step(abs(b.x), 0.15 + 0.10*step(0.5, fract(b.y/0.44 + 0.25)))*step(abs(a.y - 0.10), 0.62);
+    let hud = a - vec2f(0.0, 0.10);
+    c += INK_AMBER*1.1*(stroke(hud.y, 0.030, foot)*step(abs(abs(hud.x) - 0.38), 0.15) + inside(length(hud) - 0.034, foot));
+    // A band of heading above, the roll in figures below.
+    let foot2 = step(a.y, -0.66) + step(0.80, a.y);
+    c = mix(c, INK*0.05, foot2);
+    pale *= 1.0 - foot2;
+    ink *= 1.0 - foot2;
+    let head = atan2(ship.ahead.z, ship.ahead.x)*57.2958 + 180.0;
+    let mark = abs(fract(a.x*2.5 + head*0.1) - 0.5)*0.4;
+    ink += foot2*stroke(mark, 0.012, foot)*step(0.84, a.y)*step(a.y, 0.94) + 0.8*stroke(a.y - 0.80, 0.012, foot);
+    ink += word((a - vec2f(-wide + 0.08, -0.880))/dot, 2933219989u, fine);
+    pale += number((a - vec2f(0.16, -0.885))/(1.15*dot), abs(roll)*572.958, 3, 1, fine/1.15);
+  } else if (kind == 4) {
+    // Two columns of words and figures, under a solid heading.
+    let right = a.x > 0.0;
+    let x = a.x + select(wide - 0.08, -0.08, right);
+    let row = floor((0.70 - a.y)/0.235);
+    if (row >= 0.0 && row < 7.0) {
+      let y = 0.70 - (row + 1.0)*0.235 - a.y;
+      let key = row + select(0.0, 7.0, right);
+      let big = 0.030;
+      let h = shipHash(vec2f(key, 3.0), 4.0);
+      let lit = key == 3.0 || key == 9.0;
+      let strip = plate(vec2f(x - 0.575, y + 0.095), vec2f(0.60, 0.096));
+      c += INK*select(0.0, 0.60, lit)*inside(strip, foot);
+      let at = vec2f(x, -y - 0.020);
+      ink += word(at/big, entry(floor(10.0*fract(h*7.0 + 0.1*key))), foot/big);
+      pale += number((at - vec2f(0.80, 0.0))/big, floor(1000.0*h + 9.0*sin(t*(0.2 + 0.3*h) + 9.0*key)), 3, select(0, 1, h > 0.4), foot/big);
+      ink += 0.3*stroke(y + 0.005, 0.010, foot);
     }
-    let grid = min(abs(fract(a.x*2.5) - 0.5)/2.5, abs(fract(a.y*2.5) - 0.5)/2.5);
-    c += INK_BLUE*0.07*stroke(grid, 0.012, foot);
+    let bar = plate(a - vec2f(0.0, 0.855), vec2f(wide - 0.05, 0.110));
+    c += INK_PALE*0.70*inside(bar, foot)*(1.0 - 0.95*word((a - vec2f(-wide + 0.12, 0.780))/0.030, 1294614402u, foot/0.030));
+    ink += 0.6*stroke(a.x, 0.010, foot)*step(a.y, 0.70);
   } else {
-    // Columns of figures and bars.
-    let left = 1.0 - smoothstep(-0.5*foot, 0.5*foot, a.x);
-    c += INK_PALE*0.55*figures(vec2f(a.x + wide - 0.10, a.y + 1.0), vec2f(8.0, 6.0), t, 8.0, foot)*left;
-    let row = floor((a.y + 1.0)*4.0);
-    let level = 0.25 + 0.55*shipHash(vec2f(row, 3.0), 4.0) + 0.10*sin(t*(0.3 + 0.2*row) + 9.0*row);
-    let width = level*(wide - 0.16);
-    let bar = stroke(a.x - 0.08 - 0.5*width, width, foot)*stroke(fract((a.y + 1.0)*4.0) - 0.5, 0.52, 4.0*foot);
-    c += mix(INK_GREEN, INK_AMBER, step(0.72, level))*0.42*bar;
+    // Traces that run across, each in its lane.
+    let lane = floor(clamp((0.72 - a.y)/0.55, 0.0, 2.0));
+    let y = 0.72 - (lane + 0.5)*0.55 - a.y;
+    let x = a.x*3.0 + 0.7*t*(0.6 + 0.3*lane);
+    let wave = 0.11*sin(x*(1.7 + lane)) + 0.06*sin(x*(4.3 + 1.7*lane) + lane);
+    let plot = step(-wide + 0.80, a.x);
+    pale += 0.8*plot*stroke((y - wave)/(1.0 + 0.8*abs(cos(x*(1.7 + lane)))), 0.020, foot);
+    c += INK*0.16*plot*step(wave, y);
+    ink += 0.6*stroke(plate(vec2f(a.x, y), vec2f(wide - 0.05, 0.250)), 0.012, foot) + 0.5*stroke(a.x + wide - 0.80, 0.010, foot)*step(-0.9, a.y)*step(a.y, 0.70);
+    ink += word(vec2f(a.x + wide - 0.10, -y - 0.05)/0.027, entry(lane + 5.0), foot/0.027);
+    let bar = plate(a - vec2f(0.0, 0.855), vec2f(wide - 0.05, 0.110));
+    c += INK*0.55*inside(bar, foot);
+    pale += word((a - vec2f(-wide + 0.12, 0.780))/0.030, 3019366862u, foot/0.030);
   }
-  let edge = max(abs(a.x) - wide, abs(a.y) - 1.0);
-  return c*(1.0 - smoothstep(-0.06, 0.0, edge));
+  c += INK*ink + INK_PALE*pale;
+  return max(c, vec3f(0.0))*(1.0 - smoothstep(-0.05, 0.0, edge));
 }
-// Rows of switches and lamps on a flat panel: relief shade, and their light.
+// Keys on a flat panel: their relief, and their legends lit from behind: pale
+// dashes in columns, or solid squares of amber.
 struct Keys { shade: f32, lamp: vec3f }
-fn keysAt(at: vec2f, k: f32, t: f32, foot: f32) -> Keys {
+fn keysAt(at: vec2f, k: f32, solid: bool, t: f32, foot: vec2f) -> Keys {
   let c = floor(at);
   let f = fract(at) - 0.5;
-  // In blocks of six by four, some of them blank.
-  let block = floor(at/vec2f(7.0, 5.0));
-  let inside = c - block*vec2f(7.0, 5.0);
-  let blank = step(5.5, inside.x) + step(3.5, inside.y) + step(shipHash(block, k + 2.0), 0.14);
-  if (blank > 0.0) { return Keys(1.0, vec3f(0.0)); }
+  let bank = floor(at/vec2f(4.0, 8.0));
+  let gap = c - bank*vec2f(4.0, 8.0);
+  let kind = shipHash(bank, k + 2.0);
+  if (gap.y > 6.5 || (gap.x > 2.5 && kind < 0.75) || kind > 0.94) { return Keys(1.0, vec3f(0.0)); }
   let h = shipHash(c, k);
-  let show = 1.0 - smoothstep(0.10, 0.45, foot);
-  let round = length(f);
-  let square = max(abs(f.x) - 0.30, abs(f.y) - 0.24);
-  let form = select(square, round - 0.19, h > 0.55);
-  let rim = 1.0 - smoothstep(0.0, 0.10 + foot, abs(form));
-  let blink = select(1.0, step(0.5, fract(t*0.7 + h*9.0)), h > 0.965);
-  let lit = step(0.80, h)*(1.0 - smoothstep(-0.06, 0.02 + foot, form))*blink;
-  let tint = select(select(INK_AMBER, INK_GREEN, h > 0.90), select(vec3f(1.0, 0.12, 0.06), INK_PALE, h > 0.94), h > 0.93);
-  return Keys(mix(0.80, (1.0 - 0.55*rim)*select(1.0, 1.9, form < 0.0 && h < 0.35), show), tint*mix(0.045, lit, show));
+  var half = vec2f(0.33, 0.12);
+  if (kind > 0.62) { half = vec2f(0.20, 0.20); }
+  if (solid) { half = vec2f(0.34, 0.30); }
+  let px = max(foot, vec2f(0.02));
+  let cover = clamp((half - abs(f))/px + 0.5, vec2f(0.0), min(2.0*half/px, vec2f(1.0)));
+  // Too small to be told apart, they are worth their mean.
+  let show = 1.0 - smoothstep(0.45, 1.0, max(px.x, px.y));
+  let blink = select(1.0, step(0.5, fract(t*0.6 + h*9.0)), h > 0.985);
+  let lit = mix(2.6*half.x*half.y, cover.x*cover.y*step(0.34, h)*blink, show);
+  var tint = INK_KEY;
+  if (solid) { tint = select(INK_AMBER, vec3f(1.0, 0.66, 0.16), h > 0.66); }
+  if (show > 0.5) {
+    tint = select(tint, INK_RED, h > 0.955);
+    tint = select(tint, vec3f(0.12, 0.40, 1.0), h > 0.34 && h < 0.352);
+  }
+  let rim = max(abs(f.x), abs(f.y));
+  let cap = mix(0.80, 1.0 - 0.6*smoothstep(0.42 - px.y, 0.46, rim), show);
+  return Keys(cap, tint*lit*(0.35 + 0.65*fract(h*13.0)));
 }
 struct Stuff { albedo: vec3f, rough: f32, metal: f32, bump: vec3f, lamp: vec3f }
 // Quilted cloth: rows of pads sewn to the walls.
@@ -8536,123 +8746,232 @@ fn quilt(at: vec2f, foot: f32) -> vec3f {
 }
 // The noise is cut askew: along its cells its squares would show on flat walls.
 const ASKEW = mat3x3f(vec3f(2.0, 2.0, -1.0)/3.0, vec3f(-1.0, 2.0, 2.0)/3.0, vec3f(2.0, -1.0, 2.0)/3.0);
+// Racks of equipment between the ribs: plates, vents, keys, small screens.
+struct Rack { tone: f32, keys: Keys }
+fn rackAt(at: vec2f, t: f32, foot: f32) -> Rack {
+  let size = vec2f(0.259, 0.170);
+  let g = at/size;
+  let id = floor(g);
+  let f = (fract(g) - 0.5)*size;
+  let h = shipHash(id, 33.0);
+  let edge = plate(f, 0.5*size - 0.005);
+  var out = Rack(0.55 + 0.75*fract(h*17.0), Keys(1.0, vec3f(0.0)));
+  let screw = length(abs(f) - 0.5*size + 0.018);
+  let trim = 1.0 - 0.8*inside(-edge, foot) - 0.6*inside(screw - 0.0045, foot);
+  if (h < 0.26) {
+    let vent = plate(f, vec2f(0.090, 0.052));
+    out.tone *= 1.0 - 0.75*inside(vent, foot)*mix(0.5, step(0.5, fract(f.y/0.013)), 1.0 - smoothstep(0.003, 0.010, foot));
+  } else if (h < 0.62) {
+    let on = inside(plate(f, vec2f(0.100, 0.066)), foot);
+    let cell = vec2f(0.0165, 0.0125);
+    let keys = keysAt(f/cell + 32.0*id, 40.0, h > 0.47, t, foot/cell);
+    out.tone *= mix(1.0, 0.55*keys.shade, on);
+    out.keys.lamp = on*keys.lamp;
+  } else if (h < 0.80) {
+    let a = f/0.066;
+    if (plate(a, vec2f(1.42, 1.0)) < 0.0) {
+      out.tone = 0.05;
+      out.keys.lamp = 0.8*screen(select(4, 5, h > 0.71), a, 1.42, t + 40.0*h, foot/0.066);
+    }
+  } else {
+    // A drawer: its handle, and a label.
+    let grip = plate(f + vec2f(0.0, 0.030), vec2f(0.055, 0.010));
+    out.tone *= 1.0 - 0.7*stroke(grip, 0.006, foot) + 1.2*inside(plate(f - vec2f(-0.060, 0.045), vec2f(0.034, 0.011)), foot);
+  }
+  out.tone *= trim;
+  return out;
+}
 fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
   let q = ASKEW*p;
   let blot = grain(q + 3.7, 6.0, foot);
   let tooth = grain(q, 60.0, foot);
   let wear = grain(q + 9.1, 19.0, foot).x;
-  var out = Stuff(vec3f(0.42, 0.40, 0.36)*(0.86 + 0.28*blot.x), 0.80, 0.0, 0.012*(tooth.yzw*ASKEW), vec3f(0.0));
+  var out = Stuff(vec3f(0.165, 0.175, 0.190)*(0.80 + 0.40*blot.x), 0.80, 0.0, 0.012*(tooth.yzw*ASKEW), vec3f(0.0));
   let wall = wallAt(p);
   if (kind == 0.0) {
-    // Pads on the walls, along the cabin and around it.
     let panel = panelOf(p);
     let back = panel == 2;
     let upright = back || panel == 1;
-    let round = select(p.z, p.y, upright || panel == 0);
-    let pad = quilt(vec2f(select(p.x, p.z + 0.06, back)*3.1 + 0.2, round*4.2 + 0.31), foot*4.0);
-    out.albedo *= pad.z;
-    out.bump += 0.55*(pad.x*select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), back) + pad.y*select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), upright));
-    if (panel == 3) { out.albedo = vec3f(0.10, 0.10, 0.105)*(0.8 + 0.4*wear); out.rough = 0.6; }
+    let corner = panel == 4 && abs(p.z) > 0.60;
+    if (panel == 3) {
+      out.albedo = vec3f(0.055, 0.056, 0.060)*(0.8 + 0.4*wear);
+      out.rough = 0.6;
+    } else if ((panel == 1 || corner) && abs(p.x + 0.95) < 0.52) {
+      let rack = rackAt(vec2f(-sign(p.z)*(p.x + 0.95), select(p.y, 1.42*p.y - 0.09, corner)), t, foot);
+      out.albedo = vec3f(0.155, 0.160, 0.165)*rack.tone*(0.75 + 0.5*wear);
+      out.lamp = 0.55*rack.keys.lamp;
+      out.rough = 0.48;
+      out.metal = 0.25;
+    } else if (panel == 0 || p.x > 0.45) {
+      // Painted panels between the windows, joints and a few screws.
+      out.albedo = vec3f(0.085, 0.090, 0.098)*(0.80 + 0.4*wear);
+      out.rough = 0.52;
+      out.albedo *= 1.0 - 0.6*stroke(wall.glass - 0.105, 0.006, foot);
+    } else {
+      // Pads on the walls, along the cabin and around it.
+      let round = select(p.z, p.y, upright);
+      let pad = quilt(vec2f(select(p.x, p.z + 0.06, back)*3.1 + 0.2, round*4.2 + 0.31), foot*4.0);
+      out.albedo *= pad.z*select(1.0, 0.55, back);
+      out.bump += 0.55*(pad.x*select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), back) + pad.y*select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), upright));
+    }
   } else if (kind == 1.0) {
-    // Painted metal worn at the edges, a black seal by the glass, bolts.
-    out.albedo = vec3f(0.23, 0.235, 0.24)*(0.80 + 0.40*wear);
-    out.rough = 0.42 + 0.25*blot.x;
-    out.metal = 0.35;
+    // A black seal by the glass, the bare metal of the lip, a painted flange.
+    let lip = smoothstep(0.004, 0.006 + 0.5*foot, wall.glass)*(1.0 - smoothstep(0.037, 0.039 + foot, wall.glass));
+    let flange = smoothstep(0.037, 0.039 + foot, wall.glass);
+    out.albedo = vec3f(0.012)*(1.0 - lip - flange) + lip*vec3f(0.68, 0.66, 0.62)*(0.72 + 0.45*wear) + flange*vec3f(0.115, 0.120, 0.128)*(0.8 + 0.4*wear);
+    out.rough = mix(0.60, 0.34 + 0.20*blot.x, lip);
+    out.metal = 0.30*lip;
     let along = select(p.y, p.z, abs(n.z) < 0.35 && abs(p.y + 0.27) < 0.10);
-    let bolt = length(vec2f((fract(along/0.105) - 0.5)*0.105, wall.glass - 0.030));
-    let show = 1.0 - smoothstep(0.002, 0.007, foot);
-    out.albedo *= 1.0 + show*(0.55*(1.0 - smoothstep(0.0050, 0.0070, bolt)) - 0.75*stroke(bolt - 0.0078, 0.003, foot));
-    out.albedo = mix(out.albedo, vec3f(0.014), 1.0 - smoothstep(0.012, 0.014 + foot, wall.glass));
-    out.albedo = mix(out.albedo, vec3f(0.44, 0.43, 0.41), 0.7*show*smoothstep(0.036, 0.040, wall.glass)*smoothstep(0.35, 0.75, wear));
+    let bolt = length(vec2f((fract(along/0.090) - 0.5)*0.090, wall.glass - 0.049));
+    out.albedo *= 1.0 + (1.0 - smoothstep(0.002, 0.006, foot))*(1.3*inside(bolt - 0.0050, foot) - 0.7*stroke(bolt - 0.0072, 0.003, foot));
   } else if (kind == 2.0) {
     let at = panelAt(p);
-    out.albedo = vec3f(0.150, 0.155, 0.162)*(0.85 + 0.3*wear);
+    let side = abs(p.z);
+    out.albedo = vec3f(0.070, 0.073, 0.078)*(0.85 + 0.3*wear);
     out.rough = 0.55;
-    out.metal = 0.2;
+    out.metal = 0.15;
+    // Two screens up in front of each pilot.
+    let half = 0.135;
+    let inner = side < 0.43;
+    let a = vec2f(p.z - sign(p.z)*select(0.557, 0.303, inner), at.x + 0.18)/half;
     if (at.y > 0.004) {
-      // Screens in their bays: two for each pilot, one for both.
-      let up = (at.x + 0.18)/0.128;
-      let side = abs(p.z);
-      let right = p.z > 0.0;
-      var a = vec2f(p.z/0.128, up);
-      var wide = 0.86;
-      var kind = 3;
-      if (side > 0.14) {
-        let inner = side < 0.56;
-        a.x = (p.z - sign(p.z)*select(0.765, 0.355, inner))/0.128;
-        wide = 1.28;
-        kind = select(select(2, 3, right), select(1, 0, right), inner);
-      }
-      let edge = max(abs(a.x) - wide, abs(a.y) - 1.0);
-      if (edge < 0.0) {
-        out.lamp = 0.9*screen(kind, a, wide, t, foot/0.128);
-        out.albedo = vec3f(0.012);
+      let wide = 0.105/half;
+      out.albedo = vec3f(0.030);
+      if (plate(a, vec2f(wide, 1.0)) < 0.0) {
+        out.lamp = CABIN_SCREEN*screen(select(select(1, 0, inner), select(3, 2, inner), p.z > 0.0), a, wide, t, foot/half);
+        out.albedo = vec3f(0.010);
         out.rough = 0.12;
         out.bump = vec3f(0.0);
       }
     } else {
-      let keys = keysAt(vec2f(p.z, at.x)*vec2f(30.0, 34.0), 2.0, t, foot*34.0);
-      let row = step(-0.028, at.x) + step(at.x, -0.352)*step(-0.46, at.x);
-      let on = row*step(abs(p.z), 1.24);
-      out.albedo *= mix(1.0, keys.shade, on);
-      out.lamp = 0.55*on*keys.lamp;
+      // Keys beside them, amber lamps in the middle, and a row over it all.
+      let up = at.x + 0.18;
+      let cell = select(vec2f(0.0185, 0.0135), vec2f(0.0205, 0.0195), side < 0.17);
+      let keys = keysAt(vec2f(p.z, up)/cell + vec2f(0.5, 0.0), 2.0, side < 0.17 && up < 0.03, t, foot/cell);
+      let block = min(min(plate(vec2f(side, up), vec2f(0.133, 0.135)), plate(vec2f(side - 0.815, up), vec2f(0.105, 0.140))), plate(vec2f(side - 1.095, up + 0.02), vec2f(0.095, 0.110)));
+      let on = inside(block, foot);
+      out.albedo *= mix(1.0, 0.8*keys.shade, on)*(1.0 - 0.6*stroke(block - 0.010, 0.004, foot));
+      out.lamp = 1.15*on*keys.lamp;
     }
   } else if (kind == 3.0) {
-    out.albedo = vec3f(0.150, 0.152, 0.158)*(0.75 + 0.5*wear);
+    out.albedo = vec3f(0.085, 0.087, 0.092)*(0.75 + 0.5*wear);
     // The shells of the seats: a sunk plate, screws, a pocket.
-    let s = vec3f(turned(p.xy - vec2f(0.36, -0.36), 0.16), abs(p.z) - 0.68);
+    let s = seatAt(p);
     if (n.x < -0.6 && p.x > -0.3) {
-      let plate = max(abs(s.y - 0.02) - 0.34, abs(s.z) - 0.150);
-      let screw = length(vec2f(abs(s.y - 0.02) - 0.31, abs(s.z) - 0.120));
-      let pocket = max(abs(s.y + 0.17) - 0.13, abs(s.z) - 0.105);
-      out.albedo *= 1.0 - 0.7*stroke(plate, 0.006, foot) - 0.6*stroke(screw - 0.008, 0.003, foot);
-      out.albedo = mix(out.albedo, vec3f(0.21, 0.19, 0.155)*(0.7 + 0.6*blot.x), 1.0 - smoothstep(0.0, foot, pocket));
+      let sunk = plate(vec2f(s.y - 0.02, s.z), vec2f(0.29, 0.150));
+      let screw = length(vec2f(abs(s.y - 0.02) - 0.26, abs(s.z) - 0.120));
+      let pocket = plate(vec2f(s.y + 0.17, s.z), vec2f(0.13, 0.105));
+      out.albedo *= 1.0 - 0.7*stroke(sunk, 0.006, foot) - 0.6*stroke(screw - 0.008, 0.003, foot);
+      out.albedo = mix(out.albedo, vec3f(0.125, 0.130, 0.130)*(0.7 + 0.6*blot.x), 1.0 - smoothstep(0.0, foot, pocket));
       out.albedo *= 1.0 - 0.6*stroke(pocket, 0.005, foot) - 0.4*stroke(s.y + 0.075, 0.006, foot)*step(pocket, 0.0);
-      if (pocket < 0.0) { out.metal = 0.0; out.rough = 0.85; }
     }
     out.rough = 0.38 + 0.20*blot.x;
-    out.metal = 0.5;
+    out.metal = 0.4;
   } else if (kind == 4.0) {
-    // Dark cloth with ribs and pale stitches.
-    let s = vec3f(turned(p.xy - vec2f(0.36, -0.36), 0.16), abs(p.z) - 0.68);
-    let row = fract(s.y*9.0) - 0.5;
-    let show = 1.0 - smoothstep(0.01, 0.05, foot);
-    out.albedo = vec3f(0.150, 0.135, 0.118)*(0.80 + 0.35*blot.x)*(1.0 - 0.45*show*smoothstep(0.36, 0.48, abs(row)));
-    out.bump.y += 0.5*show*row*smoothstep(0.2, 0.5, abs(row));
-    out.albedo = mix(out.albedo, vec3f(0.42, 0.36, 0.27), 0.6*stroke(abs(s.z) - 0.105, 0.005, foot)*step(0.0, 0.5 - abs(s.y)));
-    out.rough = 0.85;
+    // Blue-grey leather, sewn in channels across; paler on the headrest.
+    let s = seatAt(p);
+    let head = step(0.42, s.y);
+    let row = fract(s.y*mix(15.0, 21.0, head)) - 0.5;
+    let show = 1.0 - smoothstep(0.008, 0.035, foot);
+    out.albedo = mix(vec3f(0.115, 0.138, 0.155), vec3f(0.210, 0.245, 0.265), head)*(0.80 + 0.35*blot.x)*(1.0 - 0.60*show*smoothstep(0.38, 0.49, abs(row)));
+    out.bump.y += 0.9*show*row*smoothstep(0.15, 0.5, abs(row));
+    out.rough = 0.50;
   } else if (kind == 5.0) {
-    out.albedo = vec3f(0.115, 0.120, 0.128)*(0.8 + 0.4*wear);
-    out.rough = 0.5;
-    out.metal = 0.2;
+    // Grey boxes with latches, a counter in red, keys at the far end.
+    out.albedo = vec3f(0.070, 0.073, 0.078)*(0.8 + 0.4*wear);
+    out.rough = 0.48;
+    out.metal = 0.25;
     if (n.y > 0.5) {
-      let keys = keysAt(vec2f(p.z*30.0 + 3.0, p.x*28.0), 5.0, t, foot*30.0);
-      let on = step(abs(p.z), 0.100)*step(0.09, abs(p.x - 0.98))*step(p.x, 1.42);
-      out.albedo *= mix(1.0, keys.shade, on);
-      out.lamp = 0.45*on*keys.lamp;
+      let at = vec2f(p.z, p.x - 0.90);
+      let size = vec2f(0.150, 0.165);
+      let g = at/size + vec2f(0.0, 0.5);
+      let id = floor(g);
+      let f = (fract(g) - 0.5)*size;
+      let slab = plate(f, 0.5*size - 0.006);
+      if (abs(p.z) < 0.150) {
+        let tone = 0.10 + 0.13*shipHash(id, 7.0);
+        out.albedo = vec3f(1.0, 1.02, 1.05)*tone*(0.75 + 0.5*wear)*(1.0 - 0.85*inside(-slab, foot));
+        let latch = plate(f, vec2f(0.020, 0.013));
+        out.albedo *= 1.0 - 0.7*stroke(latch, 0.005, foot) - 0.5*inside(length(abs(f) - vec2f(0.055, 0.062)) - 0.004, foot);
+        if (id.y == 2.0) {
+          let cell = vec2f(0.0165, 0.0155);
+          let keys = keysAt(f/cell + 32.0*id, 5.0, id.x < 0.0, t, foot/cell);
+          let on = inside(plate(f, vec2f(0.060, 0.066)), foot);
+          out.albedo *= mix(1.0, 0.5*keys.shade, on);
+          out.lamp = 1.0*on*keys.lamp;
+        } else if (id.y == 0.0) {
+          let glass = plate(f, vec2f(0.058, 0.030));
+          let big = 0.0066;
+          out.albedo = mix(out.albedo, vec3f(0.015), inside(glass, foot));
+          out.lamp = INK_RED*0.9*number((f + vec2f(0.052, 0.0165))/big, select(floor(t*7.0) + 4210.0, 1283.0 + floor(6.0*sin(0.2*t)), id.x < 0.0), 4, 1, foot/big);
+        }
+      }
     }
   } else if (kind == 6.0) {
-    out.albedo = vec3f(0.125, 0.128, 0.135)*(0.8 + 0.4*wear);
+    out.albedo = vec3f(0.062, 0.065, 0.070)*(0.8 + 0.4*wear);
     out.rough = 0.5;
-    out.metal = 0.25;
-    if (n.y < -0.4 || n.x < -0.6) {
-      let along = select(p.x, p.y, n.x < -0.6);
-      let keys = keysAt(vec2f(p.z, along)*32.0, 6.0, t, foot*32.0);
-      let on = step(abs(p.z), 0.27);
+    out.metal = 0.2;
+    let s = consoleAt(p);
+    let side = abs(s.z);
+    if (s.x < -CONSOLE.x + 0.006 && side < 0.335) {
+      let half = 0.062;
+      let upper = s.y > 0.0;
+      let a = vec2f(s.z, s.y - select(-0.070, 0.070, upper))/half;
+      if (plate(a, vec2f(1.42, 1.0)) < 0.0) {
+        out.lamp = CABIN_SCREEN*screen(select(5, 4, upper), a, 1.42, t, foot/half);
+        out.albedo = vec3f(0.010);
+        out.rough = 0.12;
+        out.bump = vec3f(0.0);
+      } else {
+        let cell = vec2f(0.0180, 0.0140);
+        let keys = keysAt(vec2f(s.z, s.y)/cell, 6.0, false, t, foot/cell);
+        let block = min(plate(vec2f(side - 0.160, s.y), vec2f(0.048, 0.135)), plate(vec2f(side - 0.272, s.y), vec2f(0.048, 0.135)));
+        let on = inside(block, foot);
+        out.albedo *= mix(1.0, 0.8*keys.shade, on)*(1.0 - 0.6*stroke(block - 0.006, 0.003, foot));
+        out.lamp = 1.15*on*keys.lamp;
+      }
+    } else if (s.y < -CONSOLE.y + 0.006) {
+      let cell = vec2f(0.024, 0.021);
+      let keys = keysAt(vec2f(s.z, s.x)/cell, 9.0, true, t, foot/cell);
+      let on = inside(plate(vec2f(side - 0.20, s.x), vec2f(0.095, 0.060)), foot);
       out.albedo *= mix(1.0, keys.shade, on);
       out.lamp = 0.45*on*keys.lamp;
     }
   } else if (kind == 7.0) {
-    out.albedo = vec3f(0.030, 0.030, 0.032);
+    out.albedo = vec3f(0.022, 0.022, 0.024);
     out.rough = 0.72;
+    if (n.y > 0.7 && p.x > 1.45) {
+      // The hood, in padded lengths sewn together.
+      let seam = abs(fract(p.z/0.46 + 0.5) - 0.5)*0.46;
+      out.albedo *= (1.0 - 0.7*stroke(seam, 0.007, foot))*(1.0 + 0.9*stroke(seam - 0.013, 0.003, foot) + 0.9*stroke(p.x - 1.58, 0.003, foot));
+    }
   } else if (kind == 8.0) {
-    out.albedo = vec3f(0.36, 0.36, 0.35)*(0.75 + 0.5*wear);
+    out.albedo = vec3f(0.30, 0.30, 0.29)*(0.75 + 0.5*wear);
     out.rough = 0.34;
     out.metal = 0.8;
-  } else {
-    out.albedo = vec3f(0.30, 0.29, 0.27)*(0.8 + 0.4*wear);
+  } else if (kind == 9.0) {
+    out.albedo = vec3f(0.17, 0.17, 0.165)*(0.8 + 0.4*wear);
     out.rough = 0.45;
     out.metal = 0.4;
+    // Its name in stencil, stiffeners pressed in the door, screws around it.
+    let at = vec2f(-p.z, p.y + 0.10);
+    let r = length(at);
+    if (r < 0.56) {
+      out.albedo *= 1.0 - 0.6*stroke(r - 0.50, 0.006, foot) - 0.6*stroke(r - 0.235, 0.006, foot)
+        - 0.6*step(0.235, r)*step(r, 0.50)*stroke(min(abs(at.x + at.y), abs(at.x - at.y))*0.707, 0.007, foot);
+      let turn = (fract(atan2(at.y, at.x)/(2.0*PI)*24.0) - 0.5)/24.0*2.0*PI*r;
+      out.albedo *= 1.0 - 0.7*inside(length(vec2f(turn, r - 0.528)) - 0.007, foot);
+      out.albedo = mix(out.albedo, vec3f(0.50, 0.40, 0.16), 0.85*word((at - vec2f(-0.150, 0.325))/0.0150, 2999616120u, foot/0.0150));
+    }
+  } else {
+    // Pale ribs with holes to spare weight, and a bolt between two of them.
+    out.albedo = vec3f(0.36, 0.36, 0.345)*(0.70 + 0.5*wear);
+    out.rough = 0.45;
+    let along = atan2(p.y + 0.1, abs(p.z))*8.0;
+    let mid = abs(p.x + 0.95) - 0.55;
+    let hole = length(vec2f((fract(along) - 0.5)/8.0, mid));
+    let bolt = length(vec2f((fract(along + 0.5) - 0.5)/8.0, abs(mid) - 0.018));
+    out.albedo *= 1.0 - 0.92*inside(hole - 0.016, foot) - 0.6*stroke(bolt - 0.005, 0.003, foot);
   }
   return out;
 }
@@ -8695,15 +9014,15 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   let toGlass = vec3f(1.70, 0.22, clamp(p.z, -0.8, 0.8)) - p;
   let r2 = dot(toGlass, toGlass);
   let glass = clamp(0.35 + 0.65*dot(n, toGlass)*inverseSqrt(r2), 0.0, 1.0);
-  sum += dull*mean*hollow*(1.10*glass/(0.35 + r2) + 0.055 + 0.20*max(-n.x, 0.0));
+  sum += dull*mean*hollow*(FILL_GLASS*glass/(0.35 + r2) + FILL_ALL + 0.10*max(-n.x, 0.0));
   for (var side = -1.0; side < 2.0; side += 2.0) {
     let to = vec3f(clamp(p.x, -1.7, -0.3), 0.60, side*0.98) - p;
     let far = dot(to, to);
-    sum += dull*hollow*vec3f(0.75, 0.86, 1.0)*(CABIN_LAMP*0.060*max(0.25 + 0.75*dot(n, to)*inverseSqrt(far), 0.0)/(0.05 + far));
+    sum += dull*hollow*vec3f(0.75, 0.86, 1.0)*(CABIN_LAMP*0.016*max(0.25 + 0.75*dot(n, to)*inverseSqrt(far), 0.0)/(0.05 + far));
   }
   let desk = vec3f(1.45, -0.52, clamp(p.z, -0.8, 0.8)) - p;
   let gap = dot(desk, desk);
-  sum += dull*hollow*vec3f(0.55, 0.75, 1.0)*(CABIN_LAMP*0.022*max(0.2 + 0.8*dot(n, desk)*inverseSqrt(gap), 0.0)/(0.06 + gap));
+  sum += dull*hollow*vec3f(0.30, 0.95, 0.95)*(CABIN_LAMP*0.026*max(0.2 + 0.8*dot(n, desk)*inverseSqrt(gap), 0.0)/(0.06 + gap));
   // The windows in what shines.
   let r = reflect(d, n);
   let k = pow(1.0 - max(dot(n, v), 0.0), 5.0);
@@ -8714,6 +9033,10 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   sum += (0.25 + dull)*mean*hollow*(0.42*rim);
   return sum + CABIN_LAMP*stuff.lamp;
 }
+// What the windows spread in the cabin: most of it stays in the dark.
+const FILL_GLASS = 0.55;
+const FILL_ALL = 0.022;
+const CABIN_SCREEN = 1.15;
 // Level of the lamps and screens aboard, against the light of the disk.
 const CABIN_LAMP = 3.0;
 @fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
@@ -8721,7 +9044,7 @@ const CABIN_LAMP = 3.0;
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0);
   let pix = pixAng();
   var s = 0.02;
-  var hit = vec2f(1e3, 0.0);
+  var hit = vec3f(1e3, 0.0, 0.0);
   var near = 0.0;
   var best = 1e3;
   var out = false;
@@ -8732,7 +9055,7 @@ const CABIN_LAMP = 3.0;
     if (call < best) { best = call; near = s; hit = h; }
     if (h.x < 0.25*pix*s + 1e-4) { best = 0.0; near = s; hit = h; break; }
     s += h.x*0.94;
-    if (wallAt(p).far > CABIN_THICK) { out = true; break; }
+    if (h.z > CABIN_THICK) { out = true; break; }
   }
   if (!out) { best = 0.0; }
   let cover = 1.0 - smoothstep(0.12, 0.85, best);

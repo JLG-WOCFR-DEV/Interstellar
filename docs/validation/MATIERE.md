@@ -1024,6 +1024,46 @@ Limites : dessin original, sans équipage ; la gravité artificielle de l'anneau
 n'est pas montrée ; les vitres n'ont pas de reflets ; pas de cockpit au-dessus des
 planètes.
 
+## Cockpit d'après le film (MA20)
+
+La cabine de MA19 est redessinée en regardant l'intérieur du vaisseau dans un
+extrait du film. Aucun dessin, texte ni image du film n'est repris.
+
+- **Vitres** : trapèzes à coins arrondis, avec un joint noir, un cerclage de métal
+  clair et une bride boulonnée. Chaque vitre s'arrête à son propre panneau.
+- **Écrans** : six pages au trait cyan, avec une police de 3 × 5 points. L'orbite
+  donne la distance réelle au trou (Rs) et le rapport des temps d'une orbite
+  circulaire de Kerr, `(1 + a/r^1,5) / √(1 − 3/r + 2a/r^1,5)` avec r en GM/c².
+  L'horizon et le roulis sont ceux du vaisseau. Moteurs, ergols, tableaux et
+  tracés sont un décor.
+- **Cabine** : console suspendue devant la verrière, touches éclairées par
+  l'arrière, voyants ambre, baies d'équipement entre les arceaux, sièges de cuir
+  gris-bleu abaissés pour dégager les vitres latérales, sas au pochoir.
+- **Lumière** : moins de lumière diffuse, pour que le disque et les écrans
+  éclairent presque seuls.
+- **Finesse** : un mot trop petit s'efface en une ligne pâle, sans scintiller.
+
+Coût à 1280 × 720 (GTX 1070), image complète, mesures faites à la suite :
+
+| Regard | Sans cabine | MA19 | MA20 |
+| --- | --- | --- | --- |
+| Devant, au fond de la cabine | 14,8 ms | 18,7 ms | 18,8 ms |
+| Vers le pupitre | 13,5 ms | 16,3 ms | 16,3 ms |
+| Contre la vitre | 14,9 ms | 16,5 ms | 16,5 ms |
+| De côté | 11,6 ms | 14,9 ms | 15,3 ms |
+| Vers le sas | 2,0 ms | 5,8 ms | 6,3 ms |
+| Vers le plafond | 2,2 ms | 4,6 ms | 4,8 ms |
+
+Loin des parois, la marche ignore les vitres et les cadres ; la sortie d'un rayon
+par les parois est écrite plan par plan. Ce gain paie les nouveaux détails.
+
+`test-cockpit-aa.js` compte les pixels qui changent de plus de 32/255 entre une
+image seule et douze accumulées, à 768 × 432 : 133 devant (limite 160) et 32 sur
+les instruments (limite 80), contre 95 et 23 avant.
+
+Limites : textes lisibles à partir de 1280 × 720, ou en s'approchant ; une seule
+disposition des baies, répétée en miroir de l'autre côté ; pas d'équipage.
+
 ## Sons du vaisseau (SON1)
 
 Une option, éteinte par défaut. Le vide ne porte pas le son : le vaisseau s'entend à
