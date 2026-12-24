@@ -7,6 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# Panic messages hold the paths of the sources: keep the home folder out of what
+# gets published.
+export RUSTFLAGS="${RUSTFLAGS:+$RUSTFLAGS }--remap-path-prefix=$HOME=/src"
 cargo build --release --target wasm32-unknown-unknown -p gargantua-web
 wasm-bindgen --target web --no-typescript --out-dir web/pkg \
   target/wasm32-unknown-unknown/release/gargantua_web.wasm
