@@ -320,8 +320,12 @@ le grondement montent avec l'écume, et la vague tombe sur vous quand elle vous
 rattrape. Sur la planète de glace, l'air siffle entre les falaises de nuages gelés, et
 la glace craque au loin. Vues de l'espace, les deux planètes sont muettes.
 
-Les bruitages originaux sont intégrés aux pages et à l’application native. Aucun
-son du film n’est utilisé.
+L'option « Orgue », juste sous « Son », ajoute une musique lente. Elle s'entend
+partout, même dans l'espace, et s'amplifie près du trou. L'activer allume aussi le
+son.
+
+Les bruitages et la musique sont originaux, intégrés aux pages et à l’application
+native. Aucun son du film n’est utilisé.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

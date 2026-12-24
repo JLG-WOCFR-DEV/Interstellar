@@ -61,6 +61,7 @@ const ui = {
   gasGlow: document.getElementById('gasGlow'),
   sound: document.getElementById('sound'),
   volume: document.getElementById('volume'),
+  organ: document.getElementById('organ'),
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
@@ -312,7 +313,8 @@ async function boot() {
     ui.gasGlow.checked = s.gas_glow;
     ui.sound.checked = s.sound;
     ui.volume.value = s.sound_volume;
-    sound.set(s.sound, s.sound_volume);
+    ui.organ.checked = s.sound && s.organ;
+    sound.set(s.sound, s.sound_volume, s.organ);
     ui.compare.checked = s.compare;
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
@@ -350,6 +352,12 @@ async function boot() {
   sound.button.className = 'pill-btn icon-btn';
   ui.btnHelp.before(sound.button);
   ui.sound.onchange = () => setSound(ui.sound.checked);
+  // Asking for the organ turns the sound on.
+  ui.organ.onchange = () => {
+    const organ = ui.organ.checked;
+    app.set_settings(JSON.stringify(organ ? { organ, sound: true } : { organ }));
+    syncControls();
+  };
   ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
   const hear = now => {
     const [playing, aboard, r, cinema, front, load, ice, high, s, crest, breaks] = app.heard();

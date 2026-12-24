@@ -1223,6 +1223,34 @@ Tests : `silence_outside` (six vues, dont le silence vu de l'espace et en pause)
 sort des deux pages. Le rendu sonore a été réglé sur des mesures et des
 spectrogrammes ; il n'a pas été jugé à l'oreille.
 
+## Orgue (SON3)
+
+Une option, éteinte par défaut, qui joue par-dessus les bruitages. Ce n'est pas un son
+de la scène : il s'entend aussi dans l'espace. Il se tait en pause, et l'activer allume
+le son.
+
+- **Composition originale** : huit accords de 8,4 s, une pédale et quatre voix, dans
+  l'esprit d'un orgue d'église. Aucun thème ni accompagnement du film n'est repris.
+  Les accords reviennent toutes les 67 s, mais une voix se repose de temps en temps
+  et une flûte se promène au-dessus, selon un tirage qui ne se répète pas.
+- **Quatre jeux** (pédale, deux principaux, flûte) calculés une fois : des partiels sur
+  deux rangs légèrement désaccordés, un souffle, puis un long écho de pierre. Chaque
+  note lit le jeu le plus proche, à la bonne hauteur, à moins de six demi-tons.
+- **Près du trou**, l'orgue s'amplifie de 70 %, avec la note grave.
+
+Les jeux ne se calculent, dans les pages web, que lorsqu'on demande l'orgue : éteint,
+il ne coûte rien. Dans l'application native ils sont préparés avec les autres sons,
+hors de l'interface.
+
+Seul, au volume par défaut, il se tient entre −36 et −30 dBFS, sous les bruitages du
+cockpit (−27 à −21). Avec le cockpit, la mer et la glace, la crête reste sous 0,45 de
+la pleine échelle.
+
+Tests : notes, niveaux et hauteurs sont comparés à `tools/fixtures/sound.json` dans les
+deux moteurs ; `silence_outside` vérifie qu'il s'entend dans l'espace et se tait en
+pause ; `test-web-sound.js` l'allume et l'éteint dans les deux pages. Comme les autres
+sons, il a été réglé sur des mesures, sans être jugé à l'oreille.
+
 ## Crénelage du cockpit
 
 Les chiffres et les barres changeaient d’état en bloc au passage d’un pixel.

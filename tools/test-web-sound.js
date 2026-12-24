@@ -87,6 +87,17 @@ async function visit(browser, url, edition) {
     await page.click(`.nav-card[data-id="${place}"]`);
     const far = await reach(level => level[0] < ship[0]/30);
     assert.ok(far[0] < ship[0]/30, `${place} from space: ${far}`);
+    if (place === 'planet') {
+      // The organ is the one thing heard from space, and only when asked for.
+      const pull = () => page.evaluate(() => document.querySelector('#organ, #oOrgan').click());
+      await pull();
+      const organ = await reach(level => level[1] > ship[1]/8);
+      assert.ok(organ[1] > ship[1]/8, `organ: ${organ}, aboard ${ship}`);
+      await pull();
+      const after = await reach(level => level[0] < ship[0]/30);
+      assert.ok(after[0] < ship[0]/30, `organ off: ${after}`);
+      planets.push(organ, after);
+    }
     await page.click(`.nav-shots [data-shot="${low}"]`);
     const air = await reach(level => level[1] > ship[1]/3);
     assert.ok(air[1] > ship[1]/3, `${low}: ${air}, aboard ${ship}`);
@@ -118,7 +129,7 @@ async function visit(browser, url, edition) {
   const browser = await chromium.launch({ args: ARGS });
   try {
     // Side by side: most of it is waiting for sounds to fade.
-    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, outside, ocean from space and at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
+    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, outside, ocean from space, with the organ, without, at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
   } finally {
     await browser.close();
     server.close();

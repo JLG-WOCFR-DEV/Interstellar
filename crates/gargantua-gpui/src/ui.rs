@@ -995,6 +995,12 @@ fn render_options_panel(
                             cx.notify();
                         })))
                         .child(toggle_row("Son (U)", "sw-sound", s.sound, p.fg_soft, cx.listener(|this, _: &bool, _, cx| this.toggle_sound(cx))))
+                        .child(toggle_row("Orgue", "sw-organ", s.sound && s.organ, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            // Asking for the organ turns the sound on.
+                            this.settings.organ = *v;
+                            this.settings.sound |= *v;
+                            cx.notify();
+                        })))
                         .child(stepper_row(
                             &format!("Volume ({:.0} %)", 100.0 * s.sound_volume),
                             "volume",

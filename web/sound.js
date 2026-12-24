@@ -1,5 +1,6 @@
 // The sounds: nothing carries them in space, the ship is alive aboard (SON1), and
-// the planets have air: wind, giant waves, cracking ice (SON2).
+// the planets have air: wind, giant waves, cracking ice (SON2). An organ may play
+// over all of it (SON3).
 // Original Sound recordings plus procedural detail, mixed in real time.
 // Both web editions stay in step with crates/gargantua-core/src/sound.rs (tools/test-sound.js).
 const SOUND_RATE = 24000;
@@ -184,7 +185,42 @@ const soundBank = (() => {
       return (snap + cry + deep)*Math.min(1, t/0.002)*Math.min(1, 10*(1 - u));
     }), 0.52);
   };
-  // In the order of sound.rs.
+  // A long stone room: eight echoes that go on for seconds, spread by two more.
+  const nave = function* (dry, peak) {
+    const n = dry.length + 3.6*R, far = new Float64Array(n);
+    for (const d of [1129, 1277, 1433, 1601, 1759, 1913, 2069, 2221]) {
+      const line = new Float64Array(d), dull = low(2300);
+      for (let i = 0; i < n; i++) {
+        const y = line[i%d];
+        line[i%d] = (dry[i] ?? 0) + 0.88*dull(y);
+        far[i] += 0.125*y;
+        if (i%32768 === 0) yield;
+      }
+    }
+    for (const d of [353, 113]) {
+      const line = new Float64Array(d);
+      for (let i = 0; i < n; i++) { const y = line[i%d] - 0.6*far[i]; line[i%d] = far[i] + 0.6*y; far[i] = y; }
+      yield;
+    }
+    for (let i = 0; i < n; i++) far[i] = (0.55*(dry[i] ?? 0) + 0.9*far[i])*Math.min(1, (n - i)/(0.8*R));
+    return level(far, peak, true);
+  };
+  // One stop of the organ: its partials, each on two ranks a hair apart that beat
+  // slowly, and the wind in the pipes. It swells, holds, and dies in a long echo.
+  const step = (a, b, x) => { const k = Math.min(1, Math.max(0, (x - a)/(b - a))); return k*k*(3 - 2*k); };
+  const stop = (seed, note, seconds, breath, partials, peak) => function* () {
+    const n = noise(seed), air = sweep(0.5), f = 440*Math.pow(2, (note - 69)/12), dry = new Float64Array(seconds*R);
+    for (let i = 0; i < dry.length; i++) {
+      const t = i/R;
+      let x = breath*air(n(), 3.1*f);
+      for (let h = 1; h <= partials.length; h++)
+        x += partials[h - 1]*(Math.sin(TAU*f*h*t) + 0.38*Math.sin(TAU*f*h*1.0017*t + 1.7*h))*step(0, 1.5 + 0.25*h, t);
+      dry[i] = x*step(0, 0.9, t)*(1 - step(0.62, 1, i/dry.length));
+      if (i%4096 === 0) yield;
+    }
+    return yield* nave(dry, peak);
+  };
+  // In the order of sound.rs. Those of the organ are only made for it.
   return {
     loops: [0, 1, 2, 3, 17, 18, 19, 20],
     make: [
@@ -202,10 +238,14 @@ const soundBank = (() => {
       clip('valve', 0.21), clip('strain', 0.51),
       wind, roar, foam, cold, crest, crack(0x71374491, 2900, 0.055, 0.5), crack(0x3956c25b, 1700, 0.085, 0.9),
       () => afar(creak(2.8, 0x59f111f1, 9, 23, [[71, 12], [118, 16], [187, 24], [322, 40]]), 0.42),
+      stop(0x243185be, 36, 14, 0.10, [1, 0.55, 0.34, 0.20, 0.10, 0.07], 0.240),
+      stop(0x550c7dc3, 58, 12.5, 0.12, [1, 0.50, 0.24, 0.20, 0.07, 0.09, 0, 0.05], 0.175),
+      stop(0x72be5d74, 67, 12.5, 0.14, [1, 0.42, 0.20, 0.14, 0.05, 0.05], 0.135),
+      stop(0x80deb1fe | 0, 79, 4.5, 0.20, [1, 0.10, 0.16, 0.02, 0.03], 0.090),
     ],
   };
 })();
-const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 15, SOUND_STRAIN = 16, SOUND_WIND = 17, SOUND_CREST = 21;
+const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 15, SOUND_STRAIN = 16, SOUND_WIND = 17, SOUND_CREST = 21, SOUND_ORGAN = 25;
 // The bow rises under thrust. Catch the pressure valve on the way up,
 // then the panels shaking. Cuts into the middle of a burn start no cues.
 function soundBurn(last, load) {
@@ -238,6 +278,35 @@ function soundCues(from, to, there) {
   }
   return out;
 }
+// The notes of the organ that start in ]from, to] of the time it has played:
+// [sound, level, side, pace]. The chords (a pedal, four voices) come back every
+// minute or so; which voices rest, and the flute that wanders over them, never do.
+const SOUND_STOPS = [36, 58, 67, 79], SOUND_CHORD = 8.4, SOUND_CHORDS = [
+  [38, 57, 62, 64, 69], [34, 58, 62, 65, 69], [31, 58, 62, 65, 70], [36, 55, 62, 64, 72],
+  [41, 57, 60, 67, 72], [39, 55, 58, 65, 70], [34, 53, 62, 65, 70], [33, 57, 62, 64, 67],
+];
+function soundNotes(from, to) {
+  const out = [];
+  const add = (at, note, loud, side) => {
+    if (at <= from || at > to) return;
+    const stop = [43, 62, 73].filter(top => note > top).length;
+    out.push([SOUND_ORGAN + stop, loud, side, Math.pow(2, (note - SOUND_STOPS[stop])/12)]);
+  };
+  for (let k = Math.max(0, Math.floor(from/SOUND_CHORD) - 1); k <= Math.floor(to/SOUND_CHORD); k++) {
+    const start = k*SOUND_CHORD, chord = SOUND_CHORDS[k%8], h = j => soundHash(k, 64 + j);
+    chord.forEach((note, i) => {
+      // The third voice breathes now and then, never the pedal nor the top.
+      if (i === 2 && h(20) < 0.3) return;
+      add(start + 0.05 + 0.16*i + 0.12*h(5 + i), note, 0.80 + 0.20*h(10 + i), i === 0 ? 0 : 0.35*i - 0.875 + 0.2*h(i));
+    });
+    for (let j = 0; j < 8; j++) {
+      if (h(30 + j) >= 0.27) continue;
+      const note = chord[1 + Math.floor(4*h(40 + j))];
+      add(start + (j + 0.5)/8*SOUND_CHORD, note < 62 ? note + 24 : note + 12, 0.45 + 0.45*h(50 + j), 1.2*h(60 + j) - 0.6);
+    }
+  }
+  return out;
+}
 // Whether the front of energy (flashAt, scene.wgsl) went by at radius r.
 function soundFront(from, to, r) {
   const turn = t => Math.floor((t - (r - 1.2)/0.47)/21);
@@ -245,6 +314,8 @@ function soundFront(from, to, r) {
 }
 // Levels of the loops: outside, only a very low note near the hole.
 const soundNear = r => { const k = Math.min(1, Math.max(0, (16 - r)/13)); return k*k*(3 - 2*k); };
+// Level of the organ: it swells near the hole.
+const soundOrgan = near => 0.7 + 0.5*near;
 // How close a crest is, from 0 to 1. A place in the air of a planet, in planet
 // radii: {ice, high (altitude), s (ahead of the nearest crest), crest, breaks}.
 function soundWave({ high, s, crest }) {
@@ -288,6 +359,8 @@ function createSound({ changed }) {
   let reactor, load = null;
   const winds = [];
   let last = null, clock = 0, front = null, aboard = false, near = 0;
+  // The organ: wanted, its bus, its level, the time it has played, its stops.
+  let organ = false, choir = null, swell = 0, music = 0, stops = null;
   let open = null, outside = 0, air = null, airs = [0, 0, 0, 0, 1];
   const show = () => {
     button.innerHTML = icon(on ? 'M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8' : 'm22 9-6 6M16 9l6 6');
@@ -322,7 +395,7 @@ function createSound({ changed }) {
     if (ctx) return;
     ctx = new (window.AudioContext ?? window.webkitAudioContext)({ latencyHint: 'playback' });
     const made = [];
-    for (const make of soundBank.make) { made.push(await bake(make)); await new Promise(go => setTimeout(go)); }
+    for (const make of soundBank.make.slice(0, SOUND_ORGAN)) { made.push(await bake(make)); await new Promise(go => setTimeout(go)); }
     bank = made;
     // Never past full scale, whatever adds up.
     const curve = ctx.createWaveShaper();
@@ -330,7 +403,7 @@ function createSound({ changed }) {
     curve.connect(ctx.destination);
     const master = gain(0, curve);
     cabin = gain(0, master); deep = gain(0, master);
-    reactor = gain(0, cabin); open = gain(0, master);
+    reactor = gain(0, cabin); open = gain(0, master); choir = gain(0, master);
     for (const i of soundBank.loops) {
       const outdoors = i >= SOUND_WIND, bus = outdoors ? gain(0, open) : i === 3 ? deep : i === SOUND_ENGINE ? reactor : cabin;
       if (outdoors) winds.push({ bus, sources: [] });
@@ -349,13 +422,31 @@ function createSound({ changed }) {
   // Browsers stay silent until the page is touched.
   for (const event of ['pointerdown', 'keydown']) addEventListener(event, wake, true);
   document.addEventListener('visibilitychange', () => { if (document.hidden) ctx?.suspend(); else if (on) ctx?.resume(); });
-  function set(next, loud = volume) {
+  function set(next, loud = volume, pipes = organ) {
     const was = on;
+    organ = pipes;
     on = next; volume = Math.min(1, Math.max(0, loud));
     show();
     if (on && !was && navigator.userActivation?.hasBeenActive) wake();
     level();
     if (was && !on) setTimeout(() => { if (!on) ctx?.suspend(); }, 250);
+  }
+  // The organ, whose stops are made the first time it is asked for.
+  function sing(playing, near, dt) {
+    if (playing && !stops) {
+      stops = 'soon';
+      (async () => {
+        const made = [];
+        for (const make of soundBank.make.slice(SOUND_ORGAN)) made.push(await bake(make));
+        bank.push(...made);
+        stops = 'made';
+      })();
+    }
+    const to = playing && stops === 'made' ? soundOrgan(near) : 0;
+    if (Math.abs(to - swell) > 0.01 || (to === 0 && swell > 0)) { swell = to; choir.gain.setTargetAtTime(to, ctx.currentTime, to > 0 ? 1.5 : 0.35); }
+    if (to === 0) return;
+    for (const [sound, loud, side, pace] of soundNotes(music, music + dt)) play(sound, gain(loud, choir), { side, pace });
+    music += dt;
   }
   // The air of a planet, where there is some.
   function breathe(next, dt) {
@@ -383,6 +474,7 @@ function createSound({ changed }) {
     const was = front;
     front = view.front;
     if (!on || !out || ctx.state !== 'running') { load = null; return; }
+    sing(view.playing && organ, view.playing && view.r !== null ? soundNear(view.r) : 0, dt);
     breathe(view.playing && view.air?.high < 0.12 ? view.air : null, dt);
     const t = ctx.currentTime, inside = view.playing && view.aboard;
     // It fades in, and stops dead: outside there is no air.

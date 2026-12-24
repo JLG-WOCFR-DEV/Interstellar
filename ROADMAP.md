@@ -221,7 +221,7 @@ MA1 à MA16 sont livrés.
 | SON1 | Sons du vaisseau, silence dehors | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#sons-du-vaisseau-son1)) |
 | SON2 | Sons des planètes : vent, vagues, glace | M | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#sons-des-planètes-son2)) |
 | OPT1 | Mode « PC léger » : la même image, moins de travail par pixel | M | MA20 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#mode--pc-léger--opt1)) |
-| SON3 | Nappe d'orgue en option | S | SON1 | Moyen | À faire |
+| SON3 | Orgue en option, composition originale | S | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#orgue-son3)) |
 
 ## Étalonner les solveurs contre PhysStudio
 

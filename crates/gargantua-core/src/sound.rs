@@ -2,7 +2,7 @@
 //! the planets have air: wind, giant waves, cracking ice (SON2). Original Sound
 //! recordings and procedural details: loops and short sounds, which of them play,
 //! then a mixer for the native edition. Kept in step with `web/sound.js`; both are
-//! held to `tools/fixtures/sound.json`.
+//! held to `tools/fixtures/sound.json`. An organ may play over all of it (SON3).
 
 use std::{f64::consts::TAU, ops::Range, sync::Arc};
 
@@ -24,6 +24,23 @@ const STRAIN: usize = 16;
 const WIND: usize = 17;
 /// A wave that goes by. From here on, the short sounds of the planets.
 const CREST: usize = 21;
+/// The stops of the organ, each a note swelling and dying in a nave: the pedal,
+/// two ranks of principals and a flute.
+const ORGAN: usize = 25;
+/// The MIDI note each was recorded at.
+const STOPS: [f64; 4] = [36.0, 58.0, 67.0, 79.0];
+/// Seconds of a chord, then the chords: pedal and four voices.
+const CHORD: f64 = 8.4;
+const CHORDS: [[u32; 5]; 8] = [
+    [38, 57, 62, 64, 69],
+    [34, 58, 62, 65, 69],
+    [31, 58, 62, 65, 70],
+    [36, 55, 62, 64, 72],
+    [41, 57, 60, 67, 72],
+    [39, 55, 58, 65, 70],
+    [34, 53, 62, 65, 70],
+    [33, 57, 62, 64, 67],
+];
 /// A front of energy under the ship.
 const PULSE: usize = 4;
 /// What happens by itself: every so many seconds, how often it does, the first of
@@ -317,8 +334,52 @@ fn crack(seed: u32, from: f64, slow: f64, boom: f64) -> Vec<f32> {
     });
     afar(&dry, 0.52)
 }
+/// One stop: its partials, each on two ranks a hair apart that beat slowly, and
+/// the wind in the pipes. It swells, holds, and dies in a long echo.
+fn stop(seed: u32, note: f64, seconds: f64, breath: f64, partials: &[f64], peak: f64) -> Vec<f32> {
+    let (mut n, mut air) = (Noise(seed), Sweep::new(0.5));
+    let f = 440.0 * ((note - 69.0) / 12.0).exp2();
+    let dry = shot(seconds, |t, u| {
+        let fall = 1.0 - smoothstep(0.62, 1.0, u);
+        let mut x = breath * air.run(n.next(), 3.1 * f);
+        for (i, gain) in partials.iter().enumerate() {
+            let h = i as f64 + 1.0;
+            let ranks = (TAU * f * h * t).sin() + 0.38 * (TAU * f * h * 1.0017 * t + 1.7 * h).sin();
+            x += gain * ranks * smoothstep(0.0, 1.5 + 0.25 * h, t);
+        }
+        x * smoothstep(0.0, 0.9, t) * fall
+    });
+    nave(&dry, peak)
+}
+/// A long stone room: eight echoes that go on for seconds, spread by two more.
+fn nave(dry: &[f64], peak: f64) -> Vec<f32> {
+    let n = dry.len() + (3.6 * RATE) as usize;
+    let dry = |i: usize| dry.get(i).copied().unwrap_or(0.0);
+    let mut far = vec![0.0; n];
+    for d in [1129, 1277, 1433, 1601, 1759, 1913, 2069, 2221] {
+        let (mut line, mut dull) = (vec![0.0; d], Low::new(2300.0));
+        for (i, far) in far.iter_mut().enumerate() {
+            let y = line[i % d];
+            line[i % d] = dry(i) + 0.88 * dull.run(y);
+            *far += 0.125 * y;
+        }
+    }
+    for d in [353, 113] {
+        let mut line = vec![0.0; d];
+        for (i, x) in far.iter_mut().enumerate() {
+            let y = line[i % d] - 0.6 * *x;
+            line[i % d] = *x + 0.6 * y;
+            *x = y;
+        }
+    }
+    for (i, x) in far.iter_mut().enumerate() {
+        *x = (0.55 * dry(i) + 0.9 * *x) * ((n - i) as f64 / (0.8 * RATE)).min(1.0);
+    }
+    level(&far, peak, true)
+}
 
-/// Every sound, at RATE: a third of a second of work.
+/// Every sound, at RATE: a third of a second of work, the organ
+/// included.
 pub fn bank() -> Vec<Vec<f32>> {
     vec![
         hull(),
@@ -346,6 +407,10 @@ pub fn bank() -> Vec<Vec<f32>> {
         crack(0x71374491, 2900.0, 0.055, 0.5),
         crack(0x3956c25b, 1700.0, 0.085, 0.9),
         afar(&creak(2.8, 0x59f111f1, 9.0, 23.0, [(71.0, 12.0), (118.0, 16.0), (187.0, 24.0), (322.0, 40.0)]), 0.42),
+        stop(0x243185be, STOPS[0], 14.0, 0.10, &[1.0, 0.55, 0.34, 0.20, 0.10, 0.07], 0.240),
+        stop(0x550c7dc3, STOPS[1], 12.5, 0.12, &[1.0, 0.50, 0.24, 0.20, 0.07, 0.09, 0.0, 0.05], 0.175),
+        stop(0x72be5d74, STOPS[2], 12.5, 0.14, &[1.0, 0.42, 0.20, 0.14, 0.05, 0.05], 0.135),
+        stop(0x80deb1fe, STOPS[3], 4.5, 0.20, &[1.0, 0.10, 0.16, 0.02, 0.03], 0.090),
     ]
 }
 
@@ -387,10 +452,49 @@ fn cues(from: f64, to: f64, there: Range<usize>) -> Vec<Cue> {
     out
 }
 
+/// The notes of the organ that start in ]from, to] of the time it has played. The
+/// chords come back every minute or so; which voices rest, and the flute that
+/// wanders over them, never do.
+fn notes(from: f64, to: f64) -> Vec<Cue> {
+    let mut out = Vec::new();
+    let mut add = |at: f64, note: u32, level: f64, side: f64| {
+        if at > from && at <= to {
+            let stop = [43, 62, 73].iter().filter(|&&top| note > top).count();
+            out.push(Cue { sound: ORGAN + stop, level, side, pace: ((note as f64 - STOPS[stop]) / 12.0).exp2() });
+        }
+    };
+    for k in ((from / CHORD).floor() as u32).saturating_sub(1)..=(to / CHORD).floor() as u32 {
+        let (start, chord) = (k as f64 * CHORD, CHORDS[k as usize % 8]);
+        let h = |j: u32| hash(k, 64 + j);
+        for (i, note) in chord.into_iter().enumerate() {
+            let j = i as u32;
+            // The third voice breathes now and then, never the pedal nor the top.
+            if i == 2 && h(20) < 0.3 {
+                continue;
+            }
+            let side = if i == 0 { 0.0 } else { 0.35 * j as f64 - 0.875 + 0.2 * h(j) };
+            add(start + 0.05 + 0.16 * j as f64 + 0.12 * h(5 + j), note, 0.80 + 0.20 * h(10 + j), side);
+        }
+        for j in 0..8 {
+            if h(30 + j) < 0.27 {
+                let note = chord[1 + (4.0 * h(40 + j)) as usize];
+                let note = if note < 62 { note + 24 } else { note + 12 };
+                add(start + (j as f64 + 0.5) / 8.0 * CHORD, note, 0.45 + 0.45 * h(50 + j), 1.2 * h(60 + j) - 0.6);
+            }
+        }
+    }
+    out
+}
+
 /// Whether the front of energy (`flashAt`, scene.wgsl) went by at radius r.
 fn front(from: f64, to: f64, r: f64) -> bool {
     let turn = |t: f64| ((t - (r - 1.2) / 0.47) / 21.0).floor();
     to > from && to - from < 1.0 && turn(to) > turn(from)
+}
+
+/// Level of the organ: it swells near the hole.
+fn organ(near: f64) -> f64 {
+    0.7 + 0.5 * near
 }
 
 /// The lowest note, near the hole.
@@ -459,6 +563,7 @@ pub struct Heard {
     pub front: Option<f64>,
     /// Over a planet, the ship far from it included: there the air is none.
     pub air: Option<Air>,
+    pub organ: bool,
 }
 impl Heard {
     pub fn of(state: &RenderState, settings: &Settings) -> Self {
@@ -466,6 +571,7 @@ impl Heard {
         let away = matches!(settings.cam, CameraMode::Planet | CameraMode::Sun | CameraMode::Wormhole);
         Self {
             playing: !settings.paused,
+            organ: settings.organ,
             aboard: state.ship.is_some_and(|ship| ship.inside),
             r: (!away).then(|| state.cam_pos.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt()),
             cinema,
@@ -484,6 +590,7 @@ impl Heard {
 pub struct Score {
     clock: f64,
     outside: f64,
+    music: f64,
     air: Option<Air>,
     load: Option<f64>,
     front: Option<f64>,
@@ -495,6 +602,8 @@ pub struct Orders {
     pub load: f64,
     /// `Air::levels`, when there is some to hear.
     pub air: Option<[f64; 5]>,
+    /// Level of the organ, fuller near the hole.
+    pub organ: f64,
     pub cues: Vec<Cue>,
 }
 impl Score {
@@ -521,6 +630,12 @@ impl Score {
             {
                 orders.cues.push(Cue { sound: PULSE, level: 1.0, side: 0.0, pace: 1.0 });
             }
+        }
+        if heard.organ && heard.playing {
+            orders.organ = organ(orders.near);
+            let from = self.music;
+            self.music += dt.clamp(0.0, 0.25);
+            orders.cues.extend(notes(from, self.music));
         }
         let air = heard.air.filter(|air| heard.playing && air.high < 0.12);
         let was = std::mem::replace(&mut self.air, air);
@@ -563,21 +678,24 @@ pub struct Mixer {
     open: f64,
     air: [f64; 5],
     air_to: Option<[f64; 5]>,
+    organ: [f64; 2],
 }
 impl Mixer {
     pub fn new(bank: Arc<Vec<Vec<f32>>>, rate: f64) -> Self {
         let loops = LOOPS.map(|i| [0.0, 0.43 * bank[i].len() as f64]);
         let air = [0.0, 0.0, 0.0, 0.0, 1.0];
-        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None }
+        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None, organ: [0.0; 2] }
     }
     pub fn obey(&mut self, orders: &Orders, volume: f64) {
         self.to = [f64::from(u8::from(orders.aboard)), orders.near, 1.4 * volume * volume, 0.18 + 0.88 * orders.load.powi(2), 0.82 + 0.24 * orders.load];
         self.air_to = orders.air;
+        self.organ[1] = orders.organ;
         self.voices.extend(orders.cues.iter().map(|&cue| (cue, 0.0)));
     }
     pub fn hush(&mut self) {
         self.to[..3].fill(0.0);
         self.air_to = None;
+        self.organ[1] = 0.0;
     }
     /// The next sample, left and right.
     pub fn next(&mut self) -> [f32; 2] {
@@ -589,6 +707,8 @@ impl Mixer {
         ease(&mut self.engine, self.to[3], 0.32);
         ease(&mut self.pace, self.to[4], 0.32);
         ease(&mut self.open, f64::from(u8::from(self.air_to.is_some())), if self.air_to.is_some() { 0.45 } else { 0.05 });
+        let to = self.organ[1];
+        ease(&mut self.organ[0], to, if to > 0.0 { 1.5 } else { 0.35 });
         if let Some(to) = self.air_to {
             for (x, to) in self.air.iter_mut().zip(to) {
                 ease(x, to, 0.4);
@@ -613,7 +733,7 @@ impl Mixer {
         }
         self.voices.retain_mut(|(cue, at)| {
             let data = &self.bank[cue.sound];
-            let bus = if cue.sound < CREST { self.aboard } else { self.open };
+            let bus = [self.aboard, self.open, self.organ[0]][usize::from(cue.sound >= CREST) + usize::from(cue.sound >= ORGAN)];
             add(&mut sum, bus * cue.level * sample(data, *at), cue.side);
             *at += step * cue.pace;
             *at < (data.len() - 1) as f64
@@ -672,6 +792,21 @@ mod tests {
         let cut: usize = (0..7200).map(|i| cues(i as f64 / 60.0, (i + 1) as f64 / 60.0, DUSTY).len()).sum();
         assert_eq!(cut, aboard);
         assert!(cues(0.0, 120.0, ABOARD).iter().all(|cue| cue.sound < 12));
+        // The organ plays the same notes.
+        let played: Vec<Cue> = (0..12000).flat_map(|i| notes(i as f64 / 60.0, (i + 1) as f64 / 60.0)).collect();
+        let whole = notes(0.0, 200.0);
+        assert_eq!(played.len(), whole.len());
+        let expected = fixture["notes"].as_array().unwrap();
+        assert_eq!(whole.len(), expected.len());
+        for (cue, expected) in whole.iter().zip(expected) {
+            assert!(played.contains(cue));
+            assert_eq!(cue.sound as u64, expected[0].as_u64().unwrap());
+            for (k, x) in [cue.level, cue.side, cue.pace].into_iter().enumerate() {
+                assert!((x - expected[k + 1].as_f64().unwrap()).abs() < 1e-9);
+            }
+            // A stop is never stretched far from the note it was made at.
+            assert!((0.74..1.37).contains(&cue.pace), "{cue:?}");
+        }
         // The air carries the same levels.
         for row in fixture["air"].as_array().unwrap() {
             let x: Vec<f64> = row.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
@@ -686,7 +821,7 @@ mod tests {
     fn one_valve_and_one_rattle_per_burn() {
         let mut score = Score::default();
         let mut run = |load, aboard| {
-            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None };
+            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, organ: false };
             score.step(&heard, 0.0).cues.into_iter().map(|cue| cue.sound).collect::<Vec<_>>()
         };
         assert!(run(0.9, true).is_empty());
@@ -764,6 +899,13 @@ mod tests {
         }
         let (_, paused, _) = run(play("sea", true, true), 4);
         assert!(paused < 1e-4, "{paused}");
+        // The organ is no sound of the scene: it plays in space too, not in pause.
+        for (shot, paused, levels) in [("arrival", false, 0.03..0.15), ("arrival", true, 0.0..1e-4), ("wide", false, 0.03..0.18)] {
+            let (cam, mut settings) = play(shot, false, paused);
+            settings.organ = true;
+            let (_, organ, peak) = run((cam, settings), if paused { 6 } else { 20 });
+            assert!(levels.contains(&organ) && peak < 0.95, "{shot}, paused {paused}: {organ} {peak}");
+        }
         run(play("cabin", false, false), 4);
         let (pulses, paused, _) = run(play("cabin", false, true), 14);
         assert!(pulses == 0 && paused < 1e-4, "{paused}");

@@ -13,8 +13,8 @@ const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const file = path.join(root, 'tools/fixtures/sound.json');
 const clips = JSON.parse(fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/const SOUND_CLIPS = (\{[^}]+\});/)[1]);
-const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE } = new Function('SOUND_CLIPS',
-  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE };')(clips);
+const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE } = new Function('SOUND_CLIPS',
+  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE };')(clips);
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
 assert.deepEqual(soundBurn(0.9, 0.2), [], 'throttling down');
@@ -32,6 +32,7 @@ const bank = soundBank.make.map(make => {
   return { length: data.length, levels: levels.map(x => +x.toFixed(8)) };
 });
 const aboard = soundCues(0, 120, SOUND_DUSTY), cues = aboard.concat(soundCues(0, 120, SOUND_ICE));
+const notes = soundNotes(0, 200);
 // [ice, altitude, before the crest, its height, its foam], then what is heard of it.
 const air = [
   [0, 0.003, 0.0312, 0.008, 0.7], [0, 0.0092, -0.001, 0.008, 1], [0, 0.003, 1, 0, 0], [0, 0.032, 0.02, 0.0078, 0.4],
@@ -41,7 +42,7 @@ const air = [
   return [ice, high, s, crest, breaks, ...soundAir(at), soundWave(at)];
 });
 if (process.argv.includes('--write')) {
-  fs.writeFileSync(file, '{"bank": [\n' + bank.map(x => JSON.stringify(x)).join(',\n') + '\n], "cues": [\n' + cues.map(x => JSON.stringify(x)).join(',\n') + '\n], "air": [\n' + air.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n');
+  fs.writeFileSync(file, '{"bank": [\n' + bank.map(x => JSON.stringify(x)).join(',\n') + '\n], "cues": [\n' + cues.map(x => JSON.stringify(x)).join(',\n') + '\n], "notes": [\n' + notes.map(x => JSON.stringify(x)).join(',\n') + '\n], "air": [\n' + air.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n');
   console.log('wrote tools/fixtures/sound.json');
   process.exit(0);
 }
@@ -53,6 +54,10 @@ for (const [i, { length, levels }] of bank.entries()) {
 }
 assert.deepEqual(cues, fixture.cues);
 assert.deepEqual(air, fixture.air);
+assert.deepEqual(notes, fixture.notes);
+let played = 0;
+for (let i = 0; i < 12000; i++) played += soundNotes(i/60, (i + 1)/60).length;
+assert.equal(played, notes.length, 'cut in images, the organ plays the same notes');
 let cut = 0;
 for (let i = 0; i < 7200; i++) cut += soundCues(i/60, (i + 1)/60, SOUND_DUSTY).length;
 assert.equal(cut, aboard.length, 'cut in images, the time starts the same sounds');

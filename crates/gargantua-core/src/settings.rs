@@ -245,6 +245,9 @@ pub struct Settings {
     pub sound: bool,
     #[serde(default = "sound_volume_default")]
     pub sound_volume: f32,
+    /// With the sound on: an organ plays over the scene.
+    #[serde(default)]
+    pub organ: bool,
 }
 
 fn sound_volume_default() -> f32 {
@@ -313,6 +316,7 @@ impl Settings {
             gas_glow: false,
             sound: false,
             sound_volume: 0.6,
+            organ: false,
         }
     }
 
