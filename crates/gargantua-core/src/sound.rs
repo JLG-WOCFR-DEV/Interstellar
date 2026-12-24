@@ -1,29 +1,39 @@
-//! The sounds (SON1): nothing carries them outside, the ship is alive aboard.
-//! Original Sound recordings and procedural details: loops and short sounds, which
-//! of them play, then a mixer for the native edition. Kept in step with
-//! `web/sound.js`; both are held to `tools/fixtures/sound.json`.
+//! The sounds: nothing carries them in space, the ship is alive aboard (SON1), and
+//! the planets have air: wind, giant waves, cracking ice (SON2). Original Sound
+//! recordings and procedural details: loops and short sounds, which of them play,
+//! then a mixer for the native edition. Kept in step with `web/sound.js`; both are
+//! held to `tools/fixtures/sound.json`.
 
-use std::{f64::consts::TAU, sync::Arc};
+use std::{f64::consts::TAU, ops::Range, sync::Arc};
 
 use crate::{
     camera::RenderState,
+    sea::{self, smoothstep},
     settings::{CameraMode, ImageStyle, Settings},
 };
 
 pub const RATE: f64 = 24_000.0;
 /// The loops: air and machines behind the panels, the fans, the engines through
-/// the metal, and the lowest note of all, the hole's.
-const LOOPS: usize = 4;
+/// the metal, and the lowest note of all, the hole's; then those of the planets:
+/// the wind, the roar and the foam of the waves, the whistling cold.
+const LOOPS: [usize; 8] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3];
 const ENGINE: usize = 2;
 const DEEP: usize = 3;
 const VALVE: usize = 15;
 const STRAIN: usize = 16;
+const WIND: usize = 17;
+/// A wave that goes by. From here on, the short sounds of the planets.
+const CREST: usize = 21;
 /// A front of energy under the ship.
 const PULSE: usize = 4;
-/// What happens aboard by itself: every so many seconds, how often it does, the
-/// first of its sounds and how many there are. Dust only flies in Cinema.
-const HAPPENS: [(f64, f64, usize, usize); 4] = [(7.3, 0.54, 5, 3), (2.9, 0.50, 8, 2), (12.7, 0.80, 10, 2), (1.13, 0.32, 12, 3)];
-const DUST: usize = 3;
+/// What happens by itself: every so many seconds, how often it does, the first of
+/// its sounds and how many there are. Aboard, dust only flying in Cinema; then on
+/// the ice, which cracks and groans.
+const HAPPENS: [(f64, f64, usize, usize); 6] =
+    [(7.3, 0.54, 5, 3), (2.9, 0.50, 8, 2), (12.7, 0.80, 10, 2), (1.13, 0.32, 12, 3), (8.3, 0.70, 22, 2), (15.1, 0.75, 24, 1)];
+const ABOARD: Range<usize> = 0..3;
+const DUSTY: Range<usize> = 0..4;
+const ICE: Range<usize> = 4..6;
 
 struct Noise(u32);
 impl Noise {
@@ -60,6 +70,34 @@ impl Ring {
         let y = self.g * x + self.a * self.y[0] - self.r * self.r * self.y[1];
         self.y = [y, self.y[0]];
         y
+    }
+}
+/// Lets through what lies around f, which may move. The smaller q, the purer.
+struct Sweep {
+    q: f64,
+    low: f64,
+    band: f64,
+}
+impl Sweep {
+    fn new(q: f64) -> Self {
+        Self { q, low: 0.0, band: 0.0 }
+    }
+    fn run(&mut self, x: f64, f: f64) -> f64 {
+        let k = 2.0 * (std::f64::consts::PI * f / RATE).sin();
+        self.low += k * self.band;
+        self.band += k * (x - self.low - self.q * self.band);
+        self.q * self.band
+    }
+}
+/// Comes and goes, from 0 to 1, about f times a second.
+struct Gust(Noise, Low, Low, f64);
+impl Gust {
+    fn new(seed: u32, f: f64) -> Self {
+        Self(Noise(seed), Low::new(f), Low::new(f), 90.0 / f.sqrt())
+    }
+    fn next(&mut self) -> f64 {
+        let slow = self.2.run(self.1.run(self.0.next()));
+        (0.45 + self.3 * slow).clamp(0.0, 1.0)
     }
 }
 
@@ -103,6 +141,22 @@ fn room(dry: &[f64], wet: f64, peak: f64) -> Vec<f32> {
     }
     for (i, out) in out.iter_mut().enumerate() {
         *out = (*out + dry(i)) * ((n - i) as f64 / (0.1 * RATE)).min(1.0);
+    }
+    level(&out, peak, true)
+}
+/// In the open: cliffs and clouds send it back, late and dull.
+fn afar(dry: &[f64], peak: f64) -> Vec<f32> {
+    let n = dry.len() + (1.9 * RATE) as usize;
+    let mut out = vec![0.0; n];
+    let dry = |i: usize| dry.get(i).copied().unwrap_or(0.0);
+    for (late, gain, f) in [(0, 1.0, 9000.0), (8900, 0.34, 1300.0), (17300, 0.24, 800.0), (30100, 0.15, 500.0)] {
+        let mut dull = Low::new(f);
+        for (i, out) in out.iter_mut().enumerate().skip(late) {
+            *out += gain * dull.run(dry(i - late));
+        }
+    }
+    for (i, out) in out.iter_mut().enumerate() {
+        *out *= ((n - i) as f64 / (0.4 * RATE)).min(1.0);
     }
     level(&out, peak, true)
 }
@@ -193,8 +247,78 @@ fn pulse() -> Vec<f32> {
     });
     room(&dry, 0.35, 0.39)
 }
+fn wind() -> Vec<f32> {
+    let (mut n, mut gust, mut air) = (Noise(0x1f123bb5), Gust::new(0x5bd1e995, 0.28), Sweep::new(0.55));
+    let [mut a, mut b, mut cut] = [120.0, 170.0, 28.0].map(Low::new);
+    let next = || {
+        let (w, g) = (n.next(), gust.next());
+        let x = b.run(a.run(w));
+        air.run(w, 190.0 + 430.0 * g) * (0.22 + 1.1 * g * g) + 0.9 * (x - cut.run(x)) * (0.5 + g)
+    };
+    looped(19, 0.085, next, &[])
+}
+/// Tons of water that fall, far and near.
+fn roar() -> Vec<f32> {
+    let (mut n, mut gust, mut fall) = (Noise(0x27220a95), Gust::new(0x165667b1, 0.5), Gust::new(0x3d4d51cb, 2.6));
+    let ([mut a, mut b, mut cut], mut mid) = ([85.0, 210.0, 24.0].map(Low::new), Sweep::new(0.8));
+    let next = || {
+        let (w, g, f) = (n.next(), gust.next(), fall.next());
+        let x = b.run(a.run(w));
+        3.2 * (x - cut.run(x)) * (0.55 + 0.9 * f) + 0.85 * mid.run(w, 330.0 + 260.0 * g) * (0.4 + g)
+    };
+    looped(17, 0.13, next, &[])
+}
+fn foam() -> Vec<f32> {
+    let (mut n, mut gust, mut fall) = (Noise(0x9e3779b), Gust::new(0x7f4a7c15, 0.45), Gust::new(0x41c64e6d, 5.0));
+    let [mut cut, mut soft] = [850.0, 4200.0].map(Low::new);
+    let next = || {
+        let w = n.next();
+        soft.run(w - cut.run(w)) * (0.35 + 0.8 * gust.next()) * (0.6 + 0.5 * fall.next())
+    };
+    looped(13, 0.070, next, &[])
+}
+/// Thin air between blades of ice: three whistles that wander.
+fn cold() -> Vec<f32> {
+    let (mut n, mut air) = (Noise(0x2c1b3c6d), Sweep::new(0.7));
+    let mut whistles = [(0x297a2d39, 0.21, 520.0, 1.0), (0x12fad5c9, 0.17, 810.0, 0.7), (0x6b43a9b5, 0.26, 1270.0, 0.4)]
+        .map(|(seed, pace, f, gain)| (Gust::new(seed, pace), Sweep::new(0.035), f, gain));
+    let next = || {
+        let w = n.next();
+        whistles.iter_mut().fold(0.0, |sum, (gust, sweep, f, gain)| {
+            let g = gust.next();
+            sum + *gain * 2.6 * g * g * sweep.run(w, *f * (0.86 + 0.28 * g))
+        }) + 0.42 * air.run(w, 700.0)
+    };
+    looped(23, 0.050, next, &[])
+}
+/// The crest goes over: it swells, falls all around, and drains away.
+fn crest() -> Vec<f32> {
+    let (mut n, mut fall) = (Noise(0x53a9b4d1), Gust::new(0x2e1b2138, 4.0));
+    let [mut a, mut b, mut cut, mut high, mut soft] = [75.0, 160.0, 22.0, 700.0, 3600.0].map(Low::new);
+    let dry = shot(7.5, |t, u| {
+        let (w, f) = (n.next(), fall.next());
+        let x = b.run(a.run(w));
+        let body = (1.0 - (-t * 1.6).exp()) * (-(t - 0.9).max(0.0) * 0.75).exp();
+        let spray = (1.0 - (-t * 0.9).exp()) * (-(t - 1.6).max(0.0) * 0.55).exp();
+        (5.0 * (x - cut.run(x)) * body * (0.7 + 0.6 * f) + 0.34 * soft.run(w - high.run(w)) * spray * (0.6 + 0.6 * f)) * (8.0 * (1.0 - u)).min(1.0)
+    });
+    level(&dry, 1.3, true)
+}
+/// A long crack: in a sheet of ice the high notes travel faster than the low
+/// ones, and a snap far away arrives as a falling cry.
+fn crack(seed: u32, from: f64, slow: f64, boom: f64) -> Vec<f32> {
+    let (mut n, mut soft, mut phase) = (Noise(seed), Low::new(2400.0), 0.0f64);
+    let dry = shot(1.6, |t, u| {
+        phase += TAU * (55.0 + from / (1.0 + t / slow).powi(2)) / RATE;
+        let snap = 1.4 * soft.run(n.next()) * (-t * 70.0).exp();
+        let cry = (phase.sin() + 0.3 * (2.0 * phase).sin()) * (-t * 7.0).exp();
+        let low = boom * (TAU * 47.0 * t).sin() * (1.0 - (-t * 30.0).exp()) * (-t * 3.2).exp();
+        (snap + cry + low) * (t / 0.002).min(1.0) * (10.0 * (1.0 - u)).min(1.0)
+    });
+    afar(&dry, 0.52)
+}
 
-/// Every sound, at RATE: a quarter of a second of work.
+/// Every sound, at RATE: a third of a second of work.
 pub fn bank() -> Vec<Vec<f32>> {
     vec![
         hull(),
@@ -214,6 +338,14 @@ pub fn bank() -> Vec<Vec<f32>> {
         room(&struck(0.14, 0x11c9dc5, 1.2, &[[604.0, 0.45, 0.018], [1033.0, 0.25, 0.010]]), 0.7, 0.152),
         clip(include_bytes!("../../../assets/sound/valve.ulaw"), 0.21, false),
         clip(include_bytes!("../../../assets/sound/strain.ulaw"), 0.51, false),
+        wind(),
+        roar(),
+        foam(),
+        cold(),
+        crest(),
+        crack(0x71374491, 2900.0, 0.055, 0.5),
+        crack(0x3956c25b, 1700.0, 0.085, 0.9),
+        afar(&creak(2.8, 0x59f111f1, 9.0, 23.0, [(71.0, 12.0), (118.0, 16.0), (187.0, 24.0), (322.0, 40.0)]), 0.42),
     ]
 }
 
@@ -234,13 +366,11 @@ pub struct Cue {
     pub pace: f64,
 }
 
-/// Those that start in ]from, to] of the time spent aboard.
-pub fn cues(from: f64, to: f64, dust: bool) -> Vec<Cue> {
+/// Those that start in ]from, to] of the time spent there.
+fn cues(from: f64, to: f64, there: Range<usize>) -> Vec<Cue> {
     let mut out = Vec::new();
-    for (i, (every, often, first, count)) in HAPPENS.into_iter().enumerate() {
-        if i == DUST && !dust {
-            continue;
-        }
+    for i in there {
+        let (every, often, first, count) = HAPPENS[i];
         for k in (from / every).floor() as u32..=(to / every).floor() as u32 {
             let h = |j: u32| hash(k, 8 * i as u32 + j);
             let at = (k as f64 + h(0)) * every;
@@ -269,6 +399,52 @@ fn near(r: f64) -> f64 {
     k * k * (3.0 - 2.0 * k)
 }
 
+/// The place of a camera in the air of a planet, in planet radii: its altitude,
+/// how far ahead of the nearest crest it lies (`sea::swell`), how high that crest
+/// is and how much it breaks.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Air {
+    pub ice: bool,
+    pub high: f64,
+    pub s: f64,
+    pub crest: f64,
+    pub breaks: f64,
+}
+impl Air {
+    /// Levels of the wind, the roar, the foam and the cold, and the pace of the
+    /// wind. The air thins out to nothing over the clouds.
+    fn levels(&self) -> [f64; 5] {
+        let thin = 1.0 - smoothstep(0.03, 0.12, self.high);
+        let low = (-self.high / 0.010).exp();
+        if self.ice {
+            // It whistles between the plates of cloud.
+            let howl = (-((self.high - 0.0165) / 0.0075).powi(2)).exp();
+            return [0.40 * thin * (0.5 + 0.5 * low), 0.0, 0.0, thin * (0.40 + 0.60 * howl), 0.82 + 0.30 * howl];
+        }
+        let wave = self.wave();
+        [
+            thin * (0.30 + 0.50 * low + 0.20 * wave),
+            thin * (0.22 * low + 0.90 * wave * (0.6 + 0.4 * self.breaks)),
+            thin * (0.20 * low + wave * (0.25 + 0.75 * self.breaks)),
+            0.0,
+            0.90 + 0.24 * wave,
+        ]
+    }
+    /// How close a crest is, from 0 to 1.
+    fn wave(&self) -> f64 {
+        if self.crest < 1e-5 {
+            return 0.0;
+        }
+        let x = self.s / self.crest / if self.s > 0.0 { 4.0 } else { 1.5 };
+        (self.crest / 0.0075).min(1.0) / (1.0 + x * x) * (-(self.high - 1.2 * self.crest).max(0.0) / 0.008).exp()
+    }
+    /// The crest catches the camera, which did not jump over it.
+    fn caught(&self, was: &Air) -> bool {
+        let x = |air: &Air| air.s / air.crest.max(1e-5);
+        !self.ice && !was.ice && x(was) > 0.0 && x(self) <= 0.0 && x(was) - x(self) < 0.5
+    }
+}
+
 /// What the sounds need to know of an image.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Heard {
@@ -281,6 +457,8 @@ pub struct Heard {
     pub load: f64,
     /// The time of the disk, while the fronts of energy show.
     pub front: Option<f64>,
+    /// Over a planet, the ship far from it included: there the air is none.
+    pub air: Option<Air>,
 }
 impl Heard {
     pub fn of(state: &RenderState, settings: &Settings) -> Self {
@@ -293,6 +471,10 @@ impl Heard {
             cinema,
             load: state.ship.map_or(0.0, |ship| ((ship.ahead[1] as f64 + 0.053) / 0.016).clamp(0.0, 1.0)),
             front: (cinema && settings.gas_glow && !away).then_some(state.disk_time as f64),
+            air: state.over.map(|[yaw, pitch, high]| {
+                let sea::Swell { s, high: crest, breaks } = sea::swell(sea::place(yaw, pitch), state.disk_time as f64);
+                Air { ice: settings.ice, high, s, crest, breaks }
+            }),
         }
     }
 }
@@ -301,6 +483,8 @@ impl Heard {
 #[derive(Debug, Clone, Default)]
 pub struct Score {
     clock: f64,
+    outside: f64,
+    air: Option<Air>,
     load: Option<f64>,
     front: Option<f64>,
 }
@@ -309,6 +493,8 @@ pub struct Orders {
     pub aboard: bool,
     pub near: f64,
     pub load: f64,
+    /// `Air::levels`, when there is some to hear.
+    pub air: Option<[f64; 5]>,
     pub cues: Vec<Cue>,
 }
 impl Score {
@@ -317,11 +503,11 @@ impl Score {
         let was = std::mem::replace(&mut self.front, heard.front);
         let aboard = heard.playing && heard.aboard;
         let load = std::mem::replace(&mut self.load, aboard.then_some(heard.load));
-        let mut orders = Orders { aboard, load: heard.load, near: if heard.playing { heard.r.map_or(0.0, near) } else { 0.0 }, cues: vec![] };
+        let mut orders = Orders { aboard, load: heard.load, near: if heard.playing { heard.r.map_or(0.0, near) } else { 0.0 }, ..Orders::default() };
         if aboard {
             let from = self.clock;
             self.clock += dt.clamp(0.0, 0.25);
-            orders.cues = cues(from, self.clock, heard.cinema);
+            orders.cues = cues(from, self.clock, if heard.cinema { DUSTY } else { ABOARD });
             if let Some(last) = load {
                 if last < 0.56 && heard.load >= 0.56 {
                     orders.cues.push(Cue { sound: VALVE, level: 1.0, side: -0.46, pace: 1.0 });
@@ -334,6 +520,19 @@ impl Score {
                 && front(a, b, r)
             {
                 orders.cues.push(Cue { sound: PULSE, level: 1.0, side: 0.0, pace: 1.0 });
+            }
+        }
+        let air = heard.air.filter(|air| heard.playing && air.high < 0.12);
+        let was = std::mem::replace(&mut self.air, air);
+        if let Some(air) = air {
+            orders.air = Some(air.levels());
+            if air.ice {
+                let from = self.outside;
+                self.outside += dt.clamp(0.0, 0.25);
+                let cold = air.levels()[3];
+                orders.cues.extend(cues(from, self.outside, ICE).into_iter().map(|cue| Cue { level: cue.level * cold, ..cue }));
+            } else if was.is_some_and(|was| air.caught(&was)) {
+                orders.cues.push(Cue { sound: CREST, level: air.wave() * (0.75 + 0.25 * air.breaks), side: 0.0, pace: 1.0 });
             }
         }
         orders
@@ -352,7 +551,7 @@ pub struct Mixer {
     bank: Arc<Vec<Vec<f32>>>,
     rate: f64,
     /// Read twice, from two places: wide, and never twice alike.
-    loops: [[f64; 2]; LOOPS],
+    loops: [[f64; 2]; LOOPS.len()],
     voices: Vec<(Cue, f64)>,
     aboard: f64,
     near: f64,
@@ -360,18 +559,25 @@ pub struct Mixer {
     engine: f64,
     pace: f64,
     to: [f64; 5],
+    /// Whether there is air to hear, then its levels (`Air::levels`).
+    open: f64,
+    air: [f64; 5],
+    air_to: Option<[f64; 5]>,
 }
 impl Mixer {
     pub fn new(bank: Arc<Vec<Vec<f32>>>, rate: f64) -> Self {
-        let loops = std::array::from_fn(|i| [0.0, 0.43 * bank[i].len() as f64]);
-        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5] }
+        let loops = LOOPS.map(|i| [0.0, 0.43 * bank[i].len() as f64]);
+        let air = [0.0, 0.0, 0.0, 0.0, 1.0];
+        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None }
     }
     pub fn obey(&mut self, orders: &Orders, volume: f64) {
         self.to = [f64::from(u8::from(orders.aboard)), orders.near, 1.4 * volume * volume, 0.18 + 0.88 * orders.load.powi(2), 0.82 + 0.24 * orders.load];
+        self.air_to = orders.air;
         self.voices.extend(orders.cues.iter().map(|&cue| (cue, 0.0)));
     }
     pub fn hush(&mut self) {
         self.to[..3].fill(0.0);
+        self.air_to = None;
     }
     /// The next sample, left and right.
     pub fn next(&mut self) -> [f32; 2] {
@@ -382,11 +588,19 @@ impl Mixer {
         ease(&mut self.volume, self.to[2], 0.03);
         ease(&mut self.engine, self.to[3], 0.32);
         ease(&mut self.pace, self.to[4], 0.32);
+        ease(&mut self.open, f64::from(u8::from(self.air_to.is_some())), if self.air_to.is_some() { 0.45 } else { 0.05 });
+        if let Some(to) = self.air_to {
+            for (x, to) in self.air.iter_mut().zip(to) {
+                ease(x, to, 0.4);
+            }
+        }
         let step = RATE / self.rate;
         let mut sum = [0.0; 2];
-        for (i, places) in self.loops.iter_mut().enumerate() {
+        for (i, places) in LOOPS.into_iter().zip(&mut self.loops) {
             let data = &self.bank[i];
             let (gain, stride, width) = match i {
+                WIND => (self.open * self.air[0], step * self.air[4], 0.8),
+                WIND.. => (self.open * self.air[i - WIND], step, 0.8),
                 DEEP => (self.near, step, 0.7),
                 ENGINE => (self.aboard * self.engine, step * self.pace, 0.36),
                 _ => (self.aboard, step, 0.7),
@@ -399,7 +613,8 @@ impl Mixer {
         }
         self.voices.retain_mut(|(cue, at)| {
             let data = &self.bank[cue.sound];
-            add(&mut sum, self.aboard * cue.level * sample(data, *at), cue.side);
+            let bus = if cue.sound < CREST { self.aboard } else { self.open };
+            add(&mut sum, bus * cue.level * sample(data, *at), cue.side);
             *at += step * cue.pace;
             *at < (data.len() - 1) as f64
         });
@@ -434,9 +649,17 @@ mod tests {
                 let rms = (part.iter().map(|&x| x as f64 * x as f64).sum::<f64>() / part.len() as f64).sqrt();
                 assert!((rms - level.as_f64().unwrap()).abs() < 1e-5, "sound {i}, part {k}: {rms} for {level}");
             }
-            assert!((data[0] - data[data.len() - 1]).abs() < 0.01, "{i} clicks at its ends");
+            let (first, last) = (data[0], data[data.len() - 1]);
+            if LOOPS.contains(&i) {
+                let step = data.windows(2).map(|x| (x[1] - x[0]).abs()).fold(0.0, f32::max);
+                assert!((first - last).abs() < step, "{i} clicks at its seam");
+            } else {
+                assert!(first.abs() < 0.01 && last.abs() < 0.01, "{i} clicks at its ends");
+            }
         }
-        let started = cues(0.0, 120.0, true);
+        let mut started = cues(0.0, 120.0, DUSTY);
+        let aboard = started.len();
+        started.extend(cues(0.0, 120.0, ICE));
         let expected = fixture["cues"].as_array().unwrap();
         assert_eq!(started.len(), expected.len());
         for (cue, expected) in started.iter().zip(expected) {
@@ -446,16 +669,24 @@ mod tests {
             }
         }
         // Cut in images, the time starts the same sounds.
-        let cut: usize = (0..7200).map(|i| cues(i as f64 / 60.0, (i + 1) as f64 / 60.0, true).len()).sum();
-        assert_eq!(cut, started.len());
-        assert!(cues(0.0, 120.0, false).iter().all(|cue| cue.sound < 12));
+        let cut: usize = (0..7200).map(|i| cues(i as f64 / 60.0, (i + 1) as f64 / 60.0, DUSTY).len()).sum();
+        assert_eq!(cut, aboard);
+        assert!(cues(0.0, 120.0, ABOARD).iter().all(|cue| cue.sound < 12));
+        // The air carries the same levels.
+        for row in fixture["air"].as_array().unwrap() {
+            let x: Vec<f64> = row.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
+            let air = Air { ice: x[0] > 0.0, high: x[1], s: x[2], crest: x[3], breaks: x[4] };
+            for (got, want) in air.levels().into_iter().chain([air.wave()]).zip(&x[5..]) {
+                assert!((got - want).abs() < 1e-9, "{air:?}: {got} {want}");
+            }
+        }
     }
 
     #[test]
     fn one_valve_and_one_rattle_per_burn() {
         let mut score = Score::default();
         let mut run = |load, aboard| {
-            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load };
+            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None };
             score.step(&heard, 0.0).cues.into_iter().map(|cue| cue.sound).collect::<Vec<_>>()
         };
         assert!(run(0.9, true).is_empty());
@@ -469,7 +700,23 @@ mod tests {
         assert_eq!(run(0.9, true), [VALVE, STRAIN]);
     }
 
-    /// Aboard the ship is heard, and nothing of it once outside.
+    /// Each crest that catches the sea view falls once; one jumped over does not.
+    #[test]
+    fn one_crash_per_wave() {
+        let (mut cam, mut settings) = (CameraController::default(), Settings::interstellar());
+        cam.shoot(&mut settings, crate::Shot::find("sea").unwrap(), 0.0, false);
+        let (mut score, mut crashes) = (Score::default(), vec![]);
+        for frame in 0..600 * 30 {
+            let state = cam.step(&settings, 0.0, 1000.0 / 30.0, 1280, 720, 120.0, 0.6);
+            let orders = score.step(&Heard::of(&state, &settings), 1.0 / 30.0);
+            crashes.extend(orders.cues.iter().filter(|cue| cue.sound == CREST).map(|cue| (frame / 30, cue.level)));
+        }
+        assert!(crashes.len() == 2 && crashes[1].0 - crashes[0].0 > 100 && crashes.iter().all(|x| x.1 > 0.3), "{crashes:?}");
+        let at = |s| Air { ice: false, high: 0.009, s, crest: 0.008, breaks: 1.0 };
+        assert!(at(-0.0008).caught(&at(0.0008)) && !at(-0.16).caught(&at(0.16)) && !at(0.0008).caught(&at(-0.0008)));
+    }
+
+    /// Aboard the ship is heard, outside only a low note, and the air of the planets.
     #[test]
     fn silence_outside() {
         let bank = Arc::new(bank());
@@ -503,8 +750,20 @@ mod tests {
         assert!((0.05..0.3).contains(&aboard) && (0.2..0.98).contains(&peak), "{aboard} {peak}");
         let (_, outside, _) = run(play("ship", true, false), 4);
         assert!(outside > 0.0 && outside < 0.12, "{outside}");
-        let (_, planet, _) = run(play("sea", true, false), 14);
-        assert!(planet < 1e-4, "{planet}");
+        // The planets have air, which stops below the ships that arrive.
+        for (shot, levels) in [
+            ("sea", 0.08..0.2),
+            ("clouds", 0.03..0.08),
+            ("arrival", 0.0..1e-4),
+            ("ice-ground", 0.04..0.15),
+            ("ice-cliffs", 0.04..0.15),
+            ("ice-arrival", 0.0..1e-4),
+        ] {
+            let (_, air, peak) = run(play(shot, true, false), 12);
+            assert!(levels.contains(&air) && peak < 0.95, "{shot}: {air} {peak}");
+        }
+        let (_, paused, _) = run(play("sea", true, true), 4);
+        assert!(paused < 1e-4, "{paused}");
         run(play("cabin", false, false), 4);
         let (pulses, paused, _) = run(play("cabin", false, true), 14);
         assert!(pulses == 0 && paused < 1e-4, "{paused}");

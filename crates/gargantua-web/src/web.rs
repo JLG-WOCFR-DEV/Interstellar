@@ -487,12 +487,17 @@ impl App {
     }
 
     /// What sound.js needs to know of the last image: `[playing, aboard, distance
-    /// of the hole, cinema, time of the disk, engine load]`, -1 for none.
+    /// of the hole, cinema, time of the disk, engine load]`, -1 for none, then over
+    /// a planet `[ice, altitude, before the crest, its height, its foam]`.
     pub fn heard(&self) -> Vec<f64> {
         let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0] };
         let heard = Heard::of(state, &self.settings);
         let is = |on: bool| f64::from(u8::from(on));
-        vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load]
+        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load];
+        if let Some(air) = heard.air {
+            out.extend([is(air.ice), air.high, air.s, air.crest, air.breaks]);
+        }
+        out
     }
 
     /// Applies one of the built-in astrophysical presets (`interstellar`, `m87`, `sgra`, `kerrextreme`, `plunge`).

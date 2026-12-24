@@ -352,8 +352,9 @@ async function boot() {
   ui.sound.onchange = () => setSound(ui.sound.checked);
   ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
   const hear = now => {
-    const [playing, aboard, r, cinema, front, load] = app.heard();
-    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front }, now);
+    const [playing, aboard, r, cinema, front, load, ice, high, s, crest, breaks] = app.heard();
+    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front,
+      air: high === undefined ? null : { ice: ice > 0, high, s, crest, breaks } }, now);
   };
   syncControls();
   ui.playback.disabled = false;

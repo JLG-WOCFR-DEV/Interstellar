@@ -308,8 +308,15 @@ puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
 redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
 tournez la tête. Avec la lumière volumétrique, une pulsation grave accompagne
 le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
-très grave près du trou. Les bruitages originaux sont intégrés aux pages et à
-l’application native. Aucun son du film n’est utilisé.
+très grave près du trou.
+
+Les planètes ont de l'air, donc du son. Descendez au « Ras des vagues » : le vent et
+le grondement montent avec l'écume, et la vague tombe sur vous quand elle vous
+rattrape. Sur la planète de glace, l'air siffle entre les falaises de nuages gelés, et
+la glace craque au loin. Vues de l'espace, les deux planètes sont muettes.
+
+Les bruitages originaux sont intégrés aux pages et à l’application native. Aucun
+son du film n’est utilisé.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

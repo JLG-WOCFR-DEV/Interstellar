@@ -1,7 +1,7 @@
 'use strict';
 // Headless check of the sounds in both web editions, on the samples that leave
-// the page: nothing until asked, the ship aboard, a dead stop outside, silence
-// in pause and once switched off. Nothing reaches the speakers.
+// the page: nothing until asked, the ship aboard, a dead stop outside, the air of
+// the planets once down in it, silence in pause and once switched off. Nothing reaches the speakers.
 // Build the Rust edition first (npm run build:web).
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
@@ -80,6 +80,20 @@ async function visit(browser, url, edition) {
   await page.click('.nav-shots [data-shot="ship"]');
   const space = await reach(level => level[1] < ship[1]/12);
   assert.ok(space[1] < ship[1]/12, `outside: ${space}, aboard ${ship}`);
+  // Nothing where a planet is seen from space; wind, waves and ice down there.
+  const planets = [];
+  for (const [place, low] of [['planet', 'sea'], ['ice', 'ice-cliffs']]) {
+    await page.click('.nav-here');
+    await page.click(`.nav-card[data-id="${place}"]`);
+    const far = await reach(level => level[0] < ship[0]/30);
+    assert.ok(far[0] < ship[0]/30, `${place} from space: ${far}`);
+    await page.click(`.nav-shots [data-shot="${low}"]`);
+    const air = await reach(level => level[1] > ship[1]/3);
+    assert.ok(air[1] > ship[1]/3, `${low}: ${air}, aboard ${ship}`);
+    planets.push(far, air);
+  }
+  await page.click('.nav-here');
+  await page.click('.nav-card[data-id="gargantua"]');
   await page.click('.nav-shots [data-shot="cabin"]');
   await page.waitForTimeout(2500);
   const back = await levels(page);
@@ -96,15 +110,15 @@ async function visit(browser, url, edition) {
   assert.equal(await page.evaluate(() => window.gargantuaSound.context.state), 'suspended');
   assert.deepEqual(errors, []);
   await page.close();
-  return [ship, space, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
+  return [ship, space, ...planets, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
 }
 
 (async () => {
   const server = await serve(), base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({ args: ARGS });
   try {
-    for (const [name, url] of [['rust', '/web/'], ['js', '/?nointro=1']])
-      console.log(`ok    sounds ${name}: aboard, outside, back, paused ${await visit(browser, base + url, name)}`);
+    // Side by side: most of it is waiting for sounds to fade.
+    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, outside, ocean from space and at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
   } finally {
     await browser.close();
     server.close();

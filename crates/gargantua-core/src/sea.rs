@@ -84,7 +84,7 @@ pub(crate) fn noise_slope(p: [f64; 3]) -> [f64; 4] {
     sum
 }
 
-fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
+pub(crate) fn smoothstep(a: f64, b: f64, x: f64) -> f64 {
     let k = ((x - a) / (b - a)).clamp(0.0, 1.0);
     k * k * (3.0 - 2.0 * k)
 }
