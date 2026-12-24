@@ -341,8 +341,8 @@ Limites : gaz en volume en Cinéma seulement ; 17 à 26 ms par image à
   nuages, 23 à 37 près du disque pendant une éruption (le pilote baisse la
   résolution) ;
   vitesse de la matière jamais comparée au film ;
-  fines lignes horizontales dans le gaz rasant, vues aussi par l'utilisateur :
-  à reprendre avec la prochaine passe d'optimisation ;
+  damier de 2 à 3 pixels de haut là où le gaz passe derrière son propre horizon,
+  en mouvement seulement ([mesures](docs/validation/MATIERE.md#pavés-dans-le-gaz-rasant)) ;
   HDR du web actif, mais jamais vu sur un écran HDR
 Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
   attaché au bout d'un pas d'intégration dessine des plumes ou des briques ;

@@ -2638,8 +2638,6 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
   if (burstScene && burstOn) { out.x += burstGlow(track, R); }
   return out;
 }
-// The rays of fsHalf stand two pixels apart.
-fn gasPixel(size: f32) -> f32 { return select(size, 2.0*size, skyApart); }
 // Where the gas ends, inwards.
 var<private> fallEnd: f32 = 0.0;
 fn gasIn(din: f32) -> f32 {
@@ -2658,7 +2656,7 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
   let R = diskR(pos);
   let din = diskIn();
   if (R < gasEdge(din) || R > DISK_OUT) { return vec4f(0.0); }
-  let far = strands(pos.xz, R, time, max(ringFoot, gasPixel(folded)*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
+  let far = strands(pos.xz, R, time, max(ringFoot, folded*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
   let tone = gasTone(pos, E, Lz, doppler);
   let lit = select(1.0, fallGlow(R, din), R < din);
   return vec4f(tone.light*(lit*magma(far.x)), diskEnvelope(R, din)*tone.thick*far.y);
@@ -2719,7 +2717,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       hitDelay = segmentStart + s*segmentDuration;
       gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
-      let gas = gasAt(p, R, H, time - hitDelay, gasPixel(far)*pixAng());
+      let gas = gasAt(p, R, H, time - hitDelay, far*pixAng());
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
@@ -3422,7 +3420,7 @@ fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
     var gap = 0.0;
     burstFine = 0.0;
     if (age > 0.0 && R > diskIn()) {
-      let rope = burstAt(b, p, normalize(mix(arcDirA, arcDirB, x)), R, age, far*gasPixel(1.0)*pixAng());
+      let rope = burstAt(b, p, normalize(mix(arcDirA, arcDirB, x)), R, age, far*pixAng());
       gap = rope.z;
       if (rope.x > 0.002) {
         here = vec4f(magma(rope.y)*tone*pow(b.R/R, 1.5), BURST_SIGMA*rope.x*smoothstep(0.05, 0.45, far));
@@ -4505,6 +4503,9 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
 // pixel whose nine nearest rays met the same things and agree, stars included,
 // and closes it in the depth buffer. fs traces what is left: edges, thin
 // images of the disk, the sky where it is folded.
+// Its rays read the gas as finely as those of fs, though they stand two pixels
+// apart: a blurred gas agreed over strands that fs draws, and left dull bricks
+// among them.
 struct HalfOut { @location(0) light: vec4f, @location(1) sky: vec4u }
 fn octahedral(d: vec3f) -> vec2f {
   let n = d.xz/(abs(d.x) + abs(d.y) + abs(d.z));

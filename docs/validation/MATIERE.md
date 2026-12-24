@@ -865,9 +865,39 @@ opaque le cache. Il se voyait également en direct, plus discret, dans les trois
 inchangé, à 0,1 ms près, sur cinq vues.
 
 Limites : les étoiles que la lentille déplace très vite laissent une traînée
-pointillée (`--instants 32` la resserre) ; à fort grossissement, de fines lignes
-horizontales restent dans le gaz rasant, un à deux pixels en 4K, d'origine non
-trouvée ; le HDR n'a pas été vu sur un écran HDR ; pas de son.
+pointillée (`--instants 32` la resserre) ; le HDR n'a pas été vu sur un écran
+HDR ; pas de son.
+
+## Pavés dans le gaz rasant
+
+Près du disque, des pavés ternes et de fins traits horizontaux coupaient les
+filaments. Le rendu y calcule d'abord un rayon sur quatre, puis remplit les pixels
+dont les neuf rayons voisins s'accordent. Ces rayons lisaient le gaz deux fois plus
+flou que les autres, parce qu'ils sont deux pixels plus écartés. Un gaz flou
+s'accorde presque toujours : le remplissage effaçait des filaments que le rayon
+d'à côté dessinait net. Tous les rayons lisent maintenant le gaz avec la même
+finesse, et le remplissage ne prend plus que ce qui est vraiment uni.
+
+Part des pixels qui s'écartent de plus de 12 sur 255 d'une référence (un rayon par
+pixel, huit images), à 1280 × 720 au temps 54, et coût d'une image sur GTX 1070 :
+
+| Vue | Avant | Après | Coût avant | Coût après |
+|---|---|---|---|---|
+| Rasante | 4,36 ‰ | 2,01 ‰ | 23,4 ms | 23,5 ms |
+| Bord | 6,74 ‰ | 1,90 ‰ | 11,35 ms | 11,8 ms |
+| Survol | 6,34 ‰ | 1,82 ‰ | 13,2 ms | 13,65 ms |
+| Approche | 4,76 ‰ | 1,57 ‰ | 18,9 ms | 19,2 ms |
+| Nappe | 3,26 ‰ | 1,38 ‰ | 15,95 ms | 16,1 ms |
+| Vue large | | | 2,1 ms | 2,15 ms |
+| Cockpit | | | 18,5 ms | 18,9 ms |
+
+Pendant une éruption, la vue rasante passe de 36,6 à 37,0 ms et le survol de 20,8 à
+21,2 ms.
+
+Limite : là où le gaz passe derrière son propre horizon (bord, survol), un damier de
+deux à trois pixels de haut reste visible en mouvement ; l'accumulation le lisse à
+l'arrêt. Des pas plus fins, un départ sans décalage et une lecture plus large n'y
+changent rien.
 
 ## Pellicule surexposée
 
