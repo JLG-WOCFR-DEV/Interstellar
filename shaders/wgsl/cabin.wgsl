@@ -215,7 +215,9 @@ fn windowLight(p: vec3f, l: vec3f, soft: f32) -> f32 {
 }
 // A thin line at distance d from its axis, in the units of foot.
 fn stroke(d: f32, wide: f32, foot: f32) -> f32 {
-  return clamp(0.5 + (0.5*wide - abs(d))/max(foot, 1e-5), 0.0, 1.0)*min(1.0, wide/max(foot, 1e-5) + 0.2);
+  // Overlap of the stroke and the pixel, including strokes narrower than a pixel.
+  let px = max(foot, 1e-5);
+  return clamp((0.5*(wide + px) - abs(d))/px, 0.0, min(wide/px, 1.0));
 }
 const INK_AMBER = vec3f(1.0, 0.50, 0.12);
 const INK_BLUE = vec3f(0.30, 0.66, 1.0);
@@ -227,8 +229,9 @@ fn figures(at: vec2f, cells: vec2f, t: f32, k: f32, foot: f32) -> f32 {
   let c = floor(g);
   let f = abs(fract(g) - 0.5);
   let on = step(0.42, shipHash(c + vec2f(0.0, 17.0*floor(t*(0.2 + shipHash(vec2f(c.y, 2.0), k)))), k))*step(c.x, 2.0 + 6.0*shipHash(vec2f(c.y, 5.0), k));
-  let show = 1.0 - smoothstep(0.15, 0.6, foot*cells.y);
-  return mix(0.22, on*step(f.x, 0.36)*step(f.y, 0.30), show);
+  let px = foot*cells;
+  let show = 1.0 - smoothstep(0.25, 0.75, max(px.x, px.y));
+  return mix(0.22, on*stroke(f.x, 0.72, px.x)*stroke(f.y, 0.60, px.y), show);
 }
 // What a screen shows: a from -1 to 1 up it, and as much across.
 fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
@@ -266,11 +269,12 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     c += INK_BLUE*0.07*stroke(grid, 0.012, foot);
   } else {
     // Columns of figures and bars.
-    let left = step(a.x, 0.0);
+    let left = 1.0 - smoothstep(-0.5*foot, 0.5*foot, a.x);
     c += INK_PALE*0.55*figures(vec2f(a.x + wide - 0.10, a.y + 1.0), vec2f(8.0, 6.0), t, 8.0, foot)*left;
     let row = floor((a.y + 1.0)*4.0);
     let level = 0.25 + 0.55*shipHash(vec2f(row, 3.0), 4.0) + 0.10*sin(t*(0.3 + 0.2*row) + 9.0*row);
-    let bar = step(0.08, a.x)*step(a.x, 0.08 + level*(wide - 0.16))*step(abs(fract((a.y + 1.0)*4.0) - 0.5), 0.26);
+    let width = level*(wide - 0.16);
+    let bar = stroke(a.x - 0.08 - 0.5*width, width, foot)*stroke(fract((a.y + 1.0)*4.0) - 0.5, 0.52, 4.0*foot);
     c += mix(INK_GREEN, INK_AMBER, step(0.72, level))*0.42*bar;
   }
   let edge = max(abs(a.x) - wide, abs(a.y) - 1.0);
@@ -434,7 +438,9 @@ fn lobeOf(nh: f32, a: f32) -> f32 {
 }
 fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f {
   let flat = cabinNormal(p, max(0.0012, 0.6*foot));
-  let stuff = cabinStuff(p, kind, flat, foot, ship.above.w);
+  // At grazing incidence a pixel spans several times its frontal width.
+  let footprint = foot/max(0.28, abs(dot(flat, d)));
+  let stuff = cabinStuff(p, kind, flat, footprint, ship.above.w);
   let n = normalize(flat - (stuff.bump - flat*dot(stuff.bump, flat)));
   let start = p + flat*0.012;
   let v = -d;
@@ -509,11 +515,18 @@ const CABIN_LAMP = 3.0;
   var light = vec3f(0.0);
   if (out) {
     // Fine scratches of the glass, in circles around the light, and smudges.
-    let at = eye + s*d;
+    // Anchor the smudges on the pane instead of the last ray-marching step.
+    let glass = wallExit(eye, d);
+    let at = eye + glass*d;
     let to = d - inp.sun.xyz;
     let r = length(to);
-    let arc = grain(vec3f(r*34.0, atan2(to.y, to.z)*1.6, 0.5), 9.0, 34.0*pix).x;
-    let smudge = grain(at + 2.2, 5.0, pix).x;
+    // Six full repeats of the 16-cell texture around the light. The seam
+    // at +/- pi joins exactly. Filter angular detail near the centre too.
+    let scale = 6.0*16.0/(9.0*2.0*PI);
+    let radial = length(to.yz);
+    let angle = atan2(to.y, select(to.z, 1.0, radial < 1e-6));
+    let arc = grain(vec3f(r*34.0, angle*scale, 0.5), 9.0, pix*max(34.0, scale/max(radial, 1e-6))).x;
+    let smudge = grain(at + 2.2, 5.0, pix*glass).x;
     light = (1.0 - cover)*inp.bright*(0.0045*exp(-2.6*r)*(0.4 + 1.6*smudge)*(0.5 + 1.6*smoothstep(0.55, 0.80, arc)));
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }

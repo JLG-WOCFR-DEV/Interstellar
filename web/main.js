@@ -59,6 +59,8 @@ const ui = {
   bloom: document.getElementById('bloom'),
   filmBurn: document.getElementById('filmBurn'),
   gasGlow: document.getElementById('gasGlow'),
+  sound: document.getElementById('sound'),
+  volume: document.getElementById('volume'),
   compare: document.getElementById('compare'),
   jets: document.getElementById('jets'),
   probe: document.getElementById('probe'),
@@ -308,6 +310,9 @@ async function boot() {
     ui.bloom.checked = s.bloom_on;
     ui.filmBurn.checked = s.film_burn;
     ui.gasGlow.checked = s.gas_glow;
+    ui.sound.checked = s.sound;
+    ui.volume.value = s.sound_volume;
+    sound.set(s.sound, s.sound_volume);
     ui.compare.checked = s.compare;
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
@@ -338,6 +343,17 @@ async function boot() {
     splitLab.hidden = !s.compare;
     splitKerr.textContent = `Kerr (a★ = ${Number(s.spin).toFixed(3)})`;
     syncOrbitSliders();
+  };
+  // Aboard the ship, and nearly nothing outside (sound.js).
+  const setSound = on => { app.set_settings(JSON.stringify({ sound: on })); syncControls(); };
+  const sound = createSound({ changed: setSound });
+  sound.button.className = 'pill-btn icon-btn';
+  ui.btnHelp.before(sound.button);
+  ui.sound.onchange = () => setSound(ui.sound.checked);
+  ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
+  const hear = now => {
+    const [playing, aboard, r, cinema, front, load] = app.heard();
+    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front }, now);
   };
   syncControls();
   ui.playback.disabled = false;
@@ -584,6 +600,7 @@ async function boot() {
       if (key === 'j') { navigation.next(); return; }
       if (key === 'o') { setControlsOpen(controls.hidden); return; }
       if (key === '?') { shortcutsDialog.showModal(); return; }
+      if (key === 'u') { setSound(!ui.sound.checked); return; }
       if (key === 's' && settings().cam !== 'free') { downloadPng(app); return; }
     }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
@@ -599,6 +616,7 @@ async function boot() {
 
   window.gargantua = app;
   window.gargantuaAssets = assetsDone;
+  window.gargantuaSound = sound;
   assetsDone.catch(e => fail('Préparation du ciel impossible : ' + (e?.message || e)));
 
   let lastHud = 0;
@@ -635,6 +653,7 @@ async function boot() {
     let waitingSince = null;
     const tick = now => {
       app.frame(now);
+      hear(now);
       if (app.compiling()) {
         waitingSince ??= now;
         if (now - waitingSince > 300) {

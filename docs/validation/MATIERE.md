@@ -1023,3 +1023,66 @@ inchangé derrière la vitre, cabine pleine vers l'arrière), et la touche J dan
 Limites : dessin original, sans équipage ; la gravité artificielle de l'anneau
 n'est pas montrée ; les vitres n'ont pas de reflets ; pas de cockpit au-dessus des
 planètes.
+
+## Sons du vaisseau (SON1)
+
+Une option, éteinte par défaut. Le vide ne porte pas le son : le vaisseau s'entend à
+bord, dans le plan « Cockpit », et tout s'arrête en 0,1 s quand on en sort. Près du
+trou reste une note très basse (31 à 82 Hz), une licence artistique. En pause et
+fenêtre cachée, rien.
+
+Le mix associe quatre boucles à treize sons courts. Trois prises créées avec
+Sound fournissent les quatre fichiers mono de `assets/sound`. La vanne et le
+souffle continu viennent de la même prise de cabine. Le réacteur et les vibrations
+des panneaux proviennent chacun d’une prise distincte. La coque, les contacts,
+les instruments, les poussières et le grave du trou restent procéduraux.
+
+- Les deux boucles enregistrées ont un raccord à puissance constante sur 1,35 s.
+  Les quatre fichiers sont en μ-law brut à 12 kHz (366 000 octets au total).
+  Le moteur les interpole à 24 kHz. `node tools/embed-navigator.js` les inclut
+  dans les deux pages. Rust les embarque avec `include_bytes!`.
+- Le tangage de la cabine sert d’indicateur de poussée. Ce choix artistique
+  suit le mouvement du vaisseau indépendamment de la direction du regard.
+  Le gain et la vitesse de lecture du réacteur suivent la charge avec une
+  constante de temps de 320 ms. À la montée, la vanne souffle à 56 % et les
+  panneaux vibrent à 82 %. Une coupe en pleine poussée ne rejoue pas ces attaques.
+- Les poussières s’entendent seulement en Cinéma. La pulsation grave suit les
+  fronts de `flashAt` quand la lumière volumétrique est active.
+- `web/sound.js` alimente Web Audio et `gargantua-core/src/sound.rs` alimente
+  la sortie native `cpal`. Les niveaux par tranche et les événements aléatoires
+  sont comparés à `tools/fixtures/sound.json`. Pour actualiser cette référence,
+  régénérer les pages puis lancer `node tools/test-sound.js --write`.
+
+`cargo run --release -p gargantua-core --example sound -- visite.wav cabin:23 ship:4 cabin:25`
+écrit une visite dans un fichier.
+
+Sur cette visite de 52 s au volume par défaut (0,6), la crête vaut 0,31 de la
+pleine échelle. Le niveau efficace est de −22,3 dBFS en poussée (7–13 s),
+−31,0 dBFS dehors (24–26 s) et −28,8 dBFS au régime bas (30–36 s).
+
+Tests : `sounds_are_those_of_the_web` et `silence_outside` (cœur), `test-sound.js`
+(édition JS contre la même référence), `test-web-sound.js` (le son qui sort des deux
+pages : à bord, dehors, retour, pause, arrêt). `plays_aboard`, à lancer à la main,
+essaie la sortie native.
+
+Les planètes, le Soleil et l’outil de film restent muets. Sous Linux, compiler
+l’application native demande les en-têtes ALSA.
+
+### Crénelage du cockpit
+
+Les chiffres et les barres changeaient d’état en bloc au passage d’un pixel.
+Le shader intègre désormais la largeur couverte par chaque trait. Les détails
+du cockpit et de la coque tiennent compte de l’angle de vue, et les stries
+usinées des tuyères s’estompent avant que leur période tombe sous deux pixels.
+Sur la verrière, les rayures font exactement six tours de texture entre −π et π.
+Les salissures restent fixées sur le vitrage quand le pas du rayon change.
+
+`node tools/test-cockpit-aa.js` fixe la caméra et les horloges, coupe les étoiles
+et la lumière volumétrique puis compare la première image à douze échantillons
+accumulés. À 768 × 432 en Ultra sur GTX 1070, les pixels dont la luminance
+diffère de plus de 32 sur 255 passent de 205 à 95 dans le cockpit et de 146 à 23
+sur le tableau de bord par rapport à `2c5c018`. En qualité moyenne, aux mêmes
+dimensions de sortie, les comptes passent respectivement de 38 à 30 et de 55
+à 12. Cet écart mesure la sensibilité à
+l’échantillonnage spatial. Il reste des écarts sur les silhouettes très contrastées
+et près du disque en vue extérieure.

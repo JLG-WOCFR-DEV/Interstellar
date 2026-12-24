@@ -488,7 +488,8 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
   } else if (kind == 3.0) {
     // A dark bell with turned rings; its bowl is beaten metal, white hot.
     let off = bellOff(q);
-    let ring = 0.5 + 0.5*cos(q.x*900.0);
+    // Fade the lathe marks to their mean before the spacing drops below two pixels.
+    let ring = 0.5 + 0.5*cos(q.x*900.0)*(1.0 - smoothstep(0.5*PI, PI, 900.0*foot));
     out.albedo = vec3f(0.34, 0.36, 0.39)*(1.0 - 0.6*near*ring);
     out.metal = 0.9;
     out.rough = 0.32;
@@ -556,7 +557,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
 const SHIP_FIRE = 3.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let flat = hullNormal(p, max(0.0012, 0.8*foot));
-  var paint = shipPaint(p, kind, foot);
+  var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
   if (shipFine > 0.0 && kind != 3.0) {
     // Paint wears off along the edges: a step inwards comes out again.
     let worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -hullAt(p - 0.006*flat).x/0.006));

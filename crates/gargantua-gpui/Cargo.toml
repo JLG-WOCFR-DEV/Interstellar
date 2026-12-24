@@ -6,6 +6,7 @@ description = "Native desktop Gargantua black-hole visualizer built with GPUI Ki
 
 [dependencies]
 anyhow.workspace = true
+cpal = "0.18"
 gargantua-core = { path = "../gargantua-core" }
 gargantua-wgpu = { path = "../gargantua-wgpu" }
 gpui-fast-wgpu.workspace = true

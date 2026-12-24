@@ -231,6 +231,15 @@ pub struct Settings {
     /// Among the gas in Cinema, clouds that burn from inside and light each other.
     #[serde(default)]
     pub gas_glow: bool,
+    /// The sounds of the ship, and how loud (0 to 1).
+    #[serde(default)]
+    pub sound: bool,
+    #[serde(default = "sound_volume_default")]
+    pub sound_volume: f32,
+}
+
+fn sound_volume_default() -> f32 {
+    0.6
 }
 
 fn sun_activity_default() -> u8 {
@@ -293,6 +302,8 @@ impl Settings {
             sun_corona: true,
             film_burn: false,
             gas_glow: false,
+            sound: false,
+            sound_volume: 0.6,
         }
     }
 
@@ -445,6 +456,7 @@ impl Settings {
         self.expo = self.expo.clamp(1.0 / 256.0, 2.0);
         self.sky = self.sky.clamp(0.4, 3.5);
         self.speed = self.speed.clamp(0.0, 3.0);
+        self.sound_volume = self.sound_volume.clamp(0.0, 1.0);
         self.bloom = self.bloom.clamp(0.0, 2.0);
         self.spin = self.spin.clamp(0.0, 0.998);
         self.probe_r = self.probe_r.clamp(4.0, 30.0);

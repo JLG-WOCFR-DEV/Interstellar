@@ -8,7 +8,7 @@
     "verify": "npm test && npm run check && npm run lint",
     "verify:gpu": "node tools/verify-gpu.js",
     "hooks": "git config --local core.hooksPath tools/hooks",
-    "test": "node tools/test-webgpu-startup.js && node tools/test-startup.js && node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-kerr-step-policy.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js && node tools/test-radiometry.js && node tools/test-sky.js && node tools/test-bloom-passes.js",
+    "test": "node tools/test-webgpu-startup.js && node tools/test-startup.js && node tools/test-temporal.js && node tools/test-physics.js && node tools/test-kerr-invariants.js && node tools/test-kerr-step-policy.js && node tools/test-schwarzschild-table.js && node tools/test-disk-profile.js && node tools/test-radiometry.js && node tools/test-sky.js && node tools/test-bloom-passes.js && node tools/test-sound.js",
     "test:gpu": "node tools/test-gpu-physics.js && node tools/test-gpu-disk.js && node tools/test-gpu-kerr.js && node tools/test-gpu-plunge.js && node tools/test-gpu-orientation.js && node tools/test-gpu-sky.js && node tools/test-gpu-sky-lod.js && node tools/test-gpu-star-corners.js && node tools/test-gpu-delay.js && node tools/test-gpu-probe.js",
     "test:browser": "node tools/browser-check.js",
     "test:table": "node tools/compare-table-image.js",
@@ -21,14 +21,14 @@
     "extract": "node tools/embed-shaders.js --extract",
     "stars": "python3 tools/build-hyg.py",
     "test:radiometry": "node tools/test-radiometry.js",
-    "test:render": "node tools/test-render-contract.js",
+    "test:render": "node tools/test-render-contract.js && node tools/test-cockpit-aa.js",
     "test:v1": "node tools/test-v1.js",
     "test:v1-render": "node tools/test-v1-render.js",
     "test:bloom": "node tools/test-bloom-render.js",
     "test:cache": "node tools/test-ray-cache.js",
     "package": "node tools/package.js",
     "build:web": "bash tools/build-web.sh",
-    "test:web": "node tools/test-web-wasm.js && node tools/test-navigator.js"
+    "test:web": "node tools/test-web-wasm.js && node tools/test-navigator.js && node tools/test-web-sound.js"
   },
   "devDependencies": {
     "playwright": "1.62.1"

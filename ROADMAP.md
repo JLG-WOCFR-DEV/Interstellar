@@ -217,6 +217,8 @@ MA1 à MA16 sont livrés.
 | MA17 | Air et particules autour du vaisseau | S | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#air-autour-du-vaisseau-ma17)) |
 | MA18 | Lumière volumétrique dans l'anneau, en option | M | MA9 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#lumière-volumétrique-ma18)) |
 | MA19 | Vue depuis le cockpit du vaisseau | M | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#cockpit-ma19)) |
+| SON1 | Sons du vaisseau, silence dehors | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#sons-du-vaisseau-son1)) |
+| SON2 | Sons des planètes (vent, vague, glace), nappe d'orgue en option | M | SON1 | Moyen | À faire |
 
 ## Étalonner les solveurs contre PhysStudio
 

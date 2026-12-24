@@ -1,4 +1,5 @@
 mod navigator;
+mod sound;
 mod ui;
 mod viewport;
 
@@ -10,7 +11,7 @@ use gargantua_core::{
 };
 use gpui_kit::{component::Theme, *};
 
-use crate::{navigator::Navigator, viewport::GpuViewport};
+use crate::{navigator::Navigator, sound::Sound, viewport::GpuViewport};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OptionsTab {
@@ -32,6 +33,7 @@ pub struct GargantuaApp {
     pub show_shortcuts: bool,
     pub toast_text: Option<String>,
     toast_until_ms: f64,
+    sound: Sound,
     last_pointer: Option<Point<Pixels>>,
 }
 
@@ -53,6 +55,7 @@ impl GargantuaApp {
             show_shortcuts: false,
             toast_text: None,
             toast_until_ms: 0.0,
+            sound: Sound::default(),
             last_pointer: None,
         }
     }
@@ -81,6 +84,11 @@ impl GargantuaApp {
         }
         self.camera.reset_accum();
         self.toast(if self.settings.paused { "En pause" } else { "En direct" }, cx);
+    }
+
+    pub fn toggle_sound(&mut self, cx: &mut Context<Self>) {
+        self.settings.sound = !self.settings.sound;
+        self.toast(if self.settings.sound { "Son activé" } else { "Son coupé" }, cx);
     }
 
     pub fn capture_png(&mut self, cx: &mut Context<Self>) {
@@ -284,6 +292,7 @@ impl GargantuaApp {
                 cx.notify();
             }
             "n" => self.toggle_navigator(cx),
+            "u" => self.toggle_sound(cx),
             "j" => self.next_shot(cx),
             "m" => {
                 let there = self.settings.cam == CameraMode::Planet;
@@ -387,6 +396,15 @@ impl Render for GargantuaApp {
         // Expire transient toast message
         if self.toast_text.is_some() && self.viewport.borrow().now_ms() > self.toast_until_ms {
             self.toast_text = None;
+        }
+
+        let (heard, now_ms) = {
+            let viewport = self.viewport.borrow();
+            (viewport.heard(&self.settings), viewport.now_ms())
+        };
+        if let Err(e) = self.sound.step(heard, &self.settings, now_ms) {
+            self.settings.sound = false;
+            self.toast(format!("Son indisponible : {e}"), cx);
         }
 
         // Request display-synced animation frames only while active or converging.

@@ -299,6 +299,15 @@ entre dans la cabine. Glisser tourne la tête, jusqu'au sas à l'arrière ; la
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
 
+**Le son** est éteint au départ. Activez-le avec le bouton haut-parleur, la touche
+U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
+puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
+redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
+tournez la tête. Avec la lumière volumétrique, une pulsation grave accompagne
+le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
+très grave près du trou. Les bruitages originaux sont intégrés aux pages et à
+l’application native. Aucun son du film n’est utilisé.
+
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à
 l'horizon. La molette descend, et le regard se relève vers l'horizon en
