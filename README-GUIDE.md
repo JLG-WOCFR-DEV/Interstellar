@@ -282,7 +282,9 @@ blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
 glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
 survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
-(`?cam=ship&hyaw=&hpitch=&hdist=`).
+(`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
+ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
+autour de lui.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à

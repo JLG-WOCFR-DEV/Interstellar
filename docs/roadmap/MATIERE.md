@@ -40,10 +40,12 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA14 | Le gaz sans rotation : volume, chute, éruptions et plans rapprochés en Schwarzschild aussi, et des deux côtés de la comparaison |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 | MA16 | Film hors ligne : survol ou chute en 4K, flou de bougé de 16 instants, HEVC 10 bits ou HDR10, reprise après un arrêt (`npm run film`) |
+| MA17 | Air autour du vaisseau : tremblement de chaleur derrière les moteurs, voile de gaz chaud, poussières et étincelles qui filent |
 
 ## À faire
 
-Rien : le chantier est terminé.
+Lumière volumétrique dans l'anneau, en option pour les machines puissantes : un
+essai existe hors du dépôt, à juger avant de l'intégrer.
 
 ## Ce qui n'est pas prévu
 

@@ -1711,6 +1711,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     fn the_ship_stands_where_it_flies() {
         let (w, h) = (640u32, 360u32);
         let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
         for (shot, t) in [("ship", 0.0), ("ship", 37.0), ("sea", 5.0), ("sea", 65.0), ("wide", 0.0)] {
             let mut settings = Settings::interstellar();
             let mut cam = CameraController::default();
@@ -1749,6 +1750,47 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             // the delay of light the ship is 0.5 away.
             assert!((0..2).all(|i| (middle[i] - place[i]).abs() < 0.07), "{shot}: {middle:?} for {place:?}");
             assert!(ends.iter().all(|(a, b)| b - a < 2.2 * size + 0.03), "{shot}: {ends:?} for a size of {size}");
+        }
+    }
+
+    /// The air around the ship, in Cinema: dust crosses the picture from one
+    /// instant to the next, the exhaust bends what is behind it without
+    /// touching the hull seen from the front, and a still image is the same to
+    /// the bit. Physics, and the views without a ship, have none.
+    #[test]
+    fn the_air_streams_past_the_ship() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let state_of = |shot: &str, physics: bool, yaw: Option<f64>| {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            if physics {
+                settings.style = gargantua_core::ImageStyle::Physics;
+            }
+            cam.ship_yaw = yaw.unwrap_or(cam.ship_yaw);
+            cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6)
+        };
+        let mut draw = |state: &RenderState, on: bool| {
+            gpu.renderer.set_air(on);
+            gpu.render_and_read_rgba(state).expect("ship view")
+        };
+        let changed = |a: &[u8], b: &[u8]| (0..a.len()).step_by(4).filter(|&i| (0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 8)).count();
+        for (shot, physics) in [("ship", true), ("wide", false)] {
+            let state = state_of(shot, physics, None);
+            assert_eq!(draw(&state, true), draw(&state, false), "{shot}, physics {physics}");
+        }
+        for yaw in [None, Some(2.7)] {
+            let state = state_of("ship", false, yaw);
+            let (with, without) = (draw(&state, true), draw(&state, false));
+            assert_eq!(with, draw(&state, true), "a still image moves");
+            let mut later = state.clone();
+            later.ship.as_mut().unwrap().clock += 0.1;
+            let moved = draw(&later, true);
+            let (seen, streams) = (changed(&with, &without), changed(&with, &moved));
+            eprintln!("yaw {yaw:?}: the air changes {seen} pixels, a tenth of a second {streams}");
+            // Around the ship, not all over the picture.
+            assert!((1500..(w * h / 3) as usize).contains(&seen) && streams > 800, "{seen} {streams}");
         }
     }
 
@@ -2093,6 +2135,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.use_cache &= env("DIRECT").is_none();
             gpu.renderer.set_two_scales(env("ONE").is_none());
             gpu.renderer.set_ship(env("SHIP").as_deref() != Some("0"));
+            gpu.renderer.set_air(env("AIR").as_deref() != Some("0"));
             gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");

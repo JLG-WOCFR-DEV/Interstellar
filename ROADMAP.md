@@ -214,6 +214,7 @@ MA1 à MA16 sont livrés.
 | MA14 | Volume en Schwarzschild | S–M | MA7 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#gaz-sans-rotation-ma14)) |
 | MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
 | MA16 | Film hors ligne en 4K | M | — | Moyen | Fait ([mesures](docs/validation/MATIERE.md#film-hors-ligne-ma16)) |
+| MA17 | Air et particules autour du vaisseau | S | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#air-autour-du-vaisseau-ma17)) |
 
 ## Étalonner les solveurs contre PhysStudio
 

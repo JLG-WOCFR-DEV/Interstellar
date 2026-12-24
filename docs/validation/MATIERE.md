@@ -905,3 +905,41 @@ Tests : `overexposed_film` (brume froide, crème, image tenue),
 
 Limites : la sortie HDR n'a pas été jugée sur un écran HDR. Dans le film, la
 lueur noie presque le trou sur les plans larges ; ici il reste lisible.
+
+## Air autour du vaisseau (MA17)
+
+Le vaisseau semblait posé sur l'image. Il traverse maintenant quelque chose : en
+Cinéma seulement, dans le plan « Vaisseau », le survol et au-dessus de la planète.
+
+- **Air brûlant** : derrière les quatre modules à moteurs, et un peu autour de la
+  coque, l'image tremble. La coque écrit sa profondeur (`hullFar`), ce qui permet
+  de déplacer le fond sans toucher à ce qui se trouve devant.
+- **Gaz léger** : une onde ambrée devant l'anneau, des lambeaux dans le sillage.
+- **Poussières et étincelles** : 600 traits, un petit quad chacun, allongés par la
+  vitesse, éclairés à contre-jour. Au-dessus de la planète, pas d'étincelles.
+
+Tout est calculé d'après l'heure du vaisseau : une image fixe ne bouge pas, et le
+motif se referme toutes les 200 s, comme les feux.
+
+Coût à 1280 × 720 (GTX 1070), image complète, avec et sans l'air, meilleure de
+huit séries de douze images, deux passages alternés :
+
+| Vue | Sans | Avec | Écart |
+| --- | --- | --- | --- |
+| Vaisseau | 16,1 ms | 16,5 ms | 0,45 ms |
+| Vaisseau, au plus près (0,06) | 17,8 ms | 18,6 ms | 0,7 ms |
+| Survol, 13 s | 18,6 ms | 18,9 ms | 0,35 ms |
+| Survol, 16 s | 14,5 ms | 14,8 ms | 0,3 ms |
+| Ras des vagues | 16,2 ms | 16,4 ms | 0,2 ms |
+| Ras de la glace | 13,7 ms | 14,0 ms | 0,2 ms |
+
+Défauts trouvés en route : les tuyères et le bord arrière des modules ondulaient
+eux aussi ; l'échantillonnage du fond rebouclait et tirait un liseré en bas de
+l'image.
+
+Tests : `the_air_streams_past_the_ship` (l'air bouge d'un instant à l'autre, une
+image fixe est identique au bit près, Physique et la vue large ne changent pas).
+`the_ship_stands_where_it_flies` juge la coque seule.
+
+Limites : la poussière est un décor, elle ne vient pas du gaz traversé ; de loin,
+dans le survol, elle ne se voit presque plus.
