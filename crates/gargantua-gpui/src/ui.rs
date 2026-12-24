@@ -623,7 +623,7 @@ pub fn render_overlay(
                                          J          Vue suivante du lieu\n\
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
-                                         E          Éruption sur le Soleil\n\
+                                         E          Éruption du disque ou du Soleil\n\
                                          O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
                                          Échap      Fermer les panneaux",
@@ -861,7 +861,7 @@ fn render_options_panel(
                                         .xsmall()
                                         .label("Éruption (E)")
                                         .on_click(cx.listener(|this, _, _, cx| {
-                                            this.sun_flare(cx);
+                                            this.erupt(cx);
                                         })),
                                 ),
                             )

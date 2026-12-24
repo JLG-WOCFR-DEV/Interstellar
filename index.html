@@ -602,7 +602,7 @@
     <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
     <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire ou circulariser la géodésique</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd></dt><dd>Destinations, planète / retour Gargantua</dd>
-    <dt><kbd>V</kbd> · <kbd>E</kbd></dt><dd>Traverser le trou de ver, éruption sur le Soleil</dd>
+    <dt><kbd>V</kbd> · <kbd>E</kbd></dt><dd>Traverser le trou de ver, éruption du disque ou du Soleil</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
     <dt><kbd>I</kbd></dt><dd>Interstellar</dd>
     <dt><kbd>S</kbd> · <kbd>L</kbd></dt><dd>Capturer (Maj+S en caméra libre) ou copier le lien</dd>
@@ -846,6 +846,9 @@ override schwarzschildOnly: bool = false;
 override planetScene: bool = false;
 // With planetScene: that planet is the frozen one.
 override iceScene: bool = false;
+// With kerrCinemaSingle: the disk is erupting (burstAt). A pipeline of its own:
+// that code, even idle, slows every ray.
+override burstScene: bool = false;
 // Enabled only for a lensed Schwarzschild Cinema view with tables and no probe.
 override schwarzschildCinemaTable: bool = false;
 // The Mino-time plunge test only pays for itself at spins near 1. The Kerr
@@ -3310,6 +3313,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left)*reached, 0.0, 1.0)*(1.0 - 0.93*ash);
     out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
+  if (burstScene && burstOn) { out.y += out.x*burstGlow(track, R); }
   return out;
 }
 // The same gas seen as a sheet, for the far side of the disk and its arch:
@@ -3342,6 +3346,7 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
     let part = smoothstep(mix(0.10, 0.42, cool), mix(0.45, 0.66, cool), puff);
     out += weight*vec2f(heat, mix(0.10, 0.03, cool) + 2.6*part);
   }
+  if (burstScene && burstOn) { out.x += burstGlow(track, R); }
   return out;
 }
 // The rays of fsHalf stand two pixels apart.
@@ -3513,7 +3518,16 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
   // Seen from inside, the arch is squeezed as much as a later image is afar.
   let plain = select(1.0, mix(20.0, 1.0, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
+  let roped = burstScene && burstOn && arcState > 0 && arcLen > 0.0;
   for (var k = 0; k < runCount; k++) {
+    if (roped && k == arcRun) {
+      // The light gathered since the last run lies on both sides of the rope.
+      col += T*arcAcc.xyz;
+      let rope = ropeShade(E, Lz, doppler);
+      col += (T*arcAcc.w)*rope.xyz;
+      T *= rope.w;
+      col -= T*arcAcc.xyz;
+    }
     col += T*runLight[k];
     let run = runs[k];
     rayAlong = runEye[k].x;
@@ -3538,7 +3552,16 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   }
   rayFoot = 0.0;
   ringFoot = 0.0;
-  if (T >= 0.012) { col += T*last.xyz; }
+  if (T >= 0.012) {
+    if (roped && arcRun >= runCount) {
+      col += T*arcAcc.xyz;
+      let rope = ropeShade(E, Lz, doppler);
+      col += (T*arcAcc.w)*rope.xyz;
+      T *= rope.w;
+      col -= T*arcAcc.xyz;
+    }
+    col += T*last.xyz;
+  }
   return vec4f(col, T*last.w);
 }
 // The closed runs as cache layers. A ray with more runs than layers joins
@@ -3900,6 +3923,225 @@ fn capturedBeforeEmission(m: ptr<function, MinoRay>, E: f32, a: f32, rp: f32, L:
   let polar = minoSlabBound(u, us, away, Q + spread, Q - spread, L, (*m).e2);
   return polar > 1.25*fall + 0.001;
 }
+// Eruptions of the disk (MA13): a rope of gas torn off, both feet still in the
+// disk. It stands in the frame that turns with the gas, each radius at its own
+// rate: the orbits shear it by themselves. Without a probe, u.probe holds its
+// place, packed as in burst.rs, and its age.
+struct Burst {
+  age: f32,  // on the clock of the camera; negative: none
+  phi: f32,  // azimuth of its middle when it started
+  R: f32,
+  lean: vec2f, // cosine and sine of its angle with the orbit
+  side: f32,
+  shape: f32,
+  size: vec2f, // half length on the ground, and height
+  rise: f32,
+}
+const BURST_LIFE = 24.0;
+const BURST_WIDE = 1.34; // edge of the rope, in units of its size
+var<private> burst: Burst;
+var<private> burstOn: bool = false;
+// Marching it inside the integration slowed every ray, as did any array. A ray
+// only notes the arc it draws through the ball around the rope; as for the
+// slab, ropeShade follows that arc once, when the ray is done.
+var<private> arcState: i32 = 0; // 0 none yet, 1 inside, 2 done
+var<private> arcLate: bool = false; // the gas of the disk comes before
+var<private> arcRun: i32 = 0; // how many runs of the slab come before it,
+var<private> arcAcc: vec4f = vec4f(0.0); // and the light and transmission there
+var<private> arcA: vec4f; // both ends and their delays
+var<private> arcB: vec4f;
+var<private> arcDirA: vec3f;
+var<private> arcDirB: vec3f;
+var<private> arcLen: f32 = 0.0;
+var<private> arcSeen: bool = false; // the rope hides or lights something
+var<private> burstFine: f32 = 0.0; // the step that follows the strands
+var<private> burstReach: vec3f = vec3f(0.0); // radii and height they stay within
+fn burstRead(code: f32, age: f32) -> Burst {
+  let bits = u32(max(code, 0.0));
+  let shape = f32((bits >> 17u) & 15u);
+  let lean = -0.9 + 0.12*f32((bits >> 13u) & 15u);
+  // The higher the shape, the taller; the length wavers.
+  let size = vec2f(0.55 + 0.035*shape + 0.14*fract(shape*0.618), 0.66 + 0.062*shape);
+  return Burst(age, f32(bits & 255u)*(2.0*PI/256.0), 3.0 + 0.08*f32((bits >> 8u) & 31u), vec2f(cos(lean), sin(lean)),
+    select(1.0, -1.0, ((bits >> 21u) & 1u) == 1u), shape, size, select(1.0, 3.0, ((bits >> 22u) & 1u) == 1u));
+}
+fn burstStart(emission: bool) {
+  burstOn = burstScene && emission && !rcTrace && u.probe.x < -0.5;
+  if (!burstOn) { return; }
+  burst = burstRead(-1.0 - u.probe.x, u.probe.y);
+  arcState = 0;
+  arcLen = 0.0;
+  arcSeen = false;
+  let ball = burstBall(burst, BURST_LIFE);
+  burstReach = vec3f(burst.R - ball, burst.R + ball, 1.9*burst.size.y);
+}
+// A ball around the rope, wider as it is drawn out.
+fn burstBall(b: Burst, age: f32) -> f32 { return 0.30 + 1.45*max(b.size.x, b.size.y) + 0.055*clamp(age, 0.0, BURST_LIFE); }
+// Whether a step from radius r, no longer than len, may meet a rope.
+fn burstNear(r: f32, y0: f32, y1: f32, len: f32) -> bool {
+  return r + len > burstReach.x && r - len < burstReach.y && min(abs(y0), abs(y1)) < burstReach.z;
+}
+fn burstTurn(phi: f32) -> f32 { return phi - 2.0*PI*floor(phi/(2.0*PI) + 0.5); }
+// Along the ground, in the frame of the rope: x from foot to foot, y across.
+fn burstGround(b: Burst, xz: vec2f, R: f32, turned: f32) -> vec2f {
+  let along = b.R*burstTurn(azimuth(xz) - b.phi - turned);
+  let out = R - b.R;
+  return vec2f(along*b.lean.x + out*b.lean.y, out*b.lean.x - along*b.lean.y);
+}
+// Size of the rope: it springs up, then swells slowly.
+fn burstSize(b: Burst, age: f32) -> vec2f {
+  let up = 1.0 - exp(-age/(1.8*b.rise));
+  return b.size*vec2f(0.80 + 0.20*up + 0.008*age, 0.25 + 0.75*up + 0.016*age);
+}
+// Light over its life: a flash, then embers.
+fn burstHeat(b: Burst, age: f32) -> f32 {
+  let flash = smoothstep(0.0, 1.4*b.rise, age)*exp(-max(age - 1.4*b.rise, 0.0)/3.5);
+  return 0.42 + (0.95/b.rise)*flash - 0.22*smoothstep(8.0, 20.0, age);
+}
+// The rope at p: density, heat, and how far it is at least.
+fn burstAt(b: Burst, p: vec3f, dir: vec3f, R: f32, age: f32, foot: f32) -> vec3f {
+  let size = burstSize(b, age);
+  let turned = gasOmega(R, u.jitter_pad.w*0.5)*age;
+  let g = burstGround(b, p.xz, R, turned);
+  let q = vec2f(g.x/size.x, p.y*b.side/size.y);
+  let rho = max(length(q), 1e-3);
+  let high = max(q.y/rho, 0.0);
+  let wide = mix(0.09, 0.24, high);
+  // The shear draws distances together.
+  let shear = 1.5*turned;
+  let round = 1.0/max(length(p.xz), 0.1);
+  let gap = max((rho - BURST_WIDE)*min(size.x, size.y), max(abs(g.y) - 2.0*wide, (0.50 - rho)*min(size.x, size.y)));
+  let deck = VOLUME_TOP*cinemaHeightAt(p.xz);
+  let low = 0.30*deck - p.y*b.side;
+  if (max(gap, low) > 0.0) { return vec3f(0.0, 0.0, max(max(gap*inverseSqrt(1.0 + shear*shear), low), 0.05)); }
+  // Around the axis of the rope, wound around itself.
+  let ang = atan2(q.y, q.x);
+  let axis = vec2f((rho - 0.90)/0.30, g.y/(1.3*wide));
+  let wind = 1.5*(ang - 0.5*PI) + b.shape;
+  let w = vec2f(axis.x*cos(wind) - axis.y*sin(wind), axis.x*sin(wind) + axis.y*cos(wind));
+  let run = b.shape*3.7;
+  let n0 = noiseD(vec3f(w*1.1 + run, ang*1.3 + 0.05*age));
+  // Ridges of the noise, drawn out along the rope: strands, and finer ones.
+  let n1 = noiseD(vec3f(w*2.2 + 0.7*n0.yz + run, ang*1.4 - 0.10*age));
+  var strand = vec2f(1.0 - abs(2.0*n1.x - 1.0), 0.6);
+  // How fast the ray crosses the strands, packed along the orbit by the shear:
+  // the march follows them down to a step, and past it they melt together.
+  let outward = dot(dir.xz, p.xz)*round;
+  let along = b.R*round*(dot(dir.xz, vec2f(-p.z, p.x))*-round + shear*outward);
+  let gx = along*b.lean.x + outward*b.lean.y;
+  let gz = outward*b.lean.x - along*b.lean.y;
+  let rate = length(vec2f((q.x*gx/size.x + q.y*dir.y*b.side/size.y)/(0.30*rho), gz/(1.3*wide)));
+  burstFine = clamp(0.11/max(rate, 1e-3), 0.016, 0.045);
+  let blur = burstFine*rate;
+  let keep = (1.0 - smoothstep(0.012, 0.045, foot))*(1.0 - smoothstep(0.10, 0.24, blur));
+  strand.x = mix(strand.x, 0.74, smoothstep(0.24, 0.60, blur));
+  if (keep > 0.01) {
+    let n2 = noiseD(vec3f(w*5.0 + 1.1*n0.yz + 0.7*n1.yz, ang*1.8 + 5.0 - 0.16*age));
+    strand.y = mix(0.84, 1.0 - abs(2.0*n2.x - 1.0), keep);
+  }
+  let thread = 0.30*n0.x + 0.36*strand.x*strand.x + 0.34*strand.y*strand.y;
+  // It wears through as it ages, from the top, where the gas runs down.
+  let worn = smoothstep(6.0, BURST_LIFE, age);
+  let bare = 0.30 + 0.22*worn + 0.16*worn*high;
+  let edge = 1.0 - smoothstep(0.30, 1.25, length(axis));
+  // Light climbs from the feet.
+  let lit = smoothstep(0.0, 0.35, age/(1.5*b.rise) + 0.35 - high);
+  let body = smoothstep(bare, bare + 0.26, thread + 0.16*edge - 0.12)*edge*lit;
+  // The feet sink into the gas of the disk.
+  let over = smoothstep(0.30*deck, 0.95*deck, p.y*b.side)*(1.0 - smoothstep(0.80*BURST_LIFE, BURST_LIFE, age));
+  let core = smoothstep(0.42, 0.90, thread);
+  return vec3f(body*over*(0.35 + 1.1*core), burstHeat(b, age)*(0.22 + 1.6*core), 0.0);
+}
+// The gas under it glows: at its feet, and in ribbons along the rope.
+// Bearing and rate of the orbit come from gasTrack.
+fn burstGlow(track: Track, R: f32) -> f32 {
+  let b = burst;
+  let age = b.age - hitDelay;
+  let out = R - b.R;
+  if (age <= 0.0 || age > 0.9*BURST_LIFE || abs(out) > 2.0) { return 0.0; }
+  let along = b.R*burstTurn(track.turn - b.phi - track.spin*age);
+  let g = vec2f(along*b.lean.x + out*b.lean.y, out*b.lean.x - along*b.lean.y);
+  if (max(abs(g.x) - b.size.x, abs(g.y)) > 1.5) { return 0.0; }
+  let feet = vec2f(abs(g.x) - 0.92*burstSize(b, age).x, g.y);
+  let under = g/vec2f(1.1, 0.55);
+  let hot = burstHeat(b, age)*smoothstep(0.0, 0.5, age)*(1.0 - smoothstep(0.5*BURST_LIFE, 0.9*BURST_LIFE, age));
+  return hot*(1.1*exp(-dot(feet, feet)/0.050) + 0.35*exp(-dot(under, under)));
+}
+// Notes the step c(s) = a + s da + s^2 bend through the ball around the rope.
+fn arcStep(acc: vec4f, a: vec3f, da: vec3f, bend: vec3f) {
+  let b = burst;
+  let chord = da + bend;
+  let len = length(chord);
+  let mid = b.age - segmentStart - 0.5*segmentDuration;
+  let turn = b.phi + gasOmega(b.R, u.jitter_pad.w*0.5)*mid;
+  let to = vec3f(b.R*cos(turn), 0.35*b.side, -b.R*sin(turn)) - a;
+  let near = dot(to, chord)/max(len*len, 1e-9);
+  let miss = to - near*chord;
+  let ball = burstBall(b, mid);
+  let reach = sqrt(max(ball*ball - dot(miss, miss), 0.0))/max(len, 1e-6);
+  let span = clamp(vec2f(near - reach, near + reach), vec2f(0.0), vec2f(1.0));
+  if (span.y <= span.x || abs(mid - 0.5*BURST_LIFE) > 0.5*BURST_LIFE + segmentDuration) {
+    if (arcState == 1) { arcState = 2; }
+    return;
+  }
+  if (arcState == 0) {
+    arcState = 1;
+    // A ray that comes down on the disk meets the rope first, then its gas; one
+    // that rises, the gas first.
+    arcLate = chord.y*b.side > 0.0;
+    arcA = vec4f(a + span.x*da + span.x*span.x*bend, segmentStart + span.x*segmentDuration);
+    arcDirA = normalize(da + 2.0*span.x*bend);
+    arcRun = runCount;
+    arcAcc = acc;
+  }
+  arcB = vec4f(a + span.y*da + span.y*span.y*bend, segmentStart + span.y*segmentDuration);
+  arcDirB = normalize(da + 2.0*span.y*bend);
+  arcLen += (span.y - span.x)*len;
+  if (span.y < 1.0) { arcState = 2; }
+}
+// The rope along the arc: its light, and what it lets through.
+fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
+  let b = burst;
+  let cam = camWorld();
+  // The first sample falls on one of a set of spheres around the camera.
+  var s = 0.05*(1.0 - fract(distance(arcA.xyz, cam)/0.05));
+  var was = vec4f(0.0);
+  var pace = 0.0;
+  var out = vec4f(0.0, 0.0, 0.0, 1.0);
+  // The light of the gas where the rope stands, brighter towards the hole.
+  let tone = BURST_LIGHT*gasTone(vec3f(b.R, 0.0, 0.0), E, Lz, doppler).light;
+  for (var i = 0; i < 160; i++) {
+    if (s >= arcLen || out.w < 0.02) { break; }
+    let x = s/arcLen;
+    // Hermite, through both ends along the ray.
+    let p = mix(arcA.xyz, arcB.xyz, x*x*(3.0 - 2.0*x)) + arcLen*x*(1.0 - x)*((1.0 - x)*arcDirA - x*arcDirB);
+    let far = distance(p, cam);
+    let R = diskR(p);
+    let age = b.age - mix(arcA.w, arcB.w, x);
+    var here = vec4f(0.0);
+    var gap = 0.0;
+    burstFine = 0.0;
+    if (age > 0.0 && R > diskIn()) {
+      let rope = burstAt(b, p, normalize(mix(arcDirA, arcDirB, x)), R, age, far*gasPixel(1.0)*pixAng());
+      gap = rope.z;
+      if (rope.x > 0.002) {
+        here = vec4f(magma(rope.y)*tone*pow(b.R/R, 1.5), BURST_SIGMA*rope.x*smoothstep(0.05, 0.45, far));
+      }
+    }
+    let tau = 0.5*(was.w + here.w)*pace;
+    if (tau > 1e-5) {
+      let seen = exp(-tau);
+      out = vec4f(out.xyz + out.w*(1.0 - seen)*(was.xyz*was.w + here.xyz*here.w)/(was.w + here.w), out.w*seen);
+    }
+    pace = max(select(burstFine, clamp(0.8*gap, 0.04, 0.60), gap > 0.0 || burstFine == 0.0), 0.004*far);
+    was = here;
+    s += pace;
+  }
+  arcSeen = out.w < 0.99;
+  return out;
+}
+const BURST_LIGHT = 1.6;
+const BURST_SIGMA = 9.0;
 struct TraceResult { color: vec3f, x: vec3f, p: vec3f, stats: vec4f }
 // Bend an outgoing ray at x (r >= 80) to its direction at infinity. Kerr
 // rays stop after the step that crosses r = 80, anywhere up to r ~ 97, and the
@@ -3930,6 +4172,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   var elapsed = traceElapsed0;
   // A pixel may trace several rays (bundles, wormhole legs).
   runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0; toneKept = false;
+  burstStart(emission);
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
   var nHit = 0;
@@ -4054,7 +4297,12 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
         }
       }
       marchedEnd = marchShare(end);
-      var acc = hitKerrDisk(col, Tr, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
+      var acc = vec4f(col, Tr);
+      // The ropes on the side the ray comes from, the disk, then the others.
+      let ropes = burstScene && burstOn && arcState < 2 && (arcState == 1 || burstNear(r, x.y, end.y, 1.2*h*speed));
+      if (ropes) { arcStep(acc, x, hDisk*da, end - x - hDisk*da); }
+      acc = hitKerrDisk(acc.xyz, acc.w, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
+      if (ropes && arcLate) { arcAcc = acc; arcRun = runCount + select(0, 1, runCell > 0); }
       // The body hides what follows: read the gas in front of it first.
       if (hDisk < h) { acc = slabFlush(acc, fade); }
       lastFade = fade;
@@ -4090,7 +4338,7 @@ inGas = false; nHit = nHit + 1; }
     let acc = slabFlush(vec4f(col, Tr), lastFade);
     col = acc.xyz; Tr = acc.w;
   }
-  if (runCount > 0) {
+  if (runCount > 0 || (burstScene && burstOn && arcState > 0)) {
     if (rcTrace) {
       rcRuns(E, Lz, doppler);
     } else {
@@ -4118,6 +4366,8 @@ inGas = false; nHit = nHit + 1; }
   if (rayTurned < -1e29) { rMin = max(rMin, 4.0); }
   // Images past the second are thinner than two pixels: trace them all.
   rayMet = select(0.0, select(2.0, 1.0, captured || absorbed), !invalid && nHit < 3);
+  // From afar its strands are as thin as pixels.
+  if (burstScene && arcSeen && !nearGas) { rayMet = 0.0; }
   let diskT = Tr;
   var limbT = 1.0;
   if (cinemaLook() > 0.5 && !captured) {
@@ -5080,7 +5330,9 @@ fn fillTone(c: vec3f) -> f32 {
   let byPlanet = met > 15.5;
   let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
   let ground = select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn());
-  if (!(high - low <= select(SPREAD_GAS, ground, byPlanet))) { discard; }
+  // An eruption brings the far view here too: its sheet is finer than the gas.
+  let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
+  if (!(high - low <= select(gas, ground, byPlanet))) { discard; }
   gSkyW = 0.0;
   if (met == 2.0 || met == 34.0) {
     var d = array<vec3f, 9>();
@@ -9195,7 +9447,7 @@ const SUN_REGIONS = [
 const SUN_ACTIVE = [[0, 2], [0, 1, 2, 3, 4, 5], [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]];
 const sunFlareAsked = {t0: -1e9, region: 0};
 // Three values in [0, 1) hashed from a lattice point (sunHash3 in sun.wgsl).
-function sunHash3(x, y, z){
+function hash3(x, y, z){
   const rot = (v, n) => ((v << n) | (v >>> (32 - n))) >>> 0;
   let h = ((x >>> 0) ^ rot(y >>> 0, 11) ^ rot(z >>> 0, 22)) >>> 0;
   h ^= h >>> 16; h = Math.imul(h, 0x7feb352d) >>> 0;
@@ -9212,11 +9464,11 @@ function sunEvents(t, askedT0, askedRegion, reduced, activity = 1){
     const on = age >= 0 && age < 50;
     return [age, on ? (reduced ? energy*0.6 : energy) : 0, reduced ? 8 : rise, region];
   };
-  let k = Math.floor(t/75), h = sunHash3(k, 77, 5);
+  let k = Math.floor(t/75), h = hash3(k, 77, 5);
   const on = SUN_ACTIVE[activity] || SUN_ACTIVE[1];
   const slot = look(t - (k*75 + 15*h[0]), 0.35 + 0.65*h[2], 1 + h[0], on[Math.min(Math.trunc(h[1]*on.length), on.length - 1)]);
   const asked = look(t - askedT0, 1, 1.5, Math.min(askedRegion, 9));
-  k = Math.floor(t/240); h = sunHash3(k, 91, 7);
+  k = Math.floor(t/240); h = hash3(k, 91, 7);
   const a = t - (k*240 + 20 + 140*h[2]);
   const lift = [1, 1, 1, 1];
   if(h[1] <= 0.5 && a >= 0 && a <= 75){
@@ -9226,6 +9478,79 @@ function sunEvents(t, askedT0, askedRegion, reduced, activity = 1){
     lift[2*arch + 1] = a > 35 ? smooth(40, 75, a) : (1 - smooth(10, 20, a))/Math.sqrt(g);
   }
   return [slot, asked, lift];
+}
+// Eruptions of the disk, as burst.rs: loops of gas that only depend on the disk
+// time; scene.wgsl draws them (burstAt). BURST_LIFE and BURST_SLOT are seconds
+// of disk time. The one asked for: its start (disk time, null without any), its
+// place, and the time its light took to the camera that asked.
+const BURST_LIFE = 24, BURST_SLOT = 72, BURST_ECHO = 6, BURST_FAR = 28, BURST_AGAIN = 12;
+const NO_BURST = 'Éruptions : en Kerr et en Cinéma, sans jets ni corps en orbite';
+const burstAsked = {t0: null, place: 0, way: 0};
+// Position, axes and focal length of the last frame.
+let lastView = {pos: [4.8, 1.05, 16.8], rot: [0.96, 0, -0.27, 0, 1, 0, 0.27, 0, 0.96], focal: 2.356};
+// Where an eruption stands, in 23 bits: azimuth (8), radius (5), angle between
+// the loop and its orbit (4), its shape (4), side (1); the last asks for a slow
+// rise.
+function burstPlace(azimuth, radius, lean, shape, below){
+  const turn = azimuth/(2*Math.PI) - Math.floor(azimuth/(2*Math.PI));
+  const step = (x, n) => Math.max(0, Math.min(n - 1, Math.floor(x + 0.5)));
+  return Math.floor(turn*256 + 0.5) % 256 | step((radius - 3)/0.08, 32) << 8
+    | step((lean + 0.9)/0.12, 16) << 13 | (shape & 15) << 17 | (below ? 1 : 0) << 21;
+}
+// The eruption shown at disk time t, for the uniform: its place as a number
+// below -0.5, then its age. All 0 when nothing erupts.
+function burstEvents(t, asked, far, reduced){
+  const k = Math.floor(t/BURST_SLOT), h = hash3(k, 113, 9), g = hash3(k, 131, 11);
+  const slot = {t0: k*BURST_SLOT + 6*h[0], place: burstPlace(2*Math.PI*h[1], 3.3 + 1.9*h[2], -0.6 + 1.2*g[0], 4 + Math.trunc(g[1]*12), g[2] < 0.3)};
+  const on = e => e.t0 !== null && t >= e.t0 && t - e.t0 < BURST_LIFE + Math.min(far, BURST_FAR) + BURST_ECHO;
+  const e = on(asked) ? asked : on(slot) ? slot : null;
+  return e ? [-1 - (e.place | (reduced ? 1 : 0) << 22), t - e.t0, 0, 0] : [0, 0, 0, 0];
+}
+// The place for an eruption asked for from this camera (rot: right, up, back):
+// large in the frame, beside its middle, seen from the side, clear of the hole
+// once it has risen. With it comes the time its light takes to the camera,
+// Shapiro's delay included: started that long ago, it lights up at once.
+function placeBurst(pos, rot, focal, a){
+  const dot = (u, v) => u[0]*v[0] + u[1]*v[1] + u[2]*v[2];
+  const right = [rot[0], rot[1], rot[2]], up = [rot[3], rot[4], rot[5]], back = [rot[6], rot[7], rot[8]];
+  const below = pos[1] < 0, stand = Math.sqrt(dot(pos, pos));
+  // The farther the camera, the larger the loop.
+  const shape = Math.trunc(Math.max(1, Math.min(15, stand*0.9 - 3 + 0.5)));
+  let best = {score: -Infinity, way: 0, place: 0};
+  for(const r of [3.2, 3.8, 4.4, 5.0]) for(let i = 0; i < 64; i++){
+    const phi = i*2*Math.PI/64, s = Math.sin(phi), c = Math.cos(phi);
+    const d = [r*c - pos[0], (below ? -0.5 : 0.5) - pos[1], -r*s - pos[2]], depth = -dot(d, back);
+    if(depth < 1.2) continue;
+    const x = focal*dot(d, right)/depth, y = focal*dot(d, up)/depth;
+    // How close to the hole the line of sight passes on its way.
+    const k = Math.max(0, Math.min(1, -dot(pos, d)/dot(d, d)));
+    const miss = [pos[0] + k*d[0], pos[1] + k*d[1], pos[2] + k*d[2]];
+    const hidden = Math.max(0, 2.9 - Math.sqrt(dot(miss, miss)));
+    const score = Math.min(focal/depth, 0.75) - 0.8*(Math.abs(x) - 0.55)**2 - 0.5*y*y - hidden;
+    if(score <= best.score) continue;
+    // The lean that lays the loop across the line of sight.
+    const flat = Math.max(Math.hypot(d[0], d[2]), 1e-6);
+    const out = (c*d[0] - s*d[2])/flat, along = (-s*d[0] - c*d[2])/flat;
+    const across = out < 0 ? Math.atan2(along, -out) : Math.atan2(-along, out);
+    // It is there 4 s into the eruption.
+    const start = phi - 4/(r**1.5/Math.SQRT1_2 + a);
+    const far = Math.sqrt(dot(d, d)), sum = stand + r;
+    best = {score, way: far + Math.log((sum + far)/Math.max(sum - far, 0.5)) + 1,
+      place: burstPlace(start, r, Math.max(-0.9, Math.min(0.9, across)), shape, below)};
+  }
+  return best;
+}
+// The disk erupts where it is gas, in Kerr only, and in a pipeline that draws
+// nothing else; a probe or a planet takes the place in the uniform.
+function canBurst(){
+  return settings.metric === 'kerr' && settings.lensing && settings.style === 'cinema' && !settings.compare
+    && !settings.jets && !settings.bundles && !settings.probe && !sunVisible() && !planetVisible() && !wormVisible();
+}
+// Tears a loop off the disk before this view; it shows in `wait`
+// seconds of disk time.
+function diskBurst({pos, rot, focal}, wait){
+  const {way, place} = placeBurst(pos, rot, focal, 0.5*settings.spin);
+  Object.assign(burstAsked, {t0: diskTime + wait - way, place, way});
 }
 const reducedMotion = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
 function sunVisible(){ return settings.cam === 'sun'; }
@@ -9686,7 +10011,6 @@ function enterSun(){
 // among those facing the camera, of those the activity shows
 // (CameraController::sun_flare).
 function sunFlare(){
-  if(settings.cam !== 'sun') return;
   const {pos, fwd} = sunPose(sunCam.yaw, sunCam.pitch, sunCam.dist);
   let best = -Infinity;
   SUN_ACTIVE[settings.sunActivity].forEach(i => {
@@ -9697,6 +10021,14 @@ function sunFlare(){
     if(score > best){ best = score; sunFlareAsked.region = i; }
   });
   sunFlareAsked.t0 = diskTime;
+}
+// An eruption in view: of the Sun, or of the disk (CameraController::erupt).
+function erupt(){
+  const age = burstAsked.t0 === null ? -1 : diskTime - burstAsked.t0 - burstAsked.way;
+  if(settings.cam === 'sun') sunFlare();
+  else if(!canBurst()) return toast(NO_BURST);
+  else if(age >= 0 && age < BURST_AGAIN) return toast('Éruption en cours');
+  else { diskBurst(lastView, 0); resetAccum(); }
   toast(settings.paused ? 'Éruption — temps arrêté' : 'Éruption');
 }
 
@@ -9714,6 +10046,7 @@ const SHOTS = [
   {id: 'edge', place: 'gargantua', name: 'Au bord', hint: 'Là où le disque plonge vers l’horizon'},
   {id: 'flyby', place: 'gargantua', name: 'Survol', hint: 'Un film de 34 secondes, au ras du disque'},
   {id: 'fall', place: 'gargantua', name: 'Chute', hint: 'Un film de 40 secondes : le gaz, l’anneau, puis le noir'},
+  {id: 'burst', place: 'gargantua', name: 'Éruption', hint: 'Une boucle de gaz arrachée au disque (E)'},
   {id: 'ship', place: 'gargantua', name: 'Vaisseau', hint: 'En poursuite d’un vaisseau minuscule au-dessus du gaz'},
   {id: 'arrival', home: true, place: 'planet', name: 'Arrivée', hint: 'La planète sous la lumière du disque'},
   {id: 'clouds', place: 'planet', name: 'Mer de nuages', hint: 'Au sommet des nuages'},
@@ -9772,13 +10105,13 @@ function travel(id){
 // Moves to a shot, at once under prefers-reduced-motion.
 function shoot(id){
   const shot = SHOTS.find(s => s.id === id), place = DESTINATIONS.find(d => d.id === shot.place);
-  if(id === 'flare'){ sunFlare(); return; }
-  toast(shot.name);
+  if(id === 'flare'){ erupt(); return; }
   // The gas has depth in Kerr only.
-  if(['gas', 'edge', 'flyby', 'fall', 'ship'].includes(id) && settings.metric !== 'kerr'){
+  if(['gas', 'edge', 'flyby', 'fall', 'burst', 'ship'].includes(id) && settings.metric !== 'kerr'){
     settings.metric = $('oMetric').value = 'kerr';
     syncKerrRows(); saveSettings();
   }
+  toast(shot.name);
   if(id === 'flyby' || id === 'fall'){ setCameraMode(id); syncViewUrl(); return; }
   const mode = id === 'ship' ? 'ship' : place.cam;
   if(settings.cam !== mode || mode === 'planet' && settings.ice !== (place.id === 'ice')){
@@ -9790,13 +10123,19 @@ function shoot(id){
   const cam = {planet: planetCam, sun: sunCam, ship: shipCam}[mode] || {yaw, pitch, dist};
   const to = {
     wide: {yaw, pitch: INTERSTELLAR_POSE.pitch, dist: INTERSTELLAR_POSE.dist},
-    gas: {yaw, pitch: 0.09, dist: 7.5}, edge: {yaw, pitch: 0.12, dist: 4.6}, ship: SHIP_VIEW,
+    gas: {yaw, pitch: 0.09, dist: 7.5}, edge: {yaw, pitch: 0.12, dist: 4.6}, burst: {yaw, pitch: 0.07, dist: 9.5}, ship: SHIP_VIEW,
     arrival: PLANET_VIEW, clouds: PLANET_CLOUDS, sea: seaView(diskTime + ms/1000*settings.speed),
     'ice-arrival': PLANET_VIEW, 'ice-cliffs': ICE_CLIFFS, 'ice-ground': ICE_GROUND,
     globe: {yaw: SUN_VIEW.yaw, pitch: 0.05, dist: 4.2}, surface: SUN_VIEW
   }[id];
   if(['sea', 'ice-cliffs', 'ice-ground'].includes(id)) shipSea = {yaw: to.yaw, pitch: to.pitch};
   seaRide = id === 'sea' ? SEA_AHEAD : null;
+  if(id === 'burst'){
+    const {camPos: pos, rot} = orbitPose(to, 0);
+    // It rises as the camera comes to rest.
+    if(canBurst()) diskBurst({pos, rot, focal: focalLength()}, 0.65*ms/1000*settings.speed);
+    else toast(NO_BURST);
+  }
   vyaw = vpitch = cam.vyaw = cam.vpitch = 0; intro = false;
   if(still){
     glide = iceHigh = null;
@@ -10526,7 +10865,7 @@ function createGpuFrameTimer(device){
 }
 
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, sceneOf, halvesOf, ringOf, shipOf, fillLayout, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
+  sceneData, tmp4, uniforms, sceneOf, erupts, halvesOf, ringOf, shipOf, fillLayout, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
   const {sceneUB, wUB, finalUB, fxUB} = uniforms;
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
@@ -10660,6 +10999,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     if(state.worm){
       // Wormhole: camera side, mouth distance and azimuth, throat radius.
       ub[36]=state.worm; ub[37]=WORM_DIST; ub[38]=WORM_AZIM; ub[39]=WORM_THROAT;
+    } else if(!state.probe && state.burst?.[0] < 0){
+      ub.set(state.burst, 36);
     } else {
       ub[36]=state.planet ? (state.ice ? 2.25 : 2) : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
       ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
@@ -10671,7 +11012,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }
     // The moving probe is not in the cached rays, and near the disk they keep one
     // sample a layer, not a volume: trace every frame.
-    const usedCache = state.useCache && !state.sun && !state.nearDisk && !state.jets && !state.bundles && !state.probe && rayCache.draw(state, current, enc);
+    const usedCache = state.useCache && !state.sun && !state.nearDisk && !state.jets && !state.bundles && !state.probe && !erupts(state) && rayCache.draw(state, current, enc);
     if(!usedCache){
       device.queue.writeBuffer(sceneUB, 0, ub);
       drawScene(enc, state, color, sceneBG(!!state.stars));
@@ -10746,6 +11087,7 @@ async function createGPURenderer(canvas, first){
     function lazyScene(label, constants){
       let scene = null, compiling = null;
       const get = () => { get.compile().catch(() => {}); return scene ?? generalScene; };
+      get.ready = () => !!scene;
       get.compile = () => compiling ??= makePipe2(sceneModule, hdr, label, constants, scenePipelineLayout, {depthStencil: sceneDepth(false)}).then(pipeline => {
         if(!unavailable()) scene = {pipeline};
       }).catch(e => {
@@ -10764,9 +11106,11 @@ async function createGPURenderer(canvas, first){
     const PLUNGE_RACE_SPIN = 0.975;
     const kerrCinemaScene = lazyScene('scene Kerr Cinema', {kerrCinemaSingle: 1, plungeRace: 0});
     const kerrCinemaPlungeScene = lazyScene('scene Kerr Cinema near-extremal', {kerrCinemaSingle: 1});
+    // Kerr, while the disk erupts.
+    const kerrBurstScene = lazyScene('scene Kerr eruption', {kerrCinemaSingle: 1, plungeRace: 0, burstScene: 1});
     const planetScene = lazyScene('scene planet', {kerrCinemaSingle: 1, planetScene: 1});
     const iceScene = lazyScene('scene ice', {kerrCinemaSingle: 1, planetScene: 1, iceScene: 1});
-    // The first of two scales for these four, and the pass that fills from it.
+    // The first of two scales for these five, and the pass that fills from it.
     // Until both are there the scene is traced in one pass.
     const fillLayout = device.createBindGroupLayout({label: 'fill', entries: [
       {binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: {sampleType: 'unfilterable-float'}},
@@ -10775,6 +11119,7 @@ async function createGPURenderer(canvas, first){
     function lazyPipeline(label, constants, layout, options, arrived){
       let ready = null, compiling = null;
       const get = () => { get.compile(); return ready; };
+      get.ready = () => !!ready;
       get.compile = () => compiling ??= makePipe2(sceneModule, hdr, label, constants, layout, options)
         .then(pipeline => { if(!unavailable()){ ready = pipeline; arrived?.(); } })
         .catch(e => { if(!unavailable()) console.warn(label, e.message); });
@@ -10788,6 +11133,7 @@ async function createGPURenderer(canvas, first){
     const halves = new Map([
       [kerrCinemaScene, halfScene('half Kerr Cinema', {kerrCinemaSingle: 1, plungeRace: 0})],
       [kerrCinemaPlungeScene, halfScene('half Kerr Cinema near-extremal', {kerrCinemaSingle: 1})],
+      [kerrBurstScene, halfScene('half Kerr eruption', {kerrCinemaSingle: 1, plungeRace: 0, burstScene: 1})],
       [planetScene, halfScene('half planet', {kerrCinemaSingle: 1, planetScene: 1})],
       [iceScene, halfScene('half ice', {kerrCinemaSingle: 1, planetScene: 1, iceScene: 1})]
     ]);
@@ -10819,9 +11165,18 @@ async function createGPURenderer(canvas, first){
       [schwarzschildCinemaScene, ringScene('ring Schwarzschild Cinema', {schwarzschildOnly: 1, schwarzschildCinemaTable: 1})],
       [kerrCinemaScene, ringScene('ring Kerr Cinema', {kerrCinemaSingle: 1, plungeRace: 0})],
       [kerrCinemaPlungeScene, ringScene('ring Kerr Cinema near-extremal', {kerrCinemaSingle: 1})],
+      [kerrBurstScene, ringScene('ring Kerr eruption', {kerrCinemaSingle: 1, plungeRace: 0, burstScene: 1})],
       [planetScene, ringScene('ring planet', {kerrCinemaSingle: 1, planetScene: 1})],
       [iceScene, ringScene('ring ice', {kerrCinemaSingle: 1, planetScene: 1, iceScene: 1})]
     ]);
+    // Whether this frame shows an eruption of the disk. Its pipelines are asked
+    // for here, one by one; until all are there the disk stays quiet.
+    function erupts(state){
+      if(!state.burst?.[0]) return false;
+      const missing = [kerrBurstScene, halves.get(kerrBurstScene), rings.get(kerrBurstScene)].find(get => !get.ready());
+      missing?.compile().catch(() => {});
+      return !missing;
+    }
     function ringOf(state){
       if(!shadowRing || !state.lensing || state.compare || state.worm) return null;
       const get = rings.get(sceneOf(state));
@@ -10830,7 +11185,7 @@ async function createGPURenderer(canvas, first){
       return trace && over ? {trace, over, ...ringTexture()} : null;
     }
     function halvesOf(state){
-      const get = (state.planet || state.nearDisk) && twoScales && halves.get(sceneOf(state));
+      const get = (state.planet || state.nearDisk || erupts(state)) && twoScales && halves.get(sceneOf(state));
       if(!get) return null;
       const half = get(), fill = fillPipeline();
       return half && fill ? {half, fill} : null;
@@ -10904,7 +11259,7 @@ async function createGPURenderer(canvas, first){
           ? schwarzschildCinemaScene : schwarzschildScene;
       }
       if(state.style === 'cinema' && state.lensing && !state.bundles && !state.jets && (!state.probe || state.planet))
-        return state.planet ? (state.ice ? iceScene : planetScene) : state.spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene : kerrCinemaScene;
+        return state.planet ? (state.ice ? iceScene : planetScene) : erupts(state) ? kerrBurstScene : state.spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene : kerrCinemaScene;
       return getGeneralScene;
     }
     let assets = null;
@@ -10939,7 +11294,7 @@ async function createGPURenderer(canvas, first){
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, sceneOf, halvesOf, ringOf, shipOf, fillLayout, pAccum, pUpscale, pFinal,
+      sceneData, tmp4, uniforms, sceneOf, erupts, halvesOf, ringOf, shipOf, fillLayout, pAccum, pUpscale, pFinal,
       motionTarget:targetPool.motionTarget, sceneTargets:targetPool.sceneTargets, sampClamp, timer, unavailable});
 
     function invalidateAssets(){
@@ -10961,7 +11316,7 @@ async function createGPURenderer(canvas, first){
       // The other places one by one, then what draws everything.
       async warmUp(spin = 0){
         const kerr = spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene : kerrCinemaScene;
-        for(const scene of [kerr, ringOver, rings.get(kerr), fillPipeline, halves.get(kerr), shipScene, planetScene, halves.get(planetScene), rings.get(planetScene), iceScene, halves.get(iceScene), rings.get(iceScene), sunScene, getGeneralScene, ...rings.values()]){
+        for(const scene of [kerr, ringOver, rings.get(kerr), fillPipeline, halves.get(kerr), shipScene, kerrBurstScene, halves.get(kerrBurstScene), rings.get(kerrBurstScene), planetScene, halves.get(planetScene), rings.get(planetScene), iceScene, halves.get(iceScene), rings.get(iceScene), sunScene, getGeneralScene, ...rings.values()]){
           if(unavailable()) return;
           await scene.compile();
         }
@@ -11257,7 +11612,7 @@ function wireMenu(){
     syncOrbitRow(); saveSettings(); resetAccum(); syncViewUrl();
   });
   $('oWormGo').addEventListener('click', () => wormTraverse());
-  $('oSunFlare').addEventListener('click', () => sunFlare());
+  $('oSunFlare').addEventListener('click', () => erupt());
   $('oSunActivity').addEventListener('change', e => { settings.sunActivity = +e.target.value; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oSunLoops').addEventListener('change', e => { settings.sunLoops = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oSunCorona').addEventListener('change', e => { settings.sunCorona = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
@@ -11533,7 +11888,7 @@ addEventListener('keydown', e => {
   if(e.key === 'n' && !e.repeat) navigation.toggle();
   if(e.code === 'KeyJ' && !e.repeat) navigation.next();
   if(e.code === 'KeyV' && !e.repeat) wormTraverse();
-  if(e.code === 'KeyE' && !e.repeat) sunFlare();
+  if(e.code === 'KeyE' && !e.repeat) erupt();
   if(e.code === 'KeyP' && !e.repeat && settings.cam === 'geodesic'){
     geo.playing = !geo.playing;
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
@@ -12184,6 +12539,7 @@ function sceneOptions(){
   };
 }
 
+function focalLength(){ return 1/Math.tan(settings.fov*Math.PI/360); }
 function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t, jx, jy, cacheMode, reuseScene}){
   camPos = keepClear(camPos);
   if(wormVisible() && !worm){
@@ -12198,7 +12554,8 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
   const effSteps = sunVisible() ? _steps : kerrVisual()
     ? Math.min(300, _steps + kerrExtra)
     : Math.min(220, _steps + extra);
-  const focal = 1/Math.tan(settings.fov*Math.PI/360);
+  const focal = focalLength();
+  lastView = {pos: camPos, rot, focal};
   return {
     diskTime, steps: effSteps, focal, skyGain: settings.sky,
     camPos, camRot: rot, jx, jy,
@@ -12212,6 +12569,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     ship: shipView(lastFrameT, t),
     t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches, settings.sunActivity),
+    burst: canBurst() ? burstEvents(diskTime, burstAsked, Math.hypot(...camPos), !!reducedMotion?.matches) : [0, 0, 0, 0],
     sunOptions: [settings.sunActivity, settings.sunLoops ? 1 : 0, settings.sunCorona ? 1 : 0]
   };
 }
@@ -12222,6 +12580,9 @@ function createQualityPilot(info={}){
   const samples = [];
   let epoch = 0, motion = null, mode = null, changedAt = -Infinity;
   let calibrated = false, tunedAtRest = false, previous = null;
+  // An eruption of the disk costs more while it lasts: how far it has brought
+  // the scale of a view at rest down, which comes back up afterwards.
+  let erupting = false, lowered = 1;
   let ms = null, source = null;
   function start(){
     let saved;
@@ -12254,14 +12615,17 @@ function createQualityPilot(info={}){
     const minSamples = severeSlow ? 10 : (calibrating ? 20 : 30);
     const cooldown = severeSlow ? 800 : 2000;
     if(!autoQuality || samples.length < minSamples ||
-        frame.now-changedAt < cooldown || (!frame.moving && tunedAtRest)) return;
+        frame.now-changedAt < cooldown) return;
     const budget = frame.moving ? 28 : 14;
+    if(!frame.moving && tunedAtRest && !(erupting && lowered === 1 && ms > 1.1*budget)) return;
     const ratio = budget/ms;
     const scale = frame.moving ? _motionScale : _q;
     let next = scale, steps = _steps;
     if(Math.abs(ms-budget)>budget*0.1){
-      const minFactor = severeSlow ? 0.70 : 0.85;
-      const factor = Math.max(minFactor, Math.min(1.1, Math.sqrt(ratio)));
+      // A view at rest changes once: far enough.
+      const minFactor = severeSlow || !frame.moving ? 0.70 : 0.85;
+      const maxFactor = frame.moving ? 1.1 : Math.max(1.1, 1/lowered);
+      const factor = Math.max(minFactor, Math.min(maxFactor, Math.sqrt(ratio)));
       next = Math.max(0.25, Math.min(1, scale*factor));
       if(next === 0.25 && scale === 0.25 && ratio < 1) steps = Math.max(48, _steps-15);
       if(frame.moving && next === 1 && scale === 1 && ratio > 1) steps = Math.min(kerrVisual()?260:200, _steps+15);
@@ -12270,7 +12634,10 @@ function createQualityPilot(info={}){
     const changed = scaleChanged || steps !== _steps;
     if(changed){
       if(frame.moving) _motionScale = next;
-      else _q = next;
+      else {
+        lowered = erupting && next < _q ? next/_q : 1;
+        _q = next;
+      }
       _steps = steps;
       changedAt = frame.now;
       if(scaleChanged && !frame.moving) resizeRenderer();
@@ -12285,13 +12652,18 @@ function createQualityPilot(info={}){
   return {
     start,
     reset,
-    track({moving, intro, now, timestamps}){
+    track({moving, intro, now, timestamps, burst = false}){
       const nextMode = autoQuality ? 'auto' : 'fixed';
       if(motion !== moving || nextMode !== mode){
         motion = moving;
         mode = nextMode;
         reset();
+      } else if(burst !== erupting){
+        const tuned = tunedAtRest;
+        reset();
+        tunedAtRest = tuned && (burst || lowered === 1);
       }
+      erupting = burst;
       const frame = {epoch, moving, intro, now, source:timestamps?'gpu':'frame'};
       return {
         report(value){ observe(value, frame); },
@@ -12405,7 +12777,7 @@ function frame(now){
   }
   compilingSince = null;
   if(renderer.assetsReady && qualityPilot && (autoQuality || !performanceHud.hidden)){
-    state.timing = qualityPilot.track({moving, intro, now, timestamps:renderer.timestamps});
+    state.timing = qualityPilot.track({moving, intro, now, timestamps:renderer.timestamps, burst:state.burst[0] !== 0});
   }
   Object.assign(state, {moving, motionScale:_motionScale, frameDelta:delta, frameNow:now, trackQueue:autoQuality});
   let usedCache;

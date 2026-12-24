@@ -36,21 +36,15 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA10 | Vaisseau à l'échelle : son propre plan, dans le survol et au ras des vagues |
 | MA11 | Vague géante qui déferle : lèvre, creux, embruns, écume ; la caméra fuit devant, puis passe par-dessus |
 | MA12 | Plongée jusqu'à l'horizon : la matière tombe entre l'ISCO et l'horizon, plan « Chute » de 40 s qui passe par le gaz, l'anneau et le noir |
+| MA13 | Éruptions du disque : une boucle de gaz arrachée au disque, qui s'allume, passe devant l'ombre et se cisaille ; plan « Éruption » et touche `E` |
 | MA15 | Anneau photonique sans pointillés, au repos et en mouvement, sur toutes les vues |
 
 ## À faire, dans l'ordre
 
 | ID | Livrable | Effort | Dépendances | Rendement |
 | --- | --- | --- | --- | --- |
-| [MA13](#ma13) | Éruptions du disque | M | MA8 | Élevé |
 | [MA14](#ma14) | Volume en Schwarzschild | S–M | — | Moyen |
 | [MA16](#ma16) | Film hors ligne en 4K | M | — | Moyen |
-
-### MA13
-
-**Éruptions du disque.** Des boucles arrachées au disque, qui s'allument puis se
-cisaillent. Reprendre les événements déterministes du Soleil (`sun_events`) :
-même temps disque, même image. Touche `E`, comme au Soleil.
 
 ### MA14
 

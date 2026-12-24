@@ -490,7 +490,7 @@ impl GpuViewport {
             .as_ref()
             .is_some_and(|r| r.gpu_timing().is_some());
         if gpu_timed && self.assets_ready() {
-            let tag = pilot.track(state.moving, settings.quality == QualityPreset::Auto);
+            let tag = pilot.track(state.moving, settings.quality == QualityPreset::Auto, state.burst[0] != 0.0);
             if let Some(r) = self.renderer.as_mut() {
                 r.time_next_frame(tag);
             }

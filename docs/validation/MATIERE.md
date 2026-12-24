@@ -1,4 +1,4 @@
-# MATIERE — MA1 à MA12 et MA15
+# MATIERE — MA1 à MA13 et MA15
 
 Fiches et suite : [MATIERE](../roadmap/MATIERE.md). GTX 1070, Linux, Vulkan ;
 Chromium headless-shell pour le web, sway headless isolé pour gpui.
@@ -675,6 +675,77 @@ Limites : un léger zigzag au pied de l'arche entre 20 et 24 s, et un fin trait
 vertical pâle dans les mêmes vues, tous deux plus anciens que ce lot ; le dessin
 des filets devient approximatif près du spin 1 ; les planètes tournent encore à
 l'envers du trou ; le vaisseau ne porte pas d'ombre sur le gaz.
+
+## Éruptions du disque (MA13)
+
+![Une éruption du disque](eruptions.webp)
+
+Dans l'ordre de lecture : une éruption vue d'approche 1, 2, 4, 6, 9, 13, 17 et
+21 s après l'arrivée de sa première lumière, puis une autre en vue large, à 5 s.
+Moteur Rust, 16 images accumulées, sans retouche.
+
+Une éruption ne dépend que du temps du disque (`burst.rs`, mêmes nombres dans
+`index.html`) : même temps, même image. Il y en a une à la fois, celle qu'on
+demande ou celle du calendrier (une toutes les 72 s de temps disque ; deux fois
+moins souvent près du gaz, où ce temps est ralenti). Elle dure 24 s.
+
+- La boucle vit dans le repère de l'orbite de chaque point : le cisaillement
+  vient tout seul.
+- La lumière met le temps qu'il faut pour arriver, retard de Shapiro compris.
+  Une éruption demandée part donc d'autant plus tôt, pour se voir aussitôt, et
+  son écho autour du trou s'allume plus tard.
+- `E` la place face à la caméra : à côté du centre, de profil, du bon côté du
+  disque, sans que le trou la cache.
+
+### Coût
+
+Temps par image en ms, GTX 1070, 1280 × 720, sans vaisseau ni cache de rayons,
+meilleure de trois séries :
+
+| Vue | Sans éruption | À 5 s | À 12 s |
+| --- | ---: | ---: | ---: |
+| Large | 12,7 | 14,9 | 15,0 |
+| Approche | 19,1 | 27,5 | 27,8 |
+| Rasante | 24,0 | 37,2 | 34,7 |
+| Nappe | 16,4 | 28,3 | 25,6 |
+| Tranche | 15,7 | 22,9 | 23,2 |
+| Dessus | 7,5 | 12,7 | 10,1 |
+
+**Sans éruption, rien ne change** : elle a son propre pipeline. **Pendant une
+éruption, les vues proches coûtent 34 à 73 % de plus** ; le pilote de qualité
+baisse alors la résolution. Dans la page, le plan « Éruption » tourne à 60 i/s
+en 1280 × 720, avec une scène tracée en 816 × 459.
+
+La vue large passe de 2 ms, avec le cache de rayons, à 15 ms : une éruption ne
+peut pas se lire dans ce cache. Elle reste sous 16,6 ms.
+
+### Défauts trouvés en route
+
+- dans l'édition Rust du web, un GPU trop lent mettait les images en file : la
+  page prenait jusqu'à 4 s de retard sur les gestes. Pas plus de deux images en
+  attente désormais, comme dans l'édition JS (40 ms de retard mesurés) ;
+- une vue au repos gardait sa résolution quand l'éruption commençait, et tombait
+  à 43 i/s : le pilote la baisse alors une fois, d'un coup jusqu'au budget, et la
+  remonte à la fin. Si l'éruption tient dans le budget, rien ne bouge ;
+- à basse résolution, la boucle pâlissait d'un tiers : les filets trop fins pour
+  un pixel sont remplacés par leur vraie moyenne (7 % d'écart entre 320 × 180 et
+  1280 × 720) ;
+- les tests natifs plantaient parfois à la fermeture (trois fois en trois
+  jours) : le fil qui chronomètre le GPU rendait le périphérique pendant l'arrêt
+  du pilote graphique. Il est maintenant attendu ;
+- le banc d'essai du web ne préparait pas les pipelines du spin 0,998 : l'un
+  d'eux arrivait au milieu de `test-ray-cache`, qui échouait par moments, déjà
+  sur la version précédente. Il les attend désormais, sans seuil changé.
+
+Tests : quatre dans `burst.rs` (calendrier, place, codage, cadrage depuis 224
+caméras), les mêmes nombres dans `tools/test-temporal.js`, `the_disk_erupts`
+sur le GPU, et le plan avec la touche `E` dans `test-navigator`.
+
+Limites : une demande remplace d'un coup l'éruption du calendrier ; un rayon ne
+garde qu'un passage près de la boucle, donc un petit bout de l'écho peut manquer
+derrière elle ; le trait fin de l'anneau de photons se voit encore à travers ;
+pas d'éruption en Schwarzschild ni en Physique, ni avec des jets, des faisceaux,
+la comparaison ou un corps en orbite.
 
 ## Pellicule surexposée
 

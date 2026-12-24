@@ -5,7 +5,7 @@ mod viewport;
 use std::{cell::RefCell, rc::Rc};
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, QualityPilot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, QualityPilot,
     Settings, Shot,
 };
 use gpui_kit::{component::Theme, *};
@@ -112,13 +112,9 @@ impl GargantuaApp {
         cx.notify();
     }
 
-    /// At the Sun, starts a flare on the active region in view.
-    pub fn sun_flare(&mut self, cx: &mut Context<Self>) {
-        if self.settings.cam != CameraMode::Sun {
-            return;
-        }
-        self.camera.sun_flare(self.settings.sun_activity);
-        let msg = if self.settings.paused { "Éruption — temps arrêté" } else { "Éruption" };
+    /// Starts an eruption in view, of the Sun or of the disk.
+    pub fn erupt(&mut self, cx: &mut Context<Self>) {
+        let msg = self.camera.erupt(&self.settings);
         self.toast(msg, cx);
     }
 
@@ -146,6 +142,9 @@ impl GargantuaApp {
         let now_ms = self.viewport.borrow().now_ms();
         (self.navigator.shot, self.navigator.last) = (Some(shot), Some(shot));
         self.camera.shoot(&mut self.settings, shot, now_ms, true);
+        if shot.id == "burst" && !CameraController::can_burst(&self.settings) {
+            self.toast(NO_BURST, cx);
+        }
         cx.notify();
     }
 
@@ -292,7 +291,7 @@ impl GargantuaApp {
                 self.travel(to.unwrap_or(&DESTINATIONS[0]), cx);
             }
             "v" => self.worm_traverse(cx),
-            "e" => self.sun_flare(cx),
+            "e" => self.erupt(cx),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();

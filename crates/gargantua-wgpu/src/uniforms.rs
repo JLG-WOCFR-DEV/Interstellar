@@ -133,6 +133,8 @@ impl SceneUniform {
             // mouth distance and azimuth, throat radius.
             probe: if state.sun {
                 state.sun_events[2]
+            } else if !state.probe && state.burst[0] < 0.0 {
+                state.burst
             } else if state.worm != 0 {
                 [state.worm as f32, WORM_DIST, WORM_AZIM, WORM_THROAT]
             } else {

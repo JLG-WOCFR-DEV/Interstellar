@@ -1,3 +1,4 @@
+use crate::burst;
 use crate::physics::{
     GEO_M, GeodesicState, RelativisticTelemetry, disk_spin_constants, kerr_horizon_r, kerr_schild_beta,
 };
@@ -134,7 +135,7 @@ const SUN_LIFT_SLOT: f64 = 240.0;
 
 /// Three values in [0, 1) hashed from a lattice point (lowbias32 finaliser,
 /// as sunHash3 in sun.wgsl and index.html).
-fn sun_hash3(x: i32, y: i32, z: i32) -> [f64; 3] {
+pub(crate) fn hash3(x: i32, y: i32, z: i32) -> [f64; 3] {
     let mut h = (x as u32) ^ (y as u32).rotate_left(11) ^ (z as u32).rotate_left(22);
     h ^= h >> 16;
     h = h.wrapping_mul(0x7feb_352d);
@@ -176,7 +177,7 @@ pub fn sun_events(
         [age as f32, if on { energy as f32 } else { 0.0 }, rise as f32, region as f32]
     };
     let k = (t / SUN_FLARE_SLOT).floor();
-    let h = sun_hash3(k as i32, 77, 5);
+    let h = hash3(k as i32, 77, 5);
     let on = SUN_ACTIVE[activity.min(2) as usize];
     let slot = look(
         t - (k * SUN_FLARE_SLOT + 15.0 * h[0]),
@@ -186,7 +187,7 @@ pub fn sun_events(
     );
     let asked = look(t - asked_t0, 1.0, 1.5, asked_region.min(9) as f64);
     let k = (t / SUN_LIFT_SLOT).floor();
-    let h = sun_hash3(k as i32, 91, 7);
+    let h = hash3(k as i32, 91, 7);
     let a = t - (k * SUN_LIFT_SLOT + 20.0 + 140.0 * h[2]);
     let arch = ((h[0] * 2.0) as usize).min(1);
     let mut lift = [1.0f32; 4];
@@ -341,12 +342,13 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 15] = [
+pub const SHOTS: [Shot; 16] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
     Shot { id: "flyby", place: "gargantua", name: "Survol", hint: "Un film de 34 secondes, au ras du disque" },
     Shot { id: "fall", place: "gargantua", name: "Chute", hint: "Un film de 40 secondes : le gaz, l’anneau, puis le noir" },
+    Shot { id: "burst", place: "gargantua", name: "Éruption", hint: "Une boucle de gaz arrachée au disque (E)" },
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
@@ -385,6 +387,9 @@ impl Shot {
         SHOTS.iter().filter(move |s| s.place == place)
     }
 }
+
+/// What to tell where the disk cannot erupt.
+pub const NO_BURST: &str = "Éruptions : en Kerr et en Cinéma, sans jets ni corps en orbite";
 
 /// Eased move of the orbit or planet camera: yaw, pitch and distance.
 #[derive(Debug, Clone, Copy)]
@@ -467,6 +472,8 @@ pub struct RenderState {
     pub t: f32,
     /// At the Sun, the events of sun.wgsl at this disc time (sun_events).
     pub sun_events: [[f32; 4]; 3],
+    /// Eruptions of the disk (burst::events), all 0 without any.
+    pub burst: [f32; 4],
     /// At the Sun, its options: activity (0 to 2), loops and corona (0 or 1).
     pub sun_options: [f32; 3],
     /// The ship, where the view shows it (ship.wgsl).
@@ -553,6 +560,12 @@ pub struct CameraController {
     /// Flare asked for at the Sun: its start (disc time) and its region.
     pub sun_flare_t0: f64,
     pub sun_flare_region: u8,
+    /// Eruption of the disk asked for: its start (disc time) and its place.
+    pub burst_asked: Option<(f64, burst::Place)>,
+    /// Time its light took to the camera that asked.
+    burst_way: f64,
+    /// Position, axes and focal length of the last frame.
+    last_view: ([f32; 3], [f32; 9], f32),
     /// prefers-reduced-motion, set by the host: no flash on the Sun.
     pub reduced_motion: bool,
     pub cinematic_t0_ms: f64,
@@ -624,6 +637,9 @@ impl Default for CameraController {
             sun_pos: pos_from_orbit(SUN_YAW, SUN_PITCH, SUN_DIST),
             sun_flare_t0: SUN_FLARE_NONE,
             sun_flare_region: 0,
+            burst_asked: None,
+            burst_way: 0.0,
+            last_view: ([4.8, 1.05, 16.8], [0.96, 0.0, -0.27, 0.0, 1.0, 0.0, 0.27, 0.0, 0.96], 2.356),
             reduced_motion: false,
             cinematic_t0_ms: 0.0,
             cinematic_yaw0: INTERSTELLAR_YAW,
@@ -670,6 +686,45 @@ impl CameraController {
         self.sun_flare_t0 = self.disk_time;
         self.sun_flare_region = best.1;
         best.1
+    }
+
+    /// The disk erupts where it is gas, in Kerr only, and in a pipeline that
+    /// draws nothing else; a probe or a planet takes the place in the uniform.
+    pub fn can_burst(settings: &Settings) -> bool {
+        settings.metric == Metric::Kerr
+            && settings.lensing
+            && settings.style == ImageStyle::Cinema
+            && !settings.compare
+            && !settings.jets
+            && !settings.bundles
+            && !settings.probe
+            && !settings.sun_visible()
+            && !settings.planet_visible()
+            && !settings.worm_visible()
+    }
+
+    /// An eruption in view: of the Sun, or of the disk. Returns what to tell.
+    pub fn erupt(&mut self, settings: &Settings) -> &'static str {
+        let (pos, rot, focal) = self.last_view;
+        if settings.cam == CameraMode::Sun {
+            self.sun_flare(settings.sun_activity);
+        } else if !Self::can_burst(settings) {
+            return NO_BURST;
+        } else if self.burst_asked.is_some_and(|(t0, _)| (0.0..burst::AGAIN).contains(&(self.disk_time - t0 - self.burst_way))) {
+            return "Éruption en cours";
+        } else {
+            self.disk_burst(settings, pos, rot, focal, 0.0);
+            self.reset_accum();
+        }
+        if settings.paused { "Éruption — temps arrêté" } else { "Éruption" }
+    }
+
+    /// Tears a loop off the disk before this camera; it shows in `wait` seconds
+    /// of disc time.
+    fn disk_burst(&mut self, settings: &Settings, pos: [f32; 3], rot: [f32; 9], focal: f32, wait: f64) {
+        let (way, place) = burst::place(pos, rot, focal, 0.5 * settings.spin as f64);
+        self.burst_asked = Some((self.disk_time + wait - way, place));
+        self.burst_way = way;
     }
 
     pub fn orbit_min_dist(settings: &Settings) -> f64 {
@@ -872,7 +927,7 @@ impl CameraController {
     pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
         let place = Destination::find(shot.place).expect("a shot of a known place");
         // The gas has depth in Kerr only.
-        if matches!(shot.id, "gas" | "edge" | "flyby" | "ship") {
+        if matches!(shot.id, "gas" | "edge" | "flyby" | "burst" | "ship") {
             settings.metric = Metric::Kerr;
         }
         match shot.id {
@@ -901,6 +956,7 @@ impl CameraController {
             "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
             "gas" => ([self.yaw, 0.09, 7.5], 0.0),
             "edge" => ([self.yaw, 0.12, 4.6], 0.0),
+            "burst" => ([self.yaw, 0.07, 9.5], 0.0),
             "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
             "sea" => {
@@ -918,6 +974,13 @@ impl CameraController {
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
         self.sea_ride = (shot.id == "sea").then_some(sea::AHEAD);
+        if shot.id == "burst" && Self::can_burst(settings) {
+            let view = orbit_pose(to[0], to[1], to[2], false);
+            let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+            // It rises as the camera comes to rest.
+            let wait = 0.65 * ms / 1000.0 * settings.speed as f64;
+            self.disk_burst(settings, view.cam_pos, view.cam_rot, focal, wait);
+        }
         if !glide {
             self.ice_high = None;
         }
@@ -1391,7 +1454,14 @@ impl CameraController {
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
             ship: self.ship(settings, now_ms),
+            burst: if Self::can_burst(settings) {
+                let far = cam.cam_pos.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt();
+                burst::events(self.disk_time, self.burst_asked, far, self.reduced_motion)
+            } else {
+                [0.0; 4]
+            },
         };
+        self.last_view = (state.cam_pos, state.cam_rot, focal);
         self.sample_count = self.sample_count.saturating_add(1);
         self.among = if state.planet { 0.0 } else { state.gas_depth() as f64 };
         state
@@ -2484,6 +2554,7 @@ mod tests {
         assert_eq!(next(&settings, None), "gas");
         assert_eq!(next(&settings, Some("gas")), "edge");
         assert_eq!(next(&settings, Some("flyby")), "fall");
+        assert_eq!(next(&settings, Some("fall")), "burst");
         assert_eq!(next(&settings, Some("ship")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");

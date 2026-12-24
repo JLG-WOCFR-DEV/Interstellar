@@ -206,7 +206,9 @@ mod completion {
     /// lock and stall the host's `present` until the frame is done.) A frame
     /// submitted while the previous one is still running is not timed.
     pub(crate) struct CompletionTimer {
-        wake: SyncSender<()>,
+        /// None once the timer is dropped, which ends the thread.
+        wake: Option<SyncSender<()>>,
+        thread: Option<std::thread::JoinHandle<()>>,
         sender: Sender<(f32, u64)>,
         done: Receiver<(f32, u64)>,
         busy: Arc<AtomicBool>,
@@ -221,7 +223,7 @@ mod completion {
             let busy = Arc::new(AtomicBool::new(false));
             let device = Arc::clone(device);
             let pending = Arc::clone(&busy);
-            std::thread::Builder::new()
+            let thread = std::thread::Builder::new()
                 .name("gargantua-gpu-timer".into())
                 .spawn(move || {
                     while woken.recv().is_ok() {
@@ -238,7 +240,8 @@ mod completion {
                 })
                 .ok()?;
             Some(Self {
-                wake,
+                wake: Some(wake),
+                thread: Some(thread),
                 sender,
                 done,
                 busy,
@@ -267,11 +270,25 @@ mod completion {
                 let _ = sender.send((ms as f32, tag));
                 busy.store(false, Ordering::Release);
             });
-            let _ = self.wake.try_send(());
+            if let Some(wake) = &self.wake {
+                let _ = wake.try_send(());
+            }
         }
 
         pub(crate) fn take(&mut self, out: &mut Vec<(f32, u64)>) {
             out.extend(self.done.try_iter());
+        }
+    }
+
+    /// Waits for the thread: were it the last to hold the device, it would
+    /// release it while the process, and the driver with it, shuts down.
+    impl Drop for CompletionTimer {
+        fn drop(&mut self) {
+            self.wake = None;
+            self.busy.store(false, Ordering::Release);
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
         }
     }
 }

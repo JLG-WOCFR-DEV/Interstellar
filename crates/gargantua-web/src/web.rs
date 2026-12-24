@@ -1,10 +1,10 @@
 use std::sync::{
     Arc, Mutex,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
 };
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, PointSky, SHOTS, Shot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, PointSky, SHOTS, Shot,
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
@@ -204,6 +204,7 @@ pub async fn start(
         fps_frames: 0,
         fps_window_ms: 0.0,
         frames: 0,
+        in_flight: Arc::default(),
         used_cache: false,
         compiling: false,
         last_state: None,
@@ -240,6 +241,8 @@ pub struct App {
     fps_frames: u32,
     fps_window_ms: f64,
     frames: u64,
+    /// Frames the GPU has not finished yet.
+    in_flight: Arc<AtomicU32>,
     used_cache: bool,
     /// The scene's pipeline is still compiling: the canvas keeps its image.
     compiling: bool,
@@ -256,6 +259,11 @@ pub struct App {
 impl App {
     /// Renders one frame; `now_ms` is the `requestAnimationFrame` timestamp.
     pub fn frame(&mut self, now_ms: f64) {
+        // A slow GPU would queue seconds of images, and as much delay between a
+        // gesture and what it shows.
+        if self.in_flight.load(Ordering::Acquire) >= 2 {
+            return;
+        }
         if let Some(next) = self.renderer.poll_ray_cache_health() {
             if next.is_none() {
                 self.settings.ray_cache = false;
@@ -352,12 +360,17 @@ impl App {
         let gpu_timed = self.renderer.gpu_timing().is_some();
         if gpu_timed && self.renderer.assets_ready() {
             let auto = self.settings.quality == QualityPreset::Auto;
-            let tag = self.pilot.track(state.moving, auto);
+            let tag = self.pilot.track(state.moving, auto, state.burst[0] != 0.0);
             self.renderer.time_next_frame(tag);
         }
         self.used_cache = self.renderer.render_to_view(&view, out_w, out_h, &state);
         self.queue.present(frame);
         self.frames += 1;
+        self.in_flight.fetch_add(1, Ordering::AcqRel);
+        let in_flight = Arc::clone(&self.in_flight);
+        self.queue.on_submitted_work_done(move || {
+            in_flight.fetch_sub(1, Ordering::AcqRel);
+        });
 
         // Without timestamps, the frame interval stands in (never below vsync).
         if !gpu_timed && self.renderer.assets_ready() {
@@ -673,7 +686,7 @@ impl App {
                 self.worm_traverse();
                 None
             }
-            "e" => self.sun_flare(),
+            "e" => Some(self.erupt()),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 None
@@ -741,7 +754,8 @@ impl App {
         let shot = Shot::find(id)?;
         let now_ms = self.last_now_ms.unwrap_or(0.0);
         self.camera.shoot(&mut self.settings, shot, now_ms, glide);
-        Some(shot.name.into())
+        let quiet = shot.id == "burst" && !CameraController::can_burst(&self.settings);
+        Some(if quiet { NO_BURST } else { shot.name }.into())
     }
 
     /// Whether the canvas can show values above white.
@@ -761,13 +775,9 @@ impl App {
         self.camera.worm_traverse(&mut self.settings, now_ms);
     }
 
-    /// At the Sun, starts a flare on the region in view; returns a toast.
-    pub fn sun_flare(&mut self) -> Option<String> {
-        if self.settings.cam != CameraMode::Sun {
-            return None;
-        }
-        self.camera.sun_flare(self.settings.sun_activity);
-        Some(if self.settings.paused { "Éruption — temps arrêté".into() } else { "Éruption".into() })
+    /// Starts an eruption in view, of the Sun or of the disk; returns a toast.
+    pub fn erupt(&mut self) -> String {
+        self.camera.erupt(&self.settings).into()
     }
 
     /// prefers-reduced-motion: the Sun's flares swell slowly, without flash.

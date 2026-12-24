@@ -520,6 +520,8 @@ enum Scene {
     SchwarzschildCinema,
     KerrCinema,
     KerrPlunge,
+    /// Kerr, while the disk erupts.
+    KerrBurst,
     Planet,
     Ice,
     /// The Sun's surface and sky.
@@ -530,7 +532,7 @@ enum Scene {
 }
 
 impl Scene {
-    const COUNT: usize = 9;
+    const COUNT: usize = 10;
 }
 
 /// The scene draws where the depth is still clear; `closes` marks a pixel done.
@@ -545,13 +547,18 @@ fn scene_depth(closes: bool) -> wgpu::DepthStencilState {
 }
 
 /// Scenes with smooth near views, and what their half-size pipelines leave out.
-const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 4] = [
+const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 5] = [
     (
         Scene::KerrCinema,
         "half_kerr_cinema",
         &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("skyApart", 1.0)],
     ),
     (Scene::KerrPlunge, "half_kerr_plunge", &[("kerrCinemaSingle", 1.0), ("skyApart", 1.0)]),
+    (
+        Scene::KerrBurst,
+        "half_kerr_burst",
+        &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0), ("skyApart", 1.0)],
+    ),
     (
         Scene::Planet,
         "half_planet",
@@ -587,7 +594,7 @@ fn half_pipelines(
 }
 
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
-const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
+const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 8] = [
     (Scene::General, "ring_general", &[]),
     (Scene::Schwarzschild, "ring_schwarzschild", &[("schwarzschildOnly", 1.0)]),
     (
@@ -597,6 +604,11 @@ const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
     ),
     (Scene::KerrCinema, "ring_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
     (Scene::KerrPlunge, "ring_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
+    (
+        Scene::KerrBurst,
+        "ring_kerr_burst",
+        &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0)],
+    ),
     (Scene::Planet, "ring_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
     (Scene::Ice, "ring_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
 ];
@@ -714,6 +726,10 @@ fn scene_pipelines(
         ),
         scene("scene_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
         scene("scene_kerr_plunge", &[("kerrCinemaSingle", 1.0)]),
+        scene(
+            "scene_kerr_burst",
+            &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("burstScene", 1.0)],
+        ),
         scene("scene_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
         scene("scene_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
         sun("scene_sun", "fsSun", None),
@@ -1533,6 +1549,9 @@ impl GargantuaRenderer {
             Some(&self.p_fill),
             half(wanted),
             Some(&self.p_ship),
+            scene(Scene::KerrBurst),
+            half(Scene::KerrBurst),
+            ring(Scene::KerrBurst),
             scene(Scene::Planet),
             half(Scene::Planet),
             ring(Scene::Planet),
@@ -1558,6 +1577,30 @@ impl GargantuaRenderer {
             .or_else(|| (wanted != Scene::Sun).then(|| ready(Scene::General)).flatten())
     }
 
+    /// Whether this frame shows an eruption of the disk. Its pipelines are asked
+    /// for here, one by one; until all are there the disk stays quiet.
+    fn erupts(&self, state: &RenderState) -> bool {
+        if state.burst[0] == 0.0 {
+            return false;
+        }
+        let of = |scenes: &[(Scene, &str, &[(&str, f64)])]| {
+            scenes.iter().position(|(s, ..)| *s == Scene::KerrBurst).expect("a pipeline of the eruptions")
+        };
+        let all = [
+            &self.p_scenes[Scene::KerrBurst as usize],
+            &self.p_halves[of(&HALF_SCENES)],
+            &self.p_rings[of(&RING_SCENES)],
+        ];
+        !self.background
+            || match all.into_iter().find(|p| p.ready().is_none()) {
+                Some(missing) => {
+                    missing.start(&self.device);
+                    false
+                }
+                None => true,
+            }
+    }
+
     fn wanted_scene(&self, state: &RenderState) -> Scene {
         let cinema = state.style == ImageStyle::Cinema && state.lensing;
         if state.sun {
@@ -1575,6 +1618,8 @@ impl GargantuaRenderer {
                 Scene::Ice
             } else if state.planet {
                 Scene::Planet
+            } else if self.erupts(state) {
+                Scene::KerrBurst
             } else if state.spin >= PLUNGE_RACE_SPIN {
                 Scene::KerrPlunge
             } else {
@@ -1588,7 +1633,7 @@ impl GargantuaRenderer {
     /// The half-size pipeline and the fill of a view among the gas or by the
     /// planet, once compiled. They are asked for here.
     fn two_scales_for(&self, state: &RenderState) -> Option<(&wgpu::RenderPipeline, &wgpu::RenderPipeline)> {
-        if !self.two_scales || !(state.planet || state.near_disk()) {
+        if !self.two_scales || !(state.planet || state.near_disk() || self.erupts(state)) {
             return None;
         }
         let wanted = self.wanted_scene(state);
@@ -1871,6 +1916,7 @@ impl GargantuaRenderer {
             && !state.jets
             && !state.bundles
             && !state.probe
+            && !self.erupts(state)
             && self.ray_cache.supported();
         let used_cache = if can_cache {
             let mut ub = ub;

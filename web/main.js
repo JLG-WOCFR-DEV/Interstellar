@@ -483,7 +483,7 @@ async function boot() {
     syncControls();
   };
   ui.wormGo.onclick = () => { app.worm_traverse(); syncControls(); };
-  ui.sunFlare.onclick = () => toast(app.sun_flare());
+  ui.sunFlare.onclick = () => toast(app.erupt());
   ui.sunActivity.onchange = () => app.set_settings(JSON.stringify({ sun_activity: Number(ui.sunActivity.value) }));
   ui.sunLoops.onchange = () => app.set_settings(JSON.stringify({ sun_loops: ui.sunLoops.checked }));
   ui.sunCorona.onchange = () => app.set_settings(JSON.stringify({ sun_corona: ui.sunCorona.checked }));

@@ -100,4 +100,20 @@ for(const metric of ['schwarzschild', 'kerr']){
   assert.equal(paused.camMoved, false);
   assert.equal(paused.orbit.phi, geo.phi);
 }
+// Eruptions of the disk: the numbers of burst.rs, bit for bit.
+const burst = vm.runInNewContext([
+  /^const BURST_LIFE = 24, .*;$/m, ...['hash3', 'burstPlace', 'burstEvents', 'placeBurst', 'posFromOrbit', 'lookMatrixToward']
+    .map(name => new RegExp('^function ' + name + '\\([^]*?^}', 'm'))
+].map(re => html.match(re)[0]).join('\n') + ';({burstEvents, placeBurst, posFromOrbit, lookMatrixToward})');
+for(const [t, code, age] of [[5, 0, 0], [80, -740616, 4.48291015625], [150, -3110914, .81298828125], [230, -2001499, 11.72216796875], [500, 0, 0]]){
+  assert.deepEqual(Array.from(burst.burstEvents(t, {t0:null}, 17, false)), [code, age, 0, 0]);
+}
+assert.deepEqual(Array.from(burst.burstEvents(103, {t0:100, place:1234}, 9, true)), [-(1235 + 4194304), 3, 0, 0]);
+for(const [yaw, pitch, dist, code, light] of [[.28, .07, 9.5, 883146, 6.3820], [2, .3, 12, 1161494, 9.5996], [-1, -.12, 6, 2405000, 2.9394]]){
+  const pos = Array.from(burst.posFromOrbit(yaw, pitch, dist));
+  const {place, way} = burst.placeBurst(pos, burst.lookMatrixToward(pos.map(x => -x/dist)), 2.356, .3);
+  assert.equal(place, code);
+  assert(Math.abs(way - light) < 1e-3, 'time the light of an eruption takes');
+}
+console.log('ok    eruptions of the disk: schedule and places of the Rust edition');
 console.log('ok    camera inertia, pitch bounds, free motion, cinematic continuity and period, geodesic step and pause');

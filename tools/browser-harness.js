@@ -87,6 +87,9 @@ async function waitForAssets(page){
   await page.evaluate(()=>renderer.warmUp?.());
 }
 async function prepare(page,o,v){
+  // The pipelines of this spin (warmUp prepares one side of PLUNGE_RACE_SPIN):
+  // one that arrives between two compared frames changes the image.
+  await page.evaluate(spin=>renderer.warmUp?.(spin),v.metric==='kerr'?v.spin:0);
   await page.evaluate(({o,v})=>{
     Object.assign(settings,v,{quality:o.quality,cam:'orbit',sky:v.skyGain,hdrMode:v.hdr});
     yaw=v.yaw;pitch=v.pitch;dist=v.dist;vyaw=vpitch=0;intro=false;autoQuality=false;_steps=o.steps;

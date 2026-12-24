@@ -1864,6 +1864,56 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(hdr > 1.3 && hdr < 1.9, "HDR peak {hdr}");
     }
 
+    /// An eruption asked for rises over the disk, lights it up and leaves it as
+    /// it was; the same disk time gives the same image.
+    #[test]
+    fn the_disk_erupts() {
+        use gargantua_core::Shot;
+        let (w, h) = (320, 180);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.reset_interstellar();
+        cam.shoot(&mut settings, Shot::find("edge").unwrap(), 0.0, false);
+        // From near and from afar, where a quiet view keeps its rays.
+        for (shot, seen) in [("burst", 0.02), ("wide", 0.003)] {
+            cam.shoot(&mut settings, Shot::find(shot).unwrap(), 0.0, false);
+            let mut view = |age: Option<f64>, one_pass: bool| {
+                // Between two eruptions of the schedule.
+                cam.disk_time = 71.0;
+                cam.burst_asked = None;
+                let mut state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+                assert_eq!(state.burst[0], 0.0);
+                if let Some(age) = age {
+                    let (way, place) = gargantua_core::burst::place(state.cam_pos, state.cam_rot, state.focal, 0.3);
+                    state.burst = gargantua_core::burst::events(71.0, Some((71.0 - way - age, place)), 0.0, false);
+                }
+                (state.moving, state.use_cache, state.sample_count) = (false, false, 1);
+                (state.jx, state.jy, state.history_weight) = (0.0, 0.0, 0.0);
+                gpu.renderer.reset_history();
+                gpu.renderer.set_two_scales(!one_pass);
+                gpu.render_and_read_rgba(&state).expect("a view of the disk")
+            };
+            let changed = |a: &[u8], b: &[u8]| {
+                let far = |(p, q): &(&[u8; 4], &[u8; 4])| p.iter().zip(*q).any(|(x, y)| x.abs_diff(*y) > 24);
+                a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).filter(far).count() as f64 / (w * h) as f64
+            };
+            let mean = |a: &[u8], b: &[u8]| {
+                a.iter().zip(b).map(|(x, y)| x.abs_diff(*y) as f64).sum::<f64>() / a.len() as f64
+            };
+            let quiet = view(None, false);
+            let (rising, risen) = (view(Some(0.0), false), view(Some(4.0), false));
+            let share = [changed(&quiet, &rising), changed(&quiet, &risen)];
+            eprintln!("{shot}: {share:.4?} of the frame, scales {:.3}", mean(&risen, &view(Some(4.0), true)));
+            assert!(share[1] > seen && share[0] < 0.6 * share[1], "{shot}: {share:?}");
+            assert_eq!(risen, view(Some(4.0), false), "the same disk time, the same image");
+            assert!(mean(&risen, &view(Some(4.0), true)) < 2.5);
+            // Asked for later than this disk time: its pipeline, and nothing to see.
+            let before = view(Some(-60.0), false);
+            assert_eq!(quiet, before);
+        }
+    }
+
     /// Captures of Gargantua and of the ocean planet from far to very near,
     /// as PPM files in $SHOTS, with the GPU time of each when BENCH=1:
     /// `SHOTS=dir cargo test -p gargantua-wgpu --release scene_views --
@@ -1871,7 +1921,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// size, FOV the field in degrees,
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
-    /// BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
+    /// BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, RING=0 without the pass along the edge of the shadow.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -1896,6 +1946,12 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
                 state.beta = [0.0; 3];
             }
             state.disk_time = cam.disk_time as f32;
+            state.burst = [0.0; 4];
+            if let Some(age) = env("BURST") {
+                let age: f64 = age.parse().unwrap();
+                let (way, place) = gargantua_core::burst::place(state.cam_pos, state.cam_rot, state.focal, 0.5 * settings.spin as f64);
+                state.burst = gargantua_core::burst::events(cam.disk_time, Some((cam.disk_time - age - way, place)), 20.0, false);
+            }
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
             gpu.renderer.set_two_scales(env("ONE").is_none());

@@ -131,9 +131,10 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
+  survol, chute, éruption, vaisseau ; arrivée, mer de nuages, ras des vagues ; arrivée,
   falaises, ras de la glace ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
+- `E` : déclencher une éruption, du disque ou du Soleil ;
 - `F` : caméra libre ;
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
@@ -247,6 +248,13 @@ son énergie et son moment cinétique, tombe en spirale et rougit jusqu'à
 l'horizon. Son décalage suit la solution exacte de Kerr ; sa densité, son éclat
 et le dessin de ses filets sont artistiques. Le plan « Chute » (40 s, en boucle)
 y descend : le gaz, l'anneau de photons, puis le noir.
+
+**Les éruptions.** De temps en temps, une boucle de gaz s'arrache au disque : ses
+pieds s'allument, la lumière monte, elle passe devant l'ombre du trou, puis les
+orbites la cisaillent et elle s'éteint. Les rayons, le retard de la lumière et
+l'orbite des pieds sont ceux de Kerr ; la forme et l'éclat sont artistiques. Le
+plan « Éruption » et la touche `E` en déclenchent une face à la caméra. Il n'y en
+a qu'en Kerr et en Cinéma, sans jets, faisceaux, corps en orbite ni comparaison.
 
 Dans le gaz, l'image prend un rendu de pellicule (`film` dans `final.wgsl`) :
 halo chaud et large autour des zones brûlées, voile clair, blancs crème. Le

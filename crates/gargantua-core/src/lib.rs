@@ -2,6 +2,7 @@
 //! and HYG sky / point-star atlas generation shared across native (GPUI / wgpu)
 //! and Web (WASM / WebGPU) builds of Gargantua.
 
+pub mod burst;
 pub mod camera;
 pub mod fall;
 pub mod physics;
@@ -14,7 +15,7 @@ pub mod sky;
 pub mod tables;
 
 pub use camera::{
-    CameraController, CameraFrame, DESTINATIONS, Destination, FreeKeys, PLANET_RADIUS, RenderState, SHOTS, Shot, SUN_DIST_MAX, SUN_DIST_MIN,
+    CameraController, CameraFrame, DESTINATIONS, Destination, FreeKeys, NO_BURST, PLANET_RADIUS, RenderState, SHOTS, Shot, SUN_DIST_MAX, SUN_DIST_MIN,
     SUN_RADIUS_KM, SUN_TIME_SCALE, WORM_AZIM, WORM_DIST, sun_events,
     WORM_THROAT,
 };
