@@ -1938,6 +1938,14 @@ fn planetGlitter(r: vec3f, rough: f32) -> f32 {
   let c = 0.160 + k;
   return 0.060*exp(-0.5*(v2.x + v2.y)/a)/a + 0.030*exp(-0.5*(v2.x/b + v2.y/c))/sqrt(b*c);
 }
+// The same on waves seen one by one, each a small mirror: the ring itself.
+fn seaGlitter(r: vec3f, rough: f32) -> f32 {
+  if (r.x <= 0.0) { return 0.0; }
+  let k = 0.0022 + rough*rough;
+  let off = length(r.yz) - 0.17;
+  let arm = r.y*r.y/(0.0012 + rough*rough) + r.z*r.z/(0.11 + rough*rough);
+  return 0.160*exp(-0.5*off*off/k)/(sqrt(k)*0.45) + 0.030*exp(-0.5*arm)/sqrt((0.0012 + rough*rough)*0.12);
+}
 // The tidal waves of the shallow ocean: ridges as tall as mountains that run
 // around the planet one behind the other. Returns the height at q (planet
 // radii), the phase of the train there and its strength.
@@ -2193,6 +2201,42 @@ fn waveLace(z: f32, v: f32, seed: f32, fade: f32) -> vec2f {
   let web = mix(0.45, 1.0 - smoothstep(0.02, 0.12 + 0.50*n1.x, c.y), k1);
   return vec2f(smoothstep(0.60, 0.98, 0.50*r0 + 0.42*r1 + 0.12*web), web*(0.40 + 0.60*r1));
 }
+// Wind waves on the sea at q, seen along d by a pixel of size pix: sharp crests
+// that cross each other, from the swell down to the pixel. slope: along the
+// water; high: about 0; lost: the slopes the pixel cannot show, squared.
+struct SeaSkin { slope: vec3f, high: f32, lost: f32 }
+const SEA_WAYS = array<vec2f, 9>(vec2f(0.98, 0.20), vec2f(0.86, -0.51), vec2f(0.81, 0.59), vec2f(0.99, -0.12),
+  vec2f(0.55, 0.835), vec2f(0.68, -0.73), vec2f(0.95, 0.31), vec2f(0.30, -0.954), vec2f(0.75, 0.66));
+fn seaSkin(q: vec3f, d: vec3f, pix: f32, time: f32) -> SeaSkin {
+  var out = SeaSkin(vec3f(0.0), 0.0, 0.0);
+  let east = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-5, 0.0, 0.0));
+  let north = cross(east, q);
+  // The pixel lies long on the water, along the view.
+  let long = vec2f(dot(d, east), dot(d, north))/max(-dot(d, q), 0.004);
+  var at = vec2f(atan2(q.z, q.x), q.y);
+  var f = 120.0;
+  var amp = 0.016;
+  for (var i = 0; i < 9; i++) {
+    let way = SEA_WAYS[i];
+    let keep = 1.0 - smoothstep(0.12, 0.55, pix*f*(1.0 + abs(dot(long, way))));
+    out.lost += amp*amp*(1.0 - keep*keep);
+    if (keep > 0.0) {
+      let side = vec2f(-way.y, way.x);
+      // Slower than true ripples: the eye takes the scale from their pace.
+      let n = noiseF(vec3f(dot(at, way)*f - time*0.029*pow(f, 0.35), dot(at, side)*f*0.55, 1.5 + 3.1*f32(i)));
+      let e = n.x - 0.5;
+      // Rounded, a little pinched at the top.
+      let g = (1.0 + 1.6*e)*(way*n.y + side*(0.55*n.z));
+      out.slope += (keep*amp)*(east*g.x + north*g.y);
+      out.high += keep*amp*(e + 0.8*e*e);
+      // The small ones gather on the crests of the large.
+      at -= g*(0.09/f);
+    }
+    f *= 2.35;
+    amp = min(amp*1.25, 0.062);
+  }
+  return out;
+}
 // Radiance of the sea at q towards -d under the cloud shade, as a share of light.
 fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32, time: f32, relief: f32) -> vec3f {
   let x = q.x;
@@ -2285,19 +2329,28 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
         let high = clamp(arc/1.6, 0.0, 1.0);
         // Threads thicken towards the lip, and close under it.
         let some = clamp((drift - 0.56 + 0.30*high*high + 0.10*m.w.breaks)*3.6, 0.0, 1.0);
-        white = max(some*lace.x*(0.40 + 0.45*high), some*some*high*high*lace.y);
+        // Low down it is old: torn into flakes and crumbs.
+        let flat = vec2f(0.8*z + 0.6*v, 0.8*v - 0.6*z)*34.0;
+        let bend = noiseF(vec3f(flat*0.40, m.w.lane)).yz;
+        let crumb = 0.55*cellsAtSize(vec3f(flat + 1.1*bend, m.w.lane), grain*34.0).w
+          + 0.45*cellsAtSize(vec3f(flat.yx*3.7 + 2.6*bend, m.w.lane + 0.4), grain*126.0).w;
+        let torn = smoothstep(0.28, 0.80, lace.x*(0.30 + 1.25*crumb));
+        let old = 1.0 - smoothstep(0.10, 0.80, arc);
+        white = max(some*mix(lace.x, 0.8*torn*smoothstep(0.35, 0.65, drift + 0.25*(crumb - 0.4)), old)*(0.40 + 0.45*high), some*some*high*high*lace.y);
         white = max(white, smoothstep(1.34 + 0.16*drift, 1.62, arc)*(0.35 + 0.65*lace.y));
         // Ahead the shallows drain towards the wave, smooth and dark.
         let near = (1.0 - smoothstep(0.5, 9.0, m.x));
         waveWall = m.w.train/max(m.x, 0.6)*(1.0 - smoothstep(6.0, 12.0, m.x))*turned;
-        if (arc < 0.0) { white = near*smoothstep(0.50, 0.68, drift)*lace.x*0.60; }
+        if (arc < 0.0) {
+          white = near*smoothstep(0.44, 0.70, drift)*torn*0.75;
+        }
         body = 1.0 - 0.45*face*smoothstep(0.7, 1.5, arc);
         water = mix(water, vec3f(0.012, 0.050, 0.056), 0.75*near*(1.0 - face));
         water = mix(water, vec3f(0.014, 0.046, 0.052), 0.92*turned*smoothstep(-0.4, 0.5, arc));
         white = mix(0.45 + 0.55*lace.y, white, turned);
         // White water where the lip lands.
         let fell = (m.x - m.tip - 0.1)/0.5;
-        white = max(white, m.w.breaks*exp(-fell*fell)*clamp(0.25 + lace.y, 0.0, 1.0)*(1.0 - smoothstep(0.0, 0.3, m.y)));
+        white = max(white, m.w.breaks*exp(-fell*fell)*smoothstep(0.10, 0.75, crumb + 0.35*(drift - 0.5) + 0.25*lace.x)*(1.0 - smoothstep(0.0, 0.3, m.y)));
         // Only the thin top lets the light through.
         through = face*pow(clamp(m.y, 0.0, 1.0), 9.0)*(1.0 - 0.7*white);
         calm = smoothstep(-0.4, 0.3, arc)*m.w.train*turned;
@@ -2326,11 +2379,21 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
     var run = time*0.16;
     for (var i = 0; i < 6; i++) {
       let keep = 1.0 - smoothstep(0.20, 0.72, foot*scale);
-      if (keep <= 0.0) { break; }
+      if (keep <= 0.0 || relief >= 1.0) { break; }
       ripple += amp*keep*noiseD(q.yzx*scale + vec3f(run, -0.6*run, 5.0)).yzw.zxy;
       scale *= 2.7; amp *= mix(0.86, 1.22, choppy); run *= 1.6;
     }
     n -= (ripple - q*dot(ripple, q))*(chop*mix(0.030, 0.090, choppy)*(1.0 - 0.9*calm*relief));
+  }
+  // Slopes too small for the pixel widen the reflection instead.
+  var rough = mix(0.235, 0.150, chop);
+  if (relief > 0.0) {
+    let skin = seaSkin(q, d, waveMet.pix, time);
+    let ease = relief*(1.0 - 0.9*calm);
+    n -= ease*skin.slope;
+    rough = mix(rough, sqrt(0.0010 + 0.7*skin.lost), relief);
+    // The crests are thin.
+    water *= 1.0 + 9.0*ease*clamp(skin.high, -0.06, 0.12);
   }
   n = normalize(n);
 
@@ -2347,14 +2410,13 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   L = mix(L, (0.80*body)*((lit + 0.30*through)*sun + sky*(2.5*sqrt(open))), clamp(foam, 0.0, 0.85));
   let mu = max(-dot(n, d), 0.02);
   // Up a rough wall no slope stays grazing.
-  let fres = min(0.02 + 0.98*pow(1.0 - mu, 5.0), 1.0 - 0.72*calm*relief);
+  // Waves turn towards the eye: far off, the sea mirrors less than a pane would.
+  let fres = min(0.02 + 0.98*pow(1.0 - min(mu + 0.65*relief*rough*(1.0 - calm), 1.0), 5.0), 1.0 - 0.72*calm*relief);
   let r = reflect(d, n);
-  // Slopes too small for the pixel widen the reflection instead.
-  let rough = mix(0.235, 0.150, chop);
   let seen = smoothstep(-0.04, 0.10, dot(r, q));
   // Low mirrored rays meet the wave instead of the sky.
   let clear = 1.0 - relief*step(1e-3, waveWall)*(1.0 - smoothstep(0.6*waveWall, 1.3*waveWall, dot(r, q)));
-  L += sun*(planetGlitter(r, rough)*(0.065 + 0.93*fres)*seen*sunny*clear*(1.0 - foam));
+  L += sun*(mix(planetGlitter(r, rough), seaGlitter(r, rough), relief*(1.0 - calm))*(mix(0.065, 0.004, relief*(1.0 - calm)) + 0.93*fres)*seen*sunny*clear*(1.0 - foam));
   let bright = mix(vec3f(1.15, 1.6, 2.0), mix(vec3f(3.4, 2.6, 2.1), vec3f(0.75, 1.05, 1.35), smoothstep(0.0, 0.55, dot(r, q))), calm*relief);
   let above = sky*mix(vec3f(0.20, 0.34, 0.38), bright*open, clear);
   return L + fres*above*(1.0 - 0.6*foam);
@@ -2603,6 +2665,8 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   // The air before a wave lies in its shade.
   let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
   let gloom = 0.30 + 0.70*dusk;
+  // Over the open sea the haze is thin: it would whiten the troughs.
+  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
@@ -2625,7 +2689,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     let x = p.x/r;
     let sun = planetSunlight(x, h, s);
     let many = 0.075*smoothstep(-s - 0.10, 0.60, x);
-    air += mean*(PLANET_TAU_R*densR*(rayleigh*sun*gloom + many*vec3f(0.55, 0.80, 1.0)) + PLANET_TAU_M*densM*(mie*dusk*sun + 0.5*many));
+    air += mean*(PLANET_TAU_R*densR*(rayleigh*sun*gloom + many*vec3f(0.55, 0.80, 1.0)) + PLANET_TAU_M*thin*densM*(mie*dusk*sun + 0.5*many));
     depth += step;
   }
   var out: PlanetLook;
@@ -3238,15 +3302,18 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   planetRay.o = seg.o*axes;
   planetRay.d = seg.d*axes;
   planetRay.start = select(-1e3, seg.start, first);
-  if (iceOn() && first) {
-    // Close to ground that stands still, the rounding of a point far from the
-    // hole shows: the line starts from the camera itself, the same everywhere.
+  if (first) {
+    // Close to the ground or to the ripples of the sea, the rounding of a point
+    // far from the hole shows: the line starts from the camera itself, the same
+    // everywhere.
     let c0 = probeCenter(segmentTime(0.0));
     let hole = -normalize(c0);
     let eye = (a - c0)*mat3x3f(hole, up, normalize(cross(up, hole)))/u.probe.w;
-    planetRay.start = dot(eye, planetRay.d);
-    planetRay.o = eye - planetRay.start*planetRay.d;
-    planetRay.hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+    if (iceOn() || dot(eye, eye) < 1.03*1.03) {
+      planetRay.start = dot(eye, planetRay.d);
+      planetRay.o = eye - planetRay.start*planetRay.d;
+      planetRay.hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+    }
   }
   planetRay.col = col;
   planetRay.T = T;

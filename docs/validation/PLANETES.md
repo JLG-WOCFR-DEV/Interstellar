@@ -159,3 +159,34 @@ reliefs. `ice_renders_natively` compare désormais glace et océan pixel par pix
 deux vues sont devenues presque aussi claires l'une que l'autre.
 
 Reste pour PL7 : vue de loin, la planète ressemble encore à du marbre.
+
+## Eau (PL3)
+
+- **Vagues de vent** (`seaSkin`) : neuf trains qui se croisent, de la houle à la ride.
+  Chacun s'efface avant le pixel, compté tel qu'il s'allonge sur l'eau rasante ; ce qui
+  s'efface élargit le reflet. Un premier essai à crêtes vives donnait des dunes : les
+  ondes sont rondes et plates.
+- **Traînée du disque** (`seaGlitter`) : la mer reflète l'anneau, en colonne brisée sous
+  le trou, et reste bleue à côté. Au loin elle renvoie moins qu'un miroir.
+- **Brume** : allégée devant la mer, dont elle blanchissait les creux.
+- **Écume** au pied de la vague : flocons et miettes, au lieu d'un filet régulier.
+- **Arrondi** : près de l'eau, la ligne de vue part de la caméra, comme déjà pour la
+  glace. Les rides fines tremblaient d'une image à l'autre.
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Au large, vaisseau | 18,4 | 18,6 |
+| Devant la vague | 12,2 | 12,7 |
+| Près de la mer, vaisseau | 14,3 | 14,6 |
+| Près de la mer | 22,0 | 21,9 |
+| Ras des nuages | 13,4 | 13,6 |
+| Arrivée, océan | 29,6 | 30,4 |
+
+(ms, 1280 × 720, GTX 1070, meilleure de deux ou trois passes alternées.)
+
+D'une image à la suivante, la mer lointaine change moins qu'avant : 0,21 contre 0,38 sur
+255. Vues du trou (sept), de la glace (quatre) et globe de l'océan identiques au bit près.
+Descente de 1,30 à 1,0015 rayon sans couture.
+
+Écarté : le fond de sable vu à travers l'eau. Le disque est trop bas sur l'horizon, il ne
+se distinguait presque pas. Les hauts-fonds restent visibles d'en haut.
