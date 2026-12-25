@@ -9,6 +9,7 @@ pub mod physics;
 pub mod quality;
 pub mod ice;
 pub mod sea;
+pub mod tour;
 pub mod settings;
 pub mod ship;
 pub mod sky;

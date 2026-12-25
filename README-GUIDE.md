@@ -131,8 +131,9 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues,
-  cockpit ; arrivée, falaises, ras de la glace, cockpit ; globe, surface, éruption).
+  survol, chute, éruption, vaisseau, cockpit ; arrivée, survol guidé, mer de nuages, ras des
+  vagues, cockpit ; arrivée, survol guidé, falaises, ras de la glace, cockpit ; globe, surface,
+  éruption).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
 - `F` : caméra libre ;
@@ -301,6 +302,11 @@ de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
 heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
+
+Chaque planète a son **Survol guidé** de 70 secondes : la face éclairée, la nuit, le lever du
+trou noir, la descente jusqu'à la vague géante ou dans le canyon de glace, puis la
+remontée face à Gargantua. La pause le suspend ; tourner ou zoomer rend la caméra. Le même
+parcours se filme hors ligne (`npm run film -- ocean.mp4 --plan ocean`, ou `glace`).
 
 Chaque planète a aussi son plan **Cockpit**. Vous êtes le pilote : le vaisseau penche et
 le paysage avec lui. Au-dessus des vagues, des gouttes perlent et ruissellent sur la

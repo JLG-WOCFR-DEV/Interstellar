@@ -57,6 +57,30 @@ const views=[
       if(v.snows)assert(r.snow>.0004&&r.snow<.1&&r.moved>.0004,name+': '+JSON.stringify(r));
       else assert.equal(r.snow,0,name+': no snow here');
     }
+    // The guided flights: they follow their path, wait while paused, and any
+    // push of the user ends them.
+    for(const id of ['tour','ice-tour']){
+      const r=await page.evaluate(id=>{
+        Object.assign(settings,{speed:1,paused:false,style:'cinema'});
+        diskTime=37;shoot(id);
+        const tour=glide.tour,out={ice:settings.ice,length:TOUR};
+        let now=glide.t0;lastFrameT=now;
+        const run=(n,paused)=>{settings.paused=paused;for(let i=0;i<n;i++)frame(now+=1000/60);return {...planetCam,t:(now-glide.t0)/1000};};
+        const near=(a,b)=>['yaw','pitch','dist'].every(k=>Math.abs(a[k]-b[k])<1e-9);
+        const a=run(300,false),b=run(120,true),c=run(60,false);
+        out.follows=near(a,tourAt(tour,5,diskTime))&&Math.abs(a.t-5)<1e-6;
+        out.waits=near(a,b)&&Math.abs(b.t-5)<1e-6;out.goes=Math.abs(c.t-6)<1e-6&&!near(b,c);
+        // Over at its end, where it rests.
+        now+=200;glide.t0=now-1000*TOUR+50;run(2,false);
+        const end=glide===null||(frame(now+=100),glide===null);
+        out.ends=end&&Math.abs(planetCam.dist-tourAt(tour,TOUR,diskTime).dist)<1e-9;
+        shoot(id);window.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',code:'ArrowLeft'}));out.stops=glide===null;
+        return out;
+      },id);
+      console.log(id.padEnd(20),JSON.stringify(r));
+      assert.deepEqual(r,{ice:id==='ice-tour',length:70,follows:true,waits:true,goes:true,ends:true,stops:true},id);
+    }
+    H.check(page);
     // Such an address leads back to it.
     await page.goto(run.url+'/?nointro=1&quality=low&api=webgpu&cam=planet&ice=1&aboard=1&pyaw=1.568&ppitch=-0.072&pdist=1.0178');
     await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});

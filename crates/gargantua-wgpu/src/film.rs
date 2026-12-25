@@ -2,7 +2,7 @@
 //! of each one, and the light of several instants adds up before the lens and
 //! the film curve, as in a camera.
 
-use gargantua_core::{CameraController, CameraMode, ImageStyle, RenderState, Settings};
+use gargantua_core::{CameraController, ImageStyle, RenderState, Settings, Shot};
 
 /// Any clock would do, but 0 stands for a film not started yet.
 const START_MS: f64 = 1000.0;
@@ -20,13 +20,13 @@ pub struct Film {
 }
 
 impl Film {
-    /// A filmed move (`CameraMode::Flyby` or `Fall`) from the opening view, the
-    /// gas being `disk_time` seconds old.
-    pub fn new(mut settings: Settings, mode: CameraMode, disk_time: f64, size: (u32, u32)) -> Self {
+    /// A filmed move (a shot that has a `length`) from the opening view, the gas
+    /// being `disk_time` seconds old.
+    pub fn new(mut settings: Settings, shot: &str, disk_time: f64, size: (u32, u32)) -> Self {
         let mut camera = CameraController::default();
         camera.reset_interstellar();
         camera.disk_time = disk_time;
-        camera.set_mode(&mut settings, mode, START_MS);
+        camera.shoot(&mut settings, Shot::find(shot).expect("a shot"), START_MS, true);
         Self { settings, camera, size, steps: 220.0, picture_ms: 1000.0 / 24.0, shutter: 0.5, instants: 16, drawn: 0 }
     }
 
@@ -71,11 +71,12 @@ impl Film {
     }
 }
 
-/// Length of a filmed move, in seconds; None for other modes.
-pub fn length(mode: CameraMode) -> Option<f64> {
-    match mode {
-        CameraMode::Flyby => Some(gargantua_core::camera::FLYBY_PERIOD),
-        CameraMode::Fall => Some(gargantua_core::fall::FALL_PERIOD),
+/// Length of a filmed move, in seconds; None for other shots.
+pub fn length(shot: &str) -> Option<f64> {
+    match shot {
+        "flyby" => Some(gargantua_core::camera::FLYBY_PERIOD),
+        "fall" => Some(gargantua_core::fall::FALL_PERIOD),
+        "tour" | "ice-tour" => Some(gargantua_core::tour::LENGTH),
         _ => None,
     }
 }
@@ -101,17 +102,17 @@ mod tests {
 
     #[test]
     fn blur_does_not_bend_the_path() {
-        for mode in [CameraMode::Flyby, CameraMode::Fall] {
-            let film = |instants| Film::new(settings(), mode, 37.0, (640, 360)).with_shutter(24.0, 0.5, instants);
+        for shot in ["flyby", "fall", "tour", "ice-tour"] {
+            let film = |instants| Film::new(settings(), shot, 37.0, (640, 360)).with_shutter(24.0, 0.5, instants);
             let (mut sharp, mut blurred) = (film(1), film(16));
             let mut last = 0.0;
             for k in 0..24 * 12 {
                 let (one, all) = (sharp.next_picture(), blurred.next_picture());
                 assert_eq!((one.len(), all.len()), (1, 16));
                 for j in 0..3 {
-                    assert!((one[0].cam_pos[j] - all[0].cam_pos[j]).abs() < 1e-3, "{mode:?} image {k}");
+                    assert!((one[0].cam_pos[j] - all[0].cam_pos[j]).abs() < 1e-3, "{shot} image {k}");
                 }
-                assert!((one[0].disk_time - all[0].disk_time).abs() < 0.02, "{mode:?} image {k}");
+                assert!((one[0].disk_time - all[0].disk_time).abs() < 0.02, "{shot} image {k}");
                 // The clock never goes back, even across the closed shutter.
                 for state in &all {
                     assert!(state.disk_time >= last);
@@ -124,7 +125,7 @@ mod tests {
 
     #[test]
     fn the_shutter_is_open_half_of_the_time() {
-        let mut film = Film::new(settings(), CameraMode::Flyby, 37.0, (640, 360));
+        let mut film = Film::new(settings(), "flyby", 37.0, (640, 360));
         let first = film.next_picture();
         let second = film.next_picture();
         let open = first[15].t - first[0].t;

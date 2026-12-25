@@ -6,6 +6,7 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
+use crate::tour::{self, Tour};
 use crate::{fall, ice, sea};
 use crate::ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX,
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
@@ -350,7 +351,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 19] = [
+pub const SHOTS: [Shot; 21] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -360,10 +361,12 @@ pub const SHOTS: [Shot; 19] = [
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "cabin", place: "gargantua", name: "Cockpit", hint: "À bord du vaisseau, le trou noir derrière la verrière" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
+    Shot { id: "tour", place: "planet", name: "Survol guidé", hint: "De l’orbite à la vague, puis face au trou : 70 secondes" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
     Shot { id: "sea-cabin", place: "planet", name: "Cockpit", hint: "À bord du vaisseau au ras des vagues, l’eau sur la verrière" },
     Shot { id: "ice-arrival", place: "ice", name: "Arrivée", hint: "La planète gelée sous la lumière du disque" },
+    Shot { id: "ice-tour", place: "ice", name: "Survol guidé", hint: "De l’orbite au canyon, puis face au trou : 70 secondes" },
     Shot { id: "ice-cliffs", place: "ice", name: "Falaises", hint: "Dans un canyon de nuages gelés, Gargantua au bout" },
     Shot { id: "ice-ground", place: "ice", name: "Ras de la glace", hint: "Sur le glacier, sous les nuages gelés" },
     Shot { id: "ice-cabin", place: "ice", name: "Cockpit", hint: "À bord du vaisseau dans le canyon, le givre sur la verrière" },
@@ -411,6 +414,8 @@ struct Glide {
     ms: f64,
     /// Where distances count from: 0 the centre, 1 the ground.
     ground: f64,
+    /// The guided flight, instead of all that.
+    tour: Option<Tour>,
 }
 
 impl Glide {
@@ -991,6 +996,20 @@ impl CameraController {
                 self.cabin = CABIN_FAR;
             }
         }
+        if matches!(shot.id, "tour" | "ice-tour") {
+            let tour = if settings.ice { Tour::ice(ICE_CLIFFS) } else { Tour::ocean(self.disk_time, settings.speed as f64) };
+            (self.sea_ride, self.aboard, self.ship_sea) = (None, false, Some(tour.low()));
+            (self.planet_vyaw, self.planet_vpitch) = (0.0, 0.0);
+            let (start, _) = tour.at(if glide { 0.0 } else { tour::LENGTH }, self.disk_time);
+            [self.planet_yaw, self.planet_pitch, self.planet_dist] = start;
+            (self.glide, self.ice_high) = (None, None);
+            if glide {
+                let ms = 1000.0 * tour::LENGTH;
+                self.glide = Some(Glide { from: start, to: start, t0_ms: now_ms, ms, ground: 1.0, tour: Some(tour) });
+            }
+            self.reset_accum();
+            return;
+        }
         let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
         let (to, ground) = match shot.id {
             "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
@@ -1055,7 +1074,7 @@ impl CameraController {
             // The short way round.
             let turn = std::f64::consts::TAU;
             let yaw = to[0] + ((from[0] - to[0]) / turn).round() * turn;
-            self.glide = Some(Glide { from, to: [yaw, to[1], to[2]], t0_ms: now_ms, ms, ground });
+            self.glide = Some(Glide { from, to: [yaw, to[1], to[2]], t0_ms: now_ms, ms, ground, tour: None });
         } else {
             for (v, to) in view.into_iter().zip(to) {
                 *v = to;
@@ -1085,6 +1104,7 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: PLANET_GLIDE_MS,
                         ground: 1.0,
+                        tour: None,
                     });
                 }
             }
@@ -1099,6 +1119,7 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: SUN_GLIDE_MS,
                         ground: 0.0,
+                        tour: None,
                     });
                 }
             }
@@ -1115,6 +1136,7 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: ORBIT_GLIDE_MS,
                         ground: 0.0,
+                        tour: None,
                     });
                 } else {
                     [self.yaw, self.pitch, self.dist] = view;
@@ -1145,7 +1167,10 @@ impl CameraController {
 
     fn step_glide(&mut self, settings: &Settings, now_ms: f64) {
         let Some(glide) = self.glide else { return };
-        let (p, done) = glide.at(now_ms);
+        let (p, done) = match glide.tour {
+            Some(tour) => tour.at((now_ms - glide.t0_ms) / 1000.0, self.disk_time),
+            None => glide.at(now_ms),
+        };
         match settings.cam {
             CameraMode::Planet => [self.planet_yaw, self.planet_pitch, self.planet_dist] = p,
             CameraMode::Sun => [self.sun_yaw, self.sun_pitch, self.sun_dist] = p,
@@ -1357,10 +1382,10 @@ impl CameraController {
             }
             self.intro_t0_ms += held;
         }
+        if let Some(glide) = self.glide.as_mut() {
+            glide.t0_ms += if glide.tour.is_some() { held } else { lost };
+        }
         if lost > 0.0 {
-            if let Some(glide) = self.glide.as_mut() {
-                glide.t0_ms += lost;
-            }
             if let Some(fly) = self.worm_fly.as_mut() {
                 fly.2 += lost;
             }
@@ -1370,7 +1395,8 @@ impl CameraController {
         // wide view the banks would boil past the camera.
         self.disk_time += dt_f * settings.speed as f64 * (1.0 - GAS_SLOWNESS * self.among);
 
-        let gliding = self.glide.is_some();
+        // A guided flight waits while paused.
+        let gliding = self.glide.is_some_and(|g| !(settings.paused && g.tour.is_some()));
         self.step_glide(settings, now_ms);
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
@@ -2714,7 +2740,8 @@ mod tests {
                     assert_eq!(Destination::current(&settings).id, b.place);
                     assert!(Shot::here(&settings).any(|s| s == b));
                     assert!(settings.metric == metric, "the shot keeps the hole");
-                    for _ in 0..if glide { 640 } else { 2 } {
+                    let long = if b.id.ends_with("tour") { tour::LENGTH } else { 10.0 };
+                    for _ in 0..if glide { (long / 0.016) as usize + 20 } else { 2 } {
                         now += 16.0;
                         let state = cam.step(&settings, now, 16.0, 64, 36, 120.0, 0.6);
                         assert!(state.cam_pos.iter().all(|x| x.is_finite()));

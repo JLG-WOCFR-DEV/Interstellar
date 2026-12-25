@@ -7,7 +7,7 @@ use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
-use gargantua_core::{CameraMode, Metric, StarCatalog, bake_all_sky_assets, build_schwarzschild_tables};
+use gargantua_core::{Metric, StarCatalog, bake_all_sky_assets, build_schwarzschild_tables};
 use gargantua_wgpu::film::{self, Film};
 use gargantua_wgpu::{headless::HeadlessGpu, wgpu};
 
@@ -15,7 +15,7 @@ const AIDE: &str = "\
 npm run film -- SORTIE [options]
 
 SORTIE      un film .mp4 ou .mkv, ou une image .png (celle de --de)
---plan      survol (34 s) ou chute (40 s)                         [survol]
+--plan      survol (34 s), chute (40 s), ocean ou glace (70 s)     [survol]
 --taille    LARGEURxHAUTEUR                                       [3840x2160]
 --ips       images par seconde                                    [24]
 --instants  instants ajoutés dans une image, 1 = sans flou        [16]
@@ -35,7 +35,7 @@ même commande reprend où elle s'était arrêtée.";
 
 struct Options {
     out: PathBuf,
-    mode: CameraMode,
+    shot: &'static str,
     size: (u32, u32),
     fps: u32,
     instants: u32,
@@ -55,7 +55,7 @@ struct Options {
 fn options(args: &[String]) -> Result<Options> {
     let mut o = Options {
         out: PathBuf::new(),
-        mode: CameraMode::Flyby,
+        shot: "flyby",
         size: (3840, 2160),
         fps: 24,
         instants: 16,
@@ -76,10 +76,12 @@ fn options(args: &[String]) -> Result<Options> {
         let mut value = || args.next().with_context(|| format!("{arg} attend une valeur"));
         match arg.as_str() {
             "--plan" => {
-                o.mode = match value()?.as_str() {
-                    "survol" => CameraMode::Flyby,
-                    "chute" => CameraMode::Fall,
-                    v => bail!("plan inconnu : {v} (survol ou chute)"),
+                o.shot = match value()?.as_str() {
+                    "survol" => "flyby",
+                    "chute" => "fall",
+                    "ocean" => "tour",
+                    "glace" => "ice-tour",
+                    v => bail!("plan inconnu : {v} (survol, chute, ocean ou glace)"),
                 }
             }
             "--taille" => {
@@ -112,7 +114,7 @@ fn options(args: &[String]) -> Result<Options> {
     ensure!((48.0..=300.0).contains(&o.steps), "--pas de 48 à 300");
     ensure!((0.0..=0.998).contains(&o.spin), "--spin de 0 à 0.998");
     ensure!(!(o.hdr && o.h264), "le HDR demande HEVC : retirer --h264");
-    let length = film::length(o.mode).expect("a filmed move");
+    let length = film::length(o.shot).expect("a filmed move");
     o.to = o.to.min(length);
     ensure!(o.from >= 0.0 && o.from < o.to, "--de et --a : dans les {length} s du plan, dans l'ordre");
     Ok(o)
@@ -174,7 +176,7 @@ fn main() -> Result<()> {
     }
     let sky_res = settings.sky_res.max(o.size.1);
     // The gas is as old as in the reference pictures of the tests.
-    let mut film = Film::new(settings, o.mode, 37.0, o.size)
+    let mut film = Film::new(settings, o.shot, 37.0, o.size)
         .with_shutter(o.fps as f64, o.shutter / 360.0, o.instants)
         .with_steps(o.steps);
 

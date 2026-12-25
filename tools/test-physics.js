@@ -197,7 +197,7 @@ for(const spin of [0,0.6,0.998]){
 console.log('ok    application geodesic camera and physical observer velocity');
 // The giant waves the camera and the ship ride: sea.rs holds the same numbers.
 const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
-const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly})');
+const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly,seaTour,iceTour,tourAt})');
 for(const [t,yaw,pitch,s,high,low] of [
   [0.0, 1.807689, -0.09, 0.011601, 0.0086085, 0.0099858],
   [37.0, 1.765362, -0.09, 0.008643, 0.0086085, 0.0099858],
@@ -223,6 +223,27 @@ for(const [yaw,pitch,want,land,high] of [
   close(sea.iceLand(q),land,2e-8,'height of the ice');close(sea.iceFly(q,want),high,2e-8,'altitude over the ice');
 }
 console.log('ok    ice planet as gargantua-core knows it');
+// The guided flight over each: tour.rs holds the same places.
+for(const [tour,samples] of [
+  [sea.seaTour(37,1),[
+    [4.0, -1.636784, 0.223992, 2.849995],
+    [21.0, 0.883036, 0.247383, 1.166882],
+    [37.5, 1.768335, -0.083621, 1.016395],
+    [50.0, 1.712385, -0.120000, 1.003250],
+    [66.0, 1.528572, -0.072918, 1.049091],
+  ]],
+  [sea.iceTour({yaw:1.568,pitch:-0.072,dist:1.0178}),[
+    [4.0, -1.636784, 0.230892, 2.849995],
+    [21.0, 0.896786, 0.229098, 1.165634],
+    [37.5, 1.685602, 0.019248, 1.018136],
+    [50.0, 1.596112, -0.056464, 1.009112],
+    [66.0, 1.547934, -0.077830, 1.037657],
+  ]],
+])for(const [t,yaw,pitch,dist] of samples){
+  const at=sea.tourAt(tour,t,37+t);
+  close(at.yaw,yaw,3e-6,'yaw of the guided flight');close(at.pitch,pitch,3e-6,'pitch of the guided flight');close(at.dist,dist,3e-6,'distance of the guided flight');
+}
+console.log('ok    guided flights as gargantua-core knows them');
 // The film of the fall: fall.rs holds the same frames.
 const cut=(from,to)=>{const i=html.indexOf(from);assert(i>0,from);return html.slice(i,html.indexOf(to,i));};
 const fallFilm=vm.runInNewContext([

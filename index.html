@@ -2068,7 +2068,9 @@ fn waveSpray(x: f32, y: f32, tip: f32, breaks: f32, lane: f32, z: f32, time: f32
   let gust = smoothstep(0.30, 0.72, noiseD(vec3f(z*1.3, lane, time*0.05)).x);
   let wide = 0.030 + (0.07 + 0.13*gust)*max(u, 0.0);
   let v = (y - 0.995 - (0.06 + 0.16*gust)*max(u, 0.0))/wide;
-  let plume = exp(-v*v - 0.95*max(u, 0.0))*smoothstep(-0.35, 0.10, u)*(0.15 + 0.35*gust + 0.50*breaks);
+  // Gone where the march stops looking for it, or a camera that comes down
+  // through that height would get it all at once.
+  let plume = exp(-v*v - 0.95*max(u, 0.0))*smoothstep(-0.35, 0.10, u)*(0.15 + 0.35*gust + 0.50*breaks)*(1.0 - smoothstep(1.35, 1.88, y));
   let l = vec2f((x - tip - 0.10)/0.55, (y - 0.02)/(0.10 + 0.16*breaks));
   let splash = 0.42*breaks*exp(-dot(l, l));
   let f = (x - 0.9)/1.9;
@@ -2818,7 +2820,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
       var veil = cloudVeil(planetWeather(qv, time), qv, pix/slant);
       if (veil > 0.0) {
         // Edge-on it thins out, or its shell would draw a line in the sky.
-        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over);
+        // Close to the eye too: crossing it would cover the sky at once.
+        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over)
+          *smoothstep(0.0, 0.016, tv - ray.start);
         let c = max(d.x, 0.0);
         let shine = planetDawn(qv.x, VEIL_HIGH, s)*(0.26 + 0.40*smoothstep(-s, s, qv.x)*(0.5 + pow(c, 8.0))) + planetAmbient(qv.x, s);
         if (over) { ground = mix(ground, shine, veil); }
@@ -11969,6 +11973,57 @@ function iceFly(q, want){
   const free = want > ICE_DECK ? Math.max(want, mid + half) : Math.min(want, ICE_CLEAR + (mid - half - ICE_CLEAR)*k);
   return Math.max(free, iceFloor(q));
 }
+// The guided flight over each planet: from orbit down through the clouds to the
+// wave or the cliffs, then up again to face the hole (tour.rs in gargantua-core).
+// Keys: seconds, yaw, pitch, altitude.
+const TOUR = 70, TOUR_WITH = [0.006, 0.024];
+function seaTour(time, speed){
+  const {yaw, pitch} = seaView(time + 48*speed);
+  return {ice: false, low: {yaw, pitch}, keys: [
+    [0, -1.90, 0.16, 2.6], [9, -0.95, 0.33, 0.85], [16, 0.35, 0.36, 0.34], [25, 1.22, 0.5*(0.36 + pitch), 0.095],
+    [34, yaw + 0.13, pitch + 0.07, 0.0300], [40, yaw + 0.04, pitch + 0.02, 0.0100], [45, yaw, pitch, 0.0032],
+    [55, yaw, pitch, 0.0034], [61, yaw - 0.02, pitch + 0.02, 0.0150], [TOUR, 1.42, pitch + 0.06, 0.0800]
+  ]};
+}
+function iceTour({yaw, pitch, dist}){
+  const [gap, along] = iceGap();
+  return {ice: true, low: {yaw, pitch}, keys: [
+    [0, -1.90, 0.16, 2.6], [9, -0.95, 0.33, 0.85], [16, 0.35, 0.30, 0.34], [25, 1.22, 0.5*(0.30 + along), 0.095],
+    [34, gap + 0.05, along + 0.01, 0.0330], [40, gap, along, 0.0120], [46, 0.5*(gap + yaw), 0.5*(along + pitch), 0.0060],
+    [54, yaw + 0.015, pitch, 0.0150], [61, yaw, pitch, dist - 1], [TOUR, yaw - 0.03, pitch - 0.01, 0.0600]
+  ]};
+}
+// The widest gap between the frozen clouds behind the canyon.
+function iceGap(){
+  let best = Infinity, gap = [1.75, 0.08];
+  for(let i = 0; i < 13; i++) for(let j = 0; j < 13; j++){
+    const at = [1.66 + 0.015*i, -0.06 + 0.015*j];
+    // All around, not at one place.
+    const side = Math.max(...[[0, 0], [0.012, 0], [-0.012, 0], [0, 0.012], [0, -0.012]]
+      .map(([a, b]) => icePlate(seaPlace(at[0] + a, at[1] + b)).side));
+    if(side < best){ best = side; gap = at; }
+  }
+  return gap;
+}
+// Where it is t seconds after it left. It passes each place without a stop, and
+// never beyond it; low over the sea it goes before its wave wherever that is.
+function tourAt({keys, ice}, t, time){
+  t = Math.max(0, Math.min(TOUR, t));
+  const i = Math.min(keys.findLastIndex(k => k[0] <= t), keys.length - 2), span = keys[i + 1][0] - keys[i][0], x = (t - keys[i][0])/span;
+  const value = (i, c) => c === 3 ? Math.log(keys[i][3]) : keys[i][c];
+  const pace = (i, c) => (value(i + 1, c) - value(i, c))/(keys[i + 1][0] - keys[i][0]);
+  const slope = (i, c) => {
+    if(i === 0 || i === keys.length - 1) return 0;
+    const a = pace(i - 1, c), b = pace(i, c);
+    return a*b <= 0 ? 0 : 2*a*b/(a + b);
+  };
+  const [yaw, pitch, high] = [1, 2, 3].map(c => {
+    const a = value(i, c), b = value(i + 1, c), da = slope(i, c)*span, db = slope(i + 1, c)*span;
+    return a + x*(da + x*(3*(b - a) - 2*da - db + x*(2*(a - b) + da + db)));
+  });
+  const near = ice ? 0 : 1 - seaStep(TOUR_WITH[0], TOUR_WITH[1], Math.exp(high));
+  return {yaw: near > 0 ? yaw + near*(seaBefore(yaw, pitch, SEA_AHEAD, time) - yaw) : yaw, pitch, dist: 1 + Math.exp(high)};
+}
 // The sea view runs before its wave, this many of its heights ahead, until the
 // hole is about to set: then the wave catches it, lifts it and goes on.
 let seaRide = null;
@@ -12707,10 +12762,12 @@ const SHOTS = [
   {id: 'ship', place: 'gargantua', name: 'Vaisseau', hint: 'En poursuite d’un vaisseau minuscule au-dessus du gaz'},
   {id: 'cabin', place: 'gargantua', name: 'Cockpit', hint: 'À bord du vaisseau, le trou noir derrière la verrière'},
   {id: 'arrival', home: true, place: 'planet', name: 'Arrivée', hint: 'La planète sous la lumière du disque'},
+  {id: 'tour', place: 'planet', name: 'Survol guidé', hint: 'De l’orbite à la vague, puis face au trou : 70 secondes'},
   {id: 'clouds', place: 'planet', name: 'Mer de nuages', hint: 'Au sommet des nuages'},
   {id: 'sea', place: 'planet', name: 'Ras des vagues', hint: 'Face à une vague géante, Gargantua à l’horizon'},
   {id: 'sea-cabin', place: 'planet', name: 'Cockpit', hint: 'À bord du vaisseau au ras des vagues, l’eau sur la verrière'},
   {id: 'ice-arrival', home: true, place: 'ice', name: 'Arrivée', hint: 'La planète gelée sous la lumière du disque'},
+  {id: 'ice-tour', place: 'ice', name: 'Survol guidé', hint: 'De l’orbite au canyon, puis face au trou : 70 secondes'},
   {id: 'ice-cliffs', place: 'ice', name: 'Falaises', hint: 'Dans un canyon de nuages gelés, Gargantua au bout'},
   {id: 'ice-ground', place: 'ice', name: 'Ras de la glace', hint: 'Sur le glacier, sous les nuages gelés'},
   {id: 'ice-cabin', place: 'ice', name: 'Cockpit', hint: 'À bord du vaisseau dans le canyon, le givre sur la verrière'},
@@ -12723,6 +12780,11 @@ const SHOTS = [
 let glide = null;
 function startGlide(from, to, ms, ground = 0){ glide = {from, to, ms, ground, t0: performance.now()}; }
 function stepGlide(now){
+  if(glide.tour){
+    const {tour, t0} = glide, t = (now - t0)/1000;
+    if(t >= TOUR) glide = null;
+    return tourAt(tour, t, diskTime);
+  }
   const k = Math.max(0, Math.min(1, (now - glide.t0)/glide.ms)), e = smootherstep(k);
   const {from, to, ground} = glide;
   if(k >= 1){ glide = null; return {...to}; }
@@ -12776,6 +12838,14 @@ function shoot(id){
     if(mode === 'cabin') Object.assign(cabinCam, CABIN_FAR);
   }
   const still = !!reducedMotion?.matches, ms = still ? 0 : 9000;
+  if(id === 'tour' || id === 'ice-tour'){
+    const tour = settings.ice ? iceTour(ICE_CLIFFS) : seaTour(diskTime, settings.speed);
+    shipSea = tour.low; seaRide = iceHigh = null; shipAboard = false; intro = false;
+    Object.assign(planetCam, tourAt(tour, still ? TOUR : 0, diskTime), {vyaw: 0, vpitch: 0});
+    glide = still ? null : {tour, t0: performance.now()};
+    resetAccum(); syncViewUrl();
+    return;
+  }
   const cam = {planet: planetCam, sun: sunCam, ship: shipCam, cabin: cabinCam}[mode] || {yaw, pitch, dist};
   const to = {
     wide: {yaw, pitch: INTERSTELLAR_POSE.pitch, dist: INTERSTELLAR_POSE.dist},
@@ -15688,7 +15758,8 @@ function frame(now){
   // gap (hidden tab, sleeping computer).
   const lost = Math.max(0, delta - 250), held = settings.paused ? delta : lost;
   if(held > 0){ cinematicT0 += held; if(flybyT0 >= 0) flybyT0 += held; introT0 += held; }
-  if(lost > 0){ if(glide) glide.t0 += lost; if(wormCam.fly) wormCam.fly.t0 += lost; }
+  if(glide) glide.t0 += glide.tour ? held : lost;
+  if(lost > 0){ if(wormCam.fly) wormCam.fly.t0 += lost; }
   visualTime += dtF;
   const t = visualTime;
   lastFrameT = now;
@@ -15696,7 +15767,7 @@ function frame(now){
   // view the banks would boil past the camera.
   diskTime += dtF*settings.speed*(1 - GAS_SLOWNESS*among);
 
-  const gliding = !!glide;
+  const gliding = !!glide && !(glide.tour && settings.paused); // a guided flight waits while paused
   const camera = advanceCamera(now, dtF);
   hear(camera, now);
   const moving = dragging || gliding || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camera.camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);

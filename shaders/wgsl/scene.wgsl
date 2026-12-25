@@ -733,7 +733,9 @@ fn waveSpray(x: f32, y: f32, tip: f32, breaks: f32, lane: f32, z: f32, time: f32
   let gust = smoothstep(0.30, 0.72, noiseD(vec3f(z*1.3, lane, time*0.05)).x);
   let wide = 0.030 + (0.07 + 0.13*gust)*max(u, 0.0);
   let v = (y - 0.995 - (0.06 + 0.16*gust)*max(u, 0.0))/wide;
-  let plume = exp(-v*v - 0.95*max(u, 0.0))*smoothstep(-0.35, 0.10, u)*(0.15 + 0.35*gust + 0.50*breaks);
+  // Gone where the march stops looking for it, or a camera that comes down
+  // through that height would get it all at once.
+  let plume = exp(-v*v - 0.95*max(u, 0.0))*smoothstep(-0.35, 0.10, u)*(0.15 + 0.35*gust + 0.50*breaks)*(1.0 - smoothstep(1.35, 1.88, y));
   let l = vec2f((x - tip - 0.10)/0.55, (y - 0.02)/(0.10 + 0.16*breaks));
   let splash = 0.42*breaks*exp(-dot(l, l));
   let f = (x - 0.9)/1.9;
@@ -1483,7 +1485,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
       var veil = cloudVeil(planetWeather(qv, time), qv, pix/slant);
       if (veil > 0.0) {
         // Edge-on it thins out, or its shell would draw a line in the sky.
-        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over);
+        // Close to the eye too: crossing it would cover the sky at once.
+        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over)
+          *smoothstep(0.0, 0.016, tv - ray.start);
         let c = max(d.x, 0.0);
         let shine = planetDawn(qv.x, VEIL_HIGH, s)*(0.26 + 0.40*smoothstep(-s, s, qv.x)*(0.5 + pow(c, 8.0))) + planetAmbient(qv.x, s);
         if (over) { ground = mix(ground, shine, veil); }

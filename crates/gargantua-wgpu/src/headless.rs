@@ -1286,6 +1286,51 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(off < 3e-4 && low > 4e-4 && cloudy > 5000 && inside == 0);
     }
 
+    /// Both guided flights, picture by picture from orbit to the ground and back:
+    /// none differs from the next far more than its neighbours do. A layer that
+    /// covers the sky as the camera crosses it shows here; lightning may flash.
+    #[test]
+    fn the_guided_flights_have_no_seam() {
+        use crate::film::{self, Film};
+        let (w, h) = (480u32, 270u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        for shot in ["tour", "ice-tour"] {
+            let mut film = Film::new(film::settings(), shot, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(90.0);
+            let mut last = Vec::new();
+            let mut steps = Vec::new();
+            for _ in 0..(24.0 * film::length(shot).unwrap()) as usize {
+                let rgba = gpu.render_and_read_rgba(&film.next_picture()[0]).expect("a picture of the flight");
+                // A blur of four pixels: the stars twinkle.
+                let small: Vec<f32> = (0..h / 4)
+                    .flat_map(|y| (0..w / 4).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        (0..16).map(|k| rgba[(((4 * y + k / 4) * w + 4 * x + k % 4) * 4 + 1) as usize] as f32).sum::<f32>() / 16.0
+                    })
+                    .collect();
+                if !last.is_empty() {
+                    let step = small.iter().zip(&last).map(|(a, b): (&f32, &f32)| (a - b).abs()).sum::<f32>() / small.len() as f32;
+                    steps.push(step);
+                }
+                last = small;
+            }
+            let mut worst = (0.0f32, 0);
+            for i in 2..steps.len() - 2 {
+                let mut near = [steps[i - 2], steps[i - 1], steps[i + 1], steps[i + 2]];
+                near.sort_by(f32::total_cmp);
+                let over = steps[i] - 2.5 * 0.5 * (near[1] + near[2]);
+                if over > worst.0 {
+                    worst = (over, i);
+                }
+            }
+            let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+            eprintln!("{shot}: {mean:.2} from one picture to the next, worst leap {:.2} at {:.2} s", worst.0, worst.1 as f64 / 24.0);
+            assert!(mean > 0.5 && worst.0 < 0.7, "{shot}: {worst:?}");
+        }
+    }
+
     /// Eight rows of looks along the horizon from low over the sea.
     const RAIN_WGSL: &str = r#"
 @group(0) @binding(10) var<storage, read_write> rainOut: array<vec4f>;
@@ -1999,7 +2044,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         // The film curve would bend the sum; stars are smaller than a pixel.
         let mut settings = film::settings();
         (settings.tonemap, settings.bloom_on, settings.stars) = (gargantua_core::ToneMap::Reinhard, false, false);
-        let mut film = Film::new(settings, gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(4.0, 1.0, 4);
+        let mut film = Film::new(settings, "flyby", 37.0, (w, h)).with_shutter(4.0, 1.0, 4);
         (0..52).for_each(|_| drop(film.next_picture()));
         let instants = film.next_picture();
         let blurred = gpu.expose(&instants).expect("picture");
@@ -2027,7 +2072,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
         let mut film =
-            Film::new(film::settings(), gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(120.0);
+            Film::new(film::settings(), "flyby", 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(120.0);
         (0..24 * 13).for_each(|_| drop(film.next_picture()));
         let state = film.next_picture();
         let shots = [true, false].map(|ring| {
@@ -2356,7 +2401,10 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
         let mut shot = |name: &str, cam: &mut CameraController, settings: &Settings, aim: Option<[[f64; 3]; 2]>| {
-            cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+            // A guided flight is already where it is because of its time.
+            if !name.contains("-tour-") {
+                cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+            }
             let steps = env("STEPS").map_or(120.0, |v| v.parse().unwrap());
             let mut state = cam.step(settings, 0.0, 16.0, w, h, steps, 0.6);
             if let Some([pos, at]) = aim {
@@ -2543,6 +2591,24 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             settings.ice = name.starts_with("g-");
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
             shot(name, &mut cam, &settings, None);
+        }
+        // The guided flights, at these seconds.
+        for (name, view) in [("p-tour", "tour"), ("g-tour", "ice-tour")] {
+            if kept(name) {
+                for at in env("AT").unwrap_or("5,15,25,33,40,46,51,60,67,76".into()).split(',') {
+                    let mut cam = CameraController::default();
+                    cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+                    cam.shoot(&mut settings, gargantua_core::Shot::find(view).unwrap(), 0.0, true);
+                    let mut now = 0.0;
+                    while now < 1000.0 * at.parse::<f64>().unwrap() {
+                        now += 1000.0 / 60.0;
+                        cam.step(&settings, now, 1000.0 / 60.0, 64, 36, 120.0, 0.6);
+                    }
+                    // It stops there.
+                    cam.on_drag(&mut settings, 0.0, 0.0, now);
+                    shot(&format!("{name}-{at}"), &mut cam, &settings, None);
+                }
+            }
         }
         // The planet's own views, and the closest shots of the flyby.
         for (name, view) in [

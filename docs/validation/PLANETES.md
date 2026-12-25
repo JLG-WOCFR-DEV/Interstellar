@@ -386,3 +386,38 @@ dans le canyon, là où se tient le cockpit de la glace.
 
 Essayé et retiré : une pluie calculée par pas le long du rayon (voile uniforme) ; des
 averses bleues ou très denses (elles se lisaient comme des trous dans les nuages).
+
+## Survol guidé (PL13)
+
+Un plan de plus par planète, « Survol guidé », 70 secondes (`tour.rs`, et `seaTour`,
+`iceTour`, `tourAt` dans `index.html`) :
+
+- **0 à 16 s** : la face éclairée depuis l'orbite, puis la nuit, ses orages, l'anneau qui
+  dépasse du bord ;
+- **16 à 34 s** : le trou noir se lève au-dessus des nuages ;
+- **34 à 61 s** : descente jusqu'à la mer, devant la plus haute vague du moment ; ou, sur la
+  glace, par la plus large trouée entre les nuages gelés, au ras du sol puis dans le canyon ;
+- **61 à 70 s** : remontée face à Gargantua.
+
+Le chemin passe par dix places sans s'y arrêter ni les dépasser. Au ras de l'eau, il suit la
+vague là où elle est vraiment, même si l'on change la vitesse du temps. La pause le suspend ;
+un geste ou une flèche rend la caméra.
+
+**Contrôles**
+
+- Les deux éditions suivent le même chemin (dix places communes, à 3 millionièmes près).
+- **Chaque image est comparée à la suivante**, de l'orbite au sol et retour, sur les deux
+  planètes (`the_guided_flights_have_no_seam`). C'est la première fois que toute la descente
+  est vérifiée en mouvement, et non sur des vues arrêtées.
+- Film hors ligne : `--plan ocean` et `--plan glace`.
+
+**Trouvé en chemin, par ce contrôle**, deux défauts d'avant ce lot :
+
+- les embruns de la vague étaient coupés net à 1,9 fois sa hauteur : en descendant sous
+  cette limite, la caméra voyait tout le ciel se couvrir en une image. Ils s'éteignent
+  maintenant avant ;
+- le voile de haute altitude pouvait faire de même à sa traversée : il s'efface près de
+  l'œil.
+
+Les vues arrêtées de l'océan changent peu (0,7 sur 255 en moyenne au plus, face à la vague) ;
+la glace et le trou ne changent pas.
