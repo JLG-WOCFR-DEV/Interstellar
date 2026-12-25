@@ -1142,7 +1142,7 @@ bord, dans le plan « Cockpit », et tout s'arrête en 0,1 s quand on en sort. P
 trou reste une note très basse (31 à 82 Hz), une licence artistique. En pause et
 fenêtre cachée, rien.
 
-Le mix associe quatre boucles à treize sons courts. Trois prises créées avec
+Le mix associe quatre boucles à seize sons courts. Trois prises créées avec
 Sound fournissent les quatre fichiers mono de `assets/sound`. La vanne et le
 souffle continu viennent de la même prise de cabine. Le réacteur et les vibrations
 des panneaux proviennent chacun d’une prise distincte. La coque, les contacts,
@@ -1157,7 +1157,12 @@ les instruments, les poussières et le grave du trou restent procéduraux.
   Le gain et la vitesse de lecture du réacteur suivent la charge avec une
   constante de temps de 320 ms. À la montée, la vanne souffle à 56 % et les
   panneaux vibrent à 82 %. Une coupe en pleine poussée ne rejoue pas ces attaques.
-- Les poussières s’entendent seulement en Cinéma. La pulsation grave suit les
+- Du sable crépite sur la verrière toutes les 20 s environ : une pincée de 1,5 s, une
+  rafale de 2,8 s ou un passage de 4,2 s. Chaque grain fait tinter une des cinq
+  résonances du verre, les plus lourds cognent la coque, les plus fins ne font qu'un
+  souffle. Une rafale passe 10 à 16 dB au-dessus du fond de la cabine dans l'aigu, sans
+  changer la crête du mix. Réglé sur des mesures, pas à l'oreille.
+- Les poussières et le sable s’entendent seulement en Cinéma. La pulsation grave suit les
   fronts de `flashAt` quand la lumière volumétrique est active.
 - `web/sound.js` alimente Web Audio et `gargantua-core/src/sound.rs` alimente
   la sortie native `cpal`. Les niveaux par tranche et les événements aléatoires

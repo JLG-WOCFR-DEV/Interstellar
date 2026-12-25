@@ -103,6 +103,21 @@ const soundBank = (() => {
       return x*Math.pow(bow, 0.7);
     });
   };
+  // A handful of sand thrown at the ship: grains that tick on the glass, more and
+  // more, then the last ones; the heavier knock on the hull, the finest only hiss.
+  const sand = (seconds, seed, many) => {
+    const n = noise(seed), gusts = gust(seed ^ 0x5bd1e995, 7), high = low(3800);
+    const glass = [[2350, 420], [3180, 520], [4260, 640], [5570, 800], [7240, 950]].map(([f, wide]) => ring(f, wide));
+    const panel = [ring(690, 90), ring(1120, 130)];
+    return shot(seconds, (t, u) => {
+      const come = Math.min(1, t/0.12)*Math.pow(1 - u, 1.4)*(0.35 + 0.9*gusts());
+      const lands = 0.5 + 0.5*n() < many*come/R, on = Math.floor(2.5 + 2.499*n()), size = Math.pow(0.5 + 0.5*n(), 3), w = n();
+      let x = 0.022*come*(w - high(w));
+      for (let i = 0; i < 5; i++) x += glass[i](lands && i === on ? 1 + 3*size : 0);
+      for (const r of panel) x += r(lands && size > 0.6 ? 3*size : 0);
+      return Math.tanh(4*x);
+    });
+  };
   // Air and machines behind the panels, the engines through the metal, and the
   // lowest note of all, the hole's.
   const hull = () => {
@@ -222,7 +237,7 @@ const soundBank = (() => {
   };
   // In the order of sound.rs. Those of the organ are only made for it.
   return {
-    loops: [0, 1, 2, 3, 17, 18, 19, 20],
+    loops: [0, 1, 2, 3, 20, 21, 22, 23],
     make: [
       hull, clip('cabin', 0.20, true), clip('reactor', 0.47, true), deep, pulse,
       () => room(beep([1046.5], 0.10), 0.55, 0.054),
@@ -235,6 +250,7 @@ const soundBank = (() => {
       () => room(struck(0.12, 0x2545f491, 1.6, [[912, 0.35, 0.012], [1586, 0.25, 0.008]]), 0.7, 0.130),
       () => room(struck(0.10, 0x369dea0f, 2.2, [[2140, 0.25, 0.006], [3270, 0.15, 0.004]]), 0.7, 0.100),
       () => room(struck(0.14, 0x11c9dc5, 1.2, [[604, 0.45, 0.018], [1033, 0.25, 0.010]]), 0.7, 0.152),
+      () => room(sand(1.5, 0x3ad8025f, 90), 0.5, 0.20), () => room(sand(2.8, 0x0fc19dc6, 330), 0.5, 0.26), () => room(sand(4.2, 0x76f988da, 170), 0.5, 0.22),
       clip('valve', 0.21), clip('strain', 0.51),
       wind, roar, foam, cold, crest, crack(0x71374491, 2900, 0.055, 0.5), crack(0x3956c25b, 1700, 0.085, 0.9),
       () => afar(creak(2.8, 0x59f111f1, 9, 23, [[71, 12], [118, 16], [187, 24], [322, 40]]), 0.42),
@@ -245,7 +261,7 @@ const soundBank = (() => {
     ],
   };
 })();
-const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 15, SOUND_STRAIN = 16, SOUND_WIND = 17, SOUND_CREST = 21, SOUND_ORGAN = 25;
+const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_WIND = 20, SOUND_CREST = 24, SOUND_ORGAN = 28;
 // The bow rises under thrust. Catch the pressure valve on the way up,
 // then the panels shaking. Cuts into the middle of a burn start no cues.
 function soundBurn(last, load) {
@@ -256,10 +272,10 @@ function soundBurn(last, load) {
   return out;
 }
 // What happens by itself: every so many seconds, how often it does, the first of
-// its sounds and how many there are. Aboard, dust only flying in Cinema; then on
+// its sounds and how many there are. Aboard, dust and sand only fly in Cinema; then on
 // the ice, which cracks and groans.
-const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [8.3, 0.70, 22, 2], [15.1, 0.75, 24, 1]];
-const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 4], SOUND_ICE = [4, 6];
+const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, 25, 2], [15.1, 0.75, 27, 1]];
+const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 5], SOUND_ICE = [5, 7];
 const soundHash = (a, b) => {
   let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca77);
   h = Math.imul(h ^ (h >>> 15), 0xc2b2ae3d); h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f);

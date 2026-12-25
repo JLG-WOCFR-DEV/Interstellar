@@ -223,6 +223,41 @@ MA1 à MA16 sont livrés.
 | OPT1 | Mode « PC léger » : la même image, moins de travail par pixel | M | MA20 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#mode--pc-léger--opt1)) |
 | SON3 | Orgue en option, composition originale | S | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#orgue-son3)) |
 
+## Planètes (25 décembre 2026) — proposition
+
+But : que les planètes tiennent la comparaison avec le film et avec le disque, de
+l'orbite jusqu'au sol. Constat sur vingt vues à 1280 × 720 :
+
+- **Une seule matière partout.** Nuages, écume, glace et neige sortent du même bruit
+  lisse (`noise.wgsl`, 16 cases). D'où des nuages en coton et une glace en plastique.
+- **Vague** : l'écume plaquée à gros motifs lui donne la taille d'un rouleau de plage.
+  Au pied, les embruns ont un bord vertical net.
+- **Mer** : loin de la vague, une surface presque vide, sans houle ni reflets du disque.
+- **Nuages** : blancs, plats, sans ombre propre. Vus d'en dessous, des bandes grises
+  avec des raccords. Une trame fine à mi-distance.
+- **Glace** : des boules rondes au lieu de strates, d'arêtes et de cassures. La neige du
+  sol se lit comme de l'eau. Depuis l'orbite, un marbre sans relief.
+- **Globe océan** : œil de cyclone découpé à l'emporte-pièce, vagues en rayures noires.
+- **Coût** : 13 à 28 ms sur la GTX 1070. Les deux arrivées (27 ms) et la mer (17 à
+  24 ms) dépassent déjà les 16,7 ms de 60 i/s : la place se gagne avant de se dépenser.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| PL1 | Matière de base : bruits à cellules et à fibres précalculés, écume en texture ; temps rendu dans les vues à plus de 16,7 ms | L | — | Très élevé | Proposé |
+| PL2 | Vague à l'échelle d'une montagne : face lisse et sombre, écume fine en crête et en filets, lèvre translucide, embruns en volume éclairés par le disque | L | PL1 | Très élevé | Proposé |
+| PL3 | Eau : houle calculée par spectre, du large à la ride ; traînée du disque sur la mer, eau peu profonde qui laisse voir le fond, écume là où la houle se plie | L | PL1 | Très élevé | Proposé |
+| PL4 | Nuages de l'océan : ombres propres, liserés, tours d'orage, voile de cirrus, dessous sombres, pluie au loin | L | PL1 | Très élevé | Proposé |
+| PL5 | Glace : nuages gelés en strates, arêtes, cassures et stalactites ; lumière qui traverse les bords ; neige posée sur le dessus | L | PL1 | Très élevé | Proposé |
+| PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs, paillettes | M | PL5 | Élevé | Proposé |
+| PL7 | Les deux globes : bras de cyclone et mur de l'œil, reflet du disque sur l'océan, aube orangée ; relief et failles de la glace | M | PL3, PL4, PL5 | Élevé | Proposé |
+| PL8 | Air : rayons entre les nuages, brume au sol, neige qui passe, gouttes et givre sur l'objectif | M | PL4, PL6 | Moyen | Proposé |
+| PL9 | Finition : comparaison au film, « PC léger », sons accordés, coutures entre altitudes, tests | M | PL2 à PL8 | Élevé | Proposé |
+| PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | Proposé |
+
+Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; vues du
+trou identiques au bit près ; au plus 16,7 ms par vue de planète à 1280 × 720 sur
+GTX 1070 ; comparaison côte à côte avec les images du film ; trois éditions à jour.
+
 ## Étalonner les solveurs contre PhysStudio
 
 [PhysStudio](https://github.com/zju3dv/PhysStudio) (Apache-2.0, révision `70338d9`) sert d’**étalon hors ligne**, jamais de dépendance : aucun code ni aucune image de PhysStudio n’entre dans ce dépôt.

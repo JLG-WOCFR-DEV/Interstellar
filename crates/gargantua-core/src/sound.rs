@@ -19,14 +19,14 @@ pub const RATE: f64 = 24_000.0;
 const LOOPS: [usize; 8] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3];
 const ENGINE: usize = 2;
 const DEEP: usize = 3;
-const VALVE: usize = 15;
-const STRAIN: usize = 16;
-const WIND: usize = 17;
+const VALVE: usize = 18;
+const STRAIN: usize = 19;
+const WIND: usize = 20;
 /// A wave that goes by. From here on, the short sounds of the planets.
-const CREST: usize = 21;
+const CREST: usize = 24;
 /// The stops of the organ, each a note swelling and dying in a nave: the pedal,
 /// two ranks of principals and a flute.
-const ORGAN: usize = 25;
+const ORGAN: usize = 28;
 /// The MIDI note each was recorded at.
 const STOPS: [f64; 4] = [36.0, 58.0, 67.0, 79.0];
 /// Seconds of a chord, then the chords: pedal and four voices.
@@ -44,13 +44,20 @@ const CHORDS: [[u32; 5]; 8] = [
 /// A front of energy under the ship.
 const PULSE: usize = 4;
 /// What happens by itself: every so many seconds, how often it does, the first of
-/// its sounds and how many there are. Aboard, dust only flying in Cinema; then on
+/// its sounds and how many there are. Aboard, dust and sand only fly in Cinema; then on
 /// the ice, which cracks and groans.
-const HAPPENS: [(f64, f64, usize, usize); 6] =
-    [(7.3, 0.54, 5, 3), (2.9, 0.50, 8, 2), (12.7, 0.80, 10, 2), (1.13, 0.32, 12, 3), (8.3, 0.70, 22, 2), (15.1, 0.75, 24, 1)];
+const HAPPENS: [(f64, f64, usize, usize); 7] = [
+    (7.3, 0.54, 5, 3),
+    (2.9, 0.50, 8, 2),
+    (12.7, 0.80, 10, 2),
+    (1.13, 0.32, 12, 3),
+    (17.3, 0.85, 15, 3),
+    (8.3, 0.70, 25, 2),
+    (15.1, 0.75, 27, 1),
+];
 const ABOARD: Range<usize> = 0..3;
-const DUSTY: Range<usize> = 0..4;
-const ICE: Range<usize> = 4..6;
+const DUSTY: Range<usize> = 0..5;
+const ICE: Range<usize> = 5..7;
 
 struct Noise(u32);
 impl Noise {
@@ -212,6 +219,27 @@ fn creak(seconds: f64, seed: u32, slow: f64, fast: f64, modes: [(f64, f64); 4]) 
             kick = 0.65 + 0.35 * n.next();
         }
         rings.iter_mut().map(|r| r.run(kick)).sum::<f64>() * bow.powf(0.7)
+    })
+}
+/// A handful of sand thrown at the ship: grains that tick on the glass, more and
+/// more, then the last ones; the heavier knock on the hull, the finest only hiss.
+fn sand(seconds: f64, seed: u32, many: f64) -> Vec<f64> {
+    let (mut n, mut gusts, mut high) = (Noise(seed), Gust::new(seed ^ 0x5bd1e995, 7.0), Low::new(3800.0));
+    let mut glass = [(2350.0, 420.0), (3180.0, 520.0), (4260.0, 640.0), (5570.0, 800.0), (7240.0, 950.0)].map(Ring::new);
+    let mut panel = [(690.0, 90.0), (1120.0, 130.0)].map(Ring::new);
+    shot(seconds, |t, u| {
+        let come = (t / 0.12).min(1.0) * (1.0 - u).powf(1.4) * (0.35 + 0.9 * gusts.next());
+        let lands = 0.5 + 0.5 * n.next() < many * come / RATE;
+        let on = (2.5 + 2.499 * n.next()) as usize;
+        let (size, w) = ((0.5 + 0.5 * n.next()).powi(3), n.next());
+        let mut x = 0.022 * come * (w - high.run(w));
+        for (i, ring) in glass.iter_mut().enumerate() {
+            x += ring.run(if lands && i == on { 1.0 + 3.0 * size } else { 0.0 });
+        }
+        for ring in &mut panel {
+            x += ring.run(if lands && size > 0.6 { 3.0 * size } else { 0.0 });
+        }
+        (4.0 * x).tanh()
     })
 }
 fn hull() -> Vec<f32> {
@@ -397,6 +425,9 @@ pub fn bank() -> Vec<Vec<f32>> {
         room(&struck(0.12, 0x2545f491, 1.6, &[[912.0, 0.35, 0.012], [1586.0, 0.25, 0.008]]), 0.7, 0.130),
         room(&struck(0.10, 0x369dea0f, 2.2, &[[2140.0, 0.25, 0.006], [3270.0, 0.15, 0.004]]), 0.7, 0.100),
         room(&struck(0.14, 0x11c9dc5, 1.2, &[[604.0, 0.45, 0.018], [1033.0, 0.25, 0.010]]), 0.7, 0.152),
+        room(&sand(1.5, 0x3ad8025f, 90.0), 0.5, 0.20),
+        room(&sand(2.8, 0x0fc19dc6, 330.0), 0.5, 0.26),
+        room(&sand(4.2, 0x76f988da, 170.0), 0.5, 0.22),
         clip(include_bytes!("../../../assets/sound/valve.ulaw"), 0.21, false),
         clip(include_bytes!("../../../assets/sound/strain.ulaw"), 0.51, false),
         wind(),

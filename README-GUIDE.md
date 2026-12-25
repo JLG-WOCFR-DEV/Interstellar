@@ -311,7 +311,8 @@ le programme fait le même choix de lui-même quand la carte graphique peine.
 U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
 puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
 redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
-tournez la tête. Avec la lumière volumétrique, une pulsation grave accompagne
+tournez la tête. De temps en temps, du sable crépite sur la verrière. Avec la
+lumière volumétrique, une pulsation grave accompagne
 le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
 très grave près du trou.
 

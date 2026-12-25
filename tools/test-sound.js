@@ -18,7 +18,7 @@ const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundW
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
 assert.deepEqual(soundBurn(0.9, 0.2), [], 'throttling down');
-assert.deepEqual(soundBurn(0.4, 0.9), [[15, 1, -0.46, 1], [16, 1, 0.18, 1]]);
+assert.deepEqual(soundBurn(0.4, 0.9), [[18, 1, -0.46, 1], [19, 1, 0.18, 1]]);
 assert.deepEqual(soundBurn(0.4, 0.56).concat(soundBurn(0.56, 0.82), soundBurn(0.82, 0.9)), soundBurn(0.4, 0.9));
 
 const PARTS = 16;
