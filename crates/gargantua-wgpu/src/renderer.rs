@@ -450,6 +450,7 @@ pub struct GargantuaRenderer {
     apsis_tex: (wgpu::Texture, wgpu::TextureView),
     inv_tex: (wgpu::Texture, wgpu::TextureView),
     noise_view: wgpu::TextureView,
+    cell_view: wgpu::TextureView,
     gas_light_view: wgpu::TextureView,
     /// The light clouds send to each other: empty until `glow_for` asks for it.
     gas_glow: wgpu::Texture,
@@ -928,6 +929,7 @@ impl GargantuaRenderer {
                 bgl_tex_3d(8),
                 bgl_tex_3d(9),
                 bgl_tex_3d(10),
+                bgl_tex_3d(11),
             ],
         });
         let scene_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1211,7 +1213,7 @@ impl GargantuaRenderer {
         let apsis_tex = make_placeholder_table(&device, "apsis_placeholder", 1);
         let inv_tex = make_placeholder_table(&device, "inv_placeholder", 2);
 
-        let noise_view = bake_volume_noise(&device, &queue);
+        let [noise_view, cell_view] = ["fill", "cells"].map(|what| bake_volume_noise(&device, &queue, what));
         let gas_light = gas_light_texture(&device);
         bake_gas_light(&device, &queue, &scene_mod, &samp_sky, &noise_view, None, &gas_light);
         let gas_light_view = gas_light.create_view(&wgpu::TextureViewDescriptor::default());
@@ -1281,6 +1283,7 @@ impl GargantuaRenderer {
             apsis_tex,
             inv_tex,
             noise_view,
+            cell_view,
             gas_light_view,
             gas_glow_view: gas_glow.create_view(&wgpu::TextureViewDescriptor::default()),
             gas_glow,
@@ -1651,6 +1654,10 @@ impl GargantuaRenderer {
                     wgpu::BindGroupEntry {
                         binding: 10,
                         resource: wgpu::BindingResource::TextureView(&self.gas_glow_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 11,
+                        resource: wgpu::BindingResource::TextureView(&self.cell_view),
                     },
                 ],
             });
@@ -3108,10 +3115,10 @@ fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-/// Fills the volume noise of the planet and of the near disk (noise.wgsl) on
-/// the GPU, once: 64 texels a side in half floats with four mips. Its 2 MB stay in
+/// Fills the volume noise of the planet and of the near disk (`fill`), or its
+/// `cells` (noise.wgsl), on the GPU, once: 64 texels a side in half floats with four mips. Its 2 MB stay in
 /// the texture caches, which decides the cost of a march.
-pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> wgpu::TextureView {
+pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue, what: &str) -> wgpu::TextureView {
     const SIZE: u32 = 64;
     const MIPS: u32 = 4;
     let tex = device.create_texture(&wgpu::TextureDescriptor {
@@ -3138,7 +3145,7 @@ pub(crate) fn bake_volume_noise(device: &wgpu::Device, queue: &wgpu::Queue) -> w
             cache: None,
         })
     };
-    let (fill, halve) = (pipe("fill"), pipe("halve"));
+    let (fill, halve) = (pipe(what), pipe("halve"));
     let level = |mip: u32| {
         tex.create_view(&wgpu::TextureViewDescriptor {
             base_mip_level: mip,

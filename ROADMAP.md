@@ -223,13 +223,16 @@ MA1 à MA16 sont livrés.
 | OPT1 | Mode « PC léger » : la même image, moins de travail par pixel | M | MA20 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#mode--pc-léger--opt1)) |
 | SON3 | Orgue en option, composition originale | S | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#orgue-son3)) |
 
-## Planètes (25 décembre 2026) — proposition
+## Planètes (25 décembre 2026)
 
 But : que les planètes tiennent la comparaison avec le film et avec le disque, de
-l'orbite jusqu'au sol. Constat sur vingt vues à 1280 × 720 :
+l'orbite jusqu'au sol. Mesures : [PLANETES](docs/validation/PLANETES.md). Constat sur
+vingt vues à 1280 × 720 :
 
 - **Une seule matière partout.** Nuages, écume, glace et neige sortent du même bruit
-  lisse (`noise.wgsl`, 16 cases). D'où des nuages en coton et une glace en plastique.
+  lisse (`noise.wgsl`). D'où des nuages en coton et une glace en plastique.
+- **Une lumière sans parti pris.** Le disque est ambré, les planètes sont grises : rien
+  ne les relie. La brume, qui donne l'échelle dans le film, manque sur la vague.
 - **Vague** : l'écume plaquée à gros motifs lui donne la taille d'un rouleau de plage.
   Au pied, les embruns ont un bord vertical net.
 - **Mer** : loin de la vague, une surface presque vide, sans houle ni reflets du disque.
@@ -238,25 +241,31 @@ l'orbite jusqu'au sol. Constat sur vingt vues à 1280 × 720 :
 - **Glace** : des boules rondes au lieu de strates, d'arêtes et de cassures. La neige du
   sol se lit comme de l'eau. Depuis l'orbite, un marbre sans relief.
 - **Globe océan** : œil de cyclone découpé à l'emporte-pièce, vagues en rayures noires.
-- **Coût** : 13 à 28 ms sur la GTX 1070. Les deux arrivées (27 ms) et la mer (17 à
-  24 ms) dépassent déjà les 16,7 ms de 60 i/s : la place se gagne avant de se dépenser.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
-| PL1 | Matière de base : bruits à cellules et à fibres précalculés, écume en texture ; temps rendu dans les vues à plus de 16,7 ms | L | — | Très élevé | Proposé |
-| PL2 | Vague à l'échelle d'une montagne : face lisse et sombre, écume fine en crête et en filets, lèvre translucide, embruns en volume éclairés par le disque | L | PL1 | Très élevé | Proposé |
-| PL3 | Eau : houle calculée par spectre, du large à la ride ; traînée du disque sur la mer, eau peu profonde qui laisse voir le fond, écume là où la houle se plie | L | PL1 | Très élevé | Proposé |
-| PL4 | Nuages de l'océan : ombres propres, liserés, tours d'orage, voile de cirrus, dessous sombres, pluie au loin | L | PL1 | Très élevé | Proposé |
-| PL5 | Glace : nuages gelés en strates, arêtes, cassures et stalactites ; lumière qui traverse les bords ; neige posée sur le dessus | L | PL1 | Très élevé | Proposé |
-| PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs, paillettes | M | PL5 | Élevé | Proposé |
-| PL7 | Les deux globes : bras de cyclone et mur de l'œil, reflet du disque sur l'océan, aube orangée ; relief et failles de la glace | M | PL3, PL4, PL5 | Élevé | Proposé |
-| PL8 | Air : rayons entre les nuages, brume au sol, neige qui passe, gouttes et givre sur l'objectif | M | PL4, PL6 | Moyen | Proposé |
-| PL9 | Finition : comparaison au film, « PC léger », sons accordés, coutures entre altitudes, tests | M | PL2 à PL8 | Élevé | Proposé |
-| PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | Proposé |
+| PL0 | Profil des vues, temps rendu près du sol | M | — | Élevé | Fait ([mesures](docs/validation/PLANETES.md#temps-rendu-pl0)) |
+| PL1 | Matière et lumière : bruits à cellules et à cassures précalculés ; lumière ambrée du disque contre ciel froid ; brume d'échelle | M | PL0 | Très élevé | Fait : cellules et brume ([mesures](docs/validation/PLANETES.md#vague-pl1-pl2)) ; lumière plus ambrée essayée, écartée |
+| PL2 | Vague à l'échelle d'une montagne : face lisse et sombre, reflet noir sur la mer plate devant elle, écume fine en crête et en filets, lèvre translucide, embruns en volume éclairés par le disque | L | PL1 | Très élevé | Fait ([mesures](docs/validation/PLANETES.md#vague-pl1-pl2)) |
+| PL3 | Eau : houle sur tout l'horizon, du large à la ride, sans scintiller ; traînée du disque sur la mer ; eau peu profonde qui laisse voir le fond | L | PL1 | Très élevé | À faire |
+| PL4 | Nuages de l'océan : volumes rongés sur les bords, ombres propres, liserés, tours d'orage, voile de cirrus, dessous sombres, pluie au loin | L | PL1 | Très élevé | À faire |
+| PL5 | Glace : nuages gelés en strates, arêtes, cassures et stalactites ; glace vive et neige mate bien distinctes ; lumière qui traverse les bords | L | PL1 | Très élevé | À faire |
+| PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs, paillettes | M | PL5 | Élevé | À faire |
+| PL7 | Les deux globes : bras de cyclone, mur de l'œil et son ombre, reflet du disque sur l'océan, aube orangée ; relief et failles de la glace | M | PL3, PL4, PL5 | Élevé | À faire |
+| PL8 | Temps qu'il fait et objectif : rayons entre les nuages, neige qui passe, gouttes et givre | M | PL4, PL6 | Moyen | À faire |
+| PL9 | Finition : comparaison au film, « PC léger », sons accordés, tests | M | PL2 à PL8 | Élevé | À faire |
+| PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
+| PL11 | Si la place manque : garder d'une image à l'autre le trou vu depuis le sol, par direction | L | PL0 | Élevé | Conditionnel |
 
-Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; vues du
-trou identiques au bit près ; au plus 16,7 ms par vue de planète à 1280 × 720 sur
-GTX 1070 ; comparaison côte à côte avec les images du film ; trois éditions à jour.
+Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
+couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin ; vues
+du trou identiques au bit près ; pas de vue de planète plus lente qu'après PL0 ;
+comparaison côte à côte avec les images du film ; trois éditions à jour.
+
+Écarté après mesure ou lecture du code (détails dans PLANETES) : table précalculée de
+l'atmosphère (l'air coûte moins de 0,6 ms), aurore coupée de jour (0,1 ms), planète lue
+avant le trou (déjà fait près du sol), demi-résolution (déjà faite). Reliefs Gaea 3 en
+texture : réservés à PL10, pour ne pas alourdir les pages ni figer le sol de la glace.
 
 ## Étalonner les solveurs contre PhysStudio
 

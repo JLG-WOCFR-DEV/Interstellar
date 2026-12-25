@@ -1100,7 +1100,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let noise = crate::renderer::bake_volume_noise(device, &gpu.queue);
+        let noise = crate::renderer::bake_volume_noise(device, &gpu.queue, "fill");
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("probe"),
             size: std::mem::size_of::<crate::uniforms::SceneUniform>() as u64,

@@ -1,0 +1,83 @@
+# Planètes : mesures
+
+Vues de `scene_views` à 1280 × 720 sur GTX 1070, `TIME=54`, meilleur de plusieurs
+passes. Feuille de route : [ROADMAP](../../ROADMAP.md#planètes-25-décembre-2026).
+
+## Temps rendu (PL0)
+
+Chaque partie du shader a été coupée tour à tour. Temps d'une image, en ms :
+
+| Vue | Complet | Sans la planète | Sans le gaz du trou | Air en 1 pas | Demi-image seule |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Arrivée, océan | 27,8 | 21,2 | 11,8 | 28,2 | 13,7 |
+| Près de la mer | 23,6 | 17,9 | 13,2 | 25,7 | 16,2 |
+| Tours de nuages | 21,4 | 17,0 | 8,9 | 21,6 | 12,8 |
+| Mer de nuages | 20,0 | 17,5 | 7,7 | 19,7 | 11,8 |
+| Arrivée, glace | 27,2 | 20,6 | 11,4 | 28,2 | 15,5 |
+| Descente, glace | 16,7 | 6,1 | 13,6 | 17,0 | 9,1 |
+| Falaises de glace | 20,4 | 17,8 | 12,4 | 20,7 | 12,3 |
+
+**Ce n'est pas la planète qui coûte, c'est le trou derrière elle** : son gaz prend 8 à
+16 ms, la planète 2,5 à 6,6 (10,6 pour la descente sur la glace). Environ un tiers à la
+moitié du temps va aux pixels recalculés en taille réelle.
+
+Deux changements :
+
+- **La planète n'est plus cherchée une fois rencontrée.** Près du sol, chaque pas vers
+  le trou la cherchait encore et se raccourcissait pour elle.
+- **Le trou vu à travers l'air est jugé comme sans air** (`fsFill`) : il suivait la
+  tolérance du sol, deux fois plus stricte, et ses arcs étaient recalculés.
+
+| Vue | Avant | Après | Écart à l'image pleine : avant | après |
+| --- | ---: | ---: | ---: | ---: |
+| Ras des vagues | 17,3 | 15,0 | 0,44 | 0,47 |
+| Près de la mer | 23,6 | 20,1 | 0,45 | 0,51 |
+| Tours de nuages | 21,4 | 17,4 | 0,51 | 0,68 |
+| Mer de nuages | 20,0 | 16,1 | 0,74 | 0,90 |
+| Falaises de glace | 20,4 | 18,6 | 1,39 | 1,41 |
+| Arrivée, océan | 27,8 | 27,9 | 0,68 | 0,68 |
+
+(Écart moyen sur 255, une image sans accumulation.)
+
+Les deux arrivées ne gagnent rien : elles coûtent ce que coûte le gaz vu de près, comme
+la vue rasante. En « Auto », le pilote y baisse la résolution.
+
+Essayé et abandonné : tolérances plus larges (1,5 ms au plus, image moins fidèle),
+lectures de la nappe plus espacées (0,3 ms, écart doublé), intégration plus lâche
+(rien), arrêt des rayons dès que les premières couches de gaz sont opaques (0,5 à
+2,3 ms, pour un tracé en deux temps bien plus compliqué).
+
+## Vague (PL1, PL2)
+
+But : une montagne d'eau sombre, comme dans le film, et non un rouleau de plage.
+
+- **Nouveau bruit précalculé** (`cells` dans `noise.wgsl`, texture 64³) : distance à la
+  cellule la plus proche, arêtes entre cellules, billes rongées. Il sert à l'écume et aux
+  embruns ; les nuages et la glace le prendront ensuite.
+- **Face** : eau sombre gris-vert, clapots qui la gravissent (`waveSkin`), ciel qu'elle
+  voit à moitié. Le jade reste à la lèvre, où l'eau est mince.
+- **Écume** : longs filets fins rassemblés en traînées (`waveLace`), dentelle seulement
+  en crête et là où la lèvre retombe. Devant la vague, la mer est lisse et reflète le mur.
+- **Embruns** : par rafales le long de la crête. Au-dessus de la ligne d'ombre ils
+  s'allument devant le disque ; au pied, ils restent gris. Le bord vertical a disparu.
+- **Air** devant la vague dans son ombre : c'est lui qui la délavait.
+- **Contour** : un rayon qui frôle la crête en prend une part (`waveRim`), et le dos
+  tourne en lèvre sans marche.
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Ras des vagues | 15,0 | 15,4 |
+| Près de la mer | 21,6 | 20,4 |
+| Tours de nuages | 17,4 | 17,3 |
+| À trois hauteurs de la vague | 12,0 | 12,9 |
+
+(ms, meilleur de deux séries alternées ; une seule pour la dernière ligne.)
+
+Vues du trou (large, approche, rasant, survol, bord, vaisseau, cockpit) identiques au bit
+près. Descente de 0,16 à 0,02 rayon : pas de couture sur la vague.
+
+Vu et laissé pour PL4 : une trame fine sur les nuages à mi-distance et sous la couche,
+présente avant ce lot, et une ligne claire là où les nuages passent derrière la mer.
+
+Écarté : un disque plus ambré pour toute la planète (`PLANET_SUN` à 1,03 / 0,92 / 0,76).
+Les blancs jaunissent sans que l'image gagne en contraste.

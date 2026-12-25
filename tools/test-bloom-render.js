@@ -52,9 +52,9 @@ function adaptSceneContract(html){
      '        { binding: 5, resource: viewOf(invTexGpu) },\n' +
      '        { binding: 6, resource: ' + blackCube + '.createView({dimension:\'cube\'}) },\n' +
      '        { binding: 7, resource: (device.__emptyStarGrid ||= (() => { const t = device.createTexture({size:[1,1,6], format:\'rgba32uint\', usage:GPUTextureUsage.TEXTURE_BINDING}); return t.createView({dimension:\'2d-array\'}); })()) },\n' +
-     '        { binding: 8, resource: device.__noise.createView() },\n        { binding: 9, resource: device.__gasLight.createView() },\n        { binding: 10, resource: (device.__gasGlow ||= gasLightTexture(device)).createView() }\n      ]'],
+     '        { binding: 8, resource: device.__noise.createView() },\n        { binding: 9, resource: device.__gasLight.createView() },\n        { binding: 10, resource: (device.__gasGlow ||= gasLightTexture(device)).createView() },\n        { binding: 11, resource: device.__cells.createView() }\n      ]'],
     ['  const sceneLayout  = pScene.getBindGroupLayout(0);',
-     noiseBake + '\n  device.__noise = await bakeVolumeNoise(device, code => device.createShaderModule({code}));\n' +
+     noiseBake + '\n  device.__noise = await bakeVolumeNoise(device, code => device.createShaderModule({code}));\n  device.__cells = await bakeVolumeNoise(device, code => device.createShaderModule({code}), \'cells\');\n' +
      '  device.__gasLight = await bakeGasLight(device, device.createShaderModule({code:WGSL_SCENE}), device.__noise, gasLightTexture(device));\n' +
      '  const sceneLayout  = pScene.getBindGroupLayout(0);'],
     ["mipmapFilter:'linear', addressModeU:'repeat', addressModeV:'clamp-to-edge' });",
