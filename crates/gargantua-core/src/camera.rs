@@ -11,6 +11,10 @@ use crate::ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX,
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
 
+/// What an arrow key drags, in pixels: about 6° a tap once the glide is over,
+/// and a steady turn while it is held.
+pub const KEY_TURN: [f64; 2] = [3.0, 2.5];
+
 pub const INTERSTELLAR_YAW: f64 = 0.28;
 pub const INTERSTELLAR_PITCH: f64 = 0.060;
 pub const INTERSTELLAR_DIST: f64 = 17.5;

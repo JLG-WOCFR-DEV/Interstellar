@@ -190,3 +190,23 @@ Descente de 1,30 à 1,0015 rayon sans couture.
 
 Écarté : le fond de sable vu à travers l'eau. Le disque est trop bas sur l'horizon, il ne
 se distinguait presque pas. Les hauts-fonds restent visibles d'en haut.
+
+## Corrections (PL12)
+
+Cinq signalements vérifiés sur le code et à l'image avant d'y toucher.
+
+- **Couture du sol gelé** : côté nuit, au méridien 180°, le givre se coupait net sur une
+  ligne verticale, là où la longitude saute de π à −π. Les bruits étirés le long des
+  parallèles comptent désormais un nombre entier de tuiles par tour (sol, neige soufflée,
+  vagues). Coût nul. La même coupure n'était pas visible sur la mer.
+- **Horizon** : près du sol, le tir se décide avec le rayon parti de la caméra, mais la
+  lumière du fond suivait encore l'ancien calcul. Un seul résultat pour les deux.
+- **Vagues près des pôles** : les longitudes s'y resserrent, le filtre en tient compte. Les
+  vagues y restent étirées, à reprendre en PL9.
+- **Relief du sol gelé** : la pente ajoutée à la normale reste dans le plan du sol.
+- **Touches** : M se lit à la lettre et non à la place de la touche (en AZERTY, l'édition
+  JS ne répondait pas). Flèches et +/− tournent et rapprochent dans toutes les vues, comme
+  dans les éditions Rust ; un appui y tournait de 40°, il tourne de 6° partout.
+
+Vues près du sol, avant puis après (ms, meilleure de quatre passes) : mer 22,1 et 22,1,
+ras des nuages 13,9 et 13,7, falaises 15,4 et 15,4, sol gelé 15,1 et 15,8.

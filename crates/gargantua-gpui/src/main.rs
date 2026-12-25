@@ -6,7 +6,7 @@ mod viewport;
 use std::{cell::RefCell, rc::Rc};
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, QualityPilot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, KEY_TURN, Metric, NO_BURST, QualityPilot,
     Settings, Shot,
 };
 use gpui_kit::{component::Theme, *};
@@ -334,19 +334,19 @@ impl GargantuaApp {
                 cx.notify();
             }
             "left" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 18.0, 0.0, now_ms);
+                self.camera.on_drag(&mut self.settings, KEY_TURN[0], 0.0, now_ms);
                 cx.notify();
             }
             "right" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, -18.0, 0.0, now_ms);
+                self.camera.on_drag(&mut self.settings, -KEY_TURN[0], 0.0, now_ms);
                 cx.notify();
             }
             "up" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 0.0, 14.0, now_ms);
+                self.camera.on_drag(&mut self.settings, 0.0, KEY_TURN[1], now_ms);
                 cx.notify();
             }
             "down" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 0.0, -14.0, now_ms);
+                self.camera.on_drag(&mut self.settings, 0.0, -KEY_TURN[1], now_ms);
                 cx.notify();
             }
             "+" | "=" => {

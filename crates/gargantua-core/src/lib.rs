@@ -16,7 +16,7 @@ pub mod sound;
 pub mod tables;
 
 pub use camera::{
-    CameraController, CameraFrame, DESTINATIONS, Destination, FreeKeys, NO_BURST, PLANET_RADIUS, RenderState, SHOTS, Shot, SUN_DIST_MAX, SUN_DIST_MIN,
+    CameraController, CameraFrame, DESTINATIONS, Destination, FreeKeys, KEY_TURN, NO_BURST, PLANET_RADIUS, RenderState, SHOTS, Shot, SUN_DIST_MAX, SUN_DIST_MIN,
     SUN_RADIUS_KM, SUN_TIME_SCALE, WORM_AZIM, WORM_DIST, sun_events,
     WORM_THROAT,
 };

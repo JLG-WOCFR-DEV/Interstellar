@@ -149,7 +149,20 @@ async function visit(browser, url, options, [width, height], edition) {
 
   await page.keyboard.press('m');
   await at('planet');
-  await page.keyboard.press('m');
+  // The keys follow the letter, not its place: AZERTY prints M beside L.
+  await page.evaluate(() => dispatchEvent(new KeyboardEvent('keydown', { key: 'm', code: 'Semicolon', bubbles: true })));
+  await at('gargantua');
+  await page.evaluate(() => dispatchEvent(new KeyboardEvent('keyup', { key: 'm', code: 'Semicolon', bubbles: true })));
+  // Arrows and +/- move the camera around every place.
+  if (edition === 'js') for (const cam of ['planet', 'sun', 'ship', 'cabin']) {
+    const eye = () => page.evaluate(cam => { const c = { planet: planetCam, sun: sunCam, ship: shipCam, cabin: cabinCam }[cam]; return [c.yaw, c.pitch, c.dist]; }, cam);
+    await page.evaluate(cam => { setCameraMode(cam); glide = null; }, cam);
+    const before = await eye();
+    for (const key of ['ArrowRight', 'ArrowUp', '+']) await page.keyboard.press(key);
+    const after = await eye();
+    assert.ok(after[0] > before[0] && after[1] > before[1] && after[2] < before[2], `${cam}: ${before} -> ${after}`);
+  }
+  if (edition === 'js') await page.evaluate(() => travel('gargantua'));
   await at('gargantua');
   await page.keyboard.press('n');
   assert.equal(await open(), true, 'N opens the menu');

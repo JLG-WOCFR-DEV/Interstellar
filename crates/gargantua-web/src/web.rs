@@ -4,7 +4,7 @@ use std::sync::{
 };
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, PointSky, SHOTS, Shot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, KEY_TURN, Metric, NO_BURST, PointSky, SHOTS, Shot,
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
@@ -716,10 +716,10 @@ impl App {
                 self.settings.paused = !self.settings.paused;
                 Some(if self.settings.paused { "Pause".into() } else { "Lecture".into() })
             }
-            "left" if orbiting => self.nudge(18.0, 0.0),
-            "right" if orbiting => self.nudge(-18.0, 0.0),
-            "up" if orbiting => self.nudge(0.0, 14.0),
-            "down" if orbiting => self.nudge(0.0, -14.0),
+            "left" if orbiting => self.nudge(KEY_TURN[0], 0.0),
+            "right" if orbiting => self.nudge(-KEY_TURN[0], 0.0),
+            "up" if orbiting => self.nudge(0.0, KEY_TURN[1]),
+            "down" if orbiting => self.nudge(0.0, -KEY_TURN[1]),
             "+" | "=" => {
                 self.camera.on_zoom(&mut self.settings, -120.0, now_ms);
                 None

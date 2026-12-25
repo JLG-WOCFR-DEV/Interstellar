@@ -872,23 +872,29 @@ fn waveLace(z: f32, v: f32, seed: f32, fade: f32) -> vec2f {
 struct SeaSkin { slope: vec3f, high: f32, lost: f32 }
 const SEA_WAYS = array<vec2f, 9>(vec2f(0.98, 0.20), vec2f(0.86, -0.51), vec2f(0.81, 0.59), vec2f(0.99, -0.12),
   vec2f(0.55, 0.835), vec2f(0.68, -0.73), vec2f(0.95, 0.31), vec2f(0.30, -0.954), vec2f(0.75, 0.66));
+const SEA_TILE = 2.546479; // 16 cells over a turn
 fn seaSkin(q: vec3f, d: vec3f, pix: f32, time: f32) -> SeaSkin {
   var out = SeaSkin(vec3f(0.0), 0.0, 0.0);
   let east = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-5, 0.0, 0.0));
   let north = cross(east, q);
   // The pixel lies long on the water, along the view.
   let long = vec2f(dot(d, east), dot(d, north))/max(-dot(d, q), 0.004);
+  // Longitudes draw closer towards the poles.
+  let tight = inverseSqrt(max(1.0 - q.y*q.y, 1e-4));
   var at = vec2f(atan2(q.z, q.x), q.y);
   var f = 120.0;
   var amp = 0.016;
   for (var i = 0; i < 9; i++) {
     let way = SEA_WAYS[i];
-    let keep = 1.0 - smoothstep(0.12, 0.55, pix*f*(1.0 + abs(dot(long, way))));
+    let keep = 1.0 - smoothstep(0.12, 0.55, pix*f*(tight + abs(dot(long*vec2f(tight, 1.0), way))));
     out.lost += amp*amp*(1.0 - keep*keep);
     if (keep > 0.0) {
       let side = vec2f(-way.y, way.x);
       // Slower than true ripples: the eye takes the scale from their pace.
-      let n = noiseF(vec3f(dot(at, way)*f - time*0.029*pow(f, 0.35), dot(at, side)*f*0.55, 1.5 + 3.1*f32(i)));
+      // Whole tiles of noise around the planet, as for the ice.
+      let u = vec2f(round(way.x*f/SEA_TILE)*SEA_TILE, way.y*f);
+      let v = vec2f(round(side.x*f*0.55/SEA_TILE)*SEA_TILE, side.y*f*0.55);
+      let n = noiseF(vec3f(dot(at, u) - time*0.029*pow(f, 0.35), dot(at, v), 1.5 + 3.1*f32(i)));
       let e = n.x - 0.5;
       // Rounded, a little pinched at the top.
       let g = (1.0 + 1.6*e)*(way*n.y + side*(0.55*n.z));
@@ -1612,11 +1618,13 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       // Snow holds on the gentle slopes; the steep ones are bare ice, and the
       // glaciers carry long stripes of ash.
       let floor = 1.0 - smoothstep(0.42, 0.56, noiseF(q*6.0 + vec3f(3.1, 0.7, 5.2)).x);
+      // Its factors are whole numbers of noise tiles around the planet, or the
+      // meridian where it jumps would show.
       let along = atan2(q.z, q.x);
       let sway = noiseF(q*8.0).x + 0.35*noiseF(q*27.0).x;
       // Black grit everywhere, frosted white: by the shape of the land, by
       // drifts, by patches, then stone by stone.
-      let drift = noiseF(vec3f(along*46.0, q.y*210.0 + 3.0*sway, 6.0)).x;
+      let drift = noiseF(vec3f(along*45.8366, q.y*210.0 + 3.0*sway, 6.0)).x;
       let patchy = noiseF(q*640.0 + vec3f(4.0*drift)).x;
       let clod = cellsAtSize(q*2900.0 + 0.6*patchy, 2.0*pix*2900.0);
       let lump = noiseF(q*2900.0);
@@ -1631,12 +1639,12 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       let cover = 1.5*(drift - 0.5) + 1.0*(patchy - 0.5) + 0.75*(clod.w - 0.43) + 1.5*(grit - 0.43);
       var snow = smoothstep(-0.34, 0.42, 1.25*cover + 1.6*(up - 0.95) - 0.10);
       // Long stripes of ash along the glaciers.
-      let ash = noiseF(vec3f(along*7.0, q.y*95.0 + 1.1*sway, 4.0)).x*0.6
-        + noiseF(vec3f(along*21.0, q.y*330.0 + 2.4*sway, 9.0)).x*0.4;
+      let ash = noiseF(vec3f(along*7.6394, q.y*95.0 + 1.1*sway, 4.0)).x*0.6
+        + noiseF(vec3f(along*20.3718, q.y*330.0 + 2.4*sway, 9.0)).x*0.4;
       snow *= 1.0 - 0.72*(0.4 + 0.6*floor)*smoothstep(0.44, 0.60, ash + 0.10*(patchy - 0.5));
       // The glaciers break into blades: ice under the frost, grey green.
       let torn = floor*smoothstep(0.40, 0.58, noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x);
-      let blade = cellsAtSize(vec3f(along*1500.0 + 9.0*sway, q.y*420.0, 2.0), pix*1500.0);
+      let blade = cellsAtSize(vec3f(along*1499.8762 + 9.0*sway, q.y*420.0, 2.0), pix*1500.0);
       let crack = torn*(1.0 - smoothstep(0.05, 0.22 + 1500.0*pix, blade.y))*(1.0 - smoothstep(0.10, 0.60, pix*1500.0));
       let ice = max(torn*(1.0 - 0.7*snow), 0.8*(1.0 - smoothstep(0.62, 0.84, up)));
       let rock = mix(vec3f(0.027, 0.042, 0.049), vec3f(0.070, 0.101, 0.113), grit);
@@ -1646,7 +1654,8 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       // Their relief, as far as the pixel shows it.
       let rough = 1.0 - smoothstep(0.06, 0.36, pix*2900.0);
       let rougher = 1.0 - smoothstep(0.10, 0.50, pix*640.0);
-      n = normalize(n - 0.17*rougher*noiseF(q*640.0 + vec3f(4.0*drift)).yzw*(0.6 + torn) - 0.13*rough*lump.yzw - 0.16*fine*stone.yzw);
+      let bump = 0.17*rougher*noiseF(q*640.0 + vec3f(4.0*drift)).yzw*(0.6 + torn) + 0.13*rough*lump.yzw + 0.16*fine*stone.yzw;
+      n = normalize(n - (bump - n*dot(bump, n)));
       hollowed = 1.0 - 0.55*crack - 0.30*rough*(1.0 - clod.w);
       // From orbit, the mist at the foot of the clouds and the snow they shed.
       if (far > 0.0) { tint = mix(mix(tint, vec3f(0.42, 0.47, 0.52), 0.40*far), vec3f(0.44, 0.48, 0.52), 0.85*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*260.0)); }
@@ -1666,9 +1675,9 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     if (!met.cloud && pix < 0.0004) {
       let along = atan2(q.z, q.x);
       let sway = noiseF(q*30.0 + vec3f(0.0, time*0.05, 0.0)).x;
-      let wisp = noiseF(vec3f(along*90.0 + time*0.55, q.y*900.0 + 5.0*sway, 3.0)).x*0.6
-        + noiseF(vec3f(along*260.0 + time*1.10, q.y*2300.0 + 11.0*sway, 8.0)).x*0.4;
-      let gust = smoothstep(0.40, 0.70, noiseF(vec3f(along*26.0 + time*0.22, q.y*60.0, 1.0)).x);
+      let wisp = noiseF(vec3f(along*89.1268 + time*0.55, q.y*900.0 + 5.0*sway, 3.0)).x*0.6
+        + noiseF(vec3f(along*259.7409 + time*1.10, q.y*2300.0 + 11.0*sway, 8.0)).x*0.4;
+      let gust = smoothstep(0.40, 0.70, noiseF(vec3f(along*25.4648 + time*0.22, q.y*60.0, 1.0)).x);
       let low = pow(1.0 - max(-dot(q, d), 0.0), 3.0);
       let veil = 0.75*low*gust*smoothstep(0.50, 0.74, wisp)*(1.0 - smoothstep(0.0001, 0.0004, pix));
       ground = mix(ground, vec3f(0.62)*sun*(0.35 + 0.65*shade)*(0.30 + pow(max(d.x, 0.0), 4.0)) + 1.4*sky, veil);
@@ -1950,7 +1959,7 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   if (planetRay.met) { return vec4f(col, T); }
   let seg = planetLocate(a, b);
   if (!seg.near) { return vec4f(col, T); }
-  let hit = seg.hit <= 1.0;
+  var hit = seg.hit <= 1.0;
   let first = segmentStart <= traceElapsed0;
   if (!hit) {
     let b2 = dot(seg.o, seg.o);
@@ -1977,7 +1986,9 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
     if (iceOn() || dot(eye, eye) < 1.03*1.03) {
       planetRay.start = dot(eye, planetRay.d);
       planetRay.o = eye - planetRay.start*planetRay.d;
-      planetRay.hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+      // This line decides, or the sky would go out along the horizon.
+      hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+      planetRay.hit = hit;
     }
   }
   planetRay.col = col;
