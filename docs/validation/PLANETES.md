@@ -504,3 +504,69 @@ fichiers ; personne ne les a encore écoutés.
 sol gelé 15,8 → 15,7, falaises 12,7 → 12,7, mer avec le vaisseau 13,1 → 13,3. Toutes les vues du trou, le
 vaisseau, le cockpit de Gargantua et l'océan vu de l'orbite sont
 identiques au bit près.
+
+## Le budget des arrivées (PL14)
+
+L'arrivée sur chaque planète montre à la fois un globe entier et le trou : c'étaient les vues les
+plus lentes, 25 à 28 ms. Où passait le temps, sur l'océan (27,4 ms) : 10 ms de base, 11 ms pour
+retracer le trou en pleine définition sur 15 % des pixels (arcs fins, bords), 6 ms pour la
+planète en pleine définition.
+
+**Ce qui est fait** (`fsHoldFill`, `fsHoldSort`, `fsHoldKnown`, `fsHold` dans `scene.wgsl`,
+`hold.rs`, `heldFrom` dans `index.html`)
+
+- **Le trou est aussi gardé en pleine définition**, là où la demi-image ne suffit pas : par
+  carreaux de 16 pixels, un sur quatre retracé à chaque image.
+- **Quand la caméra reste en place**, à plus de 0,25 rayon d'altitude, **toute la lumière du pixel
+  est gardée** : la planète, et les bords où le trou seul ne peut pas être repris. Chaque pixel
+  a donc au plus trois images de retard, soit 50 ms.
+- **Les éclairs ne sont pas gardés** : un nuage qui brille, ou qui va briller, est recalculé à
+  chaque image. Sans cela, les carreaux se voyaient dans l'éclair.
+- **À l'arrêt complet**, rien de tout cela : l'image s'affine passe après passe, comme avant.
+
+| Vue (ms, 1280 × 720) | Avant | Après |
+| --- | ---: | ---: |
+| Arrivée, océan | 27,3 à 28,2 | **15,4** |
+| Arrivée, glace | 24,9 à 25,3 | **11,8** |
+| Arrivée, océan, caméra qui tourne (0,3 rad/s) | 29,0 | 25,5 |
+| Arrivée, glace, caméra qui tourne | 26,6 | 22,6 |
+| Arrivée, océan, en pause | 32,2 | 25,8 |
+| Côté jour | 10,5 | 6,7 |
+| Globe, océan et glace | 5,7 et 4,8 | 4,4 et 3,3 |
+| Plaques et falaises de glace | 13,9 et 12,7 | 11,8 et 11,1 |
+| Tours d'orage | 15,6 | 14,4 |
+| Près de la mer | 19,8 | 19,5 |
+| Ras des nuages | 8,1 | 9,0 |
+| Devant la vague | 11,2 | 11,7 |
+| Ras de la glace, cockpits | 15,6 ; 18,1 et 17,0 | 15,5 ; 18,4 et 16,9 |
+
+L'arrivée sur l'océan passe de 55 à 33 ms en 1080p et de 155 à 95 ms en 4K. En réglage léger
+(58 pas) : de 18,4 à 13,9 ms sur l'océan, de 19,3 à 12,6 ms sur la glace.
+
+**Deux choses apprises sur la carte graphique**
+
+- Elle calcule les pixels par paquets et attend le plus lent. Mélanger des pixels connus et des
+  pixels à retracer annulait presque tout le gain. Une passe très courte les trie donc d'abord,
+  **par carrés de 2 × 2** : un voisin manquant dans un carré est calculé quand même. Ce tri seul a fait passer
+  l'arrivée sur l'océan de 19,6 à 15,6 ms.
+- Un shader qui contient `discard` est exécuté en entier même là où la profondeur est fermée.
+  Le tri marque la profondeur, et les passes coûteuses n'en contiennent plus aucun.
+
+La passe des pixels connus est compilée sans le calcul du trou (`holeGiven`). Au tout premier
+passage, cache du pilote vide, le trou gardé arrive donc aussi vite qu'avant dans l'édition
+JavaScript : 35 s contre 34 s (45 s sans cela). Première image de la page : 2,4 s, inchangé.
+
+**Fidélité**
+
+- Chaque pixel gardé est celui d'une des quatre dernières images entièrement calculées : écart
+  moyen de 0,06 sur 255 à l'arrivée, océan, glace et face de nuit. C'est la règle du test, en
+  Rust et en JavaScript, avec les mêmes seuils qu'en PL11.
+- Aucun bord de carreau mesurable, à 60 comme à 20 images par seconde.
+- Caméra qui tourne vite : écart moyen de 0,93, contre 0,67 avant. Les filets fins ont jusqu'à trois
+  images de retard. L'interpolation débordait aussi de part et d'autre d'un filet, en points
+  sombres ; elle est bornée aux rayons voisins, et le grain est tombé au niveau de l'image de
+  référence.
+- Les 60 images fixes de contrôle (trou, vaisseau, planètes, cockpits, survols) sont identiques au
+  bit près.
+
+Coût : deux textures de plus à la taille du rendu, 33 Mo en 1080p, seulement près d'une planète.

@@ -132,6 +132,8 @@ struct HeldTargets {
     fresh: [Tex2D; 2],
     /// The same for all of them, in this picture and in the last one.
     all: [[Tex2D; 2]; 2],
+    /// Its light at the whole traced size, likewise.
+    whole: [Tex2D; 2],
 }
 
 struct RenderTargets {
@@ -217,15 +219,17 @@ impl RenderTargets {
         (w, h)
     }
 
-    /// For the size of `half`. New ones hold nothing yet.
+    /// For a view traced at this size. New ones hold nothing yet.
     fn ensure_held(&mut self, device: &wgpu::Device, w: u32, h: u32) -> bool {
-        if self.held.as_ref().is_some_and(|t| t.all[0][0].width == w && t.all[0][0].height == h) {
+        if self.held.as_ref().is_some_and(|t| t.whole[0].width == w && t.whole[0].height == h) {
             return false;
         }
+        let whole = [0, 1].map(|_| Tex2D::new(device, "held_whole", w, h, HDR_FORMAT));
+        let (w, h) = (w.div_ceil(2), h.div_ceil(2));
         let pair = |w, h| {
             [HDR_FORMAT, wgpu::TextureFormat::Rgba32Uint].map(|format| Tex2D::new(device, "held", w, h, format))
         };
-        self.held = Some(HeldTargets { fresh: pair(w.div_ceil(2), h.div_ceil(2)), all: [pair(w, h), pair(w, h)] });
+        self.held = Some(HeldTargets { fresh: pair(w.div_ceil(2), h.div_ceil(2)), all: [pair(w, h), pair(w, h)], whole });
         true
     }
 
@@ -418,12 +422,14 @@ pub struct GargantuaRenderer {
     /// The first of two scales, in the order of `HALF_SCENES`.
     p_halves: [LazyPipeline; HALF_SCENES.len()],
     p_fill: LazyPipeline,
+    p_hold_fill: LazyPipeline,
+    p_hold_sort: LazyPipeline,
     fill_bgl: wgpu::BindGroupLayout,
     /// The hole kept behind a planet: its rays, then the two scales by `HELD_SCENES`.
     p_hole: LazyPipeline,
-    p_held: [[LazyPipeline; 2]; HELD_SCENES.len()],
+    p_held: [[LazyPipeline; 3]; HELD_SCENES.len()],
     /// For `p_hole` and the whole size, then for the half size.
-    held_bgls: [wgpu::BindGroupLayout; 2],
+    held_bgls: [wgpu::BindGroupLayout; 3],
     held_ub: wgpu::Buffer,
     held_eye: Option<hold::Eye>,
     /// Which of `HeldTargets::all` is the last one, and how many there were.
@@ -545,8 +551,11 @@ fn make_scene_pipeline(
     if matches!(entry, "fsHalf" | "fsHole" | "fsHoldHalf") {
         targets.push(Some(wgpu::TextureFormat::Rgba32Uint.into()));
     }
-    if entry == "fsHoldHalf" {
+    if matches!(entry, "fsHoldHalf" | "fsHoldFill" | "fsHoldSort" | "fsHoldKnown" | "fsHold") {
         targets.push(Some(HDR_FORMAT.into()));
+    }
+    if entry == "fsHoldSort" {
+        targets.iter_mut().flatten().for_each(|t| t.write_mask = wgpu::ColorWrites::empty());
     }
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
@@ -621,6 +630,15 @@ fn scene_depth(closes: bool) -> wgpu::DepthStencilState {
     }
 }
 
+/// Where fsHoldSort puts the pixels whose hole is known, and where the scene draws
+/// what is left behind them.
+const KNOWN: f32 = 0.5;
+const LEFT: f32 = 0.75;
+/// Draws the pixels it has marked, and no other.
+fn known_depth() -> wgpu::DepthStencilState {
+    wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Equal), ..scene_depth(false) }
+}
+
 /// Scenes with smooth near views, and what their half-size pipelines leave out.
 const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 5] = [
     (
@@ -668,22 +686,25 @@ fn half_pipelines(
     )
 }
 
-/// Scenes whose hole is kept from one picture to the next, half then whole size.
+/// Scenes whose hole is kept from one picture to the next: half size, then at the
+/// whole size the pixels whose hole is known, and the rest.
 #[allow(clippy::type_complexity)]
-const HELD_SCENES: [(Scene, [&str; 2], [&[(&str, f64)]; 2]); 2] = [
+const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 2] = [
     (
         Scene::Planet,
-        ["held_half_planet", "held_planet"],
+        ["held_half_planet", "held_known_planet", "held_planet"],
         [
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("skyApart", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("holeGiven", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)],
         ],
     ),
     (
         Scene::Ice,
-        ["held_half_ice", "held_ice"],
+        ["held_half_ice", "held_known_ice", "held_ice"],
         [
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("skyApart", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("holeGiven", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)],
         ],
     ),
@@ -692,25 +713,29 @@ const HELD_SCENES: [(Scene, [&str; 2], [&[(&str, f64)]; 2]); 2] = [
 /// The hole alone, then the scenes drawn over it.
 fn held_pipelines(
     device: &wgpu::Device,
-    [layout, half_layout]: [&wgpu::PipelineLayout; 2],
+    [layout, half_layout, whole_layout, fill_layout]: [&wgpu::PipelineLayout; 4],
     vs_mod: &wgpu::ShaderModule,
     scene_mod: &wgpu::ShaderModule,
-) -> (LazyPipeline, [[LazyPipeline; 2]; HELD_SCENES.len()]) {
-    let make = |layout: &wgpu::PipelineLayout, label, entry, constants, deep: bool| {
+) -> ([LazyPipeline; 3], [[LazyPipeline; 3]; HELD_SCENES.len()]) {
+    let make = |layout: &wgpu::PipelineLayout, label, entry, constants, depth: Option<wgpu::DepthStencilState>| {
         let (device, layout, vs, module) =
             (device.clone(), layout.clone(), vs_mod.clone(), scene_mod.clone());
         LazyPipeline::new(move || {
-            let depth = deep.then(|| scene_depth(false));
-            make_scene_pipeline(&device, &layout, &vs, &module, label, entry, constants, None, depth)
+            make_scene_pipeline(&device, &layout, &vs, &module, label, entry, constants, None, depth.clone())
         })
     };
     let alone: &[(&str, f64)] = &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0), ("skyApart", 1.0)];
     (
-        make(layout, "hole", "fsHole", alone, false),
+        [
+            make(layout, "hole", "fsHole", alone, None),
+            make(fill_layout, "hold_fill", "fsHoldFill", &[], Some(scene_depth(true))),
+            make(whole_layout, "hold_sort", "fsHoldSort", &[], Some(scene_depth(true))),
+        ],
         HELD_SCENES.map(|(_, labels, constants)| {
             [
-                make(half_layout, labels[0], "fsHoldHalf", constants[0], true),
-                make(layout, labels[1], "fsHold", constants[1], true),
+                make(half_layout, labels[0], "fsHoldHalf", constants[0], Some(scene_depth(false))),
+                make(whole_layout, labels[1], "fsHoldKnown", constants[1], Some(known_depth())),
+                make(whole_layout, labels[2], "fsHold", constants[2], Some(scene_depth(false))),
             ]
         }),
     )
@@ -1072,30 +1097,27 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&fill_bgl)],
             immediate_size: 0,
         });
-        let held_bgls = [3, 5].map(|count| {
-            let entries = [
-                bgl_uniform(8),
-                bgl_tex_2d_unfilterable_f32(9),
-                bgl_tex_2d_u32(10),
-                bgl_tex_2d_unfilterable_f32(11),
-                bgl_tex_2d_u32(12),
-            ];
+        let held_bgls = [&[11, 12][..0], &[11, 12], &[13]].map(|more| {
+            let mut entries = vec![bgl_uniform(8), bgl_tex_2d_unfilterable_f32(9), bgl_tex_2d_u32(10)];
+            entries.extend(more.iter().map(|&i| if i == 12 { bgl_tex_2d_u32(i) } else { bgl_tex_2d_unfilterable_f32(i) }));
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
                 label: Some("gargantua_held_bgl"),
-                entries: &entries[..count],
+                entries: &entries,
             })
         });
-        let held_pls = [0, 1].map(|i| {
+        let held_pls = [0, 1, 2].map(|i| {
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("gargantua_held_pl"),
                 bind_group_layouts: &[Some(&scene_bgl), Some(&held_bgls[i])],
                 immediate_size: 0,
             })
         });
-        let (p_hole, p_held) = held_pipelines(&device, held_pls.each_ref(), &vs_mod, &scene_mod);
+        let [read_pl, half_pl, whole_pl] = &held_pls;
+        let ([p_hole, p_hold_fill, p_hold_sort], p_held) =
+            held_pipelines(&device, [read_pl, half_pl, whole_pl, &fill_pl], &vs_mod, &scene_mod);
         let held_ub = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("held_ub"),
-            size: std::mem::size_of::<[[f32; 4]; 3]>() as u64,
+            size: std::mem::size_of::<[[f32; 4]; 4]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1391,6 +1413,8 @@ impl GargantuaRenderer {
             p_upscale,
             p_halves,
             p_fill,
+            p_hold_fill,
+            p_hold_sort,
             p_rings,
             p_ring_over,
             ring_tex,
@@ -1864,6 +1888,8 @@ impl GargantuaRenderer {
             Some(&self.p_ring_over),
             ring(wanted),
             Some(&self.p_fill),
+            Some(&self.p_hold_fill),
+            Some(&self.p_hold_sort),
             half(wanted),
             Some(&self.p_ship[0]),
             Some(&self.p_ship[1]),
@@ -1988,20 +2014,24 @@ impl GargantuaRenderer {
         Some((half.ready()?, self.p_fill.ready()?))
     }
 
-    /// The hole, then the half and the whole size of a view from near a planet,
-    /// once compiled. They are asked for here.
-    fn hold_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 3]> {
+    /// The hole, the half size of a view from near a planet, what fills the whole
+    /// from it, then the whole: what sorts the pixels, those whose hole is known,
+    /// and the rest. Once compiled: they are asked for here.
+    fn hold_for(&self, state: &RenderState) -> Option<[&wgpu::RenderPipeline; 6]> {
         if !hold::applies(state) {
             return None;
         }
         self.two_scales_for(state)?;
         let wanted = self.wanted_scene(state);
-        let [half, whole] = &self.p_held[HELD_SCENES.iter().position(|(s, ..)| *s == wanted)?];
-        Some([self.once_ready(&self.p_hole)?, self.once_ready(half)?, self.once_ready(whole)?])
+        let [half, known, whole] = &self.p_held[HELD_SCENES.iter().position(|(s, ..)| *s == wanted)?];
+        let (hole, half) = (self.once_ready(&self.p_hole)?, self.once_ready(half)?);
+        // Asked for together: two of them take seconds the first time.
+        let [fill, sort, known, whole] = [&self.p_hold_fill, &self.p_hold_sort, known, whole].map(|p| self.once_ready(p));
+        Some([hole, half, fill?, sort?, known?, whole?])
     }
 
     /// Traces a quarter of the hole, then the view at half the size over all of
-    /// it. Returns what the whole size reads: for `fsFill`, then for `fsHold`.
+    /// it. Returns what the whole size reads: for `fsHoldFill`, then for `fsHold`.
     fn draw_held(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -2011,11 +2041,11 @@ impl GargantuaRenderer {
     ) -> [wgpu::BindGroup; 2] {
         let held = self.targets.held.as_ref().expect("held targets");
         let light = &self.targets.half.as_ref().expect("half targets")[0];
-        let bind = |layout: &wgpu::BindGroupLayout, first: u32, views: &[&Tex2D], uniform: bool| {
-            let mut entries: Vec<_> = (first..)
-                .zip(views)
+        let bind = |layout: &wgpu::BindGroupLayout, views: &[(u32, &Tex2D)], uniform: bool| {
+            let mut entries: Vec<_> = views
+                .iter()
                 .map(|(binding, t)| wgpu::BindGroupEntry {
-                    binding,
+                    binding: *binding,
                     resource: wgpu::BindingResource::TextureView(&t.view),
                 })
                 .collect();
@@ -2026,7 +2056,7 @@ impl GargantuaRenderer {
         };
         let (last, new) = (&held.all[self.held_i], &held.all[1 - self.held_i]);
         if goes_on {
-            let bg = bind(&self.held_bgls[0], 9, &[&last[0], &last[1]], true);
+            let bg = bind(&self.held_bgls[0], &[(9, &last[0]), (10, &last[1])], true);
             let ops = wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store };
             let targets = held.fresh.each_ref().map(|t| {
                 Some(wgpu::RenderPassColorAttachment { view: &t.view, depth_slice: None, resolve_target: None, ops })
@@ -2044,16 +2074,21 @@ impl GargantuaRenderer {
             pass.set_bind_group(1, &bg, &[]);
             pass.draw(0..3, 0..1);
         }
-        let bg = bind(&self.held_bgls[1], 9, &[&last[0], &last[1], &held.fresh[0], &held.fresh[1]], true);
+        let [fresh, fresh_sky] = &held.fresh;
+        let bg = bind(&self.held_bgls[1], &[(9, &last[0]), (10, &last[1]), (11, fresh), (12, fresh_sky)], true);
         draw_scene(
             encoder,
-            None,
+            &[],
             (half, scene_bg, Some(&bg)),
             &[&light.view, &new[1].view, &new[0].view],
             self.targets.depth_of(light.width, light.height).expect("scene depth"),
             self.pass_ts(),
         );
-        [bind(&self.fill_bgl, 4, &[light, &new[1]], false), bind(&self.held_bgls[0], 9, &[&new[0], &new[1]], true)]
+        let whole = &held.whole[self.held_i];
+        [
+            bind(&self.fill_bgl, &[(4, light), (5, &new[1])], false),
+            bind(&self.held_bgls[2], &[(9, &new[0]), (10, &new[1]), (13, whole)], true),
+        ]
     }
 
     /// The pipeline that redraws the edge of the shadow in this view, once
@@ -2434,9 +2469,7 @@ impl GargantuaRenderer {
             }
             let mut goes_on = false;
             if holds {
-                let [light, _] = self.targets.half.as_ref().expect("half targets");
-                let (w, h) = (light.width, light.height);
-                if self.targets.ensure_held(&self.device, w, h) {
+                if self.targets.ensure_held(&self.device, color_w, color_h) {
                     self.held_eye = None;
                 }
                 let eye = hold::Eye::from(state);
@@ -2475,17 +2508,17 @@ impl GargantuaRenderer {
             } else {
                 let depth = |w, h| self.targets.depth_of(w, h).expect("scene depth");
                 let two_scales = two_scales.then(|| self.two_scales_for(state)).flatten();
-                let held = holds.then(|| self.hold_for(state)).flatten().map(|[hole, half, whole]| {
-                    (whole, self.draw_held(encoder, [hole, half], scene_bg, goes_on))
+                let held = holds.then(|| self.hold_for(state)).flatten().map(|[hole, half, fill, sort, known, whole]| {
+                    ([fill, sort, known, whole], self.draw_held(encoder, [hole, half], scene_bg, goes_on))
                 });
                 let fill = two_scales.map(|(first, fill)| {
-                    if let Some((_, [bg, _])) = &held {
-                        return (fill, bg.clone());
+                    if let Some(([fill, ..], [bg, _])) = &held {
+                        return (*fill, bg.clone());
                     }
                     let [light, sky] = self.targets.half.as_ref().expect("half targets");
                     draw_scene(
                         encoder,
-                        None,
+                        &[],
                         (first, scene_bg, None),
                         &[&light.view, &sky.view],
                         depth(light.width, light.height),
@@ -2502,13 +2535,20 @@ impl GargantuaRenderer {
                     });
                     (fill, bg)
                 });
-                let fill = fill.as_ref().map(|(p, bg)| (*p, bg));
+                let mut before: Vec<_> = fill.iter().map(|(p, bg)| (*p, bg, 0.0)).collect();
+                if let Some(([_, sort, known, _], [_, bg])) = &held {
+                    before.extend([(*sort, bg, KNOWN), (*known, bg, KNOWN)]);
+                }
                 let depth = depth(color_w, color_h);
                 let scene = match &held {
-                    Some((whole, [_, bg])) => (*whole, scene_bg, Some(bg)),
+                    Some(([.., whole], [_, bg])) => (*whole, scene_bg, Some(bg)),
                     None => (pipeline, scene_bg, None),
                 };
-                draw_scene(encoder, fill, scene, &[target_view], depth, self.pass_ts());
+                let mut views = vec![target_view];
+                if held.is_some() {
+                    views.push(&self.targets.held.as_ref().expect("held targets").whole[1 - self.held_i].view);
+                }
+                draw_scene(encoder, &before, scene, &views, depth, self.pass_ts());
                 self.draw_over(encoder, state, target, scene_bg);
                 if held.is_some() {
                     self.held_i = 1 - self.held_i;
@@ -3092,10 +3132,11 @@ fn draw_fullscreen(
     draw_fullscreen_groups(encoder, pipeline, target, &[Some(bg0), bg1], ts);
 }
 
-/// The scene pass: `fill` first closes the pixels it can do without a ray.
+/// The scene pass. What comes `before`, each at its depth, first closes the pixels
+/// it can do without a ray.
 fn draw_scene(
     encoder: &mut wgpu::CommandEncoder,
-    fill: Option<(&wgpu::RenderPipeline, &wgpu::BindGroup)>,
+    before: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, f32)],
     scene: (&wgpu::RenderPipeline, &wgpu::BindGroup, Option<&wgpu::BindGroup>),
     targets: &[&wgpu::TextureView],
     depth: &wgpu::TextureView,
@@ -3127,11 +3168,15 @@ fn draw_scene(
         multiview_mask: None,
     });
     pass.set_bind_group(0, scene.1, &[]);
-    if let Some((pipeline, half)) = fill {
+    let size = targets[0].texture().size();
+    let at = |pass: &mut wgpu::RenderPass<'_>, z| pass.set_viewport(0.0, 0.0, size.width as f32, size.height as f32, z, z);
+    for (pipeline, own, z) in before {
+        at(&mut pass, *z);
         pass.set_pipeline(pipeline);
-        pass.set_bind_group(1, half, &[]);
+        pass.set_bind_group(1, *own, &[]);
         pass.draw(0..3, 0..1);
     }
+    at(&mut pass, LEFT);
     pass.set_pipeline(scene.0);
     if let Some(own) = scene.2 {
         pass.set_bind_group(1, own, &[]);

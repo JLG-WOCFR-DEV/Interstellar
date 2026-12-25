@@ -2409,7 +2409,8 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
     }
 
     /// Near a planet, the hole kept from one picture to the next shows what every
-    /// ray traced anew does, while time runs and the camera turns.
+    /// ray traced anew does, while time runs and the camera turns: each pixel is
+    /// that of one of the last four pictures, for a quarter is traced each time.
     #[test]
     fn the_hole_kept_behind_a_planet_matches_the_full_trace() {
         use gargantua_core::{CameraMode, DESTINATIONS};
@@ -2422,7 +2423,11 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         for (shot, ice, [yaw, pitch, dist], turn) in [
             ("sea", false, [1.75, 0.15, 1.0112], 0.0),
             ("towers, turning", false, [1.70, 0.20, 1.035], 0.3),
+            // High and still, the planet is kept too, and its lightning is not.
+            ("ocean, arriving", false, [-1.0, 0.35, 1.9], 0.0),
             ("ice, arriving", true, [-1.0, 0.35, 1.9], 0.0),
+            ("ocean, turning", false, [-1.0, 0.35, 1.9], 0.3),
+            ("ocean, by night", false, [0.6, 0.25, 1.6], 0.0),
         ] {
             let mut run = |hold: bool| {
                 let mut settings = Settings::interstellar();
@@ -2432,20 +2437,31 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
                 settings.ice = ice;
                 (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
                 gpu.renderer.reset_history();
+                let mut last = Vec::new();
                 for i in 0..14 {
                     cam.planet_yaw += turn / 60.0;
                     let mut state = cam.step(&settings, i as f64 * 1000.0 / 60.0, 1000.0 / 60.0, w, h, 120.0, 0.6);
                     (state.moving, state.use_cache, state.hold) = (false, false, hold);
                     (state.sample_count, state.history_weight, state.jx, state.jy) = (1, 0.0, 0.0, 0.0);
                     gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                    if i > 9 {
+                        last.push(gpu.read_output().expect("a view of the planet"));
+                    }
                 }
-                (gpu.read_output().expect("a view of the planet"), gpu.renderer.held_run())
+                (last, gpu.renderer.held_run())
             };
             let ((full, none), (kept, run)) = (run(false), run(true));
             assert_eq!((none, run), (0, 13), "{shot}: pictures drawn from the one before");
-            let mean = full.iter().zip(&kept).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / full.len() as f64;
-            let far = full.as_chunks::<4>().0.iter().zip(kept.as_chunks::<4>().0);
-            let far = far.filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24)).count() as f64 / (w * h) as f64;
+            let apart = kept[3].as_chunks::<4>().0.iter().enumerate().map(|(i, b)| {
+                let off = full.iter().map(|full| {
+                    let a = &full[4 * i..4 * i + 4];
+                    (0..4).map(|k| a[k].abs_diff(b[k]) as u32).fold((0, 0), |(most, sum), d| (most.max(d), sum + d))
+                });
+                off.min().unwrap()
+            });
+            let (far, mean) = apart.fold((0.0, 0.0), |(far, mean), (most, sum)| {
+                (far + f64::from(u8::from(most > 24)) / (w * h) as f64, mean + sum as f64 / kept[3].len() as f64)
+            });
             eprintln!("{shot}: {mean:.3} apart, {:.3}% of the pixels far", far * 100.0);
             assert!(mean < 0.5 && far < 0.003, "{shot}: {mean:.3}, {far:.5}");
         }

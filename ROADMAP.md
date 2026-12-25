@@ -237,8 +237,9 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 
 **Ce qui manque encore**, du plus visible au moins visible :
 
-- **Le budget des arrivées.** 26 à 28 ms ; 60 i/s partout ailleurs, sauf face à la mer
-  (18 ms).
+- **Quelques vues encore sous les 60 i/s** : face à la mer (près de 20 ms), les deux
+  cockpits et le sol gelé (17 à 18 ms), et les arrivées pendant que la caméra tourne
+  (23 à 26 ms).
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -255,9 +256,10 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL8 | Temps qu'il fait : pluie au loin, rayons entre les nuages (avec l'ombre déjà calculée pour eux), neige qui passe, paillettes ; gouttes et givre sur la vitre du vaisseau | M | PL4, PL6 | Élevé | Fait, avec un plan « Cockpit » par planète ([mesures](docs/validation/PLANETES.md#le-temps-quil-fait-pl8)) |
 | PL13 | Survol guidé, une vue de plus par planète : orbite, trouée dans les nuages, vague ou falaises au ras du sol, remontée face au trou. Même chemin dans les trois éditions et pour le film hors ligne | M | PL7, PL8 | Élevé | Fait : 70 secondes par planète ([mesures](docs/validation/PLANETES.md#survol-guidé-pl13)) |
 | PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étiraient), tests | M | PL2 à PL8, PL13 | Élevé | Fait ([mesures](docs/validation/PLANETES.md#finition-pl9)) |
+| PL14 | Le budget des arrivées : trou gardé en pleine définition, planète gardée quand la caméra reste en place, pixels lents et rapides triés | M | PL11 | Élevé | Fait : 28 → 15 ms sur l'océan, 25 → 12 ms sur la glace ([mesures](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14)) |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-Reste PL10, si l'envie reste, et le budget des arrivées.
+Reste PL10, si l'envie reste.
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y

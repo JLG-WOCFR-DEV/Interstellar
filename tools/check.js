@@ -177,7 +177,8 @@ const shaderList = require('./shaders.json');
 
 {
   // Tint rejects derivatives in non-uniform flow. Only skyQuadStars (E1) may
-  // use them, and only entry-point bodies may call it, after their branches.
+  // use them, and only entry-point bodies may call it, after their branches;
+  // fillFrom is the body of fsFill and fsHoldFill. fsHoldSort sorts by quads.
   const derRe = /\b(dpdx|dpdy|dpdxCoarse|dpdyCoarse|dpdxFine|dpdyFine|fwidth|fwidthFine|fwidthCoarse)\s*\(/;
   const allowed = 'skyQuadStars';
   let derOk = true;
@@ -188,7 +189,7 @@ const shaderList = require('./shaders.json');
     for(const chunk of fns){
       if(!derRe.test(chunk)) continue;
       const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
-      if(name !== allowed){
+      if(name !== allowed && name !== 'fsHoldSort'){
         fail(s.name + ': ' + (name || 'top level') + ' uses derivatives (only ' + allowed + ' may)');
         derOk = false;
       }
@@ -199,21 +200,27 @@ const shaderList = require('./shaders.json');
       if(name && name !== allowed && new RegExp('\\b' + allowed + '\\s*\\(').test(chunk)) callers.add(name);
     }
     for(const name of callers){
-      if(!['sceneLight', 'fsFill', 'rcTraceRay', 'fsSun'].includes(name)){
+      if(!['sceneLight', 'fillFrom', 'rcTraceRay', 'fsSun'].includes(name)){
         fail(s.name + ': ' + name + ' calls ' + allowed + ' (entry points only)');
         derOk = false;
       }
     }
-    // sceneLight is the body shared by fs, fsHalf and the three that keep the
+    // sceneLight is the body shared by fs, fsHalf and the four that keep the
     // hole behind a planet: nothing else may enter it.
     for(const chunk of fns){
       const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
-      if(!name || ['sceneLight', 'fs', 'fsHalf', 'fsHole', 'fsHoldHalf', 'fsHold'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
+      if(!name || ['sceneLight', 'fs', 'fsHalf', 'fsHole', 'fsHoldHalf', 'fsHoldKnown', 'fsHold'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
       fail(s.name + ': ' + name + ' calls sceneLight (entry points of the scene only)');
       derOk = false;
     }
+    for(const chunk of fns){
+      const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
+      if(!name || ['fillFrom', 'fsFill', 'fsHoldFill'].includes(name) || !/\bfillFrom\s*\(/.test(chunk)) continue;
+      fail(s.name + ': ' + name + ' calls fillFrom (fsFill and fsHoldFill only)');
+      derOk = false;
+    }
   }
-  if(derOk) ok('WGSL derivatives confined to skyQuadStars at entry level');
+  if(derOk) ok('WGSL derivatives confined to skyQuadStars and fsHoldSort at entry level');
 }
 
 if(failed){
