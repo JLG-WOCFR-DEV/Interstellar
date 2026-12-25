@@ -1739,6 +1739,10 @@ fn noiseD(p: vec3f) -> vec4f {
 fn cellsD(p: vec3f) -> vec4f {
   return textureSampleLevel(cellTex, skySamp, p*(1.0/8.0), 0.0);
 }
+// The same, blurred to size (in the units of p), at one read.
+fn cellsAtSize(p: vec3f, size: f32) -> vec4f {
+  return textureSampleLevel(cellTex, skySamp, p*(1.0/8.0), clamp(log2(max(size*8.0, 1e-3)), 0.0, 3.0));
+}
 // Each octave is turned, which hides the lattice of the value noise.
 const PLANET_OCTAVE = mat3x3f(
   vec3f(0.00, 1.64, 1.23), vec3f(-1.64, 0.738, -0.984), vec3f(-1.23, -0.984, 1.312));
@@ -1873,15 +1877,47 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
 }
 // Cloud mass at q (clear below 0, a full tower at 1) and its slope along dir.
 fn planetCloud(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32) -> vec2f {
-  // Winds and storms shape the decks; the puffs on them stay round.
-  let deck = planetFbm(w.base + w.turn*(q - w.q0), w.turn*dir, min(octaves, 4.0), 0.25, 0.5);
-  var n = deck;
-  if (octaves > 2.5) {
-    let puffs = planetFbm(w.drift*q*15.0 + w.base*1.5, w.drift*dir*12.0, octaves - 2.0, 0.80, 0.57);
-    n += puffs*(0.190*smoothstep(-0.16, 0.12, deck.x + w.cover));
-  }
-  return vec2f((n.x + w.cover - 0.015)*3.4, n.y*3.4);
+  // Winds and storms shape the decks and comb their edges.
+  let deck = planetFbm(w.base + w.turn*(q - w.q0), w.turn*dir, min(octaves, 6.0), 0.30, 0.56);
+  return vec2f((deck.x + w.cover + 0.030)*3.4, deck.y*3.4);
 }
+// The same for the march, given up as soon as the octaves left cannot raise a
+// cloud to this level of the layer: z is then how far over it the point is.
+fn cloudDeck(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32, level: f32) -> vec3f {
+  var p = w.base + w.turn*(q - w.q0);
+  var e = w.turn*dir;
+  var sum = vec2f(w.cover + 0.030, 0.0);
+  var amp = 0.5;
+  // The mass that reaches this level, less what a cluster and its heads add.
+  let need = (select(0.10*level, 0.10 + 1.15*(level - 0.30), level > 0.30) - 0.42)/3.4;
+  for (var i = 0; i < 6; i++) {
+    if (f32(i) >= octaves) { break; }
+    // Half of an octave and of all the finer ones.
+    let short = need - sum.x - 1.14*amp;
+    if (i > 1 && short > 0.02) { return vec3f(sum*3.4, short); }
+    let n = noiseD(p);
+    var v = vec2f(n.x - 0.5, dot(n.yzw, e));
+    if (i > 1) {
+      let s = select(-1.0, 1.0, v.x >= 0.0);
+      v = mix(v, vec2f(2.0*s*v.x - 0.36, 2.0*s*v.y), 0.30);
+    }
+    sum += amp*clamp(octaves - f32(i), 0.0, 1.0)*v;
+    p = PLANET_OCTAVE*p + vec3f(1.7, 9.2, 4.1);
+    e = PLANET_OCTAVE*e*0.80;
+    amp *= 0.56;
+  }
+  return vec3f(sum*3.4, 0.0);
+}
+// How high the clouds of this mass stand in their layer, herd being the
+// cluster of towers there: a low deck, and towers that grow out of it.
+fn cloudHigh(mass: f32, herd: f32) -> f32 {
+  // The clusters swell the decks; they do not break them into balls.
+  let m = mass + 0.75*(herd - 0.36)*smoothstep(-0.25, 0.55, mass);
+  return 0.30*smoothstep(0.0, 0.34, m) + 0.70*smoothstep(0.32, 1.45, m);
+}
+const CLOUD_HERD = 41.0; // cells per radius: clusters, heads, curls
+const CLOUD_HEAD = 131.0;
+const CLOUD_CURL = 390.0;
 // Highest octave a feature of base frequency scale may use at pixel size foot.
 fn planetDetail(scale: f32, foot: f32, top: f32) -> f32 {
   return clamp(log2(0.62/max(scale*foot, 1e-6)), 1.0, top);
@@ -2427,61 +2463,81 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     let lean = vec3f(1.0, 0.0, 0.0) - q0*q0.x;
     let sunward = lean*inverseSqrt(max(dot(lean, lean), 1e-5));
     let toSun = normalize(vec3f(1.0, 0.0, 0.0) + 0.35*q0);
-    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 7.0);
+    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 6.0);
     // How much of the billows the pixel resolves.
     let near = 1.0 - smoothstep(0.0005, 0.0036, ray.foot);
-    // As many as ever when thrifty: fewer would show as dots.
-    let steps = i32(clamp((leave - enter)/max(CLOUD_DEEP*0.10, ray.foot*2.5/(1.0 + thrift())), 2.0, mix(9.0, 36.0, near)));
-    let dt = (leave - enter)/f32(steps);
+    // From orbit the heads are dots: the winds draw the decks alone.
+    let bold = 1.0 - smoothstep(0.00014, 0.00060, ray.foot);
+    let close = ray.start > -900.0; // else the camera is far, its distance unknown here
+    let ang = readAng();
     var T = 1.0;
     var sumT = 0.0;
     var sumW = 0.0;
     let turnTo = w.drift*toSun;
-    var t = enter + dt*(0.15 + 0.70*gDither);
-    for (var i = 0; i < steps; i++) {
+    let rootLow = sqrt(max(low*low - b2, 0.0));
+    let thick = mix(9.0, 24.0, near)/CLOUD_DEEP;
+    const STEPS = 128;
+    // A dozen steps at least, however short the way through.
+    let long = (leave - enter)/mix(8.0, 12.0, near);
+    var t = enter;
+    var dt = 0.0;
+    for (var i = 0; i < STEPS; i++) {
+      // As fine as the eye can tell, coarser with the distance.
+      let pix = select(ray.foot, min((t - ray.start)*ang, ray.foot), close);
+      let fine = max(CLOUD_DEEP*0.055, min(max(1.2*pix, select(0.0, 0.008*(t - ray.start), close)), long));
+      if (i == 0) { t += 0.5*fine; dt = fine; }
+      if (t >= leave) { break; }
       let p = o + t*d;
       let r = length(p);
+      // Under the bases, on to where they come back.
+      if (r < low - 1e-5 && t < -B + rootLow) { t = -B + rootLow + 0.5*fine; continue; }
       let q = p/r;
       let level = clamp((r - 1.0 - PLANET_CLOUD_BASE)/CLOUD_DEEP, 0.0, 1.0);
-      let mass = planetCloud(w, q, sunward, coarse);
-      // Tops of the deck, flat bases.
-      let tops = sqrt(clamp(mass.x, 0.0, 1.0));
-      var body = tops - level;
-      var slope = 0.0;
-      if (near > 0.01 && body > -0.45 && mass.x > -0.10) {
-        let P = w.drift*p;
-        let b0 = noiseD(P*170.0);
-        let b1 = noiseD(P*430.0 + b0.yzw*0.35);
-        let keep = 1.0 - smoothstep(0.25, 0.65, foot*1150.0);
-        var fine = vec4f(0.5, 0.0, 0.0, 0.0);
-        if (keep > 0.0) { fine = mix(fine, noiseD(P*1150.0 + b1.yzw*0.45), keep); }
-        // Billows: round heads with sharp creases between them. They eat into
-        // the thin edges most.
-        let s0 = select(-1.0, 1.0, b0.x >= 0.5);
-        let s1 = select(-1.0, 1.0, b1.x >= 0.5);
-        let puff = 0.50*abs(2.0*b0.x - 1.0) + 0.31*abs(2.0*b1.x - 1.0) + 0.19*fine.x;
-        body += near*(1.75*puff - 0.58)*(0.30 + 0.35*level);
-        slope = near*(0.50*s0*dot(b0.yzw, turnTo) + 0.42*s1*dot(b1.yzw, turnTo) + 0.25*keep*dot(fine.yzw, turnTo));
+      let mass = cloudDeck(w, q, sunward, coarse, level);
+      if (mass.z > 0.0) {
+        dt = max(fine, 2.6*mass.z*CLOUD_DEEP);
+        if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
+        t += dt;
+        continue;
       }
-      // Soft skirts at the bases, crisper tops.
-      let dens = smoothstep(0.0, mix(0.30, 0.42, near), body)*smoothstep(-0.02, 0.14, mass.x)*smoothstep(0.0, 0.12, level + 0.04)
-        + 0.010*smoothstep(-0.30, 0.10, mass.x)*level*(1.0 - level)*4.0;
+      // The cells repeat: the decks push them out of line.
+      let P = w.drift*p + mass.x*vec3f(0.007, -0.005, 0.006);
+      let size = max(foot*pix/ray.foot*mix(2.0, 1.0, bold), 0.45*dt);
+      let herd = cellsAtSize(P*CLOUD_HERD, size*CLOUD_HERD);
+      let flock = mix(0.20, 1.0, bold);
+      let high = cloudHigh(mass.x, mix(0.42, herd.w, flock));
+      // Heads and curls eat into the towers, most into the thin edges.
+      var body = high - level;
+      var head = vec4f(0.4);
+      if (body > -0.42 && mass.x > -0.40) {
+        head = cellsAtSize(P*CLOUD_HEAD, size*CLOUD_HEAD);
+        let curl = cellsAtSize(P.zxy*CLOUD_CURL + 0.5*head.xyx, size*CLOUD_CURL*0.45);
+        body += ((head.w - 0.42)*mix(0.10, 0.62, bold) + (curl.w - 0.42)*0.46*near*(1.0 - smoothstep(0.7, 2.2, dt*CLOUD_CURL)))*(0.25 + 0.75*level);
+      }
+      // Ragged bases under the deck, crisp heads over it.
+      let dens = smoothstep(0.0, max(mix(0.34, 0.15, near), 0.7*dt/CLOUD_DEEP), body)*smoothstep(0.02, 0.10, high)
+        *smoothstep(0.0, 0.10, level + 0.05 - 0.16*(1.0 - head.w));
       if (dens > 0.002) {
-        let tau = dens*dt*(7.5/CLOUD_DEEP);
+        let tau = dens*dt*thick;
         let seen = exp(-tau);
         let x = q.x;
-        // The tops lean: lit on the side of the disk, shaded behind.
-        let tilt = clamp(-mass.y*0.105 - 0.75*slope, -1.3, 1.3)*sqrt(max(1.0 - 0.75*x*x, 0.0));
         let sun = planetSunlight(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s);
-        let base = sphereLight(clamp(x + tilt*0.55, -1.0, 1.0), s);
-        // Light dies out with depth under the tops and in the creases.
-        let crease = 0.34 + 0.66*exp(-2.6*max(body, 0.0));
-        let deep = mix(0.50 + 0.36*smoothstep(0.0, 0.60, mass.x) + 0.16*smoothstep(0.5, 1.5, mass.x), crease*1.12, near);
-        let lit = (0.22*sphereLight(x, s) + 0.78*base)*deep;
-        let sky = planetAmbient(x, s)*(0.45 + 0.55*level);
+        // What stands between here and the disk: the cloud above, then the
+        // towers on the way.
+        let a = CLOUD_DEEP*0.40;
+        let b = CLOUD_DEEP*1.60;
+        let climb = max(x, 0.0)*1.2 + 0.10;
+        let ha = cloudHigh(mass.x + mass.y*a, mix(0.42, cellsAtSize((P + turnTo*a)*CLOUD_HERD, size*CLOUD_HERD).w, flock));
+        let hb = cloudHigh(mass.x + mass.y*b, mix(0.42, cellsAtSize((P + turnTo*b)*CLOUD_HERD, size*CLOUD_HERD).w, flock));
+        let turned = head.w - cellsAtSize((P + turnTo*(0.22/CLOUD_HEAD))*CLOUD_HEAD, size*CLOUD_HEAD).w;
+        let block = 1.3*max(high - level, 0.0)/(0.35 + max(x, 0.0)) + 3.0*max(ha - level - 0.40*climb, 0.0) + 4.2*max(hb - level - 1.60*climb, 0.0);
+        // Scattered again and again, light goes deeper than its first straight line.
+        let lit = (0.72*exp(-1.9*block) + 0.28*exp(-0.35*block))*(0.36 + 0.64*sphereLight(x, s))*clamp(1.0 + mix(0.5, 1.6, bold)*turned - 0.06*mass.y, 0.35, 1.5);
+        let open = (0.40 + 0.60*level)*(0.55 + 0.45*smoothstep(0.1, 0.7, head.w));
+        let sky = planetAmbient(x, s)*open;
         // Edges glow when the disk stands behind them.
-        let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.05, 0.60, max(body, 0.0) + 0.3*max(mass.x, 0.0)))*0.55;
-        var glow = vec3f(0.90)*lit*sun + sky + rim*sun*0.6;
+        let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.02, 0.34, body))*exp(-0.8*block)*0.80;
+        var glow = (0.92*lit + 0.6*rim)*sun + sky;
         let dark = (1.0 - smoothstep(-0.30, 0.05, x));
         if (dark > 0.0) {
           glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time)*vec3f(0.55, 0.66, 1.00)*1.1;
@@ -2492,6 +2548,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         T *= seen;
         if (T < 0.015) { T = 0.0; break; }
       }
+      // Long strides in clear air, short ones near the clouds.
+      dt = max(fine, -0.80*body*CLOUD_DEEP);
+      if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
       t += dt;
     }
     cover = 1.0 - T;
@@ -5969,7 +6028,7 @@ fn fromOctahedral(e: vec2f) -> vec3f {
 }
 // Largest spread of the tone among the nine, for the gas and for the planet.
 const SPREAD_GAS = 0.15;
-const SPREAD_PLANET = 0.080;
+const SPREAD_PLANET = 0.100;
 // Among the waves, whose foam is all edges: finer would trace most of it twice.
 const SPREAD_SEA = 0.070;
 // Ice is creased all over, but softly.

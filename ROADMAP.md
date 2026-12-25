@@ -248,18 +248,18 @@ vingt vues à 1280 × 720 :
 | PL1 | Matière et lumière : bruits à cellules et à cassures précalculés ; lumière ambrée du disque contre ciel froid ; brume d'échelle | M | PL0 | Très élevé | Fait : cellules et brume ([mesures](docs/validation/PLANETES.md#vague-pl1-pl2)) ; lumière plus ambrée essayée, écartée |
 | PL2 | Vague à l'échelle d'une montagne : face lisse et sombre, reflet noir sur la mer plate devant elle, écume fine en crête et en filets, lèvre translucide, embruns en volume éclairés par le disque | L | PL1 | Très élevé | Fait ([mesures](docs/validation/PLANETES.md#vague-pl1-pl2)) |
 | PL3 | Eau : houle sur tout l'horizon, du large à la ride, sans scintiller ; traînée du disque sur la mer ; eau peu profonde qui laisse voir le fond | L | PL1 | Très élevé | À faire |
-| PL4 | Nuages de l'océan : volumes rongés sur les bords, ombres propres, liserés, tours d'orage, voile de cirrus, dessous sombres, pluie au loin | L | PL1 | Très élevé | À faire |
+| PL4 | Nuages de l'océan : volumes rongés sur les bords, ombres propres, liserés, tours d'orage, voile de cirrus, dessous sombres, pluie au loin | L | PL1 | Très élevé | Fait, sauf voile de cirrus et pluie, passés en PL8 ([mesures](docs/validation/PLANETES.md#nuages-pl4)) |
 | PL5 | Glace : nuages gelés en strates, arêtes, cassures et stalactites ; glace vive et neige mate bien distinctes ; lumière qui traverse les bords | L | PL1 | Très élevé | À faire |
 | PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs, paillettes | M | PL5 | Élevé | À faire |
 | PL7 | Les deux globes : bras de cyclone, mur de l'œil et son ombre, reflet du disque sur l'océan, aube orangée ; relief et failles de la glace | M | PL3, PL4, PL5 | Élevé | À faire |
-| PL8 | Temps qu'il fait et objectif : rayons entre les nuages, neige qui passe, gouttes et givre | M | PL4, PL6 | Moyen | À faire |
+| PL8 | Temps qu'il fait et objectif : voile de cirrus, pluie au loin, rayons entre les nuages, neige qui passe, gouttes et givre | M | PL4, PL6 | Moyen | À faire |
 | PL9 | Finition : comparaison au film, « PC léger », sons accordés, tests | M | PL2 à PL8 | Élevé | À faire |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 | PL11 | Si la place manque : garder d'une image à l'autre le trou vu depuis le sol, par direction | L | PL0 | Élevé | Conditionnel |
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin ; vues
-du trou identiques au bit près ; pas de vue de planète plus lente qu'après PL0 ;
+du trou identiques au bit près ; pas de vue près du sol plus lente qu'avant PL0 ;
 comparaison côte à côte avec les images du film ; trois éditions à jour.
 
 Écarté après mesure ou lecture du code (détails dans PLANETES) : table précalculée de

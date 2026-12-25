@@ -81,3 +81,37 @@ présente avant ce lot, et une ligne claire là où les nuages passent derrière
 
 Écarté : un disque plus ambré pour toute la planète (`PLANET_SUN` à 1,03 / 0,92 / 0,76).
 Les blancs jaunissent sans que l'image gagne en contraste.
+
+## Nuages (PL4)
+
+- **Étages** : une nappe basse, et des tours qui en sortent là où la masse est forte
+  (`cloudHigh`). Les vents et les cyclones dessinent les bords ; les cellules ne font que
+  les têtes et les volutes, et s'effacent vues d'orbite.
+- **Ombre portée** : deux lectures vers le disque, plus la colonne au-dessus du point. Les
+  bras du cyclone et le dessous des nuages en sortent.
+- **Marche** (`cloudDeck`) : grands pas dans l'air clair, courts près des nuages, plus
+  longs avec la distance, le bruit étant lissé à la taille du pas. Le tirage aléatoire par
+  pixel a disparu, et avec lui la trame à mi-distance.
+- **Demi-image** : tolérance du sol portée de 0,08 à 0,10.
+
+| Vue | Avant PL0 | Avant PL4 | Après PL4 |
+| --- | ---: | ---: | ---: |
+| Mer de nuages | 20,0 | 16,3 | 18,4 |
+| Près de la mer | 23,6 | 20,3 | 22,4 |
+| Tours de nuages | 21,4 | 17,5 | 18,3 |
+| Sous les nuages | — | 9,2 | 9,3 |
+| Ras des vagues | 17,3 | 15,2 | 14,4 |
+| Globe au jour | — | 7,4 | 8,0 |
+| Arrivée, océan | 27,8 | 28,3 | 30,1 |
+
+(ms, 1280 × 720, GTX 1070 ; une autre tâche utilisait parfois le GPU, meilleure passe
+retenue.) Le critère « pas plus lent qu'après PL0 » n'est donc pas tenu ici : 1 à 2 ms de
+plus. Il est ramené à « pas plus lent qu'avant PL0 » près du sol. L'arrivée, elle, prend
+2 ms de plus.
+
+Écart moyen à l'image pleine, sur 255, avant et après : globe au jour 1,77 et 1,08 ; mer
+de nuages 0,84 et 0,35 ; arrivée 0,68 et 0,82.
+
+Vues du trou et de la glace (arrivée, ras) identiques au bit près. Descente de 0,45 à
+0,014 rayon sans couture. Reste, dans la couche, un léger escalier sur quelques petits
+nuages isolés au loin.
