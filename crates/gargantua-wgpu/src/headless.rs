@@ -1931,6 +1931,19 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             eprintln!("{shot}: {seen} pixels of snow, {stayed} still there a tenth of a second later");
             // Flakes here and there, not a curtain, and gone the next moment.
             assert!((150..(w * h / 12) as usize).contains(&seen) && stayed < seen / 3, "{shot}: {seen} {stayed}");
+            // Ten minutes later as well, a camera that moves by a hair leaves
+            // the flakes where they are.
+            let state = state_of(shot, false, 600.0);
+            let mut aside = state.clone();
+            for k in 0..3 {
+                aside.cam_pos[k] += 1e-4 * gargantua_core::PLANET_RADIUS * state.cam_rot[k];
+            }
+            let now = flakes(&draw(&state, true), &draw(&state, false));
+            let next = flakes(&draw(&aside, true), &draw(&aside, false));
+            let seen = now.iter().filter(|a| **a).count();
+            let stayed = now.iter().zip(&next).filter(|(a, b)| **a && **b).count();
+            eprintln!("{shot}, ten minutes later: {seen} pixels of snow, {stayed} still there from a hair aside");
+            assert!(seen > 150 && stayed > seen * 3 / 4, "{shot}: {seen} {stayed}");
         }
     }
 

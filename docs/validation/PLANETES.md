@@ -421,3 +421,11 @@ un geste ou une flèche rend la caméra.
 
 Les vues arrêtées de l'océan changent peu (0,7 sur 255 en moyenne au plus, face à la vague) ;
 la glace et le trou ne changent pas.
+
+**Trouvé en regardant le film de la glace** : les flocons y sortaient par trois traits
+séparés. Leur vent était porté par des axes qui tournent quand la caméra avance, puis
+multiplié par le temps écoulé : chaque pas les déplaçait donc d'autant plus que l'application
+tournait depuis longtemps. Le vent est maintenant fixe dans le repère du sol. Contrôle ajouté
+à `snow_flies_low_over_the_ice` : dix minutes plus tard, si la caméra bouge d'un cheveu,
+97 % des pixels de neige restent en place (5 % avant). Pluie, embruns, mer et poussière,
+relus, n'ont pas ce défaut.
