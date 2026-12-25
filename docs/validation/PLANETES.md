@@ -115,3 +115,47 @@ de nuages 0,84 et 0,35 ; arrivée 0,68 et 0,82.
 Vues du trou et de la glace (arrivée, ras) identiques au bit près. Descente de 0,45 à
 0,014 rayon sans couture. Reste, dans la couche, un léger escalier sur quelques petits
 nuages isolés au loin.
+
+## Glace (PL5, PL6)
+
+Référence : une image du film sur la planète gelée. Lumière gris-vert, plafond de glace
+froissé comme de la roche, sol de cendre noire givrée, brume pâle.
+
+- **Nuages gelés** (`iceCloud`, détails 1 à 4) : plis à crête vive étirés par le vent,
+  creux fondus côte à côte, bancs et cannelures sur les parois seulement. Les têtes
+  rondes ont disparu. La forme d'ensemble (détail 0), que caméra et vaisseau recopient,
+  n'a pas changé.
+- **Creux** : une lecture vers l'extérieur dit si le point est enfoui ; il s'assombrit et
+  laisse moins passer la lumière.
+- **Sol** : gravier noir, givré par la pente, par congères, par plaques puis grain par
+  grain. Chaque échelle s'efface avant d'atteindre le pixel. Lames de glace sur les
+  glaciers.
+- **Brume** : poussière de glace posée au sol, sur 0,003 rayon.
+- **Crête** : une lamelle se détachait des collines, la marche sautant par-dessus. Pas du
+  sol ramené de 0,75 à 0,55, jusqu'à 140 pas au lieu de 110.
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Entre les falaises, vaisseau | 18,7 | 16,6 |
+| Au sol, vaisseau | 17,3 | 18,5 |
+| Ras du sol | 15,9 | 15,9 |
+| Falaises | 15,6 | 15,8 |
+| Plaques | 17,9 | 18,8 |
+| Descente | 18,3 | 13,8 |
+| Arrivée, glace | 30,7 | 28,2 |
+| Globe | 4,5 | 4,6 |
+
+(ms, 1280 × 720, GTX 1070, meilleure de deux à cinq passes alternées. Une autre tâche
+utilisait le GPU jusqu'à 76 % : seules les différences entre colonnes comptent.) Deux vues
+prennent environ 1 ms de plus : le givre fin fait recalculer plus de pixels en pleine
+définition. Le critère « pas plus lent qu'avant PL0 » y est donc manqué de 5 à 7 %.
+
+Vues du trou (sept) et de l'océan (neuf) identiques au bit près. Descente de 1,35 à 1,036
+rayon : pas de couture. Écart moyen à l'image pleine, sur 255 : au ras
+du sol 1,7 (1,6 avant), descente 1,0 (1,4 avant), falaises 2,6 (1,2 avant).
+
+Le test `the_core_knows_the_ice` trouve toujours la caméra hors de la glace, avec tous les
+reliefs. `ice_renders_natively` compare désormais glace et océan pixel par pixel : les
+deux vues sont devenues presque aussi claires l'une que l'autre.
+
+Reste pour PL7 : vue de loin, la planète ressemble encore à du marbre.

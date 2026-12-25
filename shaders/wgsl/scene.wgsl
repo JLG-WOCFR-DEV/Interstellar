@@ -1315,7 +1315,7 @@ fn iceOn() -> bool { return iceScene || (!kerrCinemaSingle && u.probe.x > 2.1 &&
 const ICE_HIGH = 0.0090;  // of the ranges, in planet radii
 const ICE_DECK = 0.0175;  // middle of the frozen clouds,
 const ICE_PLATE = 0.0042; // half their thickness,
-const ICE_WHITE = vec3f(0.90, 1.00, 1.16); // snow light, paler than the sea's
+const ICE_WHITE = vec3f(0.88, 1.01, 1.10); // snow light, paler than the sea's
 const ICE_TOP = 0.0250;   // and above it all
 // noiseD from very near. A sampler weighs texels in steps of 1/256, which up
 // close are stairs; it is read on a step, and its slope leads from there.
@@ -1357,7 +1357,8 @@ fn iceLand(q: vec3f, octaves: f32) -> vec4f {
   return vec4f(up, ICE_HIGH*(dRange*h + 2.0*range*sum*slope));
 }
 // Frozen clouds at p: about the distance to their surface, positive inside.
-// detail: 0 the plates alone, up to 3 with all that erodes them.
+// detail: 0 the plates alone, as the camera knows them, up to 4 with all that
+// the cold carved.
 fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let r = length(p);
   let q = p/r;
@@ -1366,7 +1367,8 @@ fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let c = q*vec3f(7.0, 15.0, 7.0) + (wind.x - 0.5)*vec3f(1.8, 2.6, -1.5);
   let deck = noiseF(c).x*0.60 + noiseF(c*2.7 + vec3f(4.0, 1.0, 6.0)).x*0.30 + noiseF(c*7.1 + vec3f(2.0, 7.0, 3.0)).x*0.10 + (noiseF(c*21.0 + vec3f(6.0, 1.0, 8.0)).x - 0.5)*0.075;
   // Rifts split the plates into cliffs that face each other.
-  let rift = abs(noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0)).x - 0.5);
+  let split = noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0));
+  let rift = abs(split.x - 0.5);
   let side = min((deck - 0.465)*0.100, (rift - 0.045)*0.080);
   let mid = 1.0 + ICE_DECK + 0.0014*wind.y;
   let high = r - mid;
@@ -1375,22 +1377,30 @@ fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let k = 0.0022;
   let b = clamp(0.5 + 0.5*(side - flat)/k, 0.0, 1.0);
   var body = mix(side, flat, b) - k*b*(1.0 - b);
-  if (detail > 0.0 && body > -0.0040) {
-    // Heads with creases between them, deeper underneath.
-    let n0 = noiseF(p*180.0);
+  if (detail > 0.0 && body > -0.0030) {
+    // Folds with sharp crests, as crumpled rock, deeper underneath.
+    // Drawn out by the wind: furrows, not pits.
+    let n0 = noiseF(p*vec3f(85.0, 215.0, 85.0) + 1.5*wind.yzw + 0.8*split.yzw);
+    let v0 = 2.0*n0.x - 1.0;
     // They thin out away from the plate, or some would hang in the air alone.
-    let held = smoothstep(-0.0019, -0.0002, body);
-    body += (0.0032 - 0.12*high)*(abs(2.0*n0.x - 1.0)*held - 0.46)*min(detail, 1.0);
+    let held = smoothstep(-0.0016, 0.0, body);
+    body += (0.0039 - 0.34*high)*((1.0 - sqrt(v0*v0 + 0.0012))*held - 0.70)*min(detail, 1.0);
     if (detail > 1.0 && body > -0.0022) {
-      let n1 = noiseF(p*500.0 + 0.5*n0.yzw);
-      // Flutes run down the walls.
-      let flute = noiseF(q*520.0 + p*160.0 + 0.8*n0.yzw).x;
-      body += (0.0014*(abs(2.0*n1.x - 1.0) - 0.42) - 0.0008*(1.0 - b)*(flute - 0.4))*min(detail - 1.0, 1.0);
+      // Hollows melted side by side, blades of ice between them.
+      let cup = max(cellsD(p*380.0 + 0.55*n0.yzw).x, 0.26);
+      // Beds of old snow stand out of the walls, flutes run down them.
+      var wall = 0.0;
+      if (b < 0.97) {
+        let bed = noiseF(q*70.0 + q*((r - 1.0)*1500.0 + 1.6*n0.x)).x;
+        let flute = noiseF(q*620.0 + p*120.0 + 0.8*n0.yzw).x;
+        wall = (1.0 - b)*(0.0020*(bed - 0.5) - 0.0009*abs(2.0*flute - 1.0));
+      }
+      body += (mix(0.0016, select(0.0017, 0.0006, high > 0.0), b)*(cup - 0.52) + wall)*min(detail - 1.0, 1.0);
       if (detail > 2.0 && body > -0.0010) {
-        let n2 = noiseF(p*1500.0 + 0.5*n1.yzw);
-        body += 0.00060*(abs(2.0*n2.x - 1.0) - 0.42)*min(detail - 2.0, 1.0);
+        let n2 = noiseF(p*1300.0 + 0.5*n0.yzw);
+        body += 0.00062*(0.62 - abs(2.0*n2.x - 1.0))*min(detail - 2.0, 1.0);
         if (detail > 3.0 && body > -0.0004) {
-          body += 0.00024*(noiseF(p*4700.0 + 0.5*n2.yzw).x - 0.5)*min(detail - 3.0, 1.0);
+          body += 0.00026*(cellsD(p*3900.0 + 0.5*n2.yzw).x - 0.5)*min(detail - 3.0, 1.0);
         }
       }
     }
@@ -1418,7 +1428,7 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
   var t = t0;
   var last = t0;
   let ang = readAng();
-  for (var i = 0; i < 110; i++) {
+  for (var i = 0; i < 140; i++) {
     if (t >= t1) { break; }
     let p = o + t*d;
     let r = length(p);
@@ -1428,7 +1438,7 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
     if (high < ICE_HIGH*1.05) {
       let land = high - iceLand(p/r, clamp(log2(0.5/(23.0*max(pix, 1e-5))), 1.0, 5.0)).x;
       if (land < 0.3*pix) { out.hit = true; break; }
-      step = land*0.75;
+      step = land*0.55;
       if (land < graze.x*pix) { graze = vec3f(land/pix, t, 0.0); }
     } else {
       step = max((high - ICE_HIGH)*0.9, 0.0006);
@@ -1450,7 +1460,7 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
   if (out.hit && t > t0) {
     var lo = last;
     var hi = t;
-    for (var k = 0; k < 5; k++) {
+    for (var k = 0; k < 4; k++) {
       let m = 0.5*(lo + hi);
       let p = o + m*d;
       let r = length(p);
@@ -1501,6 +1511,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     var open = 1.0;  // to the sky
     var gloss = 0.0;
     var thin = 0.0;
+    var hollowed = 1.0;
     let far = smoothstep(0.0002, 0.0012, pix);
     if (met.cloud) {
       let e = max(1.6*pix, 0.00006);
@@ -1510,19 +1521,25 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
         + k.yxy*iceCloud(p + e*k.yxy, detail) + k.xxx*iceCloud(p + e*k.xxx, detail) + vec3f(1e-9));
       n = normalize(mix(n, q, 0.75*far)); // walls narrower than a pixel or so
       let up = dot(n, q);
-      open = 0.42 + 0.40*up + 0.18*up*up;
+      // How buried the point is, in its hollow and between the folds.
+      let bury = clamp(1.0 + iceCloud(p + 0.0011*n, min(detail, 2.0))/0.0011, 0.0, 1.0);
+      let hollow = mix(1.0 - 0.86*bury, 1.0, far);
+      open = (0.42 + 0.40*up + 0.18*up*up)*hollow;
       let into = iceCloud(p - 0.0016*n, 0.0);
-      thin = exp(-max(into, 0.0)*650.0);
+      thin = exp(-max(into, 0.0)*650.0)*hollow;
       // The winds drew long grey bands in the tops before they froze.
       let blown = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9)).yzw;
       let drawn = q*vec3f(9.0, 34.0, 9.0) + 1.1*blown;
       let band = noiseF(drawn).x*0.6 + noiseF(drawn*3.1 + vec3f(5.0)).x*0.4;
-      // Layers of old, grey ice show in the walls.
-      let layer = noiseF(vec3f(q.x*30.0, (r - 1.0)*2600.0 + 3.0*noiseF(q*60.0).x, q.z*30.0)).x;
-      tint = mix(vec3f(0.52, 0.55, 0.58), vec3f(0.70, 0.72, 0.74), smoothstep(-0.4, 0.7, up));
-      tint *= 1.0 - 0.32*(1.0 - smoothstep(0.35, 0.8, abs(up)))*smoothstep(0.45, 0.70, layer);
+      // Beds of old, grey ice show in the walls, ash in the folds.
+      let layer = noiseF(vec3f(q.x*30.0, (r - 1.0)*2300.0 + 3.0*noiseF(q*60.0).x, q.z*30.0)).x;
+      let rime = cellsAtSize(p*2600.0, pix*2600.0).w;
+      tint = mix(vec3f(0.44, 0.47, 0.47), vec3f(0.76, 0.78, 0.77), smoothstep(-0.5, 0.6, up + 0.5*(rime - 0.4)));
+      tint *= 1.0 - 0.45*(1.0 - smoothstep(0.35, 0.8, abs(up)))*smoothstep(0.42, 0.66, layer);
+      tint *= mix(vec3f(0.42, 0.45, 0.46), vec3f(1.0), hollow);
       tint *= mix(0.62 - 0.22*far, 1.10, smoothstep(0.30, 0.66, band));
       if (far > 0.0) { tint = mix(tint, vec3f(0.36, 0.41, 0.46), 0.8*far*exp(-max(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*900.0)); }
+      gloss = 0.5*hollow*(1.0 - smoothstep(0.2, 0.7, up));
     } else {
       let land = iceLand(q, clamp(log2(0.62/(23.0*pix)), 1.0, 9.0));
       let slope = land.yzw - q*dot(q, land.yzw);
@@ -1533,33 +1550,48 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       let floor = 1.0 - smoothstep(0.42, 0.56, noiseF(q*6.0 + vec3f(3.1, 0.7, 5.2)).x);
       let along = atan2(q.z, q.x);
       let sway = noiseF(q*8.0).x + 0.35*noiseF(q*27.0).x;
+      // Black grit everywhere, frosted white: by the shape of the land, by
+      // drifts, by patches, then stone by stone.
+      let drift = noiseF(vec3f(along*46.0, q.y*210.0 + 3.0*sway, 6.0)).x;
+      let patchy = noiseF(q*640.0 + vec3f(4.0*drift)).x;
+      let clod = cellsAtSize(q*2900.0 + 0.6*patchy, 2.0*pix*2900.0);
+      let lump = noiseF(q*2900.0);
+      let fine = 1.0 - smoothstep(0.15, 0.80, pix*8100.0);
+      var stone = vec4f(0.5, 0.0, 0.0, 0.0);
+      var grit = 0.43;
+      if (fine > 0.0) {
+        stone = noiseF(q*8100.0 + 0.9*lump.yzw);
+        let grain = cellsAtSize(q*26000.0 + 1.2*stone.yzw, pix*26000.0).w;
+        grit += fine*0.9*(stone.x - 0.5) + 0.8*(grain - 0.43)*(1.0 - smoothstep(0.15, 0.80, pix*26000.0));
+      }
+      let cover = 1.5*(drift - 0.5) + 1.0*(patchy - 0.5) + 0.75*(clod.w - 0.43) + 1.5*(grit - 0.43);
+      var snow = smoothstep(-0.34, 0.42, 1.25*cover + 1.6*(up - 0.95) - 0.10);
+      // Long stripes of ash along the glaciers.
       let ash = noiseF(vec3f(along*7.0, q.y*95.0 + 1.1*sway, 4.0)).x*0.6
         + noiseF(vec3f(along*21.0, q.y*330.0 + 2.4*sway, 9.0)).x*0.4;
-      let grain = noiseF(q*310.0).x - 0.5;
-      var snow = smoothstep(0.60, 0.92, up + 0.12*grain);
-      tint = mix(vec3f(0.17, 0.22, 0.27), vec3f(0.70, 0.72, 0.74), snow);
-      // Where the wind has swept the snow off, the blue ice of the ground.
-      let swept = noiseF(vec3f(along*46.0, q.y*210.0 + 3.0*sway, 6.0)).x*0.65 + noiseF(vec3f(along*190.0, q.y*900.0 + 9.0*sway, 1.0)).x*0.35*(1.0 - far) + 0.175*far;
-      let bare = smoothstep(0.50, 0.57, swept + 0.10*grain)*smoothstep(0.80, 0.95, up);
-      tint = mix(tint, mix(vec3f(0.10, 0.23, 0.32), vec3f(0.26, 0.44, 0.54), smoothstep(0.3, 0.7, noiseF(q*1300.0 + 2.0*grain).x)), 0.9*bare);
-      snow *= 1.0 - bare;
-      // Crevasses open across the flow, blue inside.
-      let lens = noiseF(vec3f(along*1500.0 + 9.0*sway, q.y*190.0, 2.0)).x;
-      let wide = smoothstep(0.03, 0.30, pix*1500.0);
-      let torn = floor*smoothstep(0.36, 0.52, noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x)*(1.0 - smoothstep(0.26, 0.33, lens))*(1.0 - wide);
-      tint = mix(tint, vec3f(0.04, 0.12, 0.18), torn);
-      // The wind combs the snow.
-      let comb = noiseF(vec3f(along*420.0, q.y*2600.0 + 9.0*sway, 7.0)).x;
-      tint *= 1.0 - 0.16*snow*(1.0 - smoothstep(0.10, 0.5, pix*2600.0))*comb;
-      tint = mix(tint, vec3f(0.07, 0.075, 0.08), 0.88*(0.4 + 0.6*floor)*smoothstep(0.47, 0.60, ash + 0.16*(noiseF(q*900.0).x - 0.5)));
+      snow *= 1.0 - 0.72*(0.4 + 0.6*floor)*smoothstep(0.44, 0.60, ash + 0.10*(patchy - 0.5));
+      // The glaciers break into blades: ice under the frost, grey green.
+      let torn = floor*smoothstep(0.40, 0.58, noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x);
+      let blade = cellsAtSize(vec3f(along*1500.0 + 9.0*sway, q.y*420.0, 2.0), pix*1500.0);
+      let crack = torn*(1.0 - smoothstep(0.05, 0.22 + 1500.0*pix, blade.y))*(1.0 - smoothstep(0.10, 0.60, pix*1500.0));
+      let ice = max(torn*(1.0 - 0.7*snow), 0.8*(1.0 - smoothstep(0.62, 0.84, up)));
+      let rock = mix(vec3f(0.027, 0.042, 0.049), vec3f(0.070, 0.101, 0.113), grit);
+      tint = mix(rock, mix(vec3f(0.13, 0.19, 0.20), vec3f(0.34, 0.42, 0.42), blade.x), ice*(0.35 + 0.65*blade.z));
+      tint = mix(tint, vec3f(0.70, 0.72, 0.71)*(0.80 + 0.35*clod.w), snow);
+      tint = mix(tint, vec3f(0.03, 0.06, 0.07), 0.9*crack);
+      // Their relief, as far as the pixel shows it.
+      let rough = 1.0 - smoothstep(0.06, 0.36, pix*2900.0);
+      let rougher = 1.0 - smoothstep(0.10, 0.50, pix*640.0);
+      n = normalize(n - 0.17*rougher*noiseF(q*640.0 + vec3f(4.0*drift)).yzw*(0.6 + torn) - 0.13*rough*lump.yzw - 0.16*fine*stone.yzw);
+      hollowed = 1.0 - 0.55*crack - 0.30*rough*(1.0 - clod.w);
       // From orbit, the mist at the foot of the clouds and the snow they shed.
       if (far > 0.0) { tint = mix(mix(tint, vec3f(0.42, 0.47, 0.52), 0.40*far), vec3f(0.44, 0.48, 0.52), 0.85*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*260.0)); }
-      open = 0.45 + 0.55*up;
-      gloss = 1.0 - snow;
+      open = (0.45 + 0.55*up)*hollowed;
+      gloss = ice*(1.0 - snow);
     }
     let sun = planetSunlight(q.x, r - 1.0, s)*ICE_WHITE;
-    let sky = planetAmbient(q.x, s)*select(vec3f(1.75, 1.35, 1.10), vec3f(2.15, 1.18, 0.74), met.cloud);
-    var shade = iceShade(p + n*max(2.0*pix, 0.0003), clamp(log2(0.0045/pix), 0.0, 1.0));
+    let sky = planetAmbient(q.x, s)*select(vec3f(1.62, 1.42, 1.16), vec3f(2.45, 1.47, 0.87), met.cloud);
+    var shade = iceShade(p + n*max(2.0*pix, 0.0003), select(0.0, clamp(log2(0.0045/pix), 0.0, 1.0), met.cloud));
     shade = mix(shade, 1.0, 0.80*far);
     let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*shade;
     ground = tint*(lit*sun + sky*select(1.15, 1.5, met.cloud)*open*mix(0.55, 1.0, shade));
@@ -1588,7 +1620,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
-  const N = 12;
+  const N = 10;
   var edge0 = t0;
   let tauR = vec3f(0.050, 0.090, 0.150);
   for (var i = 0; i < N; i++) {
@@ -1603,12 +1635,14 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     let h = max(r - 1.0, 0.0);
     let densR = exp(-h/PLANET_HR)*dt/PLANET_HR;
     let densM = exp(-h/PLANET_HM)*dt/PLANET_HM;
-    let step = tauR*densR + vec3f(0.036*densM);
+    // Ice dust that lies on the ground.
+    let densF = 0.024*exp(-h/0.0032)*dt/0.0032;
+    let step = tauR*densR + vec3f(0.036*densM + densF);
     let mean = exp(-(depth + 0.5*step));
     let x = p.x/r;
     let sun = planetSunlight(x, h, s)*ICE_WHITE;
     let many = 0.110*smoothstep(-s - 0.10, 0.60, x);
-    air += mean*(tauR*densR*(rayleigh*sun + many*vec3f(0.75, 0.88, 1.0)) + 0.035*densM*(mie*sun + 0.8*many));
+    air += mean*(tauR*densR*(rayleigh*sun + many*vec3f(0.75, 0.88, 1.0)) + 0.035*densM*(mie*sun + 0.8*many) + densF*(0.3*mie*sun + 2.3*many*vec3f(0.95, 1.0, 0.99)));
     depth += step;
   }
   var look: PlanetLook;
@@ -4697,7 +4731,7 @@ const SPREAD_PLANET = 0.100;
 // Among the waves, whose foam is all edges: finer would trace most of it twice.
 const SPREAD_SEA = 0.070;
 // Ice is creased all over, but softly.
-const SPREAD_ICE = 0.145;
+const SPREAD_ICE = 0.160;
 // Largest change of the lens over a step, against the step.
 const SPREAD_LENS = 0.70;
 fn fillTone(c: vec3f) -> f32 {

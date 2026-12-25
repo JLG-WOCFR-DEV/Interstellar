@@ -626,19 +626,22 @@ mod tests {
             change(&mut state);
             let rgba = gpu.render_and_read_rgba(&state).expect("a view of the canyon");
             [(0, w / 4), (3 * w / 4, w)].map(|(x0, x1)| {
-                let sum: f64 = (h / 2..h)
+                (h / 2..h)
                     .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
                     .map(|i| (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0)
-                    .sum();
-                sum / ((x1 - x0) * (h - h / 2)) as f64
+                    .collect::<Vec<f64>>()
             })
         };
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        // Pixel by pixel: two scenes may well be as bright as each other.
+        let gap = |a: &[f64], b: &[f64]| mean(&a.iter().zip(b).map(|(a, b)| (a - b).abs()).collect::<Vec<_>>());
         let ice = sides(&|_| {});
         let general = sides(&|s| s.jets = true);
         let wet = sides(&|s| s.ice = false);
-        eprintln!("ice {ice:.1?}, general pipeline {general:.1?}, ocean {wet:.1?}");
         for i in 0..2 {
-            assert!(ice[i] > 40.0 && (ice[i] - wet[i]).abs() > 8.0 && (ice[i] - general[i]).abs() < 3.0);
+            let (light, other, same) = (mean(&ice[i]), gap(&ice[i], &wet[i]), (mean(&ice[i]) - mean(&general[i])).abs());
+            eprintln!("ice {light:.1}, from the ocean {other:.1}, from the general pipeline {same:.1}");
+            assert!(light > 40.0 && other > 8.0 && same < 3.0);
         }
         let after = gpu.render_and_read_rgba(&sea).expect("ocean again");
         let moved = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
@@ -1101,6 +1104,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             ..Default::default()
         });
         let noise = crate::renderer::bake_volume_noise(device, &gpu.queue, "fill");
+        let cells = crate::renderer::bake_volume_noise(device, &gpu.queue, "cells");
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("probe"),
             size: std::mem::size_of::<crate::uniforms::SceneUniform>() as u64,
@@ -1114,6 +1118,10 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         } else {
             entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) });
             entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) });
+            // The automatic layout holds only what the probe reads.
+            if wgsl.contains("iceCloud") {
+                entries.push(wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&cells) });
+            }
         }
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("probe"),
