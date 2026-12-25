@@ -15,18 +15,23 @@ use crate::{
 pub const RATE: f64 = 24_000.0;
 /// The loops: air and machines behind the panels, the fans, the engines through
 /// the metal, and the lowest note of all, the hole's; then those of the planets:
-/// the wind, the roar and the foam of the waves, the whistling cold.
-const LOOPS: [usize; 8] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3];
+/// the wind, the roar and the foam of the waves, the whistling cold, and the rain
+/// on the glass of the ship.
+const LOOPS: [usize; 9] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3, WIND + 4];
 const ENGINE: usize = 2;
 const DEEP: usize = 3;
 const VALVE: usize = 18;
 const STRAIN: usize = 19;
 const WIND: usize = 20;
+/// What the glass lets through of the wind, the roar, the foam and the cold, and
+/// of the short sounds of the planets.
+const GLASS: [f64; 4] = [0.45, 0.50, 0.10, 0.20];
+const MUFFLED: f64 = 0.45;
 /// A wave that goes by. From here on, the short sounds of the planets.
-const CREST: usize = 24;
+const CREST: usize = 25;
 /// The stops of the organ, each a note swelling and dying in a nave: the pedal,
 /// two ranks of principals and a flute.
-const ORGAN: usize = 28;
+const ORGAN: usize = 29;
 /// The MIDI note each was recorded at.
 const STOPS: [f64; 4] = [36.0, 58.0, 67.0, 79.0];
 /// Seconds of a chord, then the chords: pedal and four voices.
@@ -44,16 +49,16 @@ const CHORDS: [[u32; 5]; 8] = [
 /// A front of energy under the ship.
 const PULSE: usize = 4;
 /// What happens by itself: every so many seconds, how often it does, the first of
-/// its sounds and how many there are. Aboard, dust and sand only fly in Cinema; then on
-/// the ice, which cracks and groans.
+/// its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
+/// never over the ocean, where it rains; then on the ice, which cracks and groans.
 const HAPPENS: [(f64, f64, usize, usize); 7] = [
     (7.3, 0.54, 5, 3),
     (2.9, 0.50, 8, 2),
     (12.7, 0.80, 10, 2),
     (1.13, 0.32, 12, 3),
     (17.3, 0.85, 15, 3),
-    (8.3, 0.70, 25, 2),
-    (15.1, 0.75, 27, 1),
+    (8.3, 0.70, 26, 2),
+    (15.1, 0.75, 28, 1),
 ];
 const ABOARD: Range<usize> = 0..3;
 const DUSTY: Range<usize> = 0..5;
@@ -336,6 +341,25 @@ fn cold() -> Vec<f32> {
     };
     looped(23, 0.050, next, &[])
 }
+/// Drops on the canopy, the small ones many and high, the big ones few and dull,
+/// over the wash of all those too fine to tell apart.
+fn rain() -> Vec<f32> {
+    let (mut n, mut squall) = (Noise(0x3ab1f69d), Gust::new(0x62e2ac0d, 0.35));
+    let [mut cut, mut soft] = [600.0, 3000.0].map(Low::new);
+    let mut glass = [(3150.0, 780.0), (2080.0, 560.0), (1340.0, 420.0), (830.0, 330.0), (510.0, 260.0)].map(Ring::new);
+    let next = || {
+        let come = 0.30 + squall.next();
+        let lands = 0.5 + 0.5 * n.next() < 130.0 * come / RATE;
+        let (size, w) = (0.5 + 0.5 * n.next(), n.next());
+        let on = (5.0 * size.powi(2)) as usize;
+        let mut x = 0.06 * come * soft.run(w - cut.run(w));
+        for (i, ring) in glass.iter_mut().enumerate() {
+            x += ring.run(if lands && i == on { (1 << i) as f64 * (0.5 + size * size) } else { 0.0 });
+        }
+        (4.0 * x).tanh()
+    };
+    looped(17, 0.050, next, &[])
+}
 /// The crest goes over: it swells, falls all around, and drains away.
 fn crest() -> Vec<f32> {
     let (mut n, mut fall) = (Noise(0x53a9b4d1), Gust::new(0x2e1b2138, 4.0));
@@ -434,6 +458,7 @@ pub fn bank() -> Vec<Vec<f32>> {
         roar(),
         foam(),
         cold(),
+        rain(),
         crest(),
         crack(0x71374491, 2900.0, 0.055, 0.5),
         crack(0x3956c25b, 1700.0, 0.085, 0.9),
@@ -546,15 +571,26 @@ pub struct Air {
     pub breaks: f64,
 }
 impl Air {
-    /// Levels of the wind, the roar, the foam and the cold, and the pace of the
-    /// wind. The air thins out to nothing over the clouds.
-    fn levels(&self) -> [f64; 5] {
+    /// Levels of the wind, the roar, the foam, the cold and the rain, and the pace
+    /// of the wind. The air thins out to nothing over the clouds. Aboard, the glass
+    /// lets the low sounds through and keeps the others out; the drops that show on
+    /// it (vsCabin, cabin.wgsl) are heard.
+    fn levels(&self, aboard: bool) -> [f64; 6] {
+        let glass = if aboard { GLASS } else { [1.0; 4] };
+        let air = self.outdoors();
+        let rain = if aboard && !self.ice { 1.0 - smoothstep(0.0225, 0.045, self.high) } else { 0.0 };
+        [air[0] * glass[0], air[1] * glass[1], air[2] * glass[2], air[3] * glass[3], rain, air[4]]
+    }
+    /// The same but for the rain, in the open.
+    fn outdoors(&self) -> [f64; 5] {
         let thin = 1.0 - smoothstep(0.03, 0.12, self.high);
         let low = (-self.high / 0.010).exp();
         if self.ice {
-            // It whistles between the plates of cloud.
+            // It whistles between the plates of cloud, and the snow hisses along
+            // the ground.
             let howl = (-((self.high - 0.0165) / 0.0075).powi(2)).exp();
-            return [0.40 * thin * (0.5 + 0.5 * low), 0.0, 0.0, thin * (0.40 + 0.60 * howl), 0.82 + 0.30 * howl];
+            let snow = (-self.high / 0.004).exp();
+            return [0.40 * thin * (0.5 + 0.5 * low), 0.0, 0.70 * thin * snow, thin * (0.40 + 0.60 * howl), 0.82 + 0.30 * howl];
         }
         let wave = self.wave();
         [
@@ -637,7 +673,7 @@ pub struct Orders {
     pub near: f64,
     pub load: f64,
     /// `Air::levels`, when there is some to hear.
-    pub air: Option<[f64; 5]>,
+    pub air: Option<[f64; 6]>,
     /// Level of the organ, fuller near the hole.
     pub organ: f64,
     pub cues: Vec<Cue>,
@@ -652,7 +688,8 @@ impl Score {
         if aboard {
             let from = self.clock;
             self.clock += dt.clamp(0.0, 0.25);
-            orders.cues = cues(from, self.clock, if heard.cinema { DUSTY } else { ABOARD });
+            let wet = heard.air.is_some_and(|air| !air.ice);
+            orders.cues = cues(from, self.clock, if heard.cinema && !wet { DUSTY } else { ABOARD });
             if let Some(last) = load {
                 if last < 0.56 && heard.load >= 0.56 {
                     orders.cues.push(Cue { sound: VALVE, level: 1.0, side: -0.46, pace: 1.0 });
@@ -676,14 +713,16 @@ impl Score {
         let air = heard.air.filter(|air| heard.playing && air.high < 0.12);
         let was = std::mem::replace(&mut self.air, air);
         if let Some(air) = air {
-            orders.air = Some(air.levels());
+            let levels = air.levels(aboard);
+            orders.air = Some(levels);
+            let glass = if aboard { MUFFLED } else { 1.0 };
             if air.ice {
                 let from = self.outside;
                 self.outside += dt.clamp(0.0, 0.25);
-                let cold = air.levels()[3];
+                let cold = air.outdoors()[3] * glass;
                 orders.cues.extend(cues(from, self.outside, ICE).into_iter().map(|cue| Cue { level: cue.level * cold, ..cue }));
             } else if was.is_some_and(|was| air.caught(&was)) {
-                orders.cues.push(Cue { sound: CREST, level: air.wave() * (0.75 + 0.25 * air.breaks), side: 0.0, pace: 1.0 });
+                orders.cues.push(Cue { sound: CREST, level: air.wave() * (0.75 + 0.25 * air.breaks) * glass, side: 0.0, pace: 1.0 });
             }
         }
         orders
@@ -712,14 +751,14 @@ pub struct Mixer {
     to: [f64; 5],
     /// Whether there is air to hear, then its levels (`Air::levels`).
     open: f64,
-    air: [f64; 5],
-    air_to: Option<[f64; 5]>,
+    air: [f64; 6],
+    air_to: Option<[f64; 6]>,
     organ: [f64; 2],
 }
 impl Mixer {
     pub fn new(bank: Arc<Vec<Vec<f32>>>, rate: f64) -> Self {
         let loops = LOOPS.map(|i| [0.0, 0.43 * bank[i].len() as f64]);
-        let air = [0.0, 0.0, 0.0, 0.0, 1.0];
+        let air = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
         Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None, organ: [0.0; 2] }
     }
     pub fn obey(&mut self, orders: &Orders, volume: f64) {
@@ -755,7 +794,7 @@ impl Mixer {
         for (i, places) in LOOPS.into_iter().zip(&mut self.loops) {
             let data = &self.bank[i];
             let (gain, stride, width) = match i {
-                WIND => (self.open * self.air[0], step * self.air[4], 0.8),
+                WIND => (self.open * self.air[0], step * self.air[5], 0.8),
                 WIND.. => (self.open * self.air[i - WIND], step, 0.8),
                 DEEP => (self.near, step, 0.7),
                 ENGINE => (self.aboard * self.engine, step * self.pace, 0.36),
@@ -847,7 +886,7 @@ mod tests {
         for row in fixture["air"].as_array().unwrap() {
             let x: Vec<f64> = row.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
             let air = Air { ice: x[0] > 0.0, high: x[1], s: x[2], crest: x[3], breaks: x[4] };
-            for (got, want) in air.levels().into_iter().chain([air.wave()]).zip(&x[5..]) {
+            for (got, want) in air.levels(false).into_iter().chain(air.levels(true)).chain([air.wave()]).zip(&x[5..]) {
                 assert!((got - want).abs() < 1e-9, "{air:?}: {got} {want}");
             }
         }
@@ -885,6 +924,33 @@ mod tests {
         assert!(crashes.len() == 2 && crashes[1].0 - crashes[0].0 > 100 && crashes.iter().all(|x| x.1 > 0.3), "{crashes:?}");
         let at = |s| Air { ice: false, high: 0.009, s, crest: 0.008, breaks: 1.0 };
         assert!(at(-0.0008).caught(&at(0.0008)) && !at(-0.16).caught(&at(0.16)) && !at(0.0008).caught(&at(-0.0008)));
+    }
+
+    /// Over the ocean the glass rings with rain and not with sand, over the ice the
+    /// other way round; it keeps the hiss of the foam out, less so the roar.
+    #[test]
+    fn rain_on_the_glass() {
+        let heard = |shot: &str| {
+            let (mut cam, mut settings) = (CameraController::default(), Settings::interstellar());
+            cam.shoot(&mut settings, crate::Shot::find(shot).unwrap(), 0.0, false);
+            let (mut score, mut sand, mut last) = (Score::default(), 0, None);
+            for _ in 0..120 * 10 {
+                let state = cam.step(&settings, 0.0, 100.0, 1280, 720, 120.0, 0.6);
+                let orders = score.step(&Heard::of(&state, &settings), 0.1);
+                sand += orders.cues.iter().filter(|cue| (12..VALVE).contains(&cue.sound)).count();
+                last = orders.air;
+            }
+            (last.unwrap(), sand)
+        };
+        let [(sea, _), (over_sea, wet), (ice, _), (over_ice, dry)] = ["sea", "sea-cabin", "ice-cliffs", "ice-cabin"].map(heard);
+        assert!(sea[4] == 0.0 && over_sea[4] == 1.0 && ice[4] == 0.0 && over_ice[4] == 0.0);
+        assert!(wet == 0 && dry > 20, "{wet} {dry}");
+        assert!(over_ice[3] < 0.3 * ice[3], "{over_ice:?} {ice:?}");
+        let air = Air { ice: false, high: 0.003, s: 0.02, crest: 0.008, breaks: 0.7 };
+        let (open, shut) = (air.levels(false), air.levels(true));
+        assert!(shut[1] / open[1] > 4.0 * shut[2] / open[2]);
+        // Nothing falls over the clouds.
+        assert_eq!(Air { high: 0.05, ..air }.levels(true)[4], 0.0);
     }
 
     /// Aboard the ship is heard, outside only a low note, and the air of the planets.
@@ -929,6 +995,8 @@ mod tests {
             ("ice-ground", 0.04..0.15),
             ("ice-cliffs", 0.04..0.15),
             ("ice-arrival", 0.0..1e-4),
+            ("sea-cabin", 0.06..0.2),
+            ("ice-cabin", 0.05..0.2),
         ] {
             let (_, air, peak) = run(play(shot, true, false), 12);
             assert!(levels.contains(&air) && peak < 0.95, "{shot}: {air} {peak}");

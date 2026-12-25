@@ -237,7 +237,6 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 
 **Ce qui manque encore**, du plus visible au moins visible :
 
-- **Les pôles.** Les vagues et les nuages gelés s'y étirent (PL9).
 - **Le budget des arrivées.** 26 à 28 ms ; 60 i/s partout ailleurs, sauf face à la mer
   (18 ms).
 
@@ -255,10 +254,10 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL11 | Garder d'une image à l'autre le trou vu depuis une planète, par direction : un rayon sur quatre retracé, les autres repris ; étoiles exactes | L | PL0 | Élevé | Fait : 2 à 5,5 ms de moins dans les vues avec du ciel ([mesures](docs/validation/PLANETES.md#le-trou-gardé-dune-image-à-lautre-pl11)) |
 | PL8 | Temps qu'il fait : pluie au loin, rayons entre les nuages (avec l'ombre déjà calculée pour eux), neige qui passe, paillettes ; gouttes et givre sur la vitre du vaisseau | M | PL4, PL6 | Élevé | Fait, avec un plan « Cockpit » par planète ([mesures](docs/validation/PLANETES.md#le-temps-quil-fait-pl8)) |
 | PL13 | Survol guidé, une vue de plus par planète : orbite, trouée dans les nuages, vague ou falaises au ras du sol, remontée face au trou. Même chemin dans les trois éditions et pour le film hors ligne | M | PL7, PL8 | Élevé | Fait : 70 secondes par planète ([mesures](docs/validation/PLANETES.md#survol-guidé-pl13)) |
-| PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étirent), tests | M | PL2 à PL8, PL13 | Élevé | À faire |
+| PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étiraient), tests | M | PL2 à PL8, PL13 | Élevé | Fait ([mesures](docs/validation/PLANETES.md#finition-pl9)) |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-Reste PL9 ; PL10 si l'envie reste.
+Reste PL10, si l'envie reste, et le budget des arrivées.
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y
@@ -274,7 +273,7 @@ texture : réservés à PL10, pour ne pas alourdir les pages ni figer le sol de 
 Signalé, vérifié, laissé tel quel : la « fuite » des nœuds audio (la norme les libère
 quand leur source finit), le double fil du son natif (sans effet), la case de l'orgue
 décochée quand le son est coupé (voulu), le seuil de couleur du remplissage en demi-
-résolution sur la mer (un réglage choisi, à remesurer en PL9).
+résolution sur la mer (remesuré en PL9, gardé).
 
 ## Étalonner les solveurs contre PhysStudio
 

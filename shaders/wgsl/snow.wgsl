@@ -53,7 +53,7 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let p = ground*(fract(seed + fract(wind*time) + sway) - 0.5);
   let far = length(p);
   let z = dot(p, ahead);
-  if (z < 0.03) { return out; }
+  if (z < 0.06) { return out; }
   let q = p - ground*(0.012*wind);
   let head = focal*vec2f(dot(p, right), dot(p, top))/z;
   let tail = focal*vec2f(dot(q, right), dot(q, top))/max(dot(q, ahead), 0.02);
@@ -77,7 +77,7 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let share = min(size/wide, 1.0)*min(size/wide, 1.0);
   // A few are clear crystals, which flash as they turn.
   let flash = select(0.0, 9.0*pow(0.5 + 0.5*sin((3.0 + 5.0*own)*time + 60.0*own), 24.0), k%6u == 0u);
-  let cover = 0.95*share*(wide/half*0.60 + 0.40)*smoothstep(0.03, 0.09, z)*(1.0 - smoothstep(0.36, 0.50, far));
+  let cover = 0.95*share*(wide/half*0.60 + 0.40)*smoothstep(0.06, 0.14, z)*(1.0 - smoothstep(0.36, 0.50, far));
   out.light = vec4f(light*(1.0 + flash), 1.0)*cover;
   out.at = vec2f(corner.x*half/wide, corner.y);
   out.ends = half/wide;

@@ -199,10 +199,10 @@ console.log('ok    application geodesic camera and physical observer velocity');
 const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
 const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly,seaTour,iceTour,tourAt})');
 for(const [t,yaw,pitch,s,high,low] of [
-  [0.0, 1.807689, -0.09, 0.011601, 0.0086085, 0.0099858],
-  [37.0, 1.765362, -0.09, 0.008643, 0.0086085, 0.0099858],
-  [150.0, 1.623452, -0.09, 0.012495, 0.0084011, 0.0094989],
-  [400.0, 1.628996, -0.18, 0.009860, 0.0079255, 0.0091936],
+  [0.0, 1.807576, -0.09, 0.011673, 0.0086085, 0.0099853],
+  [37.0, 1.765255, -0.09, 0.008737, 0.0086085, 0.0099858],
+  [150.0, 1.623321, -0.09, 0.012561, 0.0083992, 0.0094678],
+  [400.0, 1.628537, -0.18, 0.010161, 0.0079255, 0.0091936],
 ]){
   const view=sea.seaView(t),q=sea.seaPlace(view.yaw+0.02,view.pitch),w=sea.seaSwell(q,t);
   close(view.yaw,yaw,2e-6,'yaw of the sea view');close(view.pitch,pitch,1e-9,'pitch of the sea view');
@@ -227,10 +227,10 @@ console.log('ok    ice planet as gargantua-core knows it');
 for(const [tour,samples] of [
   [sea.seaTour(37,1),[
     [4.0, -1.636784, 0.223992, 2.849995],
-    [21.0, 0.883036, 0.247383, 1.166882],
-    [37.5, 1.768335, -0.083621, 1.016395],
-    [50.0, 1.712385, -0.120000, 1.003250],
-    [66.0, 1.528572, -0.072918, 1.049091],
+    [21.0, 0.883053, 0.247383, 1.166882],
+    [37.5, 1.768190, -0.083621, 1.016395],
+    [50.0, 1.712179, -0.120000, 1.003250],
+    [66.0, 1.528498, -0.072918, 1.049091],
   ]],
   [sea.iceTour({yaw:1.568,pitch:-0.072,dist:1.0178}),[
     [4.0, -1.636784, 0.230892, 2.849995],

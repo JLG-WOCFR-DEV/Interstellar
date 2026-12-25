@@ -1125,7 +1125,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) });
             entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) });
             // The automatic layout holds only what the probe reads.
-            if wgsl.contains("iceCloud") {
+            if ["iceCloud", "iceLay"].iter().any(|name| wgsl.contains(name)) {
                 entries.push(wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&cells) });
             }
         }
@@ -1229,8 +1229,9 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             let time = 40.0 * (i / 4096) as f64;
             let q = sea::place(1.50 + 0.55 * (i % 64) as f64 / 63.0, -0.36 + 0.72 * (i / 64 % 64) as f64 / 63.0);
             let w = sea::swell(q, time);
-            // Between two waves, either may be the nearer; without one, no place.
-            if h > 1e-4 && s.abs() < 0.17 {
+            // Between two waves, closer together towards the poles, either may be the
+            // nearer; without one, no place.
+            if h > 1e-4 && s.abs() < 0.17 * (1.0 - q[1] * q[1]).sqrt() {
                 high = high.max((w.high - h).abs());
                 off = off.max((w.s - s).abs());
                 assert!((w.breaks - b).abs() < 0.03, "{i}: breaks {b} {w:?}");
@@ -1243,6 +1244,69 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         eprintln!("crest off {off:.6}, height off {high:.6}, least room {least:.6} over {waves} places");
         // The texture unit interpolates in steps of 1/256: a twentieth of a crest.
         assert!(waves > 1500 && off < 5e-4 && high < 1e-4 && least > 3e-4);
+    }
+
+    /// For the sea, the drifts and the blown snow (z) at 12 latitudes (y), how
+    /// much the pattern changes a little further east and north, across the far
+    /// meridian and across another one; then the same across the places where a
+    /// belt takes over from the next.
+    const BELTS_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> beltsOut: array<vec4f>;
+fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
+  let q = vec3f(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));
+  if (kind == 0u) { return seaSkin(q, -q, 1e-4, 54.0).high*20.0; }
+  if (kind == 1u) {
+    let lay = iceLay(q, noiseF(q*8.0).x, noiseF(q*33.0).x, 1e-4);
+    return lay.drift + lay.ash;
+  }
+  return iceBlown(q, 54.0, 1e-4);
+}
+@compute @workgroup_size(64) fn beltsMap(@builtin(global_invocation_id) id: vec3u) {
+  let kind = id.x/16384u;
+  let row = id.x/1024u % 16u;
+  let k = f32(id.x % 1024u);
+  let lon = 6.0*fract(k*0.618034) - 3.0;
+  if (row < 12u) {
+    let lat = (0.10 + 0.12*f32(row) + 0.02*fract(k*0.7548777))*select(-1.0, 1.0, (id.x & 1u) == 0u);
+    let here = beltsAt(kind, lon, lat);
+    let by = array<f32, 3>(2e-4, 4e-4, 1e-4)[kind];
+    let east = beltsAt(kind, lon + by/cos(lat), lat) - here;
+    let north = beltsAt(kind, lon, lat + by) - here;
+    beltsOut[id.x] = vec4f(east*east, north*north, abs(beltsAt(kind, 3.14159, lat) - beltsAt(kind, -3.14159, lat)), abs(beltsAt(kind, lon + 3e-6, lat) - here));
+  } else {
+    let lat = acos(exp2(0.5 - f32(row - 11u)));
+    beltsOut[id.x] = vec4f(0.0, 0.0, abs(beltsAt(kind, lon, lat + 2e-6) - beltsAt(kind, lon, lat - 2e-6)), abs(beltsAt(kind, lon, lat + 5.2e-5) - beltsAt(kind, lon, lat + 4.8e-5)));
+  }
+}
+"#;
+
+    /// What lies along the parallels goes around the planets without a seam and
+    /// keeps its shape up to the poles, where meridians meet.
+    #[test]
+    fn patterns_keep_their_shape_up_to_the_poles() {
+        let data = ask_shader(BELTS_WGSL, "beltsMap", 3 * 16 * 1024, None);
+        for (kind, name) in ["sea", "drifts", "blown snow"].iter().enumerate() {
+            let rows: Vec<[f32; 4]> = (0..16)
+                .map(|row| {
+                    let at = (kind * 16 + row) * 1024;
+                    let mut sum = [0.0f32; 4];
+                    for d in &data[at..at + 1024] {
+                        (sum[0], sum[1]) = (sum[0] + d[0], sum[1] + d[1]);
+                        (sum[2], sum[3]) = (sum[2].max(d[2]), sum[3].max(d[3]));
+                    }
+                    sum
+                })
+                .collect();
+            let shape: Vec<f32> = rows[..12].iter().map(|r| (r[0] / r[1]).sqrt()).collect();
+            let (low, high) = shape.iter().fold((f32::MAX, 0.0f32), |(a, b), &x| (a.min(x), b.max(x)));
+            // The widest step across a seam, over the widest where there is none.
+            let step = |rows: &[[f32; 4]], by: usize| rows.iter().map(|r| r[by]).fold(0.0, f32::max);
+            let (meridian, belts) = (step(&rows[..12], 2) / step(&rows[..12], 3), step(&rows[12..], 2) / step(&rows[12..], 3));
+            eprintln!("{name}: shape {low:.2} to {high:.2}, steps at the meridian {meridian:.2}, between belts {belts:.2}");
+            // Meridians draw 11 times closer at the last latitude.
+            assert!(high < 3.0 * low, "{name}: {shape:?}");
+            assert!(meridian < 2.5 && belts < 2.5, "{name}: {meridian} {belts}");
+        }
     }
 
     /// Over each place: the land, then the lowest and the highest cloud.

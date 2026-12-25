@@ -429,3 +429,78 @@ tournait depuis longtemps. Le vent est maintenant fixe dans le repère du sol. C
 à `snow_flies_low_over_the_ice` : dix minutes plus tard, si la caméra bouge d'un cheveu,
 97 % des pixels de neige restent en place (5 % avant). Pluie, embruns, mer et poussière,
 relus, n'ont pas ce défaut.
+
+## Finition (PL9)
+
+**Les pôles.** Vagues, congères et neige soufflée étaient dessinées en longitude et
+latitude : à 77° elles s'étiraient jusqu'à cinquante fois. La planète est maintenant
+partagée en ceintures. Chacune a son propre nombre de motifs par tour, donc des motifs de la même taille
+partout, et deux ceintures voisines se fondent l'une dans l'autre. La distance à la crête d'une vague est
+la vraie distance, y compris dans les calculs du processeur (`sea.rs`, `seaSwell`).
+
+- Test ajouté, `patterns_keep_their_shape_up_to_the_poles` : à douze latitudes, un motif
+  n'est jamais plus de trois fois plus long que large par rapport à ce qu'il est à
+  l'équateur, et ni le méridien 180° ni le passage d'une ceinture à l'autre ne se voient.
+- Il a trouvé un vrai défaut avant livraison : la houle disparaissait au début de chaque
+  ceinture.
+- La neige soufflée, qui ressemblait à des rubans peints, est faite de fils effilochés
+  et s'efface sur les pentes.
+
+**Comparaison au film.** Trois images côte à côte (mer, glace, orbite) :
+
+- la **mer** vue de près était l'écart le plus visible, trop lisse et trop bleue : elle est
+  plus grise, plus hachée, et le dos des vagues est plus sombre ;
+- le **ciel de la glace** était trop bleu : gris acier ;
+- les flocons collés à l'objectif, de grandes taches floues, ne sont plus dessinés ;
+- de l'orbite, les nuages de l'océan restent plus roses et plus ronds que les nappes
+  fissurées du film. C'est le choix des lots précédents, laissé tel quel.
+
+**Réglage « PC léger »**, au repos et en mouvement (ms, GTX 1070, fenêtre de 1280 × 720) :
+
+| Vue | En mouvement | Au repos |
+| --- | ---: | ---: |
+| Près de la mer | 4,1 | 5,9 |
+| Devant la vague | 2,6 à 2,9 | — |
+| Tours d'orage | 3,5 | 4,6 |
+| Cockpit, océan | 3,9 | 5,3 |
+| Sol gelé | 2,7 | 3,6 |
+| Falaises | 3,0 | 4,0 |
+| Cockpit, glace | 3,9 | 4,8 |
+| Arrivée, océan | 4,4 | 6,7 |
+| Arrivée, glace | 4,9 | 6,4 |
+
+**Remplissage en demi-résolution sur la mer**, contre la même image entièrement calculée
+(moyenne de deux instants, 1280 × 720). Le seuil de 0,070 est gardé : plus fin, il coûte 1 à 2 ms pour une
+différence invisible ; plus large, il arrondit l'écume pour moins d'une milliseconde.
+
+| Seuil | Près de la mer | Devant les vagues | Pixels à plus de 8/255 (vagues) |
+| --- | ---: | ---: | ---: |
+| 0,040 | 21,6 ms | 15,9 ms | 0,04 % |
+| **0,070** | 20,4 ms | 13,8 ms | 0,13 % |
+| 0,100 | 20,0 ms | 12,9 ms | 0,21 % |
+| 0,140 | 20,3 ms | 13,0 ms | 0,32 % |
+
+**Les sons** suivent les plans ajoutés depuis SON2 (`sound.rs`, `web/sound.js`) :
+
+- dans le cockpit, au-dessus de l'océan, **la pluie bat la verrière** : une trentaine de
+  gouttes distinctes par seconde sur un fond plus fin, là où l'eau se voit sur la vitre ; le
+  sable, qui n'avait rien à y faire, ne tombe plus que près du trou et sur la glace ;
+- à bord, **l'air du dehors est étouffé** : le grondement passe, l'écume et les sifflements
+  presque plus. Avant, on les entendait comme sans vitre ;
+- au ras de la glace, **la neige siffle** avec le vent.
+
+| Niveau (dB) | Avant | Après | Aigus avant | Aigus après |
+| --- | ---: | ---: | ---: | ---: |
+| Cockpit, océan | −23,8 | −25,9 | −35,8 | −41,8 |
+| Cockpit, glace | −26,6 | −28,3 | −42,6 | −51,9 |
+| Ras de la glace | −34,7 | −34,2 | −47,6 | −44,6 |
+
+Cockpit de Gargantua, ras des vagues et falaises : inchangés. Pendant les survols guidés, le
+son monte et descend sans à-coup : silence en orbite, premier souffle vers 22 s, le plus fort
+devant la vague. Test ajouté : `rain_on_the_glass`. Les niveaux et le spectre sont mesurés sur des
+fichiers ; personne ne les a encore écoutés.
+
+**Temps et contrôles.** Les ceintures ne coûtent rien de mesurable : près de la mer 19,6 → 19,5 ms,
+sol gelé 15,8 → 15,7, falaises 12,7 → 12,7, mer avec le vaisseau 13,1 → 13,3. Toutes les vues du trou, le
+vaisseau, le cockpit de Gargantua et l'océan vu de l'orbite sont
+identiques au bit près.

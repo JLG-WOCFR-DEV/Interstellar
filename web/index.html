@@ -1371,6 +1371,18 @@ const soundBank = (() => {
       .map(([seed, pace, f, gain]) => { const blow = gust(seed, pace), through = sweep(0.035); return w => { const g = blow(); return gain*2.6*g*g*through(w, f*(0.86 + 0.28*g)); }; });
     return loop(23, 0.050, () => { const w = n(); let sum = 0; for (const x of whistles) sum += x(w); return sum + 0.42*air(w, 700); }, []);
   };
+  // Drops on the canopy, the small ones many and high, the big ones few and dull,
+  // over the wash of all those too fine to tell apart.
+  const rain = () => {
+    const n = noise(0x3ab1f69d), squall = gust(0x62e2ac0d, 0.35), cut = low(600), soft = low(3000);
+    const glass = [[3150, 780], [2080, 560], [1340, 420], [830, 330], [510, 260]].map(([f, wide]) => ring(f, wide)), weigh = [1, 2, 4, 8, 16];
+    return loop(17, 0.050, () => {
+      const come = 0.30 + squall(), lands = 0.5 + 0.5*n() < 130*come/R, size = 0.5 + 0.5*n(), w = n(), on = Math.floor(5*size*size);
+      let x = 0.06*come*soft(w - cut(w));
+      for (let i = 0; i < 5; i++) x += glass[i](lands && i === on ? weigh[i]*(0.5 + size*size) : 0);
+      return Math.tanh(4*x);
+    }, []);
+  };
   // The crest goes over: it swells, falls all around, and drains away.
   const crest = () => {
     const n = noise(0x53a9b4d1), fall = gust(0x2e1b2138, 4), a = low(75), b = low(160), cut = low(22), high = low(700), soft = low(3600);
@@ -1429,7 +1441,7 @@ const soundBank = (() => {
   };
   // In the order of sound.rs. Those of the organ are only made for it.
   return {
-    loops: [0, 1, 2, 3, 20, 21, 22, 23],
+    loops: [0, 1, 2, 3, 20, 21, 22, 23, 24],
     make: [
       hull, clip('cabin', 0.20, true), clip('reactor', 0.47, true), deep, pulse,
       () => room(beep([1046.5], 0.10), 0.55, 0.054),
@@ -1444,7 +1456,7 @@ const soundBank = (() => {
       () => room(struck(0.14, 0x11c9dc5, 1.2, [[604, 0.45, 0.018], [1033, 0.25, 0.010]]), 0.7, 0.152),
       () => room(sand(1.5, 0x3ad8025f, 90), 0.5, 0.20), () => room(sand(2.8, 0x0fc19dc6, 330), 0.5, 0.26), () => room(sand(4.2, 0x76f988da, 170), 0.5, 0.22),
       clip('valve', 0.21), clip('strain', 0.51),
-      wind, roar, foam, cold, crest, crack(0x71374491, 2900, 0.055, 0.5), crack(0x3956c25b, 1700, 0.085, 0.9),
+      wind, roar, foam, cold, rain, crest, crack(0x71374491, 2900, 0.055, 0.5), crack(0x3956c25b, 1700, 0.085, 0.9),
       () => afar(creak(2.8, 0x59f111f1, 9, 23, [[71, 12], [118, 16], [187, 24], [322, 40]]), 0.42),
       stop(0x243185be, 36, 14, 0.10, [1, 0.55, 0.34, 0.20, 0.10, 0.07], 0.240),
       stop(0x550c7dc3, 58, 12.5, 0.12, [1, 0.50, 0.24, 0.20, 0.07, 0.09, 0, 0.05], 0.175),
@@ -1453,7 +1465,7 @@ const soundBank = (() => {
     ],
   };
 })();
-const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_WIND = 20, SOUND_CREST = 24, SOUND_ORGAN = 28;
+const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_WIND = 20, SOUND_CREST = 25, SOUND_ORGAN = 29;
 // The bow rises under thrust. Catch the pressure valve on the way up,
 // then the panels shaking. Cuts into the middle of a burn start no cues.
 function soundBurn(last, load) {
@@ -1464,9 +1476,9 @@ function soundBurn(last, load) {
   return out;
 }
 // What happens by itself: every so many seconds, how often it does, the first of
-// its sounds and how many there are. Aboard, dust and sand only fly in Cinema; then on
-// the ice, which cracks and groans.
-const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, 25, 2], [15.1, 0.75, 27, 1]];
+// its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
+// never over the ocean, where it rains; then on the ice, which cracks and groans.
+const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, 26, 2], [15.1, 0.75, 28, 1]];
 const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 5], SOUND_ICE = [5, 7];
 const soundHash = (a, b) => {
   let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca77);
@@ -1531,15 +1543,26 @@ function soundWave({ high, s, crest }) {
   const x = s/crest/(s > 0 ? 4 : 1.5);
   return Math.min(1, crest/0.0075)/(1 + x*x)*Math.exp(-Math.max(0, high - 1.2*crest)/0.008);
 }
-// Levels of the wind, the roar, the foam and the cold, and the pace of the wind.
-// The air thins out to nothing over the clouds.
-function soundAir(air) {
+// What the glass lets through of the wind, the roar, the foam and the cold, and of
+// the short sounds of the planets.
+const SOUND_GLASS = [0.45, 0.50, 0.10, 0.20], SOUND_MUFFLED = 0.45;
+// Levels of the wind, the roar, the foam, the cold and the rain, and the pace of the
+// wind. The air thins out to nothing over the clouds. Aboard, the glass lets the low
+// sounds through and keeps the others out; the drops that show on it (vsCabin,
+// cabin.wgsl) are heard.
+function soundAir(air, aboard) {
+  const [wind, roar, foam, cold, pace] = soundOutdoors(air), glass = aboard ? SOUND_GLASS : [1, 1, 1, 1];
+  const k = Math.min(1, Math.max(0, (air.high - 0.0225)/0.0225));
+  return [wind*glass[0], roar*glass[1], foam*glass[2], cold*glass[3], aboard && !air.ice ? 1 - k*k*(3 - 2*k) : 0, pace];
+}
+// The same but for the rain, in the open.
+function soundOutdoors(air) {
   const { ice, high, breaks } = air, k = Math.min(1, Math.max(0, (high - 0.03)/0.09));
   const thin = 1 - k*k*(3 - 2*k), low = Math.exp(-high/0.010);
   if (ice) {
-    // It whistles between the plates of cloud.
-    const howl = Math.exp(-(((high - 0.0165)/0.0075)**2));
-    return [0.40*thin*(0.5 + 0.5*low), 0, 0, thin*(0.40 + 0.60*howl), 0.82 + 0.30*howl];
+    // It whistles between the plates of cloud, and the snow hisses along the ground.
+    const howl = Math.exp(-(((high - 0.0165)/0.0075)**2)), snow = Math.exp(-high/0.004);
+    return [0.40*thin*(0.5 + 0.5*low), 0, 0.70*thin*snow, thin*(0.40 + 0.60*howl), 0.82 + 0.30*howl];
   }
   const wave = soundWave(air);
   return [
@@ -1569,7 +1592,7 @@ function createSound({ changed }) {
   let last = null, clock = 0, front = null, aboard = false, near = 0;
   // The organ: wanted, its bus, its level, the time it has played, its stops.
   let organ = false, choir = null, swell = 0, music = 0, stops = null;
-  let open = null, outside = 0, air = null, airs = [0, 0, 0, 0, 1];
+  let open = null, outside = 0, air = null, airs = [0, 0, 0, 0, 0, 1];
   const show = () => {
     button.innerHTML = icon(on ? 'M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8' : 'm22 9-6 6M16 9l6 6');
     button.title = (on ? 'Couper le son' : 'Activer le son') + ' (U)';
@@ -1657,23 +1680,23 @@ function createSound({ changed }) {
     music += dt;
   }
   // The air of a planet, where there is some.
-  function breathe(next, dt) {
+  function breathe(next, inside, dt) {
     const t = ctx.currentTime, was = air;
     air = next;
     if (!air !== !was) open.gain.setTargetAtTime(air ? 1 : 0, t, air ? 0.45 : 0.05);
     if (!air) return;
-    const levels = soundAir(air);
+    const levels = soundAir(air, inside), glass = inside ? SOUND_MUFFLED : 1;
     levels.forEach((x, i) => {
       if (Math.abs(x - airs[i]) < 0.004 && (x > 0 || airs[i] === 0)) return;
       airs[i] = x;
-      for (const param of i < 4 ? [winds[i].bus.gain] : winds[0].sources.map(source => source.playbackRate)) param.setTargetAtTime(x, t, 0.4);
+      for (const param of i < 5 ? [winds[i].bus.gain] : winds[0].sources.map(source => source.playbackRate)) param.setTargetAtTime(x, t, 0.4);
     });
     const cues = [];
     if (air.ice) {
       cues.push(...soundCues(outside, outside + dt, SOUND_ICE));
-      for (const cue of cues) cue[1] *= levels[3];
+      for (const cue of cues) cue[1] *= soundOutdoors(air)[3]*glass;
       outside += dt;
-    } else if (soundCaught(was, air)) cues.push([SOUND_CREST, soundWave(air)*(0.75 + 0.25*air.breaks), 0, 1]);
+    } else if (soundCaught(was, air)) cues.push([SOUND_CREST, soundWave(air)*(0.75 + 0.25*air.breaks)*glass, 0, 1]);
     for (const [sound, loud, side, pace] of cues) play(sound, gain(loud, open), { side, pace });
   }
   function step(view, now) {
@@ -1683,14 +1706,14 @@ function createSound({ changed }) {
     front = view.front;
     if (!on || !out || ctx.state !== 'running') { load = null; return; }
     sing(view.playing && organ, view.playing && view.r !== null ? soundNear(view.r) : 0, dt);
-    breathe(view.playing && view.air?.high < 0.12 ? view.air : null, dt);
     const t = ctx.currentTime, inside = view.playing && view.aboard;
+    breathe(view.playing && view.air?.high < 0.12 ? view.air : null, inside, dt);
     // It fades in, and stops dead: outside there is no air.
     if (inside !== aboard) { aboard = inside; cabin.gain.setTargetAtTime(inside ? 1 : 0, t, inside ? 0.45 : 0.02); }
     const close = view.playing && view.r !== null ? soundNear(view.r) : 0;
     if (Math.abs(close - near) > 0.002 || (close === 0 && near > 0)) { near = close; deep.gain.setTargetAtTime(near, t, 0.6); }
     if (!inside) { load = null; return; }
-    const cues = soundCues(clock, clock + dt, view.cinema ? SOUND_DUSTY : SOUND_ABOARD);
+    const cues = soundCues(clock, clock + dt, view.cinema && !(view.air && !view.air.ice) ? SOUND_DUSTY : SOUND_ABOARD);
     clock += dt;
     cues.push(...soundBurn(load, view.load));
     if (load !== view.load) {

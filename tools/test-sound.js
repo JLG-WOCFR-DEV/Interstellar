@@ -33,13 +33,14 @@ const bank = soundBank.make.map(make => {
 });
 const aboard = soundCues(0, 120, SOUND_DUSTY), cues = aboard.concat(soundCues(0, 120, SOUND_ICE));
 const notes = soundNotes(0, 200);
-// [ice, altitude, before the crest, its height, its foam], then what is heard of it.
+// [ice, altitude, before the crest, its height, its foam], then what is heard of it
+// in the open, and aboard.
 const air = [
   [0, 0.003, 0.0312, 0.008, 0.7], [0, 0.0092, -0.001, 0.008, 1], [0, 0.003, 1, 0, 0], [0, 0.032, 0.02, 0.0078, 0.4],
   [0, 0.09, -0.03, 0.007, 0.2], [0, 0.9, 0.01, 0.007, 1], [1, 0.005, 0.01, 0.007, 1], [1, 0.0178, 0, 0, 0], [1, 0.06, 0, 0, 0],
 ].map(([ice, high, s, crest, breaks]) => {
   const at = { ice: ice > 0, high, s, crest, breaks };
-  return [ice, high, s, crest, breaks, ...soundAir(at), soundWave(at)];
+  return [ice, high, s, crest, breaks, ...soundAir(at, false), ...soundAir(at, true), soundWave(at)];
 });
 if (process.argv.includes('--write')) {
   fs.writeFileSync(file, '{"bank": [\n' + bank.map(x => JSON.stringify(x)).join(',\n') + '\n], "cues": [\n' + cues.map(x => JSON.stringify(x)).join(',\n') + '\n], "notes": [\n' + notes.map(x => JSON.stringify(x)).join(',\n') + '\n], "air": [\n' + air.map(x => JSON.stringify(x)).join(',\n') + '\n]}\n');
@@ -69,8 +70,8 @@ assert.equal(fronts, 4);
 assert.equal(soundFront(0, 50, 12.6), false);
 assert.ok(soundNear(17) === 0 && soundNear(3) === 1);
 // Silence in space, and one crash when a crest goes by, none when the view jumps.
-assert.deepEqual(soundAir({ ice: false, high: 0.12, s: 0.01, crest: 0.008, breaks: 1 }).slice(0, 4), [0, 0, 0, 0]);
-assert.deepEqual(soundAir({ ice: true, high: 0.9, s: 1, crest: 0, breaks: 0 }).slice(0, 4), [0, 0, 0, 0]);
+assert.deepEqual(soundAir({ ice: false, high: 0.12, s: 0.01, crest: 0.008, breaks: 1 }, true).slice(0, 5), [0, 0, 0, 0, 0]);
+assert.deepEqual(soundAir({ ice: true, high: 0.9, s: 1, crest: 0, breaks: 0 }, false).slice(0, 5), [0, 0, 0, 0, 0]);
 const at = (x, ice = false) => ({ ice, high: 0.009, s: 0.008*x, crest: 0.008, breaks: 1 });
 assert.ok(soundCaught(at(0.1), at(-0.1)) && !soundCaught(at(-0.1), at(0.1)) && !soundCaught(at(20), at(-20)));
 assert.ok(!soundCaught(null, at(-0.1)) && !soundCaught(at(0.1, true), at(-0.1, true)) && !soundCaught(at(-0.1), at(-0.2)));

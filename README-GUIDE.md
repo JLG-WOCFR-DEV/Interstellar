@@ -330,7 +330,8 @@ très grave près du trou.
 Les planètes ont de l'air, donc du son. Descendez au « Ras des vagues » : le vent et
 le grondement montent avec l'écume, et la vague tombe sur vous quand elle vous
 rattrape. Sur la planète de glace, l'air siffle entre les falaises de nuages gelés, et
-la glace craque au loin. Vues de l'espace, les deux planètes sont muettes.
+la glace craque au loin. Dans leurs cockpits, la verrière étouffe tout cela ; sur l'océan,
+la pluie tambourine dessus. Vues de l'espace, les deux planètes sont muettes.
 
 L'option « Orgue », juste sous « Son », ajoute une musique lente. Elle s'entend
 partout, même dans l'espace, et s'amplifie près du trou. L'activer allume aussi le
