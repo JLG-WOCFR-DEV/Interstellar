@@ -452,6 +452,11 @@ fn planetSunlight(x: f32, h: f32, s: f32) -> vec3f {
   let tau = PLANET_TAU_R*exp(-h/PLANET_HR) + PLANET_TAU_O + vec3f(PLANET_TAU_M*exp(-h/PLANET_HM));
   return exp(-tau*mass)*(t*t*(3.0 - 2.0*t));
 }
+// What it paints on clouds and water: gold, then copper as the disk goes down.
+fn planetDawn(x: f32, h: f32, s: f32) -> vec3f {
+  let low = 1.0 - smoothstep(-0.05, 0.50, x);
+  return planetSunlight(x, h, s)*mix(vec3f(1.0), vec3f(1.30, 1.00, 0.74), low);
+}
 const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
 struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32, shaded: bool }
 var<private> planetRay: PlanetRay;
@@ -474,7 +479,7 @@ fn setSegment(a: vec3f, b: vec3f, vel: vec3f) {
 // The state of the clouds around a point q0: the map from q to noise space is
 // linearized there (base + turn*(q - q0)), so that marching through the cloud
 // layer does not evaluate the winds and storms again.
-struct PlanetWeather { q0: vec3f, base: vec3f, turn: mat3x3f, drift: mat3x3f, cover: f32, storm: f32 }
+struct PlanetWeather { q0: vec3f, base: vec3f, turn: mat3x3f, drift: mat3x3f, cover: f32, storm: f32, eye: f32, dim: f32 }
 fn planetStorm(i: i32) -> vec4f {
   // Centre (drifting frame) and radius.
   switch (i) {
@@ -487,6 +492,9 @@ fn planetStorm(i: i32) -> vec4f {
   }
 }
 const PLANET_CLOUD_SCALE = 3.1;
+// The share of billows in each octave of the decks: the third and the fourth
+// crack them into banks with dark water between. In y, their weight.
+fn cloudPuff(i: i32) -> vec2f { return select(vec2f(0.30, 1.0), vec2f(0.85, 1.5), i == 2 || i == 3); }
 fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   var w: PlanetWeather;
   w.q0 = q;
@@ -498,7 +506,9 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   var p = drift*q;
   var m = drift;
   w.storm = 0.0;
-  var eye = 0.0;
+  w.eye = 0.0;
+  w.dim = 0.0;
+  var wall = 0.0;
   for (var i = 0; i < PLANET_STORMS; i++) {
     let c = planetStorm(i);
     let e = p - c.xyz;
@@ -524,7 +534,14 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
       let grad = e*drift;
       m += mat3x3f(sweep*grad.x, sweep*grad.y, sweep*grad.z);
       w.storm = (1.0 - smoothstep(0.25, 1.0, r));
-      eye = (1.0 - smoothstep(0.020, 0.075, r + 0.05*(noiseD(p*23.0).x - 0.5)));
+      // The eye: a funnel with a ragged rim, ringed by the highest towers. Its
+      // wall keeps the low disk from the side it stands on.
+      let rim = r + 0.050*(noiseD(p*26.0).x - 0.5) + 0.022*(noiseD(p*83.0).x - 0.5);
+      w.eye = 1.0 - smoothstep(0.022, 0.085, rim);
+      wall = exp(-pow((rim - 0.110)/0.045, 2.0));
+      let sunny = drift*(vec3f(1.0, 0.0, 0.0) - q*q.x);
+      let long = CLOUD_DEEP*0.8/(c.w*max(q.x, 0.08));
+      w.dim = w.eye*smoothstep(0.035, 0.075, dot(e, sunny)*inverseSqrt(max(dot(sunny, sunny), 1e-5))/c.w + long);
       break;
     }
   }
@@ -537,14 +554,14 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   // Wet belts at the equator and mid latitudes, dry ones between them.
   let lat = q.y*q.y;
   let belts = 0.045*cos(8.5*lat - 0.4) - 0.015;
-  w.cover = belts + 0.150*w.storm - 0.34*eye;
+  w.cover = belts + 0.130*w.storm + 0.11*wall - 0.27*w.eye;
   return w;
 }
 // Cloud mass at q (clear below 0, a full tower at 1) and its slope along dir.
 fn planetCloud(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32) -> vec2f {
   // Winds and storms shape the decks and comb their edges.
-  let deck = planetFbm(w.base + w.turn*(q - w.q0), w.turn*dir, min(octaves, 6.0), 0.30, 0.56);
-  return vec2f((deck.x + w.cover + 0.030)*3.4, deck.y*3.4);
+  let deck = cloudDeck(w, q, dir, octaves, -9.0);
+  return deck.xy;
 }
 // The same for the march, given up as soon as the octaves left cannot raise a
 // cloud to this level of the layer: z is then how far over it the point is.
@@ -558,13 +575,14 @@ fn cloudDeck(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32, level: f32) -
   for (var i = 0; i < 6; i++) {
     if (f32(i) >= octaves) { break; }
     // Half of an octave and of all the finer ones.
-    let short = need - sum.x - 1.14*amp;
+    let short = need - sum.x - 1.50*amp;
     if (i > 1 && short > 0.02) { return vec3f(sum*3.4, short); }
     let n = noiseD(p);
     var v = vec2f(n.x - 0.5, dot(n.yzw, e));
     if (i > 1) {
       let s = select(-1.0, 1.0, v.x >= 0.0);
-      v = mix(v, vec2f(2.0*s*v.x - 0.36, 2.0*s*v.y), 0.30);
+      let puff = cloudPuff(i);
+      v = puff.y*mix(v, vec2f(2.0*s*v.x - 0.36, 2.0*s*v.y), puff.x);
     }
     sum += amp*clamp(octaves - f32(i), 0.0, 1.0)*v;
     p = PLANET_OCTAVE*p + vec3f(1.7, 9.2, 4.1);
@@ -579,6 +597,23 @@ fn cloudHigh(mass: f32, herd: f32) -> f32 {
   // The clusters swell the decks; they do not break them into balls.
   let m = mass + 0.75*(herd - 0.36)*smoothstep(-0.25, 0.55, mass);
   return 0.30*smoothstep(0.0, 0.34, m) + 0.70*smoothstep(0.32, 1.45, m);
+}
+// Threads of ice far over the decks, which the storms shed and the winds comb:
+// how much of the sky they veil at q.
+const VEIL_HIGH = 0.0262;
+fn cloudVeil(w: PlanetWeather, q: vec3f, foot: f32) -> f32 {
+  let P = w.base + w.turn*(q - w.q0);
+  let far = noiseD(P*0.9 + vec3f(5.3, 2.2, 8.1));
+  let some = far.x + 0.16*w.storm - 0.25*w.eye;
+  if (some < 0.46) { return 0.0; }
+  // Combed along the winds, frayed across them.
+  let C = P + 0.22*far.yzw + 0.035*noiseD(P*5.0).yzw;
+  let size = foot*PLANET_CLOUD_SCALE;
+  let a = noiseD(C*vec3f(3.0, 13.0, 3.0)).x;
+  let b = noiseD(C*vec3f(8.0, 57.0, 8.0) + vec3f(2.0) + 0.9*a).x;
+  let c = noiseD(C*vec3f(27.0, 230.0, 27.0) + vec3f(7.0) + 1.6*b).x;
+  let comb = 0.6*a + 0.20 + 0.60*(b - 0.5)*(1.0 - smoothstep(0.2, 0.9, 57.0*size)) + 0.42*(c - 0.5)*(1.0 - smoothstep(0.2, 0.9, 230.0*size));
+  return 0.75*smoothstep(0.46, 0.80, some)*smoothstep(0.34, 0.86, comb);
 }
 const CLOUD_HERD = 41.0; // cells per radius: clusters, heads, curls
 const CLOUD_HEAD = 131.0;
@@ -919,9 +954,9 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   let ridge = planetFbm(q*7.5 + vec3f(bank*5.0, 4.0, bank*3.0), vec3f(0.0), planetDetail(7.5, foot, 5.0), 1.0, 0.5).x;
   let vein = abs(planetFbm(q*4.4 + vec3f(2.0, bank*2.0, 9.0), vec3f(0.0), planetDetail(4.4, foot, 5.0), 0.0, 0.55).x);
   let depth = bank*2.1 + ridge*0.75 - 0.22*(1.0 - smoothstep(0.0, 0.075, vein));
-  water = mix(vec3f(0.0020, 0.0110, 0.0420), vec3f(0.0030, 0.0360, 0.0960), smoothstep(-0.55, 0.05, depth));
-  water = mix(water, vec3f(0.0080, 0.1900, 0.2500), smoothstep(-0.02, 0.30, depth));
-  water = mix(water, vec3f(0.1500, 0.4700, 0.4200), smoothstep(0.30, 0.72, depth));
+  water = mix(vec3f(0.0020, 0.0085, 0.0260), vec3f(0.0035, 0.0230, 0.0500), smoothstep(-0.55, 0.10, depth));
+  water = mix(water, vec3f(0.0100, 0.0980, 0.1240), smoothstep(0.05, 0.42, depth));
+  water = mix(water, vec3f(0.1100, 0.2900, 0.2700), smoothstep(0.40, 0.85, depth));
   }
 
   // Tidal waves: steep fronts running around the planet, one behind the
@@ -1057,7 +1092,7 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
     n -= (ripple - q*dot(ripple, q))*(chop*mix(0.030, 0.090, choppy)*(1.0 - 0.9*calm*relief));
   }
   // Slopes too small for the pixel widen the reflection instead.
-  var rough = mix(0.235, 0.150, chop);
+  var rough = mix(0.190, 0.150, chop);
   if (relief > 0.0) {
     let skin = seaSkin(q, d, waveMet.pix, time);
     let ease = relief*(1.0 - 0.9*calm);
@@ -1068,7 +1103,7 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   }
   n = normalize(n);
 
-  let sun = planetSunlight(x, 0.0, s);
+  let sun = planetDawn(x, 0.0, s);
   let sky = planetAmbient(x, s);
   // The disk hides behind the wave.
   let sunny = shade*mix(1.0, smoothstep(waveWall - 0.25, waveWall + 0.10, x + 0.02), 0.85*step(1e-3, waveWall));
@@ -1087,7 +1122,7 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   let seen = smoothstep(-0.04, 0.10, dot(r, q));
   // Low mirrored rays meet the wave instead of the sky.
   let clear = 1.0 - relief*step(1e-3, waveWall)*(1.0 - smoothstep(0.6*waveWall, 1.3*waveWall, dot(r, q)));
-  L += sun*(mix(planetGlitter(r, rough), seaGlitter(r, rough), relief*(1.0 - calm))*(mix(0.065, 0.004, relief*(1.0 - calm)) + 0.93*fres)*seen*sunny*clear*(1.0 - foam));
+  L += sun*(mix(planetGlitter(r, rough), seaGlitter(r, rough), relief*(1.0 - calm))*(mix(0.11, 0.004, relief*(1.0 - calm)) + mix(1.8, 0.93, relief)*fres)*seen*sunny*clear*(1.0 - foam));
   let bright = mix(vec3f(1.15, 1.6, 2.0), mix(vec3f(3.4, 2.6, 2.1), vec3f(0.75, 1.05, 1.35), smoothstep(0.0, 0.55, dot(r, q))), calm*relief);
   let above = sky*mix(vec3f(0.20, 0.34, 0.38), bright*open, clear);
   return L + fres*above*(1.0 - 0.6*foam);
@@ -1254,7 +1289,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         let tau = dens*dt*thick;
         let seen = exp(-tau);
         let x = q.x;
-        let sun = planetSunlight(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s);
+        let sun = planetDawn(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s)*(1.0 - 0.8*w.dim*(1.0 - level));
         // What stands between here and the disk: the cloud above, then the
         // towers on the way.
         let a = CLOUD_DEEP*0.40;
@@ -1266,11 +1301,14 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         let block = 1.3*max(high - level, 0.0)/(0.35 + max(x, 0.0)) + 3.0*max(ha - level - 0.40*climb, 0.0) + 4.2*max(hb - level - 1.60*climb, 0.0);
         // Scattered again and again, light goes deeper than its first straight line.
         let lit = (0.72*exp(-1.9*block) + 0.28*exp(-0.35*block))*(0.36 + 0.64*sphereLight(x, s))*clamp(1.0 + mix(0.5, 1.6, bold)*turned - 0.06*mass.y, 0.35, 1.5);
-        let open = (0.40 + 0.60*level)*(0.55 + 0.45*smoothstep(0.1, 0.7, head.w));
+        let open = (0.40 + 0.60*level)*(0.55 + 0.45*smoothstep(0.1, 0.7, head.w))*(1.0 - 0.5*w.eye);
         let sky = planetAmbient(x, s)*open;
         // Edges glow when the disk stands behind them.
         let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.02, 0.34, body))*exp(-0.8*block)*0.80;
-        var glow = (0.92*lit + 0.6*rim)*sun + sky;
+        // Skimmed towards the disk, the decks send its light on.
+        let skim = 1.0 - min(-dot(q, d)*1.6, 1.0);
+        let on = 1.0 + 0.9*skim*skim*pow(max(d.x, 0.0), 4.0)*(1.0 - 0.6*near);
+        var glow = (0.92*lit*on + 0.6*rim)*sun + sky;
         let dark = (1.0 - smoothstep(-0.30, 0.05, x));
         if (dark > 0.0) {
           glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time)*vec3f(0.55, 0.66, 1.00)*1.1;
@@ -1294,11 +1332,33 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
       let rise = PLANET_CLOUD*0.65/max(qs.x, 0.10);
       let leanS = vec3f(1.0, 0.0, 0.0) - qs*qs.x;
       let above = planetCloud(w, normalize(qs + leanS*min(rise, 0.05)), vec3f(0.0), min(coarse, 4.0)).x;
-      let shade = 1.0 - 0.78*smoothstep(-0.05, 0.45, above);
+      let shade = (1.0 - 0.78*smoothstep(-0.05, 0.45, above))*(1.0 - 0.7*w.dim);
       let footSea = ray.foot/sqrt(max(-dot(qs, d), 0.06));
       ground += (1.0 - cover)*planetSea(w, qs, d, s, footSea, shade, time, relief);
     }
     solid = max(solid, cover);
+  }
+  // The veil: over all of it from above, behind it from below.
+  let ceil = 1.0 + VEIL_HIGH;
+  if (b2 < ceil*ceil) {
+    let root = sqrt(ceil*ceil - b2);
+    let over = -B - root > ray.start;
+    let tv = select(-B + root, -B - root, over);
+    if (tv > ray.start && (over || (!hit && solid < 0.98))) {
+      let qv = normalize(o + tv*d);
+      let slant = max(abs(dot(qv, d)), 0.05);
+      let pix = select(ray.foot, min((tv - ray.start)*readAng(), ray.foot), ray.start > -900.0);
+      var veil = cloudVeil(planetWeather(qv, time), qv, pix/slant);
+      if (veil > 0.0) {
+        // Edge-on it thins out, or its shell would draw a line in the sky.
+        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over);
+        let c = max(d.x, 0.0);
+        let shine = planetDawn(qv.x, VEIL_HIGH, s)*(0.26 + 0.40*smoothstep(-s, s, qv.x)*(0.5 + pow(c, 8.0))) + planetAmbient(qv.x, s);
+        if (over) { ground = mix(ground, shine, veil); }
+        else { ground += (1.0 - solid)*veil*shine; }
+        solid = 1.0 - (1.0 - solid)*(1.0 - veil);
+      }
+    }
   }
 
   // Spray before the wave: it glows against the disk above the crest, and
@@ -1435,10 +1495,15 @@ fn iceCloud(p: vec3f, detail: f32) -> f32 {
   // Drawn out along the parallels, bent by the winds that froze with them.
   let wind = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9));
   let c = q*vec3f(7.0, 15.0, 7.0) + (wind.x - 0.5)*vec3f(1.8, 2.6, -1.5);
-  let deck = noiseF(c).x*0.60 + noiseF(c*2.7 + vec3f(4.0, 1.0, 6.0)).x*0.30 + noiseF(c*7.1 + vec3f(2.0, 7.0, 3.0)).x*0.10 + (noiseF(c*21.0 + vec3f(6.0, 1.0, 8.0)).x - 0.5)*0.075;
-  // Rifts split the plates into cliffs that face each other.
+  // The finer two are turned: along the parallels they would line up in rows.
+  let k0 = PLANET_OCTAVE*c;
+  let chip = noiseF(k0*3.5 + vec3f(2.0, 7.0, 3.0)).x - 0.5;
+  let chip2 = noiseF(k0*10.2 + vec3f(6.0, 1.0, 8.0)).x - 0.5;
+  let deck = noiseF(c).x*0.60 + noiseF(c*2.7 + vec3f(4.0, 1.0, 6.0)).x*0.30 + 0.05 + 0.10*chip + 0.075*chip2;
+  // Rifts split the plates into cliffs that face each other, along a broken
+  // line.
   let split = noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0));
-  let rift = abs(split.x - 0.5);
+  let rift = abs(split.x - 0.5 + 0.024*chip + 0.055*chip2);
   let side = min((deck - 0.465)*0.100, (rift - 0.045)*0.080);
   let mid = 1.0 + ICE_DECK + 0.0014*wind.y;
   let high = r - mid;
@@ -1589,7 +1654,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       let k = vec2f(1.0, -1.0);
       n = -normalize(k.xyy*iceCloud(p + e*k.xyy, detail) + k.yyx*iceCloud(p + e*k.yyx, detail)
         + k.yxy*iceCloud(p + e*k.yxy, detail) + k.xxx*iceCloud(p + e*k.xxx, detail) + vec3f(1e-9));
-      n = normalize(mix(n, q, 0.75*far)); // walls narrower than a pixel or so
+      n = normalize(mix(n, q, 0.45*far)); // walls narrower than a pixel or so
       let up = dot(n, q);
       // How buried the point is, in its hollow and between the folds.
       let bury = clamp(1.0 + iceCloud(p + 0.0011*n, min(detail, 2.0))/0.0011, 0.0, 1.0);
@@ -1600,7 +1665,12 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       // The winds drew long grey bands in the tops before they froze.
       let blown = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9)).yzw;
       let drawn = q*vec3f(9.0, 34.0, 9.0) + 1.1*blown;
-      let band = noiseF(drawn).x*0.6 + noiseF(drawn*3.1 + vec3f(5.0)).x*0.4;
+      let bent = noiseF(drawn);
+      let bent2 = noiseF(drawn*3.1 + vec3f(5.0));
+      let band = bent.x*0.6 + bent2.x*0.4;
+      // They lie in long folds, which the low light brings out.
+      let fold = (bent.yzw*0.6 + bent2.yzw*(0.4*2.2))*vec3f(1.0, 3.0, 1.0);
+      n = normalize(n - 0.16*smoothstep(0.5, 0.95, up)*(fold - q*dot(fold, q)));
       // Beds of old, grey ice show in the walls, ash in the folds.
       let layer = noiseF(vec3f(q.x*30.0, (r - 1.0)*2300.0 + 3.0*noiseF(q*60.0).x, q.z*30.0)).x;
       let rime = cellsAtSize(p*2600.0, pix*2600.0).w;
@@ -1624,7 +1694,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       let sway = noiseF(q*8.0).x + 0.35*noiseF(q*27.0).x;
       // Black grit everywhere, frosted white: by the shape of the land, by
       // drifts, by patches, then stone by stone.
-      let drift = noiseF(vec3f(along*45.8366, q.y*210.0 + 3.0*sway, 6.0)).x;
+      let drift = noiseF(vec3f(along*45.8366, q.y*170.0 + 13.0*sway, 6.0)).x;
       let patchy = noiseF(q*640.0 + vec3f(4.0*drift)).x;
       let clod = cellsAtSize(q*2900.0 + 0.6*patchy, 2.0*pix*2900.0);
       let lump = noiseF(q*2900.0);
@@ -1636,11 +1706,12 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
         let grain = cellsAtSize(q*26000.0 + 1.2*stone.yzw, pix*26000.0).w;
         grit += fine*0.9*(stone.x - 0.5) + 0.8*(grain - 0.43)*(1.0 - smoothstep(0.15, 0.80, pix*26000.0));
       }
-      let cover = 1.5*(drift - 0.5) + 1.0*(patchy - 0.5) + 0.75*(clod.w - 0.43) + 1.5*(grit - 0.43);
+      // What a pixel cannot hold fades to its mean.
+      let cover = 1.5*(drift - 0.5)*(1.0 - smoothstep(0.10, 0.45, pix*170.0)) + 1.0*(patchy - 0.5)*(1.0 - smoothstep(0.15, 0.60, pix*640.0)) + 0.75*(clod.w - 0.43) + 1.5*(grit - 0.43);
       var snow = smoothstep(-0.34, 0.42, 1.25*cover + 1.6*(up - 0.95) - 0.10);
       // Long stripes of ash along the glaciers.
-      let ash = noiseF(vec3f(along*7.6394, q.y*95.0 + 1.1*sway, 4.0)).x*0.6
-        + noiseF(vec3f(along*20.3718, q.y*330.0 + 2.4*sway, 9.0)).x*0.4;
+      let ash = noiseF(vec3f(along*7.6394, q.y*95.0 + 4.0*sway, 4.0)).x*0.6
+        + noiseF(vec3f(along*20.3718, q.y*270.0 + 15.0*sway, 9.0)).x*0.4;
       snow *= 1.0 - 0.72*(0.4 + 0.6*floor)*smoothstep(0.44, 0.60, ash + 0.10*(patchy - 0.5));
       // The glaciers break into blades: ice under the frost, grey green.
       let torn = floor*smoothstep(0.40, 0.58, noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x);
@@ -1658,14 +1729,14 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       n = normalize(n - (bump - n*dot(bump, n)));
       hollowed = 1.0 - 0.55*crack - 0.30*rough*(1.0 - clod.w);
       // From orbit, the mist at the foot of the clouds and the snow they shed.
-      if (far > 0.0) { tint = mix(mix(tint, vec3f(0.42, 0.47, 0.52), 0.40*far), vec3f(0.44, 0.48, 0.52), 0.85*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*260.0)); }
+      if (far > 0.0) { tint = mix(tint, vec3f(0.13, 0.22, 0.31), 0.72*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*420.0)); }
       open = (0.45 + 0.55*up)*hollowed;
       gloss = ice*(1.0 - snow);
     }
-    let sun = planetSunlight(q.x, r - 1.0, s)*ICE_WHITE;
+    let sun = mix(planetSunlight(q.x, r - 1.0, s), planetDawn(q.x, r - 1.0, s), 0.10 + 0.60*far)*ICE_WHITE;
     let sky = planetAmbient(q.x, s)*select(vec3f(1.62, 1.42, 1.16), vec3f(2.45, 1.47, 0.87), met.cloud);
     var shade = iceShade(p + n*max(2.0*pix, 0.0003), select(0.0, clamp(log2(0.0045/pix), 0.0, 1.0), met.cloud));
-    shade = mix(shade, 1.0, 0.80*far);
+    shade = mix(shade, 1.0, 0.20*far);
     let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*shade;
     ground = tint*(lit*sun + sky*select(1.15, 1.5, met.cloud)*open*mix(0.55, 1.0, shade));
     // Light crosses the thin edges and comes out blue.
@@ -4809,7 +4880,7 @@ const SPREAD_PLANET = 0.100;
 // Among the waves, whose foam is all edges: finer would trace most of it twice.
 const SPREAD_SEA = 0.070;
 // Ice is creased all over, but softly.
-const SPREAD_ICE = 0.160;
+const SPREAD_ICE = 0.180;
 // Largest change of the lens over a step, against the step.
 const SPREAD_LENS = 0.70;
 fn fillTone(c: vec3f) -> f32 {

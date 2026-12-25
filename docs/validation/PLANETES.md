@@ -210,3 +210,64 @@ Cinq signalements vérifiés sur le code et à l'image avant d'y toucher.
 
 Vues près du sol, avant puis après (ms, meilleure de quatre passes) : mer 22,1 et 22,1,
 ras des nuages 13,9 et 13,7, falaises 15,4 et 15,4, sol gelé 15,1 et 15,8.
+
+## Les deux globes (PL7)
+
+Repères : les deux vues du film prises d'une orbite (nuages fissurés, eau presque noire,
+lumière rasante du disque).
+
+**Océan**
+
+- **Nuages fissurés** : les troisième et quatrième octaves des nappes sont pliées et
+  renforcées (`cloudPuff`). Elles se fendent en bancs, avec l'eau sombre entre eux ; les
+  bras des cyclones prennent du relief. Aucune lecture de plus.
+- **Œil du cyclone** : un entonnoir au bord irrégulier, ceint des plus hautes tours, avec
+  des nuages bas au fond et l'ombre du mur du côté du disque.
+- **Voile de cirrus** (`cloudVeil`, prévu en PL8) : des fils peignés par les vents, au-
+  dessus des nappes. Vu de la mer, l'anneau brille au travers. Il s'efface de profil, où
+  sa coque traçait une ligne dans le ciel. Coût mesuré nul.
+- **Eau** plus sombre, hauts-fonds moins turquoise, reflet du disque plus net.
+- **Aube** (`planetDawn`) : nuages, voile et mer se dorent là où le disque est bas. L'air
+  n'est pas teinté. Un premier réglage plus cuivré donnait des nuages couleur de sable.
+
+**Glace**
+
+- **Ombres et plis** : de loin, les plaques portaient leur ombre à 20 % seulement ; elle
+  est désormais presque entière. Le vent a laissé de longs plis que la lumière basse
+  révèle.
+- **Failles** sombres et bleues, au tracé brisé : la forme des plaques change donc aussi
+  de près, dans le shader, `ice.rs` et `index.html`. Le canyon de la vue « Falaises » est
+  plus étroit. Les deux octaves fines sont tournées : elles s'alignaient en rangées.
+- **Givre** : ce qu'un pixel ne contient pas s'efface vers sa moyenne.
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Globe, océan | 5,3 | 6,0 |
+| Côté jour | 8,4 | 9,5 |
+| Arrivée, océan | 30,2 | 31,1 |
+| Près de la mer | 22,0 | 22,6 |
+| Près de la mer, vaisseau | 14,6 | 14,8 |
+| Ras des nuages | 13,6 | 14,3 |
+| Tours d'orage | 18,3 | 18,7 |
+| Au large, vaisseau | 18,5 | 18,8 |
+| Globe, glace | 4,8 | 5,7 |
+| Arrivée, glace | 27,9 | 30,6 |
+| Descente | 13,9 | 13,9 |
+| Falaises | 15,8 | 15,6 |
+| Ras du sol | 16,1 | 16,0 |
+| Au sol, vaisseau | 16,4 | 16,5 |
+| Entre les falaises, vaisseau | 16,8 | 13,7 |
+
+(ms, 1280 × 720, GTX 1070, meilleure de trois ou quatre passes alternées ; une autre tâche
+utilisait le GPU par moments.) L'océan paie 0,2 à 0,7 ms près de l'eau. L'arrivée sur la
+glace paie 2,7 ms : ses contrastes font recalculer plus de pixels en pleine définition. La
+tolérance de la glace passe de 0,160 à 0,180 pour garder les vues au sol à leur temps :
+l'écart moyen à l'image pleine y passe de 1,6 à 1,8 sur 255 ; il baisse à l'arrivée et
+entre les falaises.
+
+Vues du trou (sept) identiques au bit près. Descente de 1,60 à 1,018 rayon sur les deux
+planètes, à travers le voile : pas de couture. Les images du menu des deux planètes sont
+refaites.
+
+Reste : au bord des petites nappes, vues de l'orbite, une découpe encore un peu nette ;
+les pôles (PL9).

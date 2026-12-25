@@ -230,18 +230,14 @@ l'orbite jusqu'au sol. Mesures : [PLANETES](docs/validation/PLANETES.md).
 
 **Acquis.** De près, la matière y est : vague haute comme une montagne, mer avec de
 vraies vagues et le reflet de l'anneau, nuages en volume qui se portent ombre, glace en
-strates et en cassures. Le constat du départ (coton, plastique, écume de plage) est levé.
+strates et en cassures. De l'orbite aussi : cyclones en relief, banquise fracturée. Le constat du départ (coton, plastique, écume de plage) est levé.
 
 **Ce qui manque encore**, du plus visible au moins visible :
 
-- **Les deux globes.** Vus de l'orbite, ils sont loin derrière le sol. Océan : œil de
-  cyclone découpé à l'emporte-pièce, eau bleu vif, aucun reflet du disque. Glace : un
-  marbre plat, sans une ombre.
-- **Rien ne bouge dans l'air.** Ni pluie, ni voile de cirrus, ni rayons, ni neige qui
-  passe ; la vitre du vaisseau reste sèche au-dessus des vagues.
+- **Rien ne bouge dans l'air.** Ni pluie, ni rayons, ni neige qui passe ; la vitre du vaisseau reste sèche au-dessus des vagues.
 - **On saute d'une vue à l'autre.** Aucune ne raconte la descente, alors qu'elle est
   sans couture.
-- **Le budget.** 60 i/s près du sol sauf face à la mer (22 ms) ; 28 à 30 ms à l'arrivée.
+- **Le budget.** 60 i/s près du sol sauf face à la mer (22 ms) ; 30 ms à l'arrivée.
   Le gaz du trou, calculé derrière la planète, en coûte 8 à 16.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
@@ -254,14 +250,14 @@ strates et en cassures. Le constat du départ (coton, plastique, écume de plage
 | PL5 | Glace : nuages gelés en strates, arêtes, cassures et stalactites ; glace vive et neige mate bien distinctes ; lumière qui traverse les bords | L | PL1 | Très élevé | Fait ([mesures](docs/validation/PLANETES.md#glace-pl5-pl6)) |
 | PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs | M | PL5 | Élevé | Fait ([mesures](docs/validation/PLANETES.md#glace-pl5-pl6)) |
 | PL12 | Corrections : couture au méridien 180° du sol gelé, horizon entre deux calculs, touche M en AZERTY, flèches et +/− dans toutes les vues | S | — | Élevé | Fait ([mesures](docs/validation/PLANETES.md#corrections-pl12)) |
-| PL7 | Les deux globes. Océan : mur de l'œil en entonnoir, avec ses étages et son ombre, bords irréguliers ; voiles étirés par les vents ; eau sombre où se reflète le disque ; aube orangée. Glace : plaques qui portent leur ombre, failles bleu nuit, plaines de cendre, éclat rasant | M | PL3, PL4, PL5 | Très élevé | À faire |
+| PL7 | Les deux globes. Océan : mur de l'œil en entonnoir, avec ses étages et son ombre, bords irréguliers ; voiles étirés par les vents ; eau sombre où se reflète le disque ; aube orangée. Glace : plaques qui portent leur ombre, failles bleu nuit, longs plis | M | PL3, PL4, PL5 | Très élevé | Fait ([mesures](docs/validation/PLANETES.md#les-deux-globes-pl7)) |
 | PL11 | Garder d'une image à l'autre le trou vu depuis le sol, par direction. **Essai mesuré d'abord** : le gaz tourne, il faut donc le faire avancer et non le figer. On continue si une vue face à la mer gagne 4 ms sans traînée visible ; sinon on classe | L | PL0 | Élevé | Essai à faire |
-| PL8 | Temps qu'il fait : voile de cirrus, pluie au loin, rayons entre les nuages (avec l'ombre déjà calculée pour eux), neige qui passe, paillettes ; gouttes et givre sur la vitre du vaisseau | M | PL4, PL6 | Élevé | À faire |
+| PL8 | Temps qu'il fait : pluie au loin, rayons entre les nuages (avec l'ombre déjà calculée pour eux), neige qui passe, paillettes ; gouttes et givre sur la vitre du vaisseau | M | PL4, PL6 | Élevé | À faire |
 | PL13 | Survol guidé, une vue de plus par planète : orbite, trouée dans les nuages, vague ou falaises au ras du sol, remontée face au trou. Même chemin dans les trois éditions et pour le film hors ligne | M | PL7, PL8 | Élevé | À faire |
 | PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étirent), tests | M | PL2 à PL8, PL13 | Élevé | À faire |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-Ordre conseillé : PL12, PL7, essai de PL11 (ce qu'il rend paie PL8), PL8, PL13, PL9 ;
+Ordre conseillé : essai de PL11 (ce qu'il rend paie PL8), PL8, PL13, PL9 ;
 PL10 si l'envie reste.
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
