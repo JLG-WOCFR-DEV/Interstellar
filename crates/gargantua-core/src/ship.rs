@@ -100,6 +100,15 @@ pub fn cabin(a: f64, t: f64) -> Pose {
     upright([CABIN_R * c, y, -CABIN_R * s], [-c - 0.04 * s, nose, s - 0.04 * c], [0.0, 1.0, 0.0], bank)
 }
 
+/// Over a planet the camera is the pilot: it looks ahead and up as given, and
+/// leans with the ship.
+pub fn sway(ahead: [f64; 3], up: [f64; 3], t: f64) -> [[f64; 3]; 2] {
+    let nose = 0.008 * (0.29 * t).sin();
+    let bank = 0.045 * (0.17 * t).sin() + 0.014 * (0.43 * t).sin();
+    let [_, ahead, up] = upright([0.0; 3], std::array::from_fn(|j| ahead[j] + nose * up[j]), up, bank);
+    [ahead, up]
+}
+
 /// Forward and up of a head turned by yaw (to its right) and pitch (up) there.
 pub fn head([_, ahead, above]: Pose, yaw: f64, pitch: f64) -> [[f64; 3]; 2] {
     let right = cross3(ahead, above);

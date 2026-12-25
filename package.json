@@ -27,6 +27,7 @@
     "test:bloom": "node tools/test-bloom-render.js",
     "test:cache": "node tools/test-ray-cache.js",
     "test:held": "node tools/test-held-hole.js",
+    "test:weather": "node tools/test-weather.js",
     "package": "node tools/package.js",
     "build:web": "bash tools/build-web.sh",
     "test:web": "node tools/test-web-wasm.js && node tools/test-navigator.js && node tools/test-web-sound.js"

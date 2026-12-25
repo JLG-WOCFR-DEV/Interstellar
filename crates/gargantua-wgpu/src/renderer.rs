@@ -30,6 +30,7 @@ const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
 const WGSL_SHIP: &str = include_str!("../../../shaders/wgsl/ship.wgsl");
 /// Its cockpit, appended to both in a module of its own.
 const WGSL_CABIN: &str = include_str!("../../../shaders/wgsl/cabin.wgsl");
+const WGSL_SNOW: &str = include_str!("../../../shaders/wgsl/snow.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
 
@@ -445,6 +446,7 @@ pub struct GargantuaRenderer {
     /// Ship, air, dust.
     p_ship: [LazyPipeline; 3],
     p_cabin: LazyPipeline,
+    p_snow: LazyPipeline,
     ship_ub: wgpu::Buffer,
     ship_bg: wgpu::BindGroup,
     air_bgl: wgpu::BindGroupLayout,
@@ -578,6 +580,9 @@ const HULL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 /// Vertices of `vsAir` (AIR_MESH squares a side) and instances of `vsDust`.
 const AIR_VERTICES: u32 = 6 * 8 * 8;
 const DUST: u32 = 600;
+/// Instances of `vsFlake`, and the altitude under which they fly (snow.wgsl).
+const FLAKES: u32 = 2600;
+const SNOW_HIGH: f64 = 0.0250;
 
 /// Pipelines of the scene pass.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -888,6 +893,39 @@ fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyP
     })
 }
 
+/// The snow that flies past the camera over the frozen planet (snow.wgsl).
+fn snow_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
+    let (device, layout) = (device.clone(), layout.clone());
+    LazyPipeline::new(move || {
+        let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("gargantua_snow"),
+            source: wgpu::ShaderSource::Wgsl((scene_source() + WGSL_SNOW).into()),
+        });
+        let stage = |entry| (Some(entry), wgpu::PipelineCompilationOptions::default());
+        let ((vs, vs_options), (fs, fs_options)) = (stage("vsFlake"), stage("fsFlake"));
+        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("snow"),
+            layout: Some(&layout),
+            vertex: wgpu::VertexState { module: &module, entry_point: vs, buffers: &[], compilation_options: vs_options },
+            fragment: Some(wgpu::FragmentState {
+                module: &module,
+                entry_point: fs,
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: HDR_FORMAT,
+                    blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::COLOR,
+                })],
+                compilation_options: fs_options,
+            }),
+            primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        })
+    })
+}
+
 /// In the order of `Scene`.
 fn scene_pipelines(
     device: &wgpu::Device,
@@ -1112,6 +1150,7 @@ impl GargantuaRenderer {
         });
         let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
         let p_cabin = cabin_pipeline(&device, &ship_pl);
+        let p_snow = snow_pipeline(&device, &scene_pl);
         let p_glow = glow_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
 
@@ -1361,6 +1400,7 @@ impl GargantuaRenderer {
             ship_missed: false,
             p_ship,
             p_cabin,
+            p_snow,
             ship_ub,
             ship_bg,
             air_bgl,
@@ -1838,6 +1878,7 @@ impl GargantuaRenderer {
             scene(Scene::Ice),
             half(Scene::Ice),
             ring(Scene::Ice),
+            Some(&self.p_snow),
             scene(Scene::Sun),
             scene(Scene::SunAbove),
             scene(Scene::General),
@@ -2040,8 +2081,11 @@ impl GargantuaRenderer {
         let drawn = self.glow_for(state).is_some();
         let ring = ring | (std::mem::replace(&mut self.glow_drawn, drawn) != drawn);
         let wanted = self.ship && state.ship.is_some();
-        let missed = wanted
-            && (self.ship_for(state).is_none() || (self.wants_air(state) && self.air_for(state).is_none()));
+        let snows = self.wants_snow(state);
+        let missed = (wanted
+            && (self.ship_for(state).is_none() || (self.wants_air(state) && self.air_for(state).is_none())))
+            || (snows && self.snow_for(state).is_none());
+        let wanted = wanted || snows;
         ring | (std::mem::replace(&mut self.ship_missed, missed) && wanted && !missed)
     }
 
@@ -2064,6 +2108,19 @@ impl GargantuaRenderer {
         self.ship && self.air && state.ship.is_some_and(|s| !s.inside) && state.style != ImageStyle::Physics
     }
 
+    /// Snow flies by low over the frozen planet, in Cinema.
+    fn wants_snow(&self, state: &RenderState) -> bool {
+        self.air
+            && state.planet
+            && state.ice
+            && state.style != ImageStyle::Physics
+            && state.over.is_some_and(|[.., altitude]| altitude < SNOW_HIGH)
+    }
+
+    fn snow_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
+        self.wants_snow(state).then(|| self.once_ready(&self.p_snow)).flatten()
+    }
+
     fn once_ready<'a>(&self, pipeline: &'a LazyPipeline) -> Option<&'a wgpu::RenderPipeline> {
         if !self.background {
             return Some(pipeline.get());
@@ -2072,7 +2129,7 @@ impl GargantuaRenderer {
         pipeline.ready()
     }
 
-    /// Lays what stands apart from the scene over `target`: ring, then ship.
+    /// Lays what stands apart from the scene over `target`: ring, snow, ship.
     fn draw_over(
         &self,
         encoder: &mut wgpu::CommandEncoder,
@@ -2082,6 +2139,12 @@ impl GargantuaRenderer {
     ) {
         if let Some(ring) = self.ring_for(state) {
             self.draw_ring(encoder, ring, target, scene_bg);
+        }
+        if let Some(snow) = self.snow_for(state) {
+            let mut pass = over_pass(encoder, "snow_pass", &target.view, None, self.pass_ts());
+            pass.set_pipeline(snow);
+            pass.set_bind_group(0, scene_bg, &[]);
+            pass.draw(0..4, 0..FLAKES);
         }
         let (Some(pipeline), Some(ship)) = (self.ship_for(state), &state.ship) else { return };
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
@@ -2114,7 +2177,8 @@ impl GargantuaRenderer {
         pass.draw(0..4, 0..DUST);
     }
 
-    /// Whether the air around the ship is drawn (`fsAir`, `fsDust`); on by default.
+    /// Whether what flies in the air is drawn: around the ship (`fsAir`, `fsDust`),
+    /// and the snow of the frozen planet (`fsFlake`); on by default.
     pub fn set_air(&mut self, on: bool) {
         self.air = on;
     }

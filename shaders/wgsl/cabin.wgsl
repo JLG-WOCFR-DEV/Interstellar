@@ -12,6 +12,9 @@ struct CabinOut {
   @location(1) @interpolate(flat) sun: vec4f,
   @location(2) @interpolate(flat) bright: vec3f,
   @location(3) @interpolate(flat) below: vec3f,
+  @location(4) @interpolate(flat) sky: vec3f,
+  @location(5) @interpolate(flat) up: vec3f,
+  @location(6) @interpolate(flat) wet: vec2f, // drops, frost
 }
 const GLASS_X = 1.95;
 @vertex fn vsCabin(@builtin(vertex_index) i: u32) -> CabinOut {
@@ -24,6 +27,14 @@ const GLASS_X = 1.95;
   out.sun = vec4f(L.sun, L.size);
   out.bright = L.bright;
   out.below = L.below;
+  out.sky = L.sky;
+  out.up = -L.down;
+  // Over a planet the weather settles on the glass, from the clouds down.
+  if (overSea()) {
+    let high = distance(ship.place.xyz, probeCenter(u.res_time_steps.z))/u.probe.w - 1.0;
+    let much = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, high);
+    out.wet = much*select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), iceOn());
+  }
   out.pos = shipPlace(uv);
   return out;
 }
@@ -809,6 +820,102 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   sum += (0.25 + dull)*mean*hollow*(0.42*rim);
   return sum + CABIN_LAMP*stuff.lamp;
 }
+// The panel a pane lies in: across it to the right, up along it, outwards.
+fn paneAxes(p: vec3f) -> mat3x3f {
+  let q = vec3f(p.xy, abs(p.z));
+  var n = WALL_FRONT;
+  if (beyond(q, WALL_FLANK) > beyond(q, n)) { n = WALL_FLANK; }
+  if (beyond(q, WALL_SIDE) > beyond(q, n)) { n = WALL_SIDE; }
+  if (beyond(q, WALL_ROOF) > beyond(q, n)) { n = WALL_ROOF; }
+  if (beyond(q, WALL_CORNER) > beyond(q, n)) { n = WALL_CORNER; }
+  let out = vec3f(n.xy, select(-n.z, n.z, p.z >= 0.0));
+  // Up is where the wind of the flight pushes: away from the bow.
+  let along = normalize(vec3f(-1.0, 0.55, 0.0) - out*dot(vec3f(-1.0, 0.55, 0.0), out));
+  return mat3x3f(cross(along, out), along, out);
+}
+// Water on the glass at s (m): the slope of its surface in xy, and how much of
+// the pixel it covers. Beads that swell and dry one by one, and drops that the
+// wind drives up the pane, each with the small ones it leaves behind.
+fn dropsAt(s: vec2f, foot: f32, time: f32) -> vec3f {
+  var out = vec3f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let cell = select(0.034, 0.013, k == 1);
+    let g = s/cell + 17.0*f32(k);
+    let id = floor(g);
+    let clock = time/200.0*round(mix(14.0, 34.0, shipHash(id, 1.7 + f32(k)))) + shipHash(id, 3.1);
+    let age = fract(clock);
+    let turn = floor(clock)%50.0;
+    let much = shipHash(id + turn, 5.3);
+    if (much > 0.46*smoothstep(0.30, 0.62, grain(vec3f(s, 1.0), 4.0, foot).x + 0.12)) { continue; }
+    let r = (0.13 + 0.24*shipHash(id + turn, 7.9))*smoothstep(0.0, 0.05, age)*(1.0 - smoothstep(0.55, 1.0, age));
+    let at = 0.5 + 0.24*(vec2f(shipHash(id + turn, 9.2), shipHash(id + turn, 11.8)) - 0.5);
+    var e = fract(g) - at;
+    // Not quite round.
+    e *= vec2f(1.0 + 0.25*e.y/max(r, 0.05), 0.88);
+    let far = length(e);
+    let cover = clamp(0.5 + (r - far)*cell/max(foot, 1e-5), 0.0, 1.0)*smoothstep(0.02, 0.06, r);
+    if (cover > out.z) { out = vec3f(e/max(r, 0.02), cover); }
+  }
+  // Runners.
+  let lane = 0.085;
+  let x = s.x/lane;
+  let id = floor(x);
+  let own = shipHash(vec2f(id, 4.0), 2.2);
+  let long = 1.6;
+  let clock = time/200.0*round(mix(16.0, 40.0, own)) + shipHash(vec2f(id, 8.0), 6.1);
+  let turn = floor(clock)%80.0;
+  if (shipHash(vec2f(id, turn), 1.4) < 0.7) {
+    let f = fract(clock);
+    // It holds, then slips.
+    let head = long*(f + 0.045*sin(18.0*f + 6.3*own) + 0.018*sin(47.0*f)) - 0.75;
+    let bend = 0.5 + 0.16*sin(9.0*s.y + 6.3*own) + 0.06*sin(31.0*s.y + 20.0*own);
+    var e = vec2f((x - id - bend)*lane, s.y - head);
+    let r = 0.0070 + 0.0050*shipHash(vec2f(id, turn), 3.7);
+    let drop = vec2f(e.x, e.y*select(0.62, 1.0, e.y > 0.0));
+    let cover = clamp(0.5 + (r - length(drop))/max(foot, 1e-5), 0.0, 1.0);
+    if (cover > out.z) { out = vec3f(drop/r, cover); }
+    // Its wake: a thin film, then beads.
+    let behind = -e.y;
+    if (behind > 0.0 && behind < 0.55) {
+      let y = s.y/0.017;
+      let b = floor(y);
+      let rb = 0.0042*(0.4 + 0.8*shipHash(vec2f(id, b), 2.9))*(1.0 - behind/0.55);
+      let eb = vec2f(e.x + 0.004*(shipHash(vec2f(b, id), 5.9) - 0.5), (y - b - 0.5)*0.017);
+      let bead = clamp(0.5 + (rb - length(eb))/max(foot, 1e-5), 0.0, 1.0);
+      if (bead > out.z) { out = vec3f(eb/max(rb, 1e-4), bead); }
+    }
+  }
+  return out;
+}
+// Frost on the glass at s, edge (m) from its frame: how much it covers, and how
+// much it shines. Needles at sixty degrees from one another, each growing from
+// the others, close together by the frame and scattered farther in.
+fn frostAt(s: vec2f, edge: f32, foot: f32) -> vec2f {
+  let bloom = grain(vec3f(s, 3.0), 7.0, foot).x;
+  let far = edge - 0.034 - 0.46*max(bloom - 0.44, 0.0) - 0.050*(grain(vec3f(s, 9.0), 38.0, foot).x - 0.5);
+  if (far > 0.10) { return vec2f(0.0); }
+  var needle = 0.0;
+  var shine = 0.0;
+  let warp = 0.006*grain(vec3f(s, 5.0), 23.0, foot).yz;
+  for (var k = 0; k < 3; k++) {
+    let p = turned(s + warp, 1.0471976*f32(k) + 0.3);
+    let long = grain(vec3f(p.x*0.13, p.y, 7.0*f32(k)), 210.0, foot).x;
+    let thin = grain(vec3f(p.x*0.10, p.y, 5.0 + 7.0*f32(k)), 560.0, foot).x;
+    needle = max(needle, smoothstep(0.50, 0.72, 0.60*long + 0.40*thin));
+    shine += 0.5*thin;
+  }
+  let crust = 1.0 - smoothstep(-0.030, 0.040, far);
+  let reach = 1.0 - smoothstep(-0.01, 0.10, far);
+  return vec2f(clamp(crust*(0.62 + 0.38*needle) + reach*reach*needle*0.85, 0.0, 1.0), clamp(shine - 0.35 + 0.7*needle, 0.0, 1.0));
+}
+// What a drop shows: the world upside down.
+fn worldSeen(l: vec3f, inp: CabinOut) -> vec3f {
+  let high = dot(l, inp.up);
+  let away = length(l - inp.sun.xyz);
+  let sky = inp.sky*(1.6 + 1.2*exp(-6.0*max(high, 0.0))) + inp.bright*(0.020 + 0.32*exp(-9.0*away*away));
+  let sea = inp.below*1.2 + inp.bright*0.03*exp(-5.0*away*away);
+  return mix(sea, sky, smoothstep(-0.05, 0.06, high));
+}
 // What the windows spread in the cabin: most of it stays in the dark.
 const FILL_GLASS = 0.55;
 const FILL_ALL = 0.022;
@@ -836,6 +943,8 @@ const CABIN_LAMP = 3.0;
   if (!out) { best = 0.0; }
   let cover = 1.0 - smoothstep(0.12, 0.85, best);
   var light = vec3f(0.0);
+  var over = vec3f(0.0); // water or ice on the glass
+  var veil = 0.0;
   if (out) {
     // Fine scratches of the glass, in circles around the light, and smudges.
     // Anchor the smudges on the pane instead of the last ray-marching step.
@@ -850,8 +959,30 @@ const CABIN_LAMP = 3.0;
     let angle = atan2(to.y, select(to.z, 1.0, radial < 1e-6));
     let arc = grain(vec3f(r*34.0, angle*scale, 0.5), 9.0, pix*max(34.0, scale/max(radial, 1e-6))).x;
     let smudge = grain(at + 2.2, 5.0, pix*glass).x;
+    let pane = paneAxes(at);
+    let edge = -wallAt(at).glass;
+    let foot = pix*glass/max(dot(d, pane[2]), 0.2);
+    if (inp.wet.x > 0.0) {
+      let s = vec2f(dot(at, pane[0]), dot(at, pane[1]));
+      var drop = dropsAt(s, foot, ship.above.w);
+      veil = drop.z*inp.wet.x*smoothstep(0.0, 0.004, edge);
+      let slope = min(dot(drop.xy, drop.xy), 1.0);
+      // Bent the other way by the round of the drop; dark along its rim.
+      let l = normalize(d - (pane[0]*drop.x + pane[1]*drop.y)*(0.55 + 0.75*slope));
+      let n = normalize(pane[2] - (pane[0]*drop.x + pane[1]*drop.y)*-1.1);
+      let glint = pow(max(dot(n, normalize(inp.sun.xyz - d)), 0.0), 60.0);
+      over = worldSeen(l, inp)*(1.0 - 0.75*slope*slope*slope) + inp.bright*0.10*glint;
+    }
+    if (inp.wet.y > 0.0) {
+      let s = vec2f(dot(at, pane[0]), dot(at, pane[1]));
+      let ice = frostAt(s, edge, foot);
+      veil = 0.92*ice.x*inp.wet.y;
+      let away = length(d - inp.sun.xyz);
+      over = inp.sky*(1.5 + 1.1*ice.y) + inp.bright*(0.030 + 0.24*exp(-3.0*away*away))*(0.45 + 1.1*ice.y);
+    }
+    veil *= 1.0 - cover;
     light = (1.0 - cover)*inp.bright*(0.0045*exp(-2.6*r)*(0.4 + 1.6*smudge)*(0.5 + 1.6*smoothstep(0.55, 0.80, arc)));
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return ShipSeen(vec4f(min(light, vec3f(65504.0)), cover), vec4f(0.0));
+  return ShipSeen(vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil), vec4f(0.0));
 }

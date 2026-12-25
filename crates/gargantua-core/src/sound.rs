@@ -606,7 +606,12 @@ impl Heard {
             aboard: state.ship.is_some_and(|ship| ship.inside),
             r: (!away).then(|| state.cam_pos.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt()),
             cinema,
-            load: state.ship.map_or(0.0, |ship| ((ship.ahead[1] as f64 + 0.053) / 0.016).clamp(0.0, 1.0)),
+            // Over a planet it cruises.
+            load: match state.ship {
+                Some(ship) if !ship.ocean => ((ship.ahead[1] as f64 + 0.053) / 0.016).clamp(0.0, 1.0),
+                Some(ship) if ship.inside => 0.3,
+                _ => 0.0,
+            },
             front: (cinema && settings.gas_glow && !away).then_some(state.disk_time as f64),
             air: state.over.map(|[yaw, pitch, high]| {
                 let sea::Swell { s, high: crest, breaks } = sea::swell(sea::place(yaw, pitch), state.disk_time as f64);

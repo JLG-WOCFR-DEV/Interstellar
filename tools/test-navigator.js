@@ -116,14 +116,19 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
   assert.equal(await open(), false, 'a choice closes the menu');
-  assert.deepEqual((await shots()).map(s => s.id), ['arrival', 'clouds', 'sea']);
+  const over = await shots();
+  assert.deepEqual(over.map(s => s.id), ['arrival', 'clouds', 'sea', 'sea-cabin']);
+  assert.ok(over.every(s => s.hit), JSON.stringify(over));
   await page.click('.nav-shots [data-shot="sea"]');
   await page.waitForTimeout(1500);
   assert.deepEqual(errors, [], 'errors on the way down to the sea');
+  await page.click('.nav-shots [data-shot="sea-cabin"]');
+  await page.waitForTimeout(1500);
+  assert.deepEqual(errors, [], 'errors aboard, over the sea');
   // The frozen planet: its own views, down between the clouds.
   await page.click('.nav-step[data-step="1"]');
   await at('ice');
-  assert.deepEqual((await shots()).map(s => s.id), ['ice-arrival', 'ice-cliffs', 'ice-ground']);
+  assert.deepEqual((await shots()).map(s => s.id), ['ice-arrival', 'ice-cliffs', 'ice-ground', 'ice-cabin']);
   await page.click('.nav-shots [data-shot="ice-cliffs"]');
   await page.waitForTimeout(2500);
   await at('ice');

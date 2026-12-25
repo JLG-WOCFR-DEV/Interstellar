@@ -67,6 +67,8 @@ const PLANET_GLIDE_MS: f64 = 7000.0;
 /// Height of the sea view, and the distance at which it stops following its wave.
 const SEA_HEIGHT: f64 = 0.0030;
 const SEA_LEAVE: f64 = 1.03;
+/// The same from the cockpit.
+const SEA_CABIN: f64 = 0.0034;
 /// Where an approach to the ship starts.
 const SHIP_FAR: [f64; 3] = [-1.2, 0.42, 1.9];
 /// Where the shot of the cockpit starts: at the back, turned to the side.
@@ -348,7 +350,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 17] = [
+pub const SHOTS: [Shot; 19] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -360,9 +362,11 @@ pub const SHOTS: [Shot; 17] = [
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
+    Shot { id: "sea-cabin", place: "planet", name: "Cockpit", hint: "À bord du vaisseau au ras des vagues, l’eau sur la verrière" },
     Shot { id: "ice-arrival", place: "ice", name: "Arrivée", hint: "La planète gelée sous la lumière du disque" },
     Shot { id: "ice-cliffs", place: "ice", name: "Falaises", hint: "Dans un canyon de nuages gelés, Gargantua au bout" },
     Shot { id: "ice-ground", place: "ice", name: "Ras de la glace", hint: "Sur le glacier, sous les nuages gelés" },
+    Shot { id: "ice-cabin", place: "ice", name: "Cockpit", hint: "À bord du vaisseau dans le canyon, le givre sur la verrière" },
     Shot { id: "globe", place: "sun", name: "Globe", hint: "Le Soleil entier et sa couronne" },
     Shot { id: "surface", place: "sun", name: "Surface", hint: "Taches et arches de près" },
     Shot { id: "flare", place: "sun", name: "Éruption", hint: "Une éruption dans la région visible (E)" },
@@ -553,6 +557,8 @@ pub struct CameraController {
     pub ship_vpitch: f64,
     /// Camera position around the ship.
     pub ship_pos: [f64; 3],
+    /// Over a planet, seen from the cockpit of the ship.
+    pub aboard: bool,
     /// Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
     pub ship_sea: Option<[f64; 2]>,
     /// The sea view runs before a giant wave, this many of its heights ahead.
@@ -640,6 +646,7 @@ impl Default for CameraController {
             ship_vyaw: 0.0,
             ship_vpitch: 0.0,
             ship_pos: [0.0, 0.0, 6.0],
+            aboard: false,
             ship_sea: None,
             sea_ride: None,
             ice_high: None,
@@ -857,6 +864,7 @@ impl CameraController {
     }
 
     pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
+        self.aboard = false;
         if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
@@ -992,13 +1000,14 @@ impl CameraController {
             "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
             "cabin" => (ship::CABIN_VIEW, 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
-            "sea" => {
+            "sea" | "sea-cabin" => {
                 let (yaw, pitch) = sea::view(self.disk_time + ms / 1000.0 * settings.speed as f64);
                 self.ship_sea = Some([yaw, pitch]);
-                ([yaw, pitch, 1.0 + SEA_HEIGHT], 1.0)
+                let high = if shot.id == "sea" { SEA_HEIGHT } else { SEA_CABIN };
+                ([yaw, pitch, 1.0 + high], 1.0)
             }
-            "ice-cliffs" | "ice-ground" => {
-                let view = if shot.id == "ice-cliffs" { ICE_CLIFFS } else { ICE_GROUND };
+            "ice-cliffs" | "ice-ground" | "ice-cabin" => {
+                let view = if shot.id == "ice-ground" { ICE_GROUND } else { ICE_CLIFFS };
                 self.ship_sea = Some([view[0], view[1]]);
                 (view, 1.0)
             }
@@ -1006,7 +1015,8 @@ impl CameraController {
             "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
-        self.sea_ride = (shot.id == "sea").then_some(sea::AHEAD);
+        self.sea_ride = matches!(shot.id, "sea" | "sea-cabin").then_some(sea::AHEAD);
+        self.aboard = matches!(shot.id, "sea-cabin" | "ice-cabin");
         if shot.id == "burst" && Self::can_burst(settings) {
             let view = orbit_pose(to[0], to[1], to[2], false);
             let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
@@ -1060,7 +1070,7 @@ impl CameraController {
     /// of Gargantua.
     pub fn travel(&mut self, settings: &mut Settings, to: &Destination, now_ms: f64, glide: bool) {
         settings.ice = to.is_ice();
-        self.ship_sea = None;
+        (self.ship_sea, self.aboard) = (None, false);
         self.set_mode(settings, to.cam, now_ms);
         self.vyaw = 0.0;
         self.vpitch = 0.0;
@@ -1502,7 +1512,7 @@ impl CameraController {
                 if settings.sun_loops { 1.0 } else { 0.0 },
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
-            ship: self.ship(settings, now_ms),
+            ship: self.ship(settings, now_ms, &cam),
             over: (settings.cam == CameraMode::Planet).then(|| {
                 let c = planet_center(settings, self.disk_time);
                 let from: f64 = (0..3).map(|i| (self.planet_pos[i] - c[i]).powi(2)).sum();
@@ -1522,7 +1532,7 @@ impl CameraController {
     }
 
     /// The ship, in the views that show it.
-    fn ship(&self, settings: &Settings, now_ms: f64) -> Option<ShipView> {
+    fn ship(&self, settings: &Settings, now_ms: f64, frame: &CameraFrame) -> Option<ShipView> {
         if settings.compare || settings.worm_visible() || !settings.lensing {
             return None;
         }
@@ -1540,6 +1550,13 @@ impl CameraController {
                 // The first turn of the film starts where the camera was.
                 let phase = (elapsed.max(0.0) / 1000.0) % FLYBY_PERIOD;
                 (ship::in_flyby(phase, self.yaw, self.pitch, self.dist)?, SHIP_SIZE, false)
+            }
+            // The camera is the pilot.
+            CameraMode::Planet if self.aboard => {
+                let axis = |i: usize, sign: f32| [0, 1, 2].map(|j| f64::from(sign * frame.cam_rot[3 * i + j]));
+                let pose = [frame.cam_pos.map(f64::from), axis(2, -1.0), axis(1, 1.0)];
+                let view = ship::view(pose, ship::CABIN_VIEW[2], self.visual_time, true);
+                return Some(ShipView { turn: 0.0, inside: true, ..view });
             }
             CameraMode::Planet => {
                 let c = planet_center(settings, self.disk_time);
@@ -1818,6 +1835,7 @@ impl CameraController {
                     dist,
                 );
                 self.planet_pos = pos;
+                let [fwd, up] = if self.aboard { ship::sway(fwd, up, self.disk_time) } else { [fwd, up] };
                 CameraFrame {
                     cam_pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
                     cam_rot: look_matrix_up(fwd, up),
@@ -3005,6 +3023,52 @@ mod tests {
         // Back over the ocean, and the ice is gone with its clouds.
         cam.shoot(&mut s, Shot::find("sea").unwrap(), now, false);
         assert!(!cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6).ice && s.planet_visible());
+    }
+
+    /// The cockpit over each planet: the camera sits in the ship, leans with it
+    /// without a jump, and any other shot or trip leaves it.
+    #[test]
+    fn the_cockpit_flies_over_the_planets() {
+        let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let axes = |r: [f32; 9]| [2, 1].map(|i| [0, 1, 2].map(|j| r[3 * i + j] as f64));
+        for (id, place) in [("sea-cabin", "planet"), ("ice-cabin", "ice")] {
+            let mut cam = CameraController::default();
+            let mut s = Settings::interstellar();
+            cam.shoot(&mut s, Shot::find(id).unwrap(), 0.0, false);
+            assert_eq!(Destination::current(&s).id, place);
+            let (mut last, mut lean) = (None::<[[f64; 3]; 2]>, 0.0f64);
+            for i in 0..60 * 40 {
+                let state = cam.step(&s, i as f64 * 16.667, 16.667, 64, 36, 120.0, 0.6);
+                let ship = state.ship.expect("the ship");
+                assert!(ship.inside && ship.ocean && ship.pos == state.cam_pos, "{id} {i}");
+                let now = axes(state.cam_rot);
+                for j in 0..3 {
+                    assert!((ship.ahead[j] as f64 + now[0][j]).abs() < 1e-5 && (ship.above[j] as f64 - now[1][j]).abs() < 1e-5);
+                }
+                if let Some(was) = last {
+                    let turn = (0..2).map(|k| dot3(was[k], now[k]).clamp(-1.0, 1.0).acos()).fold(0.0, f64::max);
+                    assert!(turn < 2.5e-3, "{id} {i}: {turn}");
+                }
+                last = Some(now);
+                let c = planet_center(&s, cam.disk_time);
+                let up = norm3(std::array::from_fn(|j| state.cam_pos[j] as f64 - c[j]));
+                let right = cross3(now[1], now[0]);
+                lean = lean.max(dot3(right, up).abs());
+            }
+            assert!((0.02..0.07).contains(&lean), "{id}: {lean}");
+            // Out of the seat, whichever way.
+            for leave in 0..3 {
+                cam.shoot(&mut s, Shot::find(id).unwrap(), 0.0, false);
+                assert!(cam.aboard);
+                match leave {
+                    0 => cam.shoot(&mut s, Shot::find("sea").unwrap(), 0.0, false),
+                    1 => cam.travel(&mut s, Destination::find("ice").unwrap(), 0.0, false),
+                    _ => cam.set_mode(&mut s, CameraMode::Orbit, 0.0),
+                }
+                let state = cam.step(&s, 0.0, 16.0, 64, 36, 120.0, 0.6);
+                assert!(!cam.aboard && !state.ship.is_some_and(|ship| ship.inside), "{id} {leave}");
+            }
+        }
     }
 
     /// Paused and left alone, every camera comes to rest and the picture

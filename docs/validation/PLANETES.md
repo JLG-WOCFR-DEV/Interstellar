@@ -332,3 +332,57 @@ demi-image reste donc fixe ; seuls les pixels tracés en pleine définition sont
 
 Essayé et retiré : garder aussi un liseré du trou derrière les bords de la planète (aucun
 gain mesuré). Les 4 ms qui restent au trou vont à ses arcs fins.
+
+## Le temps qu'il fait (PL8)
+
+**Pluie et rayons** (`planetRain` dans `scene.wgsl`)
+
+- Sous les nuages, chaque averse est une colonne à part, portée par les vents, traînée en
+  biais et rayée de stries. Le rayon calcule d'un coup son passage au plus près de
+  chacune : la pluie ne dépend pas d'un pas de marche, donc ni grain ni bandes.
+- La brume perd la lumière du disque là où un nuage la lui cache. Le ciel sous les nuages
+  y gagne du contraste, et des rayons descendent par les trouées.
+- Les averses s'effacent près de l'œil : la pluie reste au loin. Tout s'éteint en montant
+  au-dessus des nuages.
+
+**Neige** (`snow.wgsl`, module à part) : 2 600 flocons dans une boîte d'air qui suit la
+caméra, chacun un trait aussi long que son chemin pendant un instant de l'œil. Un sur six
+est un cristal qui scintille. Elle vole jusque dans les canyons de nuages gelés, s'éclaircit
+en montant et n'existe ni au-dessus des plaques, ni en Physique, ni sur l'océan.
+
+**Cockpit au-dessus des planètes** : un plan « Cockpit » de plus pour chacune. La caméra
+est le pilote et penche avec le vaisseau. Sur l'océan, des gouttes perlent, ruissellent et
+montrent le paysage à l'envers ; dans le canyon, le givre pousse en aiguilles depuis les
+montants. L'adresse de l'édition JS garde la place à bord (`&aboard=1`).
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Près de la mer | 18,2 | 19,5 |
+| Devant la vague | 9,9 | 10,9 |
+| Près de la mer, vaisseau | 12,4 | 13,3 |
+| Tours d'orage | 14,9 | 15,3 |
+| Sol gelé | 15,8 | 15,7 |
+| Sol gelé, vaisseau | 16,1 | 16,3 |
+| Falaises | 12,5 | 13,0 |
+| Entre les falaises, vaisseau | 12,7 | 13,1 |
+| Cockpit, océan | — | 18,1 |
+| Cockpit, glace | — | 17,0 |
+
+(ms, 1280 × 720, GTX 1070, vue qui avance à 60 images par seconde, meilleure passe sans
+autre tâche sur le GPU.) La pluie prend 0,4 à 1,3 ms des 2 à 5,5 rendues par PL11, la
+neige 0,5 au plus.
+
+**Contrôles**
+
+- Vues du trou, cockpit de Gargantua, globe, arrivée et descente de la glace : identiques
+  au bit près. De l'orbite, l'océan change de 12 sur 255 au plus, sur quelques pixels.
+- Tests en Rust : pas de saut dans les averses d'un regard à l'autre ; neige aux bons
+  endroits et pas ailleurs ; vitre marquée mais transparente ; le pilote penche sans à-coup
+  et tout autre plan quitte le siège. En JS : `tools/test-weather.js`.
+
+**Trouvé en chemin, par ces tests** : les averses débordaient de leur case et s'y
+coupaient net ; leurs stries lointaines étaient plus fines qu'un pixel ; la neige manquait
+dans le canyon, là où se tient le cockpit de la glace.
+
+Essayé et retiré : une pluie calculée par pas le long du rayon (voile uniforme) ; des
+averses bleues ou très denses (elles se lisaient comme des trous dans les nuages).

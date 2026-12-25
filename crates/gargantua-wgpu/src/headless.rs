@@ -1286,6 +1286,44 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         assert!(off < 3e-4 && low > 4e-4 && cloudy > 5000 && inside == 0);
     }
 
+    /// Eight rows of looks along the horizon from low over the sea.
+    const RAIN_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> rainOut: array<vec4f>;
+@compute @workgroup_size(64) fn rainMap(@builtin(global_invocation_id) id: vec3u) {
+  let up = normalize(vec3f(0.45, 0.10, 0.88));
+  let east = normalize(cross(vec3f(0.0, 1.0, 0.0), up));
+  let north = cross(up, east);
+  let yaw = 0.0002*f32(id.x % 4096u) + 0.4*f32(id.x/4096u);
+  let high = -0.02 + 0.03*f32(id.x/4096u);
+  let o = 1.004*up;
+  let d = normalize(cos(yaw)*east + sin(yaw)*north + high*up);
+  let B = dot(o, d);
+  let b2 = dot(o, o) - B*B;
+  var till = -B + sqrt((1.0 + PLANET_CLOUD_BASE)*(1.0 + PLANET_CLOUD_BASE) - b2);
+  if (B < 0.0 && b2 < 1.0) { till = -B - sqrt(1.0 - b2); }
+  rainOut[id.x] = planetRain(o, d, 0.0, till, B, 0.12, 1.0, 54.0);
+}
+"#;
+
+    /// Showers hang here and there on the horizon, none in a box with sides: from
+    /// one look to the next, a sixth of a pixel away, nothing jumps.
+    #[test]
+    fn showers_have_no_edge() {
+        let data = ask_shader(RAIN_WGSL, "rainMap", 8 * 4096, None);
+        let (mut step, mut glow, mut wet) = (0.0f32, 0.0f32, 0);
+        for row in data.chunks(4096) {
+            for pair in row.windows(2) {
+                assert!(pair[0].iter().all(|x| x.is_finite()) && (0.0..=1.0).contains(&pair[0][3]), "{pair:?}");
+                step = step.max((pair[1][3] - pair[0][3]).abs());
+                glow = glow.max((0..3).map(|c| (pair[1][c] - pair[0][c]).abs()).fold(0.0, f32::max));
+                wet += (pair[0][3] < 0.9) as usize;
+            }
+        }
+        let share = wet as f64 / data.len() as f64;
+        eprintln!("rain in {share:.3} of the looks, largest step {step:.4}, of its light {glow:.4}");
+        assert!((0.02..0.7).contains(&share) && step < 0.06 && glow < 0.02);
+    }
+
     /// The trip to the Sun and back, frame by frame through the menu's cut and
     /// glide: the screen never flares. A flash is a frame brighter than both
     /// the scene before the cut and the scene after it.
@@ -1805,6 +1843,83 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             eprintln!("yaw {yaw:?}: the air changes {seen} pixels, a tenth of a second {streams}");
             // Around the ship, not all over the picture.
             assert!((1500..(w * h / 3) as usize).contains(&seen) && streams > 800, "{seen} {streams}");
+        }
+    }
+
+    /// Snow flies by low over the frozen planet, in Cinema only: not higher up,
+    /// not over the ocean. It moves with time and leaves a still image still.
+    #[test]
+    fn snow_flies_low_over_the_ice() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_ship(false);
+        let state_of = |shot: &str, physics: bool, time: f64| {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = 20.0;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            if physics {
+                settings.style = gargantua_core::ImageStyle::Physics;
+            }
+            cam.disk_time += time;
+            cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6)
+        };
+        let mut draw = |state: &RenderState, on: bool| {
+            gpu.renderer.set_air(on);
+            gpu.render_and_read_rgba(state).expect("a view of the ice")
+        };
+        let changed = |a: &[u8], b: &[u8]| (0..a.len()).step_by(4).filter(|&i| (0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 8)).count();
+        for (shot, physics) in [("ice-ground", true), ("ice-arrival", false), ("sea", false)] {
+            let state = state_of(shot, physics, 0.0);
+            assert_eq!(draw(&state, true), draw(&state, false), "{shot}, physics {physics}");
+        }
+        for shot in ["ice-ground", "ice-cliffs"] {
+            let (state, later) = (state_of(shot, false, 0.0), state_of(shot, false, 0.1));
+            let (with, without) = (draw(&state, true), draw(&state, false));
+            assert_eq!(with, draw(&state, true), "a still image moves");
+            let (then, bare) = (draw(&later, true), draw(&later, false));
+            let flakes = |a: &[u8], b: &[u8]| -> Vec<bool> {
+                (0..a.len()).step_by(4).map(|i| (0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 8)).collect()
+            };
+            let (now, next) = (flakes(&with, &without), flakes(&then, &bare));
+            let (seen, stayed) = (changed(&with, &without), now.iter().zip(&next).filter(|(a, b)| **a && **b).count());
+            eprintln!("{shot}: {seen} pixels of snow, {stayed} still there a tenth of a second later");
+            // Flakes here and there, not a curtain, and gone the next moment.
+            assert!((150..(w * h / 12) as usize).contains(&seen) && stayed < seen / 3, "{shot}: {seen} {stayed}");
+        }
+    }
+
+    /// Over the planets the glass of the cockpit is wet, or frozen at its edge:
+    /// the panes change here and there and still let the view through.
+    #[test]
+    fn the_glass_is_wet_over_the_sea_and_frozen_over_the_ice() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        for shot in ["sea-cabin", "ice-cabin"] {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = 54.0;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            let state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+            let mut draw = |on: bool| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(&state).expect("cockpit view")
+            };
+            let (with, without) = (draw(true), draw(false));
+            assert_eq!(with, draw(true), "a still image moves");
+            // The middle of the front pane.
+            let (mut marked, mut all) = (0, 0);
+            for y in h * 18 / 100..h * 60 / 100 {
+                for x in w * 34 / 100..w * 66 / 100 {
+                    let i = ((y * w + x) * 4) as usize;
+                    all += 1;
+                    marked += ((0..3).any(|c| with[i + c].abs_diff(without[i + c]) > 14)) as usize;
+                }
+            }
+            let share = marked as f64 / all as f64;
+            eprintln!("{shot}: {share:.3} of the front pane is marked");
+            assert!((0.02..0.5).contains(&share), "{shot}: {share}");
         }
     }
 
@@ -2430,7 +2545,14 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             shot(name, &mut cam, &settings, None);
         }
         // The planet's own views, and the closest shots of the flyby.
-        for (name, view) in [("p-vue-nuages", "clouds"), ("p-vue-mer", "sea"), ("g-vue-falaises", "ice-cliffs"), ("g-vue-glace", "ice-ground")] {
+        for (name, view) in [
+            ("p-vue-nuages", "clouds"),
+            ("p-vue-mer", "sea"),
+            ("p-cockpit", "sea-cabin"),
+            ("g-vue-falaises", "ice-cliffs"),
+            ("g-vue-glace", "ice-ground"),
+            ("g-cockpit", "ice-cabin"),
+        ] {
             if kept(name) {
                 let mut cam = CameraController::default();
                 cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());

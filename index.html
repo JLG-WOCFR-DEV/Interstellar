@@ -2522,6 +2522,107 @@ fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
   let room = smoothstep(0.0, 0.22, min(wall.x, min(wall.y, wall.z)));
   return pulse*room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
 }
+// The weather between the decks and the sea, along o + t*d from one place to
+// the other: showers that hang under the clouds, and the light that comes down
+// through the gaps, shaft by shaft. What they add, or keep away, and in w the
+// share of what lies behind that gets through.
+const RAIN_FAR = 0.24;
+fn planetRain(o: vec3f, d: vec3f, start: f32, till: f32, B: f32, s: f32, hazy: f32, time: f32) -> vec4f {
+  // The same winds above and below the horizon, or it would cut the curtains.
+  let w = planetWeather(normalize(o + clamp(-B, start, till)*d), time);
+  let c = max(d.x, 0.0);
+  let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*d.x, 1.5);
+  var light = vec3f(0.0);
+  var haze = 0.0;
+  var t0 = start;
+  // At places that do not depend on where the ray ends.
+  const N = 8;
+  for (var i = 1; i <= N; i++) {
+    let k = f32(i)/f32(N);
+    let t1 = min(start + RAIN_FAR*k*sqrt(k), till);
+    let dt = t1 - t0;
+    if (dt <= 0.0) { break; }
+    let p = o + 0.5*(t0 + t1)*d;
+    t0 = t1;
+    let r = length(p);
+    let q = p/r;
+    let h = max(r - 1.0, 0.0);
+    // The gap the light would come through on its way from the disk.
+    let lean = vec3f(1.0, 0.0, 0.0) - q*q.x;
+    let rise = max(PLANET_CLOUD_BASE + 0.35*CLOUD_DEEP - h, 0.0)/max(q.x, 0.08);
+    let above = planetCloud(w, normalize(q + lean*min(rise, 0.06)), vec3f(0.0), planetDetail(PLANET_CLOUD_SCALE, 0.35*dt, 3.0)).x;
+    let dens = PLANET_TAU_M*exp(-h/PLANET_HM)*dt/PLANET_HM;
+    // The air takes itself for lit.
+    light -= exp(-haze)*dens*mie*hazy*planetSunlight(q.x, h, s)*smoothstep(-0.10, 0.45, above);
+    haze += dens;
+  }
+  // The showers, one by one: a column of rain in some of the cells of a grid
+  // the winds carry, that trails under its cloud and ends before its cell does.
+  var T = 1.0;
+  let e = w.drift*d;
+  let O = w.drift*o;
+  var P = (O + start*e)*RAIN_CELL;
+  var cell = floor(P);
+  let way = select(vec3f(-1.0), vec3f(1.0), e >= vec3f(0.0));
+  let inv = 1.0/max(abs(e*RAIN_CELL), vec3f(1e-6));
+  var next = (way*(cell - P) + max(way, vec3f(0.0)))*inv;
+  let side0 = cross(O + clamp(-B, start, till)*e, e);
+  let side = side0*inverseSqrt(max(dot(side0, side0), 1e-9));
+  let far = min(till - start, RAIN_FAR);
+  for (var i = 0; i < 16; i++) {
+    let seed = hash13(cell + vec3f(11.0, 3.0, 29.0));
+    if (seed < RAIN_SHARE) {
+      let id = seed/RAIN_SHARE;
+      let C = cell + 0.5 + 0.24*(vec3f(hash13(cell.yzx + 5.0), hash13(cell.zxy + 9.0), hash13(cell.zyx + 2.0)) - 0.5);
+      let far0 = length(C);
+      let c0 = C/far0;
+      // Only the cells the sea runs through the middle of.
+      let there = 1.0 - smoothstep(0.20, 0.34, abs(far0 - RAIN_CELL));
+      // Where the ray passes closest to it.
+      let flat = e - c0*dot(e, c0);
+      let run = max(dot(flat, flat), 1e-4);
+      let t = clamp(dot(c0 - O, flat)/run, start, till);
+      let p = O + t*e;
+      let r = length(p);
+      let under = PLANET_CLOUD_BASE - (r - 1.0);
+      if (there > 0.0 && under > 0.0) {
+        let fall = under/PLANET_CLOUD_BASE;
+        let trail = 0.0085*(fall*(0.4 + fall) - 0.6)*normalize(cross(vec3f(0.0, 1.0, 0.0), c0) + 0.3*c0.yzx);
+        let wide = mix(0.17, 0.31, fract(id*7.3))/RAIN_CELL;
+        let off = p - c0*dot(p, c0) + trail;
+        let u = dot(off, side)/(wide*(0.85 + 0.25*fall));
+        let ahead = dot(off, off) - u*u*wide*wide;
+        let room = 0.5 - abs(p*RAIN_CELL - cell - 0.5);
+        let inside = smoothstep(0.0, 0.16, min(room.x, min(room.y, room.z)));
+        if (abs(u) < 1.0 && inside > 0.0) {
+          let mass = planetCloud(w, transpose(w.drift)*c0, vec3f(0.0), 3.0).x;
+          // The finer streaks melt together before they are thinner than a pixel.
+          let fine = 0.55*(1.0 - smoothstep(0.03, 0.12, t - start));
+          let thread = mix(noiseD(vec3f(4.0*u + 40.0*id, 0.9*fall - 0.05*time, 7.0*id)).x,
+            noiseD(vec3f(11.0*u + 90.0*id, 1.6*fall - 0.14*time, 3.0*id)).x, fine);
+          let body = pow(1.0 - u*u, 3.0);
+          let ragged = 1.0 - 0.75*smoothstep(0.25, 1.05, fall + 0.9*(thread - 0.5));
+          let tau = RAIN*there*inside*smoothstep(0.0, 0.45, fall)*(1.0 - smoothstep(0.10, 0.19, t - start))*smoothstep(0.10, 0.50, mass)*body*ragged*(0.45 + 2.0*smoothstep(0.32, 0.62, thread))
+            *smoothstep(0.7*wide, 3.0*wide, t - start)*smoothstep(-0.3*wide, 0.7*wide, till - t)*exp(-max(ahead, 0.0)/(wide*wide));
+          let seen = exp(-tau);
+          let q = transpose(w.drift)*(p/r);
+          let sun = planetSunlight(q.x, r - 1.0, s);
+          light += T*(1.0 - seen)*(sun*(hazy*(0.009 + 0.12*pow(c, 6.0))) + vec3f(0.078, 0.074, 0.076)*((0.55 + 0.45*hazy)*smoothstep(-s - 0.30, 0.75, q.x)));
+          T *= seen;
+        }
+      }
+    }
+    let near = min(next.x, min(next.y, next.z));
+    if (near > far || T < 0.03) { break; }
+    let step = select(vec3f(0.0), vec3f(1.0), next == vec3f(near));
+    cell += way*step;
+    next += step*inv;
+  }
+  return vec4f(light, T);
+}
+const RAIN = 4.2;
+const RAIN_SHARE = 0.72;
+const RAIN_CELL = 28.0;
 // Light coming along the recorded ray from the planet and its air, and the
 // share of what lies behind that gets through.
 struct PlanetLook { light: vec3f, through: vec3f }
@@ -2684,6 +2785,26 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     }
     solid = max(solid, cover);
   }
+  // The air before a wave lies in its shade.
+  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
+  // Over the open sea the haze is thin: it would whiten the troughs.
+  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
+  // The weather under the decks, for an eye that is not far over them.
+  let low = 1.0 + PLANET_CLOUD_BASE;
+  if (ray.start > -900.0 && b2 < low*low) {
+    let down = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, length(o + ray.start*d) - 1.0);
+    let root = sqrt(low*low - b2);
+    let from0 = max(-B - root, ray.start);
+    let till = min(to, -B + root);
+    if (down > 0.0 && from0 < till) {
+      let rain = planetRain(o, d, from0, till, B, s, dusk*thin, time);
+      // From over the decks, what they leave to see.
+      let part = down*(1.0 - select(0.0, cover, from0 > ray.start));
+      let clear = mix(1.0, rain.w, part);
+      ground = max(ground*clear + part*rain.rgb, vec3f(0.0));
+      solid = 1.0 - (1.0 - solid)*clear;
+    }
+  }
   // The veil: over all of it from above, behind it from below.
   let ceil = 1.0 + VEIL_HIGH;
   if (b2 < ceil*ceil) {
@@ -2739,11 +2860,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   let rayleigh = 0.1875*(1.0 + c*c);
   // Henyey-Greenstein lobe, already blurred by the width of the source.
   let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*c, 1.5);
-  // The air before a wave lies in its shade.
-  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
   let gloom = 0.30 + 0.70*dusk;
-  // Over the open sea the haze is thin: it would whiten the troughs.
-  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
@@ -9049,6 +9166,9 @@ struct CabinOut {
   @location(1) @interpolate(flat) sun: vec4f,
   @location(2) @interpolate(flat) bright: vec3f,
   @location(3) @interpolate(flat) below: vec3f,
+  @location(4) @interpolate(flat) sky: vec3f,
+  @location(5) @interpolate(flat) up: vec3f,
+  @location(6) @interpolate(flat) wet: vec2f, // drops, frost
 }
 const GLASS_X = 1.95;
 @vertex fn vsCabin(@builtin(vertex_index) i: u32) -> CabinOut {
@@ -9061,6 +9181,14 @@ const GLASS_X = 1.95;
   out.sun = vec4f(L.sun, L.size);
   out.bright = L.bright;
   out.below = L.below;
+  out.sky = L.sky;
+  out.up = -L.down;
+  // Over a planet the weather settles on the glass, from the clouds down.
+  if (overSea()) {
+    let high = distance(ship.place.xyz, probeCenter(u.res_time_steps.z))/u.probe.w - 1.0;
+    let much = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, high);
+    out.wet = much*select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), iceOn());
+  }
   out.pos = shipPlace(uv);
   return out;
 }
@@ -9846,6 +9974,102 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   sum += (0.25 + dull)*mean*hollow*(0.42*rim);
   return sum + CABIN_LAMP*stuff.lamp;
 }
+// The panel a pane lies in: across it to the right, up along it, outwards.
+fn paneAxes(p: vec3f) -> mat3x3f {
+  let q = vec3f(p.xy, abs(p.z));
+  var n = WALL_FRONT;
+  if (beyond(q, WALL_FLANK) > beyond(q, n)) { n = WALL_FLANK; }
+  if (beyond(q, WALL_SIDE) > beyond(q, n)) { n = WALL_SIDE; }
+  if (beyond(q, WALL_ROOF) > beyond(q, n)) { n = WALL_ROOF; }
+  if (beyond(q, WALL_CORNER) > beyond(q, n)) { n = WALL_CORNER; }
+  let out = vec3f(n.xy, select(-n.z, n.z, p.z >= 0.0));
+  // Up is where the wind of the flight pushes: away from the bow.
+  let along = normalize(vec3f(-1.0, 0.55, 0.0) - out*dot(vec3f(-1.0, 0.55, 0.0), out));
+  return mat3x3f(cross(along, out), along, out);
+}
+// Water on the glass at s (m): the slope of its surface in xy, and how much of
+// the pixel it covers. Beads that swell and dry one by one, and drops that the
+// wind drives up the pane, each with the small ones it leaves behind.
+fn dropsAt(s: vec2f, foot: f32, time: f32) -> vec3f {
+  var out = vec3f(0.0);
+  for (var k = 0; k < 2; k++) {
+    let cell = select(0.034, 0.013, k == 1);
+    let g = s/cell + 17.0*f32(k);
+    let id = floor(g);
+    let clock = time/200.0*round(mix(14.0, 34.0, shipHash(id, 1.7 + f32(k)))) + shipHash(id, 3.1);
+    let age = fract(clock);
+    let turn = floor(clock)%50.0;
+    let much = shipHash(id + turn, 5.3);
+    if (much > 0.46*smoothstep(0.30, 0.62, grain(vec3f(s, 1.0), 4.0, foot).x + 0.12)) { continue; }
+    let r = (0.13 + 0.24*shipHash(id + turn, 7.9))*smoothstep(0.0, 0.05, age)*(1.0 - smoothstep(0.55, 1.0, age));
+    let at = 0.5 + 0.24*(vec2f(shipHash(id + turn, 9.2), shipHash(id + turn, 11.8)) - 0.5);
+    var e = fract(g) - at;
+    // Not quite round.
+    e *= vec2f(1.0 + 0.25*e.y/max(r, 0.05), 0.88);
+    let far = length(e);
+    let cover = clamp(0.5 + (r - far)*cell/max(foot, 1e-5), 0.0, 1.0)*smoothstep(0.02, 0.06, r);
+    if (cover > out.z) { out = vec3f(e/max(r, 0.02), cover); }
+  }
+  // Runners.
+  let lane = 0.085;
+  let x = s.x/lane;
+  let id = floor(x);
+  let own = shipHash(vec2f(id, 4.0), 2.2);
+  let long = 1.6;
+  let clock = time/200.0*round(mix(16.0, 40.0, own)) + shipHash(vec2f(id, 8.0), 6.1);
+  let turn = floor(clock)%80.0;
+  if (shipHash(vec2f(id, turn), 1.4) < 0.7) {
+    let f = fract(clock);
+    // It holds, then slips.
+    let head = long*(f + 0.045*sin(18.0*f + 6.3*own) + 0.018*sin(47.0*f)) - 0.75;
+    let bend = 0.5 + 0.16*sin(9.0*s.y + 6.3*own) + 0.06*sin(31.0*s.y + 20.0*own);
+    var e = vec2f((x - id - bend)*lane, s.y - head);
+    let r = 0.0070 + 0.0050*shipHash(vec2f(id, turn), 3.7);
+    let drop = vec2f(e.x, e.y*select(0.62, 1.0, e.y > 0.0));
+    let cover = clamp(0.5 + (r - length(drop))/max(foot, 1e-5), 0.0, 1.0);
+    if (cover > out.z) { out = vec3f(drop/r, cover); }
+    // Its wake: a thin film, then beads.
+    let behind = -e.y;
+    if (behind > 0.0 && behind < 0.55) {
+      let y = s.y/0.017;
+      let b = floor(y);
+      let rb = 0.0042*(0.4 + 0.8*shipHash(vec2f(id, b), 2.9))*(1.0 - behind/0.55);
+      let eb = vec2f(e.x + 0.004*(shipHash(vec2f(b, id), 5.9) - 0.5), (y - b - 0.5)*0.017);
+      let bead = clamp(0.5 + (rb - length(eb))/max(foot, 1e-5), 0.0, 1.0);
+      if (bead > out.z) { out = vec3f(eb/max(rb, 1e-4), bead); }
+    }
+  }
+  return out;
+}
+// Frost on the glass at s, edge (m) from its frame: how much it covers, and how
+// much it shines. Needles at sixty degrees from one another, each growing from
+// the others, close together by the frame and scattered farther in.
+fn frostAt(s: vec2f, edge: f32, foot: f32) -> vec2f {
+  let bloom = grain(vec3f(s, 3.0), 7.0, foot).x;
+  let far = edge - 0.034 - 0.46*max(bloom - 0.44, 0.0) - 0.050*(grain(vec3f(s, 9.0), 38.0, foot).x - 0.5);
+  if (far > 0.10) { return vec2f(0.0); }
+  var needle = 0.0;
+  var shine = 0.0;
+  let warp = 0.006*grain(vec3f(s, 5.0), 23.0, foot).yz;
+  for (var k = 0; k < 3; k++) {
+    let p = turned(s + warp, 1.0471976*f32(k) + 0.3);
+    let long = grain(vec3f(p.x*0.13, p.y, 7.0*f32(k)), 210.0, foot).x;
+    let thin = grain(vec3f(p.x*0.10, p.y, 5.0 + 7.0*f32(k)), 560.0, foot).x;
+    needle = max(needle, smoothstep(0.50, 0.72, 0.60*long + 0.40*thin));
+    shine += 0.5*thin;
+  }
+  let crust = 1.0 - smoothstep(-0.030, 0.040, far);
+  let reach = 1.0 - smoothstep(-0.01, 0.10, far);
+  return vec2f(clamp(crust*(0.62 + 0.38*needle) + reach*reach*needle*0.85, 0.0, 1.0), clamp(shine - 0.35 + 0.7*needle, 0.0, 1.0));
+}
+// What a drop shows: the world upside down.
+fn worldSeen(l: vec3f, inp: CabinOut) -> vec3f {
+  let high = dot(l, inp.up);
+  let away = length(l - inp.sun.xyz);
+  let sky = inp.sky*(1.6 + 1.2*exp(-6.0*max(high, 0.0))) + inp.bright*(0.020 + 0.32*exp(-9.0*away*away));
+  let sea = inp.below*1.2 + inp.bright*0.03*exp(-5.0*away*away);
+  return mix(sea, sky, smoothstep(-0.05, 0.06, high));
+}
 // What the windows spread in the cabin: most of it stays in the dark.
 const FILL_GLASS = 0.55;
 const FILL_ALL = 0.022;
@@ -9873,6 +10097,8 @@ const CABIN_LAMP = 3.0;
   if (!out) { best = 0.0; }
   let cover = 1.0 - smoothstep(0.12, 0.85, best);
   var light = vec3f(0.0);
+  var over = vec3f(0.0); // water or ice on the glass
+  var veil = 0.0;
   if (out) {
     // Fine scratches of the glass, in circles around the light, and smudges.
     // Anchor the smudges on the pane instead of the last ray-marching step.
@@ -9887,10 +10113,124 @@ const CABIN_LAMP = 3.0;
     let angle = atan2(to.y, select(to.z, 1.0, radial < 1e-6));
     let arc = grain(vec3f(r*34.0, angle*scale, 0.5), 9.0, pix*max(34.0, scale/max(radial, 1e-6))).x;
     let smudge = grain(at + 2.2, 5.0, pix*glass).x;
+    let pane = paneAxes(at);
+    let edge = -wallAt(at).glass;
+    let foot = pix*glass/max(dot(d, pane[2]), 0.2);
+    if (inp.wet.x > 0.0) {
+      let s = vec2f(dot(at, pane[0]), dot(at, pane[1]));
+      var drop = dropsAt(s, foot, ship.above.w);
+      veil = drop.z*inp.wet.x*smoothstep(0.0, 0.004, edge);
+      let slope = min(dot(drop.xy, drop.xy), 1.0);
+      // Bent the other way by the round of the drop; dark along its rim.
+      let l = normalize(d - (pane[0]*drop.x + pane[1]*drop.y)*(0.55 + 0.75*slope));
+      let n = normalize(pane[2] - (pane[0]*drop.x + pane[1]*drop.y)*-1.1);
+      let glint = pow(max(dot(n, normalize(inp.sun.xyz - d)), 0.0), 60.0);
+      over = worldSeen(l, inp)*(1.0 - 0.75*slope*slope*slope) + inp.bright*0.10*glint;
+    }
+    if (inp.wet.y > 0.0) {
+      let s = vec2f(dot(at, pane[0]), dot(at, pane[1]));
+      let ice = frostAt(s, edge, foot);
+      veil = 0.92*ice.x*inp.wet.y;
+      let away = length(d - inp.sun.xyz);
+      over = inp.sky*(1.5 + 1.1*ice.y) + inp.bright*(0.030 + 0.24*exp(-3.0*away*away))*(0.45 + 1.1*ice.y);
+    }
+    veil *= 1.0 - cover;
     light = (1.0 - cover)*inp.bright*(0.0045*exp(-2.6*r)*(0.4 + 1.6*smudge)*(0.5 + 1.6*smoothstep(0.55, 0.80, arc)));
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return ShipSeen(vec4f(min(light, vec3f(65504.0)), cover), vec4f(0.0));
+  return ShipSeen(vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil), vec4f(0.0));
+}
+`;
+const WGSL_SNOW = `// Snow that flies past the camera over the frozen planet (Cinema). Appended to
+// scene.wgsl as a module of its own and laid over the finished picture, at its
+// full size: a soft stroke for each flake, as long as it goes during an instant
+// of the eye. No ray of the scene knows about it. Lengths are in sides of the
+// box of air that goes with the camera, speeds per second.
+const FLAKES = 2600u;
+struct FlakeOut {
+  @builtin(position) pos: vec4f,
+  @location(0) at: vec2f,                     // across the stroke and along it
+  @location(1) @interpolate(flat) light: vec4f,
+  @location(2) @interpolate(flat) ends: f32,  // its half length, in half widths
+}
+// The way of a pixel near the camera, along the axes of the planet: as shipRay
+// over the ocean, the ray in the frame that moves with it.
+fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
+  let a = 0.5*spinOn();
+  let start = launchAt(uv);
+  let flow = kerrFlow(start.pos, start.photon.xyz, start.photon.w, a);
+  let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a);
+  return normalize((flow.dx + cross(probeNormal(), centre)*(Omega*flow.delayRate))*axes);
+}
+@vertex fn vsFlake(@builtin(vertex_index) i: u32, @builtin(instance_index) k: u32) -> FlakeOut {
+  var out: FlakeOut;
+  out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
+  let centre = probeCenter(u.res_time_steps.z);
+  let hole = -normalize(centre);
+  let north = -probeNormal();
+  let axes = mat3x3f(hole, north, normalize(cross(north, hole)));
+  let eye = (u.camPos_focal.xyz - centre)*axes/u.probe.w;
+  let high = length(eye);
+  let zenith = eye/high;
+  // It thins out on the way up to the frozen clouds, drifts between them, and
+  // there is none over them.
+  let much = mix(1.0, 0.5, smoothstep(0.004, ICE_DECK - ICE_PLATE, high - 1.0))*(1.0 - smoothstep(0.019, 0.025, high - 1.0));
+  let id = f32(k);
+  if (id >= much*f32(FLAKES)) { return out; }
+  // The camera in those axes.
+  let focal = u.camPos_focal.w;
+  let ahead = groundWay(vec2f(0.0), axes, centre);
+  let aside = groundWay(vec2f(0.05*focal, 0.0), axes, centre);
+  let right = normalize(aside - ahead*dot(aside, ahead));
+  let top = cross(right, ahead);
+  // The wind of the snow that runs over the ground (iceLook), in gusts.
+  let time = u.res_time_steps.z;
+  let east = normalize(cross(vec3f(0.0, 1.0, 0.0), zenith));
+  let own = hash13(vec3f(id, 3.0, 7.0));
+  let wind = (0.62 + 0.30*own)*east - (0.11 + 0.10*hash13(vec3f(id, 9.0, 1.0)))*zenith;
+  let sway = 0.020*vec3f(sin(1.7*time + 6.3*own), sin(2.3*time + 40.0*own), cos(1.9*time + 17.0*own));
+  let seed = vec3f(hash13(vec3f(id, 1.0, 4.0)), hash13(vec3f(id, 2.0, 5.0)), hash13(vec3f(id, 6.0, 8.0)));
+  let p = fract(seed + fract(wind*time) + sway) - 0.5;
+  let far = length(p);
+  let z = dot(p, ahead);
+  if (z < 0.03) { return out; }
+  let q = p - 0.012*wind;
+  let head = focal*vec2f(dot(p, right), dot(p, top))/z;
+  let tail = focal*vec2f(dot(q, right), dot(q, top))/max(dot(q, ahead), 0.02);
+  let pixel = 2.0/u.res_time_steps.y;
+  let size = 0.00085*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
+  // Close to the lens it is out of focus: wider, and fainter by as much.
+  let blur = 0.0032*focal*max(0.12/z - 1.0, 0.0)*0.6;
+  let wide = max(size + blur, 0.75*pixel);
+  let way = tail - head;
+  let long = length(way);
+  let along = select(vec2f(1.0, 0.0), way/long, long > 1e-6);
+  let corner = vec2f(f32(i & 1u), f32(i >> 1u))*2.0 - 1.0;
+  let half = 0.5*long + wide;
+  let uv = 0.5*(head + tail) + along*(corner.x*half) + vec2f(-along.y, along.x)*(corner.y*wide);
+  // What lights it: the disk, most of all against the light, and the sky.
+  let r2 = dot(centre, centre);
+  let s = PLANET_SOURCE*inverseSqrt(r2 + PLANET_SOURCE*PLANET_SOURCE);
+  let gain = PLANET_SUN*(PLANET_LIGHT*144.0/max(r2, 1.0));
+  let facing = max(p.x/far, 0.0);
+  let light = gain*(planetSunlight(zenith.x, high - 1.0, s)*ICE_WHITE*(0.16 + 0.70*pow(facing, 4.0)) + 2.2*planetAmbient(zenith.x, s));
+  let share = min(size/wide, 1.0)*min(size/wide, 1.0);
+  // A few are clear crystals, which flash as they turn.
+  let flash = select(0.0, 9.0*pow(0.5 + 0.5*sin((3.0 + 5.0*own)*time + 60.0*own), 24.0), k%6u == 0u);
+  let cover = 0.95*share*(wide/half*0.60 + 0.40)*smoothstep(0.03, 0.09, z)*(1.0 - smoothstep(0.36, 0.50, far));
+  out.light = vec4f(light*(1.0 + flash), 1.0)*cover;
+  out.at = vec2f(corner.x*half/wide, corner.y);
+  out.ends = half/wide;
+  let aspect = u.res_time_steps.x/u.res_time_steps.y;
+  out.pos = vec4f((uv - vec2f(u.jitter_pad.x*aspect, u.jitter_pad.y))/vec2f(aspect, 1.0), 0.0, 1.0);
+  return out;
+}
+@fragment fn fsFlake(inp: FlakeOut) -> @location(0) vec4f {
+  // Round at both ends, soft all around.
+  let x = max(abs(inp.at.x) - (inp.ends - 1.0), 0.0);
+  let r2 = x*x + inp.at.y*inp.at.y;
+  let soft = max(1.0 - r2, 0.0);
+  return inp.light*(soft*soft);
 }
 `;
 const WGSL_UPSCALE = `// Separable Catmull–Rom with the two positive middle taps combined by the
@@ -11485,6 +11825,7 @@ const PLANET_CLOUDS = {yaw: 1.75, pitch: 0.40, dist: 1.032};
 // Lengths in planet radii; SEA_AHEAD in heights of the wave.
 const WAVE_GAP = 2*Math.PI/18, WAVE_RATE = 0.004, WAVE_HIGH = 0.0075, SEA_OVER = 1.16;
 const SEA_YAW = 1.62, SEA_END = 1.54, SEA_AHEAD = 3.9, SEA_HEIGHT = 0.0030, SEA_LEAVE = 1.03;
+const SEA_CABIN = 1.0034; // from the cockpit
 const seaStep = (a, b, x) => { const k = Math.max(0, Math.min(1, (x - a)/(b - a))); return k*k*(3 - 2*k); };
 // cellHash and the lattice of noise.wgsl.
 function seaCell(x, y, z){
@@ -11704,6 +12045,8 @@ const CABIN_DIST_MIN = 1, CABIN_DIST_MAX = 3.4, CABIN_PITCH_MAX = 1.1, CABIN_R =
 const cabinCam = {...CABIN_VIEW, vyaw: 0, vpitch: 0, pos: null};
 // Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
 let shipSea = null;
+// Over a planet, seen from the cockpit of the ship: the camera is the pilot.
+let shipAboard = false;
 // Active-region centres, as SUN_REGION_C in sun.wgsl and SUN_REGIONS in
 // camera.rs, and those shown at each activity (SUN_ACTIVE). A flare asked
 // for: its start (disc time) and its region.
@@ -11951,6 +12294,7 @@ function applyUrlCamera(){
   }
   if(['geodesic','free','orbit','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun'].includes(camQ)) setCameraMode(camQ);
   else if(['geodesic','free','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun'].includes(settings.cam)) setCameraMode(settings.cam);
+  shipAboard = settings.cam === 'planet' && _qs.get('aboard') === '1';
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
     if(_qs.has('y')) freePos[1] = qNum('y', freePos[1]);
@@ -11995,9 +12339,9 @@ function planetAir(){
 function hear(camera, now){
   const away = ['planet', 'sun', 'wormhole'].includes(settings.cam), cinema = settings.style === 'cinema';
   sound.step({
-    playing: !settings.paused, aboard: settings.cam === 'cabin' && settings.lensing,
+    playing: !settings.paused, aboard: pilots() && settings.lensing,
     r: away ? null : Math.hypot(...camera.camPos), cinema,
-    load: settings.cam === 'cabin' ? Math.min(1, Math.max(0, (shipCabin(diskTime).ahead[1] + 0.053)/0.016)) : 0,
+    load: settings.cam === 'cabin' ? Math.min(1, Math.max(0, (shipCabin(diskTime).ahead[1] + 0.053)/0.016)) : pilots() ? 0.3 : 0,
     front: cinema && settings.gasGlow && !away ? diskTime : null,
     air: settings.sound && settings.cam === 'planet' ? planetAir() : null
   }, now);
@@ -12058,7 +12402,7 @@ function viewUrl(){
   if(settings.gasGlow) u.searchParams.set('glow', '1'); else u.searchParams.delete('glow');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
-  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'ice', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona']) u.searchParams.delete(k);
+  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'ice', 'aboard', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona']) u.searchParams.delete(k);
   if(settings.planet) u.searchParams.set('planet', '1');
   if(settings.ice && planetVisible()) u.searchParams.set('ice', '1');
   if(settings.worm) u.searchParams.set('worm', '1');
@@ -12086,6 +12430,7 @@ function viewUrl(){
     if(!settings.sunCorona) u.searchParams.set('scorona', '0');
   }
   if(settings.cam === 'planet'){
+    if(shipAboard) u.searchParams.set('aboard', '1');
     u.searchParams.set('pyaw', planetCam.yaw.toFixed(3));
     u.searchParams.set('ppitch', planetCam.pitch.toFixed(3));
     u.searchParams.set('pdist', planetCam.dist.toFixed(4));
@@ -12364,9 +12709,11 @@ const SHOTS = [
   {id: 'arrival', home: true, place: 'planet', name: 'Arrivée', hint: 'La planète sous la lumière du disque'},
   {id: 'clouds', place: 'planet', name: 'Mer de nuages', hint: 'Au sommet des nuages'},
   {id: 'sea', place: 'planet', name: 'Ras des vagues', hint: 'Face à une vague géante, Gargantua à l’horizon'},
+  {id: 'sea-cabin', place: 'planet', name: 'Cockpit', hint: 'À bord du vaisseau au ras des vagues, l’eau sur la verrière'},
   {id: 'ice-arrival', home: true, place: 'ice', name: 'Arrivée', hint: 'La planète gelée sous la lumière du disque'},
   {id: 'ice-cliffs', place: 'ice', name: 'Falaises', hint: 'Dans un canyon de nuages gelés, Gargantua au bout'},
   {id: 'ice-ground', place: 'ice', name: 'Ras de la glace', hint: 'Sur le glacier, sous les nuages gelés'},
+  {id: 'ice-cabin', place: 'ice', name: 'Cockpit', hint: 'À bord du vaisseau dans le canyon, le givre sur la verrière'},
   {id: 'globe', place: 'sun', name: 'Globe', hint: 'Le Soleil entier et sa couronne'},
   {id: 'surface', home: true, place: 'sun', name: 'Surface', hint: 'Taches et arches de près'},
   {id: 'flare', place: 'sun', name: 'Éruption', hint: 'Une éruption dans la région visible (E)'}
@@ -12434,11 +12781,13 @@ function shoot(id){
     wide: {yaw, pitch: INTERSTELLAR_POSE.pitch, dist: INTERSTELLAR_POSE.dist},
     gas: {yaw, pitch: 0.09, dist: 7.5}, edge: {yaw, pitch: 0.12, dist: 4.6}, burst: {yaw, pitch: 0.07, dist: 9.5}, ship: SHIP_VIEW, cabin: CABIN_VIEW,
     arrival: PLANET_VIEW, clouds: PLANET_CLOUDS, sea: seaView(diskTime + ms/1000*settings.speed),
-    'ice-arrival': PLANET_VIEW, 'ice-cliffs': ICE_CLIFFS, 'ice-ground': ICE_GROUND,
+    'sea-cabin': {...seaView(diskTime + ms/1000*settings.speed), dist: SEA_CABIN},
+    'ice-arrival': PLANET_VIEW, 'ice-cliffs': ICE_CLIFFS, 'ice-ground': ICE_GROUND, 'ice-cabin': ICE_CLIFFS,
     globe: {yaw: SUN_VIEW.yaw, pitch: 0.05, dist: 4.2}, surface: SUN_VIEW
   }[id];
-  if(['sea', 'ice-cliffs', 'ice-ground'].includes(id)) shipSea = {yaw: to.yaw, pitch: to.pitch};
-  seaRide = id === 'sea' ? SEA_AHEAD : null;
+  if(['sea', 'sea-cabin', 'ice-cliffs', 'ice-ground', 'ice-cabin'].includes(id)) shipSea = {yaw: to.yaw, pitch: to.pitch};
+  seaRide = ['sea', 'sea-cabin'].includes(id) ? SEA_AHEAD : null;
+  shipAboard = ['sea-cabin', 'ice-cabin'].includes(id);
   if(id === 'burst'){
     const {camPos: pos, rot} = orbitPose(to, 0);
     // It rises as the camera comes to rest.
@@ -12462,6 +12811,7 @@ const navigation = createNavigator({
 });
 function setCameraMode(mode){
   glide = seaRide = iceHigh = null;
+  shipAboard = false;
   vyaw = vpitch = 0;
   if(settings.cam === 'geodesic' && mode !== 'geodesic') setCamFromPos(geoWorldPos());
   if(settings.cam === 'planet' && mode !== 'planet' && planetCam.pos) setCamFromPos(planetCam.pos);
@@ -13034,6 +13384,15 @@ function ringPass(encoder, ring, view, bind, height){
 // The ship, on a quad of its own (ship.wgsl), then the air around it, which
 // reads the picture and the depth of the hull, and its dust.
 const AIR_VERTICES = 6*8*8, DUST = 600; // AIR_MESH and DUST in ship.wgsl
+// The snow that flies past the camera over the frozen planet (snow.wgsl).
+const FLAKES = 2600, SNOW_HIGH = 0.0250; // instances, and the altitude under which they fly
+function snowPass(encoder, pipeline, view, bind){
+  const p = encoder.beginRenderPass({colorAttachments: [{view, loadOp: 'load', storeOp: 'store'}]});
+  p.setPipeline(pipeline);
+  p.setBindGroup(0, bind);
+  p.draw(4, FLAKES);
+  p.end();
+}
 function shipPass(encoder, ship, target, view, bind){
   const {hull, behind, bindOf} = ship.airTargets(target);
   let p = encoder.beginRenderPass({colorAttachments: [{view, loadOp: 'load', storeOp: 'store'},
@@ -13241,7 +13600,7 @@ function createGpuFrameTimer(device){
 }
 
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
-  sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
+  sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, snowOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
   const {sceneUB, heldUB, wUB, finalUB, fxUB} = uniforms;
   const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
@@ -13433,6 +13792,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }
     const ring = ringOf(state);
     if(ring) ringPass(enc, ring, viewOf(usedCache ? current : color), sceneBG(!!state.stars), color.height);
+    const snow = snowOf(state);
+    if(snow) snowPass(enc, snow, viewOf(color), sceneBG(!!state.stars));
     const ship = shipOf(state);
     if(ship) shipPass(enc, ship, usedCache ? current : color, viewOf(usedCache ? current : color), sceneBG(!!state.stars));
     if(!usedCache){
@@ -13712,6 +14073,26 @@ async function createGPURenderer(canvas, first){
         if(cabinMissed) redraw();
       }).catch(e => { if(!unavailable()) console.warn('cabin', e.message); });
     })();
+    let snow = null, snowCompiling = null, snowMissed = false;
+    const snowScene = () => { snowScene.compile(); return snow; };
+    snowScene.compile = () => snowCompiling ??= (() => {
+      const module = makeModule(WGSL_SCENE + WGSL_SNOW);
+      return device.createRenderPipelineAsync({
+        label: 'snow', layout: scenePipelineLayout,
+        vertex: {module, entryPoint: 'vsFlake'}, primitive: {topology: 'triangle-strip'},
+        fragment: {module, entryPoint: 'fsFlake', targets: [{format: hdr, writeMask: 7, blend: {color: add, alpha: add}}]}
+      }).then(pipeline => {
+        if(unavailable()) return;
+        snow = pipeline;
+        if(snowMissed) redraw();
+      }).catch(e => { if(!unavailable()) console.warn('snow', e.message); });
+    })();
+    function snowOf(state){
+      if(!state.snows) return null;
+      const drawn = snowScene();
+      snowMissed = !drawn;
+      return drawn;
+    }
     function shipOf(state){
       if(!state.ship) return null;
       if(state.inside){
@@ -13799,7 +14180,7 @@ async function createGPURenderer(canvas, first){
       sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
-      sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal,
+      sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, snowOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal,
       motionTarget:targetPool.motionTarget, sceneTargets:targetPool.sceneTargets, sampClamp, timer, unavailable});
 
     function invalidateAssets(){
@@ -13821,7 +14202,7 @@ async function createGPURenderer(canvas, first){
       // The other places one by one, then what draws everything.
       async warmUp(spin = 0){
         const kerr = spin >= PLUNGE_RACE_SPIN ? kerrCinemaPlungeScene : kerrCinemaScene;
-        for(const scene of [kerr, ringOver, rings.get(kerr), fillPipeline, halves.get(kerr), shipScene, cabinScene, kerrBurstScene, halves.get(kerrBurstScene), rings.get(kerrBurstScene), planetScene, halves.get(planetScene), rings.get(planetScene), iceScene, halves.get(iceScene), rings.get(iceScene), sunScene, getGeneralScene, ...rings.values()]){
+        for(const scene of [kerr, ringOver, rings.get(kerr), fillPipeline, halves.get(kerr), shipScene, cabinScene, kerrBurstScene, halves.get(kerrBurstScene), rings.get(kerrBurstScene), planetScene, halves.get(planetScene), rings.get(planetScene), iceScene, halves.get(iceScene), rings.get(iceScene), snowScene, sunScene, getGeneralScene, ...rings.values()]){
           if(unavailable()) return;
           await scene.compile();
         }
@@ -14824,14 +15205,23 @@ function shipOverSea(t, view, ice){
   const k = PLANET_RADIUS*(1 + (ice ? iceFly(over, want) : Math.max(seaFloor(over, t) + 0.0004, 0.0044)));
   return shipUpright(c.map((x, j) => x + k*zenith[j]), next.map((x, j) => x - zenith[j]), zenith, 0.20);
 }
+// Whether the view is from the cockpit.
+const pilots = () => settings.cam === 'cabin' || settings.cam === 'planet' && shipAboard;
+// Over a planet the camera is the pilot: it leans with the ship.
+function shipSway(rot, t){
+  const up = rot.slice(3, 6), nose = 0.008*Math.sin(0.29*t), bank = 0.045*Math.sin(0.17*t) + 0.014*Math.sin(0.43*t);
+  const {ahead, above} = shipUpright([0, 0, 0], up.map((x, j) => nose*x - rot[6 + j]), up, bank);
+  return [...vCross(ahead, above), ...above, ...ahead.map(x => -x)];
+}
 // The ship as ship.wgsl reads it, in the views that show it.
-function shipView(now, clock){
+function shipView(now, clock, camPos, rot){
   if(settings.compare || wormVisible() || !settings.lensing) return null;
   const {cam} = settings, ocean = cam === 'planet';
   let pose = null;
   if(cam === 'ship') pose = shipOverGas(diskTime);
   else if(cam === 'cabin') pose = shipCabin(diskTime);
   else if(cam === 'flyby' && flybyT0 >= 0) pose = shipInFlyby((Math.max(0, now - flybyT0)/1000) % FLYBY_PERIOD, yaw, pitch, dist);
+  else if(ocean && shipAboard) pose = {pos: camPos, ahead: [-rot[6], -rot[7], -rot[8]], above: [rot[3], rot[4], rot[5]]};
   else if(ocean && shipSea !== null) pose = shipOverSea(diskTime, shipSea,
     settings.ice && (shipSea.yaw === ICE_CLIFFS.yaw ? ICE_SHIP_CANYON : ICE_SHIP));
   if(!pose) return null;
@@ -14839,9 +15229,9 @@ function shipView(now, clock){
   const lamps = ocean ? 1.2 : 4;
   return [
     // Aboard: the eye, and how far it is behind the glass.
-    ...pose.pos, cam === 'cabin' ? cabinCam.dist : ocean ? SHIP_SIZE_SEA*PLANET_RADIUS : SHIP_SIZE,
+    ...pose.pos, cam === 'cabin' ? cabinCam.dist : pilots() ? CABIN_VIEW.dist : ocean ? SHIP_SIZE_SEA*PLANET_RADIUS : SHIP_SIZE,
     // The beacons repeat every 1/0.55 s: 200 s holds 110 of them.
-    ...pose.ahead, cam === 'cabin' ? 0 : (clock*SHIP_TURN) % (2*Math.PI), ...pose.above, clock % 200,
+    ...pose.ahead, pilots() ? 0 : (clock*SHIP_TURN) % (2*Math.PI), ...pose.above, clock % 200,
     lamps, lamps, lamps, ocean ? 2 : 1
   ];
 }
@@ -15008,7 +15398,7 @@ function advanceCamera(now, dt){
     const next = stepPlanetCamera(planetCam, diskTime, {paused, dragging, dt});
     Object.assign(planetCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch, pos:next.pos});
     $('hud').textContent = planetHud();
-    return next;
+    return shipAboard ? {...next, rot: shipSway(next.rot, diskTime)} : next;
   }
   if(cam === 'wormhole'){
     const next = stepWormCamera(wormCam, now, {paused, dragging});
@@ -15130,13 +15520,14 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     worm, probeR: settings.probeR, probeInc: orbitInclination(),
     nearDisk: nearDisk(camPos), gasDepth: gasDepth(camPos), beta, stars: settings.stars, pointStars: POINT_STARS, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     hold: settings.rayCache && settings.cam === 'planet' && Math.hypot(...planetCenter(diskTime).map((x, i) => camPos[i] - x)) < HOLE_NEAR*PLANET_RADIUS,
+    snows: planetVisible() && settings.ice && settings.style === 'cinema' && Math.hypot(...planetCenter(diskTime).map((x, i) => camPos[i] - x)) < (1 + SNOW_HIGH)*PLANET_RADIUS,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn,
     gasGlow: settings.gasGlow && settings.style === 'cinema',
     filmBurn: settings.filmBurn && settings.style === 'cinema' && settings.cam !== 'planet' && settings.cam !== 'sun',
     expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
-    ship: shipView(lastFrameT, t), inside: settings.cam === 'cabin',
+    ship: shipView(lastFrameT, t, camPos, rot), inside: pilots(),
     t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches, settings.sunActivity),
     burst: canBurst() ? burstEvents(diskTime, burstAsked, Math.hypot(...camPos), !!reducedMotion?.matches) : [0, 0, 0, 0],
     sunOptions: [settings.sunActivity, settings.sunLoops ? 1 : 0, settings.sunCorona ? 1 : 0]

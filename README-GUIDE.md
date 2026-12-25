@@ -131,8 +131,8 @@ chute libre ou l'orbite physique d'un observateur.
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues ; arrivée,
-  falaises, ras de la glace ; globe, surface, éruption).
+  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues,
+  cockpit ; arrivée, falaises, ras de la glace, cockpit ; globe, surface, éruption).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
 - `F` : caméra libre ;
@@ -302,6 +302,11 @@ heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'a
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
 
+Chaque planète a aussi son plan **Cockpit**. Vous êtes le pilote : le vaisseau penche et
+le paysage avec lui. Au-dessus des vagues, des gouttes perlent et ruissellent sur la
+verrière ; dans le canyon de glace, le givre gagne depuis les montants. L'URL garde la
+place à bord (`&aboard=1`).
+
 **Sur un petit PC**, choisissez « PC léger » dans les options (touche 0 dans
 l'édition Rust). La vue, la rotation du trou et le halo restent ; seuls les effets
 les plus chers s'éteignent et l'image se calcule avec moins de détails. En « Auto »,
@@ -334,14 +339,16 @@ l'horizon. La molette descend, et le regard se relève vers l'horizon en
 approchant de la mer. « Ras des vagues » fuit devant une vague qui déferle,
 avec sa lèvre, ses embruns et son écume ; au bout de quelques minutes elle
 rattrape la caméra, la soulève et la laisse sur une mer calme. À la main, la
-caméra peut raser l'eau partout : une vague qui arrive la porte.
+caméra peut raser l'eau partout : une vague qui arrive la porte. Au loin, des averses
+pendent sous les nuages, et la brume s'assombrit à leur ombre.
 
 **La planète de glace** prend la place de l'océan sur son orbite : des plaques de
 nuages gelés hautes de falaises, séparées par des canyons, au-dessus de glaciers
 bleus et de crêtes de neige. « Falaises » se tient dans un canyon, Gargantua et le
 vaisseau au bout ; « Ras de la glace » se pose sous les nuages, là où le jour passe
 par leurs trouées. La caméra vole entre le sol et les plaques sans entrer
-dedans ; descendre à travers une plaque la traverse. L'URL garde la vue
+dedans ; descendre à travers une plaque la traverse. En Cinéma, le vent y emporte de la
+neige, et quelques cristaux scintillent. L'URL garde la vue
 (`?cam=planet&ice=1&pyaw=&ppitch=&pdist=`).
 
 Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).

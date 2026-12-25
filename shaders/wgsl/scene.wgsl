@@ -1187,6 +1187,107 @@ fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
   let room = smoothstep(0.0, 0.22, min(wall.x, min(wall.y, wall.z)));
   return pulse*room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
 }
+// The weather between the decks and the sea, along o + t*d from one place to
+// the other: showers that hang under the clouds, and the light that comes down
+// through the gaps, shaft by shaft. What they add, or keep away, and in w the
+// share of what lies behind that gets through.
+const RAIN_FAR = 0.24;
+fn planetRain(o: vec3f, d: vec3f, start: f32, till: f32, B: f32, s: f32, hazy: f32, time: f32) -> vec4f {
+  // The same winds above and below the horizon, or it would cut the curtains.
+  let w = planetWeather(normalize(o + clamp(-B, start, till)*d), time);
+  let c = max(d.x, 0.0);
+  let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*d.x, 1.5);
+  var light = vec3f(0.0);
+  var haze = 0.0;
+  var t0 = start;
+  // At places that do not depend on where the ray ends.
+  const N = 8;
+  for (var i = 1; i <= N; i++) {
+    let k = f32(i)/f32(N);
+    let t1 = min(start + RAIN_FAR*k*sqrt(k), till);
+    let dt = t1 - t0;
+    if (dt <= 0.0) { break; }
+    let p = o + 0.5*(t0 + t1)*d;
+    t0 = t1;
+    let r = length(p);
+    let q = p/r;
+    let h = max(r - 1.0, 0.0);
+    // The gap the light would come through on its way from the disk.
+    let lean = vec3f(1.0, 0.0, 0.0) - q*q.x;
+    let rise = max(PLANET_CLOUD_BASE + 0.35*CLOUD_DEEP - h, 0.0)/max(q.x, 0.08);
+    let above = planetCloud(w, normalize(q + lean*min(rise, 0.06)), vec3f(0.0), planetDetail(PLANET_CLOUD_SCALE, 0.35*dt, 3.0)).x;
+    let dens = PLANET_TAU_M*exp(-h/PLANET_HM)*dt/PLANET_HM;
+    // The air takes itself for lit.
+    light -= exp(-haze)*dens*mie*hazy*planetSunlight(q.x, h, s)*smoothstep(-0.10, 0.45, above);
+    haze += dens;
+  }
+  // The showers, one by one: a column of rain in some of the cells of a grid
+  // the winds carry, that trails under its cloud and ends before its cell does.
+  var T = 1.0;
+  let e = w.drift*d;
+  let O = w.drift*o;
+  var P = (O + start*e)*RAIN_CELL;
+  var cell = floor(P);
+  let way = select(vec3f(-1.0), vec3f(1.0), e >= vec3f(0.0));
+  let inv = 1.0/max(abs(e*RAIN_CELL), vec3f(1e-6));
+  var next = (way*(cell - P) + max(way, vec3f(0.0)))*inv;
+  let side0 = cross(O + clamp(-B, start, till)*e, e);
+  let side = side0*inverseSqrt(max(dot(side0, side0), 1e-9));
+  let far = min(till - start, RAIN_FAR);
+  for (var i = 0; i < 16; i++) {
+    let seed = hash13(cell + vec3f(11.0, 3.0, 29.0));
+    if (seed < RAIN_SHARE) {
+      let id = seed/RAIN_SHARE;
+      let C = cell + 0.5 + 0.24*(vec3f(hash13(cell.yzx + 5.0), hash13(cell.zxy + 9.0), hash13(cell.zyx + 2.0)) - 0.5);
+      let far0 = length(C);
+      let c0 = C/far0;
+      // Only the cells the sea runs through the middle of.
+      let there = 1.0 - smoothstep(0.20, 0.34, abs(far0 - RAIN_CELL));
+      // Where the ray passes closest to it.
+      let flat = e - c0*dot(e, c0);
+      let run = max(dot(flat, flat), 1e-4);
+      let t = clamp(dot(c0 - O, flat)/run, start, till);
+      let p = O + t*e;
+      let r = length(p);
+      let under = PLANET_CLOUD_BASE - (r - 1.0);
+      if (there > 0.0 && under > 0.0) {
+        let fall = under/PLANET_CLOUD_BASE;
+        let trail = 0.0085*(fall*(0.4 + fall) - 0.6)*normalize(cross(vec3f(0.0, 1.0, 0.0), c0) + 0.3*c0.yzx);
+        let wide = mix(0.17, 0.31, fract(id*7.3))/RAIN_CELL;
+        let off = p - c0*dot(p, c0) + trail;
+        let u = dot(off, side)/(wide*(0.85 + 0.25*fall));
+        let ahead = dot(off, off) - u*u*wide*wide;
+        let room = 0.5 - abs(p*RAIN_CELL - cell - 0.5);
+        let inside = smoothstep(0.0, 0.16, min(room.x, min(room.y, room.z)));
+        if (abs(u) < 1.0 && inside > 0.0) {
+          let mass = planetCloud(w, transpose(w.drift)*c0, vec3f(0.0), 3.0).x;
+          // The finer streaks melt together before they are thinner than a pixel.
+          let fine = 0.55*(1.0 - smoothstep(0.03, 0.12, t - start));
+          let thread = mix(noiseD(vec3f(4.0*u + 40.0*id, 0.9*fall - 0.05*time, 7.0*id)).x,
+            noiseD(vec3f(11.0*u + 90.0*id, 1.6*fall - 0.14*time, 3.0*id)).x, fine);
+          let body = pow(1.0 - u*u, 3.0);
+          let ragged = 1.0 - 0.75*smoothstep(0.25, 1.05, fall + 0.9*(thread - 0.5));
+          let tau = RAIN*there*inside*smoothstep(0.0, 0.45, fall)*(1.0 - smoothstep(0.10, 0.19, t - start))*smoothstep(0.10, 0.50, mass)*body*ragged*(0.45 + 2.0*smoothstep(0.32, 0.62, thread))
+            *smoothstep(0.7*wide, 3.0*wide, t - start)*smoothstep(-0.3*wide, 0.7*wide, till - t)*exp(-max(ahead, 0.0)/(wide*wide));
+          let seen = exp(-tau);
+          let q = transpose(w.drift)*(p/r);
+          let sun = planetSunlight(q.x, r - 1.0, s);
+          light += T*(1.0 - seen)*(sun*(hazy*(0.009 + 0.12*pow(c, 6.0))) + vec3f(0.078, 0.074, 0.076)*((0.55 + 0.45*hazy)*smoothstep(-s - 0.30, 0.75, q.x)));
+          T *= seen;
+        }
+      }
+    }
+    let near = min(next.x, min(next.y, next.z));
+    if (near > far || T < 0.03) { break; }
+    let step = select(vec3f(0.0), vec3f(1.0), next == vec3f(near));
+    cell += way*step;
+    next += step*inv;
+  }
+  return vec4f(light, T);
+}
+const RAIN = 4.2;
+const RAIN_SHARE = 0.72;
+const RAIN_CELL = 28.0;
 // Light coming along the recorded ray from the planet and its air, and the
 // share of what lies behind that gets through.
 struct PlanetLook { light: vec3f, through: vec3f }
@@ -1349,6 +1450,26 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     }
     solid = max(solid, cover);
   }
+  // The air before a wave lies in its shade.
+  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
+  // Over the open sea the haze is thin: it would whiten the troughs.
+  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
+  // The weather under the decks, for an eye that is not far over them.
+  let low = 1.0 + PLANET_CLOUD_BASE;
+  if (ray.start > -900.0 && b2 < low*low) {
+    let down = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, length(o + ray.start*d) - 1.0);
+    let root = sqrt(low*low - b2);
+    let from0 = max(-B - root, ray.start);
+    let till = min(to, -B + root);
+    if (down > 0.0 && from0 < till) {
+      let rain = planetRain(o, d, from0, till, B, s, dusk*thin, time);
+      // From over the decks, what they leave to see.
+      let part = down*(1.0 - select(0.0, cover, from0 > ray.start));
+      let clear = mix(1.0, rain.w, part);
+      ground = max(ground*clear + part*rain.rgb, vec3f(0.0));
+      solid = 1.0 - (1.0 - solid)*clear;
+    }
+  }
   // The veil: over all of it from above, behind it from below.
   let ceil = 1.0 + VEIL_HIGH;
   if (b2 < ceil*ceil) {
@@ -1404,11 +1525,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   let rayleigh = 0.1875*(1.0 + c*c);
   // Henyey-Greenstein lobe, already blurred by the width of the source.
   let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*c, 1.5);
-  // The air before a wave lies in its shade.
-  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
   let gloom = 0.30 + 0.70*dusk;
-  // Over the open sea the haze is thin: it would whiten the troughs.
-  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
