@@ -271,3 +271,64 @@ refaites.
 
 Reste : au bord des petites nappes, vues de l'orbite, une découpe encore un peu nette ;
 les pôles (PL9).
+
+## Le trou gardé d'une image à l'autre (PL11)
+
+Près d'une planète, l'essentiel du temps passait dans le trou derrière elle. Mesure de
+départ, en le supprimant : 8 à 13 ms de gagnées dans presque toutes les vues avec du ciel.
+Seconde mesure : trois images plus tard, le gaz n'a presque pas changé à l'écran, car il
+file le long de ses propres traînées ; tout l'écart vient des étoiles.
+
+**Ce qui est fait** (`fsHole`, `fsHoldHalf`, `fsHold` dans `scene.wgsl`, `hold.rs`,
+`heldFrom` dans `index.html`)
+
+- À chaque image, **un rayon du trou sur quatre** est retracé, en demi-résolution et sans
+  la planète. Les trois autres sont repris de l'image précédente, là où ils regardaient la
+  même direction. La planète, elle, est calculée en entier à chaque image.
+- **Les étoiles restent exactes** : la caméra tourne avec la planète autour du trou, donc
+  le ciel derrière une direction tourne du même angle.
+- **En pleine définition**, un pixel ne retrace le trou que là où les rayons gardés ne
+  s'accordent pas : arcs fins, bord de l'ombre, horizon.
+- Tout est retracé après un saut : plus de 0,06 de temps du disque entre deux images, plus
+  de 0,004 rayon du trou de déplacement, autre vue, autre taille.
+- S'applique jusqu'à 5 rayons de la planète. Une image de la planète renvoyée par le trou
+  n'est jamais gardée : ces pixels sont tracés en entier.
+- Le réglage « Cache de rayons » le coupe. Le film hors ligne et les images seules ne
+  l'utilisent pas : elles ne dépendent que de leur instant.
+
+| Vue | Tout retracé | Trou gardé | Écart moyen (sur 255) |
+| --- | ---: | ---: | ---: |
+| Arrivée, océan | 31,9 | 28,3 | 0,15 |
+| Arrivée, glace | 31,1 | 25,7 | 0,17 |
+| Près de la mer | 23,9 | 18,4 | 0,04 |
+| Tours d'orage | 19,5 | 15,2 | 0,08 |
+| Au large, vaisseau | 19,2 | 15,5 | 0,07 |
+| Plaques de glace | 17,9 | 14,3 | 0,08 |
+| Falaises | 16,0 | 13,0 | 0,07 |
+| Près de la mer, vaisseau | 15,5 | 13,0 | 0,02 |
+| Devant la vague | 15,2 | 12,7 | 0,02 |
+| Ras des nuages | 14,7 | 12,1 | 0,07 |
+| Descente, glace | 14,0 | 12,0 | 0,17 |
+| Lever | 12,7 | 9,5 | 0,11 |
+| Sol gelé (deux vues) | 16,3 et 16,8 | 16,2 et 16,5 | 0,00 |
+| Côté jour | 9,7 | 10,5 | 0,01 |
+
+(ms, 1280 × 720, GTX 1070, vue qui avance à 60 images par seconde, meilleure de deux
+passes alternées. L'arrivée sur l'océan a donné 25,9 à 28,3 selon les passes.) Le critère,
+4 ms sur une vue face à la mer, est tenu : 5,5.
+
+**Contrôles**
+
+- Vacillement d'une image à l'autre (cinq images de suite, trois vues) : 1,38 contre 1,37,
+  1,52 contre 1,47, 2,34 contre 2,30.
+- Caméra qui tourne, 30 images par seconde, image à l'arrêt après 48 passes : écart moyen
+  de 0,01 à 0,36.
+- Sept vues du trou identiques au bit près.
+- Tests : `tools/test-held-hole.js` (JS), un test GPU et trois tests de calcul en Rust.
+
+**Trouvé en chemin** : à l'arrêt, le petit décalage qui lisse les bords change à chaque
+image. Les rayons gardés ne tombaient plus sur une même grille, et tout était retracé. La
+demi-image reste donc fixe ; seuls les pixels tracés en pleine définition sont décalés.
+
+Essayé et retiré : garder aussi un liseré du trou derrière les bords de la planète (aucun
+gain mesuré). Les 4 ms qui restent au trou vont à ses arcs fins.

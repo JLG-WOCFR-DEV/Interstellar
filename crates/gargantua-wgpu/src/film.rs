@@ -57,6 +57,7 @@ impl Film {
                 let delta = if k == 0 { closed } else { gap };
                 let mut state = self.camera.step(&self.settings, start + k as f64 * gap, delta, w, h, self.steps, 1.0);
                 (state.moving, state.use_cache, state.reuse_scene) = (false, false, false);
+                state.hold = false;
                 state.sample_count = k + 1;
                 state.history_weight = k as f32 / (k + 1) as f32;
                 // Each instant also falls elsewhere in the pixel, 2/w wide here.
@@ -114,7 +115,7 @@ mod tests {
                 // The clock never goes back, even across the closed shutter.
                 for state in &all {
                     assert!(state.disk_time >= last);
-                    assert!(!state.moving && !state.use_cache && !state.reuse_scene);
+                    assert!(!state.moving && !state.use_cache && !state.reuse_scene && !state.hold);
                     last = state.disk_time;
                 }
             }

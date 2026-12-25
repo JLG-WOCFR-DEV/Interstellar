@@ -237,8 +237,8 @@ strates et en cassures. De l'orbite aussi : cyclones en relief, banquise fractur
 - **Rien ne bouge dans l'air.** Ni pluie, ni rayons, ni neige qui passe ; la vitre du vaisseau reste sèche au-dessus des vagues.
 - **On saute d'une vue à l'autre.** Aucune ne raconte la descente, alors qu'elle est
   sans couture.
-- **Le budget.** 60 i/s près du sol sauf face à la mer (22 ms) ; 30 ms à l'arrivée.
-  Le gaz du trou, calculé derrière la planète, en coûte 8 à 16.
+- **Le budget des arrivées.** 26 à 28 ms ; 60 i/s partout ailleurs, sauf face à la mer
+  (18 ms).
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -251,14 +251,14 @@ strates et en cassures. De l'orbite aussi : cyclones en relief, banquise fractur
 | PL6 | Sol gelé : vagues de neige sculptées par le vent, crevasses bleues, séracs | M | PL5 | Élevé | Fait ([mesures](docs/validation/PLANETES.md#glace-pl5-pl6)) |
 | PL12 | Corrections : couture au méridien 180° du sol gelé, horizon entre deux calculs, touche M en AZERTY, flèches et +/− dans toutes les vues | S | — | Élevé | Fait ([mesures](docs/validation/PLANETES.md#corrections-pl12)) |
 | PL7 | Les deux globes. Océan : mur de l'œil en entonnoir, avec ses étages et son ombre, bords irréguliers ; voiles étirés par les vents ; eau sombre où se reflète le disque ; aube orangée. Glace : plaques qui portent leur ombre, failles bleu nuit, longs plis | M | PL3, PL4, PL5 | Très élevé | Fait ([mesures](docs/validation/PLANETES.md#les-deux-globes-pl7)) |
-| PL11 | Garder d'une image à l'autre le trou vu depuis le sol, par direction. **Essai mesuré d'abord** : le gaz tourne, il faut donc le faire avancer et non le figer. On continue si une vue face à la mer gagne 4 ms sans traînée visible ; sinon on classe | L | PL0 | Élevé | Essai à faire |
+| PL11 | Garder d'une image à l'autre le trou vu depuis une planète, par direction : un rayon sur quatre retracé, les autres repris ; étoiles exactes | L | PL0 | Élevé | Fait : 2 à 5,5 ms de moins dans les vues avec du ciel ([mesures](docs/validation/PLANETES.md#le-trou-gardé-dune-image-à-lautre-pl11)) |
 | PL8 | Temps qu'il fait : pluie au loin, rayons entre les nuages (avec l'ombre déjà calculée pour eux), neige qui passe, paillettes ; gouttes et givre sur la vitre du vaisseau | M | PL4, PL6 | Élevé | À faire |
 | PL13 | Survol guidé, une vue de plus par planète : orbite, trouée dans les nuages, vague ou falaises au ras du sol, remontée face au trou. Même chemin dans les trois éditions et pour le film hors ligne | M | PL7, PL8 | Élevé | À faire |
 | PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étirent), tests | M | PL2 à PL8, PL13 | Élevé | À faire |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-Ordre conseillé : essai de PL11 (ce qu'il rend paie PL8), PL8, PL13, PL9 ;
-PL10 si l'envie reste.
+Ordre conseillé : PL8 (payé par ce que PL11 a rendu), PL13, PL9 ; PL10 si l'envie
+reste.
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y

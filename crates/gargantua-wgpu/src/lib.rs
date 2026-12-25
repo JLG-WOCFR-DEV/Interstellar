@@ -10,6 +10,7 @@ pub mod film;
 #[cfg(not(target_family = "wasm"))]
 pub mod headless;
 pub mod renderer;
+mod hold;
 mod lazy;
 mod timer;
 pub mod uniforms;

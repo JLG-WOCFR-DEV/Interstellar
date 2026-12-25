@@ -461,6 +461,9 @@ pub struct RenderState {
     pub quality: QualityPreset,
     pub sample_count: u32,
     pub use_cache: bool,
+    /// Whether the hole seen from near a planet may be kept from one picture to
+    /// the next. Off, a picture depends on its state alone.
+    pub hold: bool,
     pub reuse_scene: bool,
     pub moving: bool,
     pub motion_scale: f32,
@@ -1464,6 +1467,7 @@ impl CameraController {
             quality: settings.quality,
             sample_count: self.sample_count,
             use_cache: cache_mode,
+            hold: settings.ray_cache,
             reuse_scene,
             moving,
             motion_scale,

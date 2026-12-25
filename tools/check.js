@@ -204,11 +204,12 @@ const shaderList = require('./shaders.json');
         derOk = false;
       }
     }
-    // sceneLight is the body shared by fs and fsHalf: nothing else may enter it.
+    // sceneLight is the body shared by fs, fsHalf and the three that keep the
+    // hole behind a planet: nothing else may enter it.
     for(const chunk of fns){
       const name = (chunk.match(/\bfn\s+(\w+)/) || [])[1];
-      if(!name || ['sceneLight', 'fs', 'fsHalf'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
-      fail(s.name + ': ' + name + ' calls sceneLight (fs and fsHalf only)');
+      if(!name || ['sceneLight', 'fs', 'fsHalf', 'fsHole', 'fsHoldHalf', 'fsHold'].includes(name) || !/\bsceneLight\s*\(/.test(chunk)) continue;
+      fail(s.name + ': ' + name + ' calls sceneLight (entry points of the scene only)');
       derOk = false;
     }
   }

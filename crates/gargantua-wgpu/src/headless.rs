@@ -116,11 +116,17 @@ impl HeadlessGpu {
         self.render_and_read_rgba(last)
     }
 
-    /// Four bytes a pixel, as the output format packs them.
+    /// The picture of `state` alone, nothing of the hole held from the ones
+    /// before: four bytes a pixel, as the output format packs them.
     pub fn render_and_read_rgba(&mut self, state: &RenderState) -> Result<Vec<u8>> {
+        let state = &RenderState { hold: false, ..state.clone() };
         self.renderer
             .render_to_view(&self.output_view, self.width, self.height, state);
+        self.read_output()
+    }
 
+    /// The last picture, as RGBA8.
+    pub fn read_output(&self) -> Result<Vec<u8>> {
         let padded_bpr = (self.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buf_size = (padded_bpr * self.height) as u64;
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -2165,6 +2171,49 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// Near a planet, the hole kept from one picture to the next shows what every
+    /// ray traced anew does, while time runs and the camera turns.
+    #[test]
+    fn the_hole_kept_behind_a_planet_matches_the_full_trace() {
+        use gargantua_core::{CameraMode, DESTINATIONS};
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let planet = DESTINATIONS.iter().find(|d| d.cam == CameraMode::Planet).unwrap();
+        for (shot, ice, [yaw, pitch, dist], turn) in [
+            ("sea", false, [1.75, 0.15, 1.0112], 0.0),
+            ("towers, turning", false, [1.70, 0.20, 1.035], 0.3),
+            ("ice, arriving", true, [-1.0, 0.35, 1.9], 0.0),
+        ] {
+            let mut run = |hold: bool| {
+                let mut settings = Settings::interstellar();
+                let mut cam = CameraController::default();
+                cam.disk_time = 54.0;
+                cam.travel(&mut settings, planet, 0.0, false);
+                settings.ice = ice;
+                (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
+                gpu.renderer.reset_history();
+                for i in 0..14 {
+                    cam.planet_yaw += turn / 60.0;
+                    let mut state = cam.step(&settings, i as f64 * 1000.0 / 60.0, 1000.0 / 60.0, w, h, 120.0, 0.6);
+                    (state.moving, state.use_cache, state.hold) = (false, false, hold);
+                    (state.sample_count, state.history_weight, state.jx, state.jy) = (1, 0.0, 0.0, 0.0);
+                    gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                }
+                (gpu.read_output().expect("a view of the planet"), gpu.renderer.held_run())
+            };
+            let ((full, none), (kept, run)) = (run(false), run(true));
+            assert_eq!((none, run), (0, 13), "{shot}: pictures drawn from the one before");
+            let mean = full.iter().zip(&kept).map(|(a, b)| a.abs_diff(*b) as f64).sum::<f64>() / full.len() as f64;
+            let far = full.as_chunks::<4>().0.iter().zip(kept.as_chunks::<4>().0);
+            let far = far.filter(|(a, b)| a.iter().zip(*b).any(|(x, y)| x.abs_diff(*y) > 24)).count() as f64 / (w * h) as f64;
+            eprintln!("{shot}: {mean:.3} apart, {:.3}% of the pixels far", far * 100.0);
+            assert!(mean < 0.5 && far < 0.003, "{shot}: {mean:.3}, {far:.5}");
+        }
+    }
+
     /// Captures of Gargantua and of the ocean planet from far to very near,
     /// as PPM files in $SHOTS, with the GPU time of each when BENCH=1:
     /// `SHOTS=dir cargo test -p gargantua-wgpu --release scene_views --
@@ -2173,6 +2222,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
     /// STEPS= of integration, COMPARE=1 with both holes side by side, BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, GLOW=1 with the volumetric light, AIR=0 without the air around the ship, RING=0 without the pass along the edge of the shadow.
+    /// LIVE=n runs a view for n frames first, PACE ms apart (0: at rest, they add up), TURN radians a
+    /// second around its planet; HOLD=0 keeps nothing of the hole between them.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -2207,10 +2258,45 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.gas_glow = env("GLOW").is_some();
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
+            state.hold = env("HOLD").as_deref() != Some("0");
             gpu.renderer.set_two_scales(env("ONE").is_none());
             gpu.renderer.set_ship(env("SHIP").as_deref() != Some("0"));
             gpu.renderer.set_air(env("AIR").as_deref() != Some("0"));
             gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
+            if let (Some(n), None) = (env("LIVE").map(|v| v.parse::<u32>().unwrap()), aim) {
+                let spin = env("TURN").map_or(0.0, |v| v.parse::<f64>().unwrap());
+                let pace = env("PACE").map_or(1000.0 / 60.0, |v| v.parse::<f64>().unwrap());
+                // By fours: a GPU left idle between two frames slows down.
+                let mut times = Vec::new();
+                let mut t0 = std::time::Instant::now();
+                for i in 0..=n {
+                    if i > 0 {
+                        cam.planet_yaw += spin / 60.0;
+                    }
+                    let mut live = cam.step(settings, i as f64 * pace, if i > 0 { pace } else { 0.0 }, w, h, steps, 0.6);
+                    (live.moving, live.sample_count, live.history_weight) = (false, 1, 0.0);
+                    (live.jx, live.jy) = (0.0, 0.0);
+                    if pace == 0.0 && i > 0 {
+                        // At rest the pictures add up.
+                        let j = gargantua_core::settings::HALTON[(i as usize - 1) % 8];
+                        (live.sample_count, live.history_weight) = (i + 1, i as f32 / (i + 1) as f32);
+                        (live.jx, live.jy) = ((j[0] - 0.5) * 1.25 / w as f32, (j[1] - 0.5) * 1.25 / h as f32);
+                    }
+                    (live.use_cache, live.hold) = (false, env("HOLD").as_deref() != Some("0"));
+                    gpu.renderer.render_to_view(&gpu.output_view, w, h, &live);
+                    if i % 4 == 0 {
+                        gpu.poll_wait();
+                        times.push(t0.elapsed().as_secs_f64() * 1e3 / 4.0);
+                        t0 = std::time::Instant::now();
+                    }
+                }
+                let mut late = times.split_off(times.len() / 2);
+                late.sort_by(f64::total_cmp);
+                eprintln!("{name}: {:.2} ms live, worst {:.2}", late[late.len() / 4], late[late.len() - 1]);
+                let last = gpu.read_output().expect("live view");
+                write_ppm(&format!("{dir}/{name}.ppm"), w, h, &last);
+                return;
+            }
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
                 // Short runs, the best of many: others may be using the GPU.
