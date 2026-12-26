@@ -295,6 +295,11 @@ ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filen
 autour de lui. Quand la poussée monte, les douze jets bleus s’allongent et
 la distorsion à l’arrière s’accentue.
 
+Dans le plan **Vaisseau**, appuyez sur **C** ou sur **Monter à bord** pour
+prendre place dans le vaisseau suivi. Regardez autour de vous, puis appuyez
+de nouveau sur **C** pour retrouver votre cadrage extérieur. Le plan **Cockpit**
+du menu garde sa propre orbite, plus éloignée du trou noir.
+
 **Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
 deux sièges, une console suspendue, des baies d'équipement et le trou noir
 derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du
@@ -442,6 +447,8 @@ avant l’éclat de l’objectif et la courbe de la pellicule. Le gaz est tracé
 pleine résolution, sans les deux échelles du direct.
 
 ```bash
+npm run film -- films/ocean.mp4 --plan ocean --son
+npm run film -- films/glace.mkv --plan glace --son --de 40 --a 50
 npm run film -- films/chute.mp4 --plan chute       # la chute, 40 s
 npm run film -- films/essai.mp4 --taille 1280x720 --de 12 --a 16
 npm run film -- films/affiche.png --de 13          # une seule image
@@ -449,7 +456,18 @@ npm run film -- films/survol-hdr.mp4 --hdr         # HDR10
 npm run film -- films/survol.mp4 --h264            # lu partout, 8 bits
 ```
 
-Sans option, la commande affiche toute l’aide. Le film s’écrit par tronçons de
+Avec `--son`, le film reprend l’ambiance et les bruitages du plan, en stéréo
+à 48 kHz. Le MP4 utilise AAC à 192 kbit/s et le MKV utilise FLAC sans perte.
+Pendant le survol de l’océan, le vent et les vagues apparaissent à la descente.
+Dans l’espace, seul le grave de Gargantua subsiste près du trou. L’orgue reste
+désactivé. Sans `--son` ou avec `--muet`, le film reste silencieux. Les images
+PNG n’ont jamais de piste audio.
+
+Le mixeur suit la trajectoire depuis le départ, même pour un extrait avec
+`--de`. Il écrit le son une fois, à l’assemblage final, y compris après une
+interruption. Changer le flou de mouvement ne modifie pas les bruitages.
+
+Sans argument, la commande affiche toute l’aide. Le film s’écrit par tronçons de
 deux secondes : après un arrêt, la même commande reprend au dernier tronçon
 fini. `films/` n’est pas suivi par git. Durées et preuves :
 [MATIERE](docs/validation/MATIERE.md#film-hors-ligne-ma16).

@@ -1,9 +1,9 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — SON5.** MA22 et VA1 sont validés sur la
-branche `feat/light-mode-and-organ` ([MA22](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22),
-[VA1](docs/validation/VAISSEAU.md#points-ouverts)). La suite porte sur l'export de films
-sonorisés (SON5).
+**26 décembre 2026 · Prochaine étape proposée — NEB0.** Tester le relief et le
+coût des Piliers de la Création avant de décider d’en faire une destination.
+Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
+sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
 [Priorités](#priorités-après-laudit) · [Dernières mesures](#dernières-mesures) ·
 [Piliers de la Création](docs/roadmap/NEBULEUSE.md) · [Science](docs/roadmap/SOCLE.md) ·
@@ -11,15 +11,13 @@ sonorisés (SON5).
 
 ## Priorités après l’audit
 
-L’ordre proposé privilégie d’abord la qualité en mouvement, puis la continuité
-du vol et des films. La maquette de la nébuleuse peut avancer indépendamment.
+La maquette de la nébuleuse et la lisibilité du pupitre sont indépendantes.
 Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Exporter un film avec ses sons synchronisés | [SON5](#son5--films-sonorisés) | M | Raccorder le mixeur à l’horloge du film |
-| 2 | Traverser les Piliers de la Création dans une maquette | [NEB0](docs/roadmap/NEBULEUSE.md#neb0) | M | Vérifier le relief et le coût de la traversée |
-| 2 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
+| 1 | Traverser les Piliers de la Création dans une maquette | [NEB0](docs/roadmap/NEBULEUSE.md#neb0) | M | Vérifier le relief et le coût de la traversée |
+| 1 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
@@ -53,16 +51,10 @@ Rust (`ship::tests`, `sound::tests`) et compilation `gargantua-gpui` au vert. Le
 
 ## SON5 · Films sonorisés
 
-**Retrouver le son du vol dans le fichier exporté.** Utiliser le [mixeur existant](crates/gargantua-core/src/sound.rs)
-sur la chronologie du [film](crates/gargantua-wgpu/examples/film.rs). Chaque intervalle
-audio est produit une seule fois, quel que soit le nombre d’instants qui composent
-une image. Garder l’export muet et l’export d’une image fixe.
-
-**Essai de réception** — sur le survol de l’océan de 70 s, repérer un événement
-de vague et comparer son instant dans le mixage et dans le fichier décodé.
-Tester à 24 et 60 images/s, avec 1 puis 16 instants par image. Viser moins d’une
-image de décalage. Interrompre puis reprendre l’export à une jonction de deux
-tronçons et vérifier qu’aucun événement ne manque ou ne se répète.
+L’option `--son` de [l’export hors ligne](README-GUIDE.md#film-hors-ligne)
+ajoute l’ambiance et les bruitages du plan à 48 kHz. Le mixage est continu,
+même après reprise, et indépendant du nombre d’instants par image. L’export
+reste muet par défaut. [Mesures et protocole](docs/validation/VAISSEAU.md#films-sonorisés-son5).
 
 ## QA1 · Lisibilité du pupitre
 
@@ -78,8 +70,8 @@ Tester aussi le retour du focus et l’absence de chevauchement avec le menu.
 
 [PL14](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14) a accéléré les
 arrivées à caméra fixe. [PL15](docs/validation/PLANETES.md#la-fluidité-au-pilotage-pl15)
-a ensuite amélioré la rotation. Les temps ci-dessous viennent de PL15
-(`8a96b7e`), sur GTX 1070 à 1280 × 720, pendant 30 s à 0,3 rad/s.
+a ensuite amélioré la rotation. Les temps ci-dessous ont été relevés après
+[MA22](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22) (`d432ae1`), sur GTX 1070 à 1280 × 720, pendant 30 s à 0,3 rad/s.
 
 | Arrivée | Médiane GPU | 95ᵉ centile GPU | Budget de rotation |
 | --- | ---: | ---: | --- |
@@ -118,12 +110,14 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 | --- | --- | --- |
 | MA22 | `npm run test:held`, `npm run test:render` et `npm run test:weather` | Séquences rejouables, mesures par zone et temps GPU sur le parcours PL15 |
 | VA1 et QA1 | `npm run build:web` puis `npm run test:web`, tests de caméra Rust | Aller-retour, restauration par URL et parcours clavier et tactile |
-| SON5 | `node tools/test-sound.js` et `cargo test --release -p gargantua-core sound::` | Chronologie du fichier décodé, y compris après reprise |
+| SON5 | `cargo test --release -p gargantua-wgpu --example film` et `node tools/test-film-sound.js` | Comparaison du son décodé à 24 et 60 images/s avec `--full` |
 | NEB0 | Témoins fixes des quatre destinations | Coût à froid, en vol et après sortie, avec la même trajectoire pour chaque variante |
 
 ## Passation active
 
-La prochaine étape est [SON5](#son5--films-sonorisés) sur la branche `feat/light-mode-and-organ` (MA22 et VA1 validés sur branche).
+Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
+correspond à `03db0b2`. Pour [NEB0](docs/roadmap/NEBULEUSE.md#neb0), commencer
+par les quatre poses de contrôle et mesurer le coût à froid séparément du vol.
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).

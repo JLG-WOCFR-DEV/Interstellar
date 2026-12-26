@@ -1,12 +1,14 @@
 //! Draws a filmed move offline, then encodes it on this machine (ffmpeg):
 //! `npm run film -- films/survol.mp4`. See AIDE below.
 
-use std::io::Write;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
+use gargantua_core::sound::{self, Heard, Mixer, Score};
 use gargantua_core::{Metric, StarCatalog, bake_all_sky_assets, build_schwarzschild_tables};
 use gargantua_wgpu::film::{self, Film};
 use gargantua_wgpu::{headless::HeadlessGpu, wgpu};
@@ -26,6 +28,8 @@ SORTIE      un film .mp4 ou .mkv, ou une image .png (celle de --de)
 --rapide    gaz tracé à demi-taille comme en direct : deux fois plus vite
 --lumiere   lumière volumétrique dans l'anneau
 --pellicule rendu « pellicule surexposée »
+--son       ambiance et bruitages stéréo à 48 kHz (MP4 ou MKV)
+--muet      sans piste audio (par défaut, toujours pour une image PNG)
 --hdr       film HDR10 (BT.2020, PQ)
 --h264      H.264 8 bits, lu partout, au lieu de HEVC 10 bits
 --crf       qualité de l'encodage, plus petit = meilleur          [16]
@@ -47,6 +51,7 @@ struct Options {
     fast: bool,
     burn: bool,
     glow: bool,
+    sound: bool,
     hdr: bool,
     h264: bool,
     crf: u32,
@@ -67,6 +72,7 @@ fn options(args: &[String]) -> Result<Options> {
         fast: false,
         burn: false,
         glow: false,
+        sound: false,
         hdr: false,
         h264: false,
         crf: 16,
@@ -99,6 +105,8 @@ fn options(args: &[String]) -> Result<Options> {
             "--rapide" => o.fast = true,
             "--pellicule" => o.burn = true,
             "--lumiere" => o.glow = true,
+            "--son" => o.sound = true,
+            "--muet" => o.sound = false,
             "--hdr" => o.hdr = true,
             "--h264" => o.h264 = true,
             v if v.starts_with("--") => bail!("option inconnue : {v}\n\n{AIDE}"),
@@ -154,6 +162,80 @@ fn close(mut child: Child) -> Result<()> {
     Ok(())
 }
 
+fn make_film(o: &Options) -> Film {
+    let mut settings = film::settings();
+    settings.film_burn = o.burn;
+    settings.gas_glow = o.glow;
+    settings.hdr_mode = if o.hdr { 2 } else { 0 };
+    settings.spin = o.spin;
+    if o.spin == 0.0 {
+        settings.metric = Metric::Schwarzschild;
+    }
+    // The gas is as old as in the reference pictures of the tests.
+    Film::new(settings, o.shot, 37.0, o.size)
+        .with_shutter(o.fps as f64, o.shutter / 360.0, o.instants)
+        .with_steps(o.steps)
+}
+
+const RATE: u32 = 48_000;
+const TICKS: u32 = 240;
+
+// Round absolute boundaries, including for frame rates that do not divide 48 kHz.
+fn sample_at(frame: u32, fps: u32) -> u32 {
+    ((u64::from(frame) * u64::from(RATE) + u64::from(fps / 2)) / u64::from(fps)) as u32
+}
+
+// Replay the same camera at a fixed cadence, independent of shutter samples.
+// A cut starts with the loops, filters and earlier cues already in progress.
+fn soundtrack(o: &Options, first: u32, end: u32, out: impl Write) -> Result<()> {
+    let (begin, stop) = (sample_at(first, o.fps), sample_at(end, o.fps));
+    let mut clock = make_film(o).with_shutter(f64::from(TICKS), 0.0, 1);
+    let mut score = Score::default();
+    let mut mixer = Mixer::new(Arc::new(sound::bank()), f64::from(RATE));
+    let mut pcm = BufWriter::new(out);
+    for start in (0..stop).step_by((RATE / TICKS) as usize) {
+        let state = clock.next_picture();
+        let heard = Heard::of(&state[0], &clock.settings);
+        let orders = score.step(&heard, 1.0 / f64::from(TICKS));
+        mixer.obey(&orders, f64::from(clock.settings.sound_volume));
+        for sample in start..stop.min(start + RATE / TICKS) {
+            let frame = mixer.next();
+            if sample >= begin {
+                for channel in frame {
+                    pcm.write_all(&((channel * 32767.0).round() as i16).to_le_bytes())?;
+                }
+            }
+        }
+    }
+    pcm.flush()?;
+    Ok(())
+}
+
+// Encode audio only once, even when some video parts came from an earlier run.
+fn assemble(o: &Options, list: &Path, first: u32, end: u32) -> Result<()> {
+    let mut join = Command::new("ffmpeg");
+    join.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-i"]).arg(list);
+    if o.sound {
+        join.args(["-f", "s16le", "-ar", &RATE.to_string(), "-ac", "2", "-i", "pipe:0"]);
+        join.args(["-map", "0:v:0", "-map", "1:a:0"]).stdin(Stdio::piped());
+        if o.out.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("mkv")) {
+            join.args(["-c:a", "flac"]);
+        } else {
+            join.args(["-c:a", "aac", "-b:a", "192k"]);
+        }
+    }
+    join.args(["-c:v", "copy"]);
+    if !o.h264 {
+        join.args(["-tag:v", "hvc1"]);
+    }
+    let mut child = join.args(["-movflags", "+faststart"]).arg(&o.out).spawn().context("ffmpeg est nécessaire pour assembler le film")?;
+    let mixed = if let Some(pipe) = child.stdin.take() { soundtrack(o, first, end, pipe) } else { Ok(()) };
+    let status = child.wait()?;
+    mixed.context("écriture de la piste sonore")?;
+    ensure!(status.success(), "ffmpeg n'a pas pu assembler le film");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.is_empty() {
@@ -166,20 +248,8 @@ fn main() -> Result<()> {
         std::fs::create_dir_all(dir)?;
     }
 
-    let mut settings = film::settings();
-    settings.film_burn = o.burn;
-    settings.gas_glow = o.glow;
-    settings.hdr_mode = if o.hdr { 2 } else { 0 };
-    settings.spin = o.spin;
-    if o.spin == 0.0 {
-        settings.metric = Metric::Schwarzschild;
-    }
-    let sky_res = settings.sky_res.max(o.size.1);
-    // The gas is as old as in the reference pictures of the tests.
-    let mut film = Film::new(settings, o.shot, 37.0, o.size)
-        .with_shutter(o.fps as f64, o.shutter / 360.0, o.instants)
-        .with_steps(o.steps);
-
+    let mut film = make_film(&o);
+    let sky_res = film.settings.sky_res.max(o.size.1);
     let first = (o.from * o.fps as f64).round() as u32;
     let end = if still { first + 1 } else { ((o.to * o.fps as f64).round() as u32).max(first + 1) };
     let per_part = 2 * o.fps;
@@ -244,15 +314,75 @@ fn main() -> Result<()> {
 
     let list = parts.join("liste.txt");
     std::fs::write(&list, (0..count).map(|k| format!("file '{k:03}.mp4'\n")).collect::<String>())?;
-    let mut join = Command::new("ffmpeg");
-    join.args(["-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-i"]).arg(&list).args(["-c", "copy"]);
-    if !o.h264 {
-        join.args(["-tag:v", "hvc1"]);
-    }
-    ensure!(join.args(["-movflags", "+faststart"]).arg(&o.out).status()?.success(), "ffmpeg n'a pas pu coller les tronçons");
+    assemble(&o, &list, first, end)?;
     (0..count).map(part).chain([list, parts.join("commande.txt")]).try_for_each(std::fs::remove_file)?;
     // Whatever else is in there is not ours.
     let _ = std::fs::remove_dir(&parts);
     println!("Fini en {:.0} min : {}", start.elapsed().as_secs_f64() / 60.0, o.out.display());
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ocean(args: &[&str]) -> Options {
+        let args = ["ocean.mp4", "--plan", "ocean"].iter().chain(args).map(|s| s.to_string()).collect::<Vec<_>>();
+        options(&args).unwrap()
+    }
+
+    #[test]
+    fn sound_is_opt_in_and_boundaries_do_not_drift() {
+        assert!(!ocean(&[]).sound);
+        assert!(ocean(&["--son"]).sound);
+        assert!(!ocean(&["--son", "--muet"]).sound);
+        for fps in 10..=240 {
+            let at = |i| sample_at(i, fps);
+            let elapsed: u32 = (0..70 * fps).map(|i| at(i + 1) - at(i)).sum();
+            assert_eq!(elapsed, 70 * RATE);
+            assert!((f64::from(at(137)) - 137.0 * f64::from(RATE) / f64::from(fps)).abs() <= 0.5);
+        }
+    }
+
+    #[test]
+    fn cutting_into_the_wave_preserves_the_mix() {
+        let mut whole = Vec::new();
+        let mut cut = Vec::new();
+        let mut o = ocean(&["--son", "--ips", "24", "--instants", "1"]);
+        soundtrack(&o, 0, 50 * o.fps, &mut whole).unwrap();
+        o.fps = 59;
+        o.instants = 16;
+        let (a, b) = (48 * o.fps + 1, 50 * o.fps - 1);
+        soundtrack(&o, a, b, &mut cut).unwrap();
+        let offset = |f| 4 * sample_at(f, o.fps) as usize;
+        assert!(cut.iter().any(|&v| v != 0));
+        assert!(cut == whole[offset(a)..offset(b)]);
+    }
+
+    #[test]
+    fn the_wave_reaches_the_same_frame_with_or_without_blur() {
+        // This camera rides ahead of the crest. Time the rise of the roar
+        // rather than waiting for a crash that need not occur.
+        let rise = |fps, instants| {
+            let mut film = make_film(&ocean(&[])).with_shutter(f64::from(fps), 0.5, instants);
+            let mut score = Score::default();
+            for frame in 0..70 * fps {
+                let state = film.next_picture();
+                let heard = Heard::of(&state[0], &film.settings);
+                let orders = score.step(&heard, 1.0 / f64::from(fps));
+                if orders.air.is_some_and(|levels| levels[1] > 0.25) {
+                    return f64::from(frame) / f64::from(fps);
+                }
+            }
+            panic!("missing ocean roar");
+        };
+        let audio = rise(TICKS, 1);
+        for fps in [24, 60] {
+            for n in [1, 16] {
+                let video = rise(fps, n);
+                eprintln!("{fps} fps, {n} instants: roar {audio:.6} s, picture {video:.6} s");
+                assert!((audio - video).abs() < 1.0 / f64::from(fps));
+            }
+        }
+    }
 }

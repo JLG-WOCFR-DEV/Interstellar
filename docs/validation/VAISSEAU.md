@@ -97,8 +97,55 @@ cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 
   inchangés. Tests : `ship::tests::boarding_the_tracked_ship_keeps_its_orbit_and_chase_camera`,
   `sound::tests::burn_stages_only_on_threshold_crossings`, `testBoarding` dans
   [`tools/test-navigator.js`](../../tools/test-navigator.js) (éditions Rust et JS).
-- **Export**. Le film hors ligne encode les images seules. Le mixeur sait déjà
-  produire un WAV séparé. Il reste à synchroniser les horloges et à réunir les pistes.
+
+## Films sonorisés (SON5)
+
+L’[outil de film](../../crates/gargantua-wgpu/examples/film.rs) accepte `--son`.
+Le mixeur stéréo de la version native suit le même plan depuis son origine.
+Il avance par blocs de 200 échantillons, soit 240 mises à jour par seconde
+à 48 kHz. Pour un extrait, on laisse les boucles et les fondus évoluer avant
+le point d’entrée. Chaque borne est arrondie à l’échantillon le plus proche
+à partir du numéro absolu de l’image, y compris à 59 images/s.
+
+Les tronçons intermédiaires contiennent uniquement la vidéo. FFmpeg copie
+celle-ci sans la réencoder et reçoit un seul flux audio à l’assemblage final.
+Le MP4 utilise AAC, le MKV utilise FLAC. La commande sans `--son` et les PNG
+conservent leur comportement initial.
+
+### Validation locale
+
+Le survol de l’océan reste devant la crête. Le repère choisi est donc la
+première montée du niveau de grondement au-dessus de 0,25 dans `Score`.
+Le mixeur franchit ce seuil à 37,7542 s. La première image qui le franchit
+commence à 37,7917 s à 24 images/s et 37,7667 s à 60 images/s. Les écarts
+de 37,5 et 12,5 ms sont inférieurs à la durée d’une image. Ce test porte
+sur la commande du mixeur. La vérification suivante contrôle le fichier décodé.
+
+- Sur GTX 1070, les quatre rendus de 70 s du même plan océan à 128 × 72
+  et 48 pas ont donné des pistes AAC identiques après décodage, à 24 et
+  60 images/s avec 1 et 16 instants par image. Sur une seconde centrée sur
+  le seuil de 37,7542 s, la corrélation avec le témoin FLAC atteint son
+  maximum (0,997) à zéro échantillon de décalage.
+- Le test d’intégration compare aussi les secondes 37 à 40 à un extrait MKV
+  sans perte. Sur les quatre exports courts, le rapport entre l’énergie
+  de l’erreur et celle de la référence vaut 0,0113. Le seuil du test est 0,1.
+- Un extrait de 42 à 52 s en 960 × 540 à 24 images/s et 4 instants a été
+  interrompu après le premier tronçon, puis repris. Les deux pistes durent
+  10 s. Sur les fenêtres d’une seconde centrées sur les quatre raccords, la
+  corrélation avec la référence FLAC culmine à zéro échantillon de décalage.
+- Contrôles complémentaires sur une chute muette, un PNG avec `--son`, un
+  MKV HEVC/FLAC et un extrait sur la glace à 59 images/s.
+
+### Reproduire
+
+Les tests vidéo requièrent un GPU, FFmpeg et ffprobe. Le test court rend
+trois secondes par variante. L’option `--full` parcourt les 70 secondes du plan.
+
+```sh
+cargo test --release -p gargantua-wgpu --example film
+node tools/test-film-sound.js
+node tools/test-film-sound.js --full
+```
 
 Les [lots proposés](../../ROADMAP.md#priorités-après-laudit) précisent les critères
 de validation. Les contrôles locaux se relancent avec les commandes suivantes.

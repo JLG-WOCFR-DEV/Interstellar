@@ -1181,7 +1181,8 @@ Tests : `sounds_are_those_of_the_web` et `silence_outside` (cœur), `test-sound.
 pages : à bord, dehors, retour, pause, arrêt). `plays_aboard`, à lancer à la main,
 essaie la sortie native.
 
-Le Soleil et l’outil de film restent muets ; les planètes ont leurs sons (SON2). Sous Linux, compiler
+Le Soleil reste muet. Les planètes ont leurs sons (SON2) et l’export hors ligne
+dispose de l’option [`--son`](VAISSEAU.md#films-sonorisés-son5). Sous Linux, compiler
 l’application native demande les en-têtes ALSA.
 
 ## Sons des planètes (SON2)
