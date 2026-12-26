@@ -285,6 +285,54 @@ quand leur source finit), le double fil du son natif (sans effet), la case de l'
 décochée quand le son est coupé (voulu), le seuil de couleur du remplissage en demi-
 résolution sur la mer (remesuré en PL9, gardé).
 
+## Nébuleuse (proposé le 26 décembre 2026)
+
+But : une cinquième destination, **les Piliers de la Création** (nébuleuse de l'Aigle,
+M16). Ce n'est pas dans *Interstellar*, et c'est assumé : le sujet est de la matière
+éclairée de près, ce que le moteur sait déjà faire. Des colonnes de poussière brune,
+presque noires au cœur, un liseré crème qui brûle du côté des étoiles, un gaz bleu
+derrière. L'opposé du disque : froid, immobile, immense.
+
+Point de départ : [une animation de Denys Bondartsov](https://x.com/ZimOby/status/2136320995426189518),
+un volume en boîte vu de tous les côtés. Sa licence n'est pas connue : inspiration
+seulement, aucun code ni image repris. Ce que nous ferions de plus : entrer dedans, sans
+boîte ni bord visible, et voir la nébuleuse courbée par Gargantua.
+
+**Repères réels.** Piliers d'environ 5 années-lumière, à 6 500–7 000 années-lumière
+([NASA](https://science.nasa.gov/universe/nasas-webb-takes-star-filled-portrait-of-pillars-of-creation/)).
+Les étoiles de l'amas NGC 6611 les éclairent et les rongent ; le pilier de gauche est
+derrière l'amas, les autres devant ([ESO](https://eso.org/public/news/eso1518/)). Les
+couleurs sont celles de Hubble, donc fausses : bleu pour l'oxygène, vert pour l'hydrogène
+et l'azote, rouge pour le soufre. La page le dira.
+
+**Ce qui sert déjà.** Lumière du gaz calculée une fois dans un volume (`bakeGasLight`),
+bruits à cellules et à cassures (PL1), liserés et ombres propres des nuages (PL4),
+étoiles ponctuelles (E1), destination à part avec son propre shader (SOL0), survol guidé
+(PL13), film en 4K (MA16). Rien n'y bouge à l'œil : forme et lumière se calculent une
+fois, et une image à l'arrêt peut se garder entière.
+
+Ordre : **NEB0 → NEB6**. S'arrêter après NEB1 si l'image ne convainc pas.
+
+| ID | Livrable | Effort | Dépendances | Rendement | Statut |
+| --- | --- | --- | --- | --- | --- |
+| NEB0 | Maquette : trois piliers et leur socle dans un volume (densité, puis lumière reçue de l'amas). Une vue fixe, une rotation. Temps de calcul au départ, temps par image et mémoire relevés | M | — | Très élevé | À faire |
+| NEB1 | Forme : têtes en bulbe, corps creusés, filets arrachés dans l'axe de la lumière, petits globules détachés. Le détail fin s'ajoute de près, sans changer la silhouette | L | NEB0 | Très élevé | À faire |
+| NEB2 | Lumière : liseré ionisé côté étoiles seulement, cœur brun presque noir, gaz bleu derrière, poussière qui rougit ce qu'elle voile, voile lumineux au-dessus des têtes. Exposition et bloom propres | M | NEB1 | Très élevé | À faire |
+| NEB3 | Étoiles : l'amas, celles qui naissent dans les têtes et percent la poussière, un jet fin ; toutes ponctuelles, voilées par ce qui est devant | M | NEB2 | Élevé | À faire |
+| NEB4 | Destination dans les trois éditions : image du menu, caméra libre, survol guidé (vue d'ensemble, passage entre les piliers, remontée le long d'une tête jusqu'à l'amas), nappe sonore originale | M | NEB3 | Élevé | À faire |
+| NEB5 | En option, **la nébuleuse derrière Gargantua** : la même matière rendue une fois dans le ciel du trou noir, que la lentille étire en arcs. Fiction, dite comme telle | M | NEB2, E2 | Très élevé | À faire |
+| NEB6 | En option, regard infrarouge façon Webb : la poussière devient translucide, les étoiles cachées apparaissent, en fondu | S | NEB3 | Moyen | À décider |
+
+Critères de chaque lot : à 720p sur GTX 1070, médiane ≤ 16,7 ms en vol libre, y compris
+dans la poussière ; aucun grain, aucune bande, aucun bord de volume visible ; même image
+à l'arrêt et en mouvement ; vues du trou, des planètes et du Soleil identiques au bit
+près tant que l'option NEB5 est éteinte ; premier démarrage pas plus lent, le volume
+n'étant calculé qu'à la première visite ; aucune image ajoutée aux pages hors vignette
+du menu ; comparaison côte à côte avec les images de Hubble.
+
+Risque principal : la netteté de près. Un volume assez fin partout pèserait trop lourd ;
+il faut une forme grossière gardée et un détail calculé à la volée. NEB0 doit trancher.
+
 ## Priorités après l’audit
 
 Ces lots sont des propositions. Les chiffres de départ viennent de
@@ -298,6 +346,7 @@ sur le même parcours, en conservant la résolution et les réglages.
 | 1 | MA22 · Scintillement en mouvement (M) | Rejouer le même trajet rasant et une rotation autour des tuyères. Comparer à une référence suréchantillonnée au même instant, par zone. | Réduire d’au moins 30 % le 95ᵉ percentile de l’erreur temporelle sur les bords. Garder les seuils fixes du cockpit et vérifier que les étoiles restent ponctuelles. |
 | 2 | VA1 · Passer à bord sans saut (M) | Ajouter une commande pour entrer dans le vaisseau suivi en conservant sa position, son cap et sa phase de poussée. Garder les deux plans actuels pour les favoris. | Aller-retour sans déplacement orbital, sans nouvelle vanne à la coupe, avec URL reproductible sur les deux éditions web. |
 | 2 | SON5 · Son des films exportés (M) | Alimenter le mixeur à partir de l’horloge du film, une fois par intervalle audio. Ignorer les sous-images du flou de mouvement. | Sur 70 s à 24 et 60 i/s, écart image-son inférieur à une image, mêmes événements et option d’export muet. |
+| 3 | NEB0 · Maquette des Piliers de la Création (M) | Calculer densité et lumière une fois dans un volume, puis le traverser depuis une vue fixe et une rotation ([lots](#nébuleuse-proposé-le-26-décembre-2026)). | Image comparée à celle de Hubble et chiffres relevés (départ, image, mémoire), pour décider de la suite. |
 | 3 | QA1 · Lisibilité et accessibilité (S) | Vérifier les instruments à 390 et 768 px, proposer un gros plan clavier et une indication de poussée indépendante de la couleur et du son. | Lire la valeur et distinguer montée, maintien et décharge sans audio. Conserver le bouton Son et le retour au plan initial accessibles au clavier. |
 
 En parallèle du travail visuel, R2 reste le prochain lot scientifique. Avant de
