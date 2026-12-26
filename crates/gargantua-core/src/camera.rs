@@ -7,7 +7,7 @@ use crate::settings::{
     history_weight,
 };
 use crate::tour::{self, Tour};
-use crate::{fall, ice, sea};
+use crate::{fall, ice, nebula, sea};
 use crate::ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX,
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
@@ -287,7 +287,7 @@ pub struct Destination {
     pub cam: CameraMode,
 }
 
-pub const DESTINATIONS: [Destination; 4] = [
+pub const DESTINATIONS: [Destination; 5] = [
     Destination {
         id: "gargantua",
         name: "Gargantua",
@@ -311,6 +311,12 @@ pub const DESTINATIONS: [Destination; 4] = [
         name: "Soleil",
         tagline: "Taches, arches et vent de plasma",
         cam: CameraMode::Sun,
+    },
+    Destination {
+        id: "nebula",
+        name: "Piliers de la Création",
+        tagline: "Colonnes de poussière et étoiles naissantes",
+        cam: CameraMode::Nebula,
     },
 ];
 
@@ -351,7 +357,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 21] = [
+pub const SHOTS: [Shot; 26] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -373,12 +379,17 @@ pub const SHOTS: [Shot; 21] = [
     Shot { id: "globe", place: "sun", name: "Globe", hint: "Le Soleil entier et sa couronne" },
     Shot { id: "surface", place: "sun", name: "Surface", hint: "Taches et arches de près" },
     Shot { id: "flare", place: "sun", name: "Éruption", hint: "Une éruption dans la région visible (E)" },
+    Shot { id: "nebula-face", place: "nebula", name: "Face", hint: "Les trois piliers devant le gaz bleu" },
+    Shot { id: "nebula-tour", place: "nebula", name: "Survol guidé", hint: "Autour des piliers, dans la poussière, puis vers l’amas : 55 secondes" },
+    Shot { id: "nebula-heads", place: "nebula", name: "Entre les têtes", hint: "Au ras des colonnes, dans l’ombre de l’amas" },
+    Shot { id: "nebula-jet", place: "nebula", name: "Jet", hint: "Une étoile naissante souffle deux jets hors de sa colonne" },
+    Shot { id: "nebula-cluster", place: "nebula", name: "Amas", hint: "Les jeunes étoiles qui sculptent les piliers" },
 ];
 
 impl Shot {
     /// The view its place opens on.
     pub fn is_home(&self) -> bool {
-        matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface")
+        matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface" | "nebula-face")
     }
 
     /// The one after `last`, or after the view the place opens on.
@@ -462,6 +473,8 @@ pub struct RenderState {
     pub worm: u8,
     /// The Sun's scene (cam_pos in solar radii) instead of the hole's.
     pub sun: bool,
+    /// The Pillars of Creation (nebula.rs) instead of it.
+    pub nebula: bool,
     pub probe_r: f32,
     pub probe_inc: f32,
     pub beta: [f32; 3],
@@ -521,7 +534,7 @@ impl RenderState {
     }
 
     fn gas_distance(&self) -> f32 {
-        if self.sun || !self.lensing || self.style != ImageStyle::Cinema {
+        if self.sun || self.nebula || !self.lensing || self.style != ImageStyle::Cinema {
             return f32::INFINITY;
         }
         let [x, y, z] = self.cam_pos;
@@ -592,6 +605,8 @@ pub struct CameraController {
     /// Flare asked for at the Sun: its start (disc time) and its region.
     pub sun_flare_t0: f64,
     pub sun_flare_region: u8,
+    /// The camera among the Pillars of Creation.
+    pub nebula: nebula::Camera,
     /// Eruption of the disk asked for: its start (disc time) and its place.
     pub burst_asked: Option<(f64, burst::Place)>,
     /// Time its light took to the camera that asked.
@@ -673,6 +688,7 @@ impl Default for CameraController {
             sun_pos: pos_from_orbit(SUN_YAW, SUN_PITCH, SUN_DIST),
             sun_flare_t0: SUN_FLARE_NONE,
             sun_flare_region: 0,
+            nebula: nebula::Camera::default(),
             burst_asked: None,
             burst_way: 0.0,
             last_view: ([4.8, 1.05, 16.8], [0.96, 0.0, -0.27, 0.0, 1.0, 0.0, 0.27, 0.0, 0.96], 2.356),
@@ -733,7 +749,7 @@ impl CameraController {
             && !settings.jets
             && !settings.bundles
             && !settings.probe
-            && !settings.sun_visible()
+            && !settings.apart()
             && !settings.planet_visible()
             && !settings.worm_visible()
     }
@@ -850,6 +866,7 @@ impl CameraController {
             CameraMode::Planet => self.planet_pos,
             CameraMode::Wormhole => self.worm_pos,
             CameraMode::Sun => self.sun_pos,
+            CameraMode::Nebula => self.nebula.view.eye(),
             CameraMode::Ship => self.ship_pos,
             CameraMode::Cabin => self.cabin_pos,
             CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => {
@@ -889,10 +906,11 @@ impl CameraController {
         } else if settings.cam == CameraMode::Cabin && mode != CameraMode::Cabin {
             self.set_from_pos(self.cabin_pos);
         }
-        // Leaving the Sun returns to the last orbit: its positions are in
-        // solar radii, not in the hole's units.
+        // Leaving the Sun or the nebula returns to the last orbit: their
+        // positions are not in the hole's units.
         settings.cam = mode;
         self.glide = None;
+        self.nebula.stop();
         self.sea_ride = None;
         self.ice_high = None;
         self.vyaw = 0.0;
@@ -956,6 +974,10 @@ impl CameraController {
                 self.sun_vyaw = 0.0;
                 self.sun_vpitch = 0.0;
             }
+            CameraMode::Nebula => {
+                (settings.probe, settings.planet, settings.worm, settings.compare) = (false, false, false, false);
+                self.intro = false;
+            }
             CameraMode::Ship | CameraMode::Cabin => {
                 settings.planet = false;
                 settings.worm = false;
@@ -998,6 +1020,15 @@ impl CameraController {
             if cam == CameraMode::Cabin {
                 self.cabin = CABIN_FAR;
             }
+        }
+        if cam == CameraMode::Nebula {
+            if shot.id == "nebula-tour" {
+                self.nebula.fly(now_ms, glide);
+            } else {
+                self.nebula.go(nebula::shot(shot.id), now_ms, glide);
+            }
+            self.reset_accum();
+            return;
         }
         if matches!(shot.id, "tour" | "ice-tour") {
             let tour = if settings.ice { Tour::ice(ICE_CLIFFS) } else { Tour::ocean(self.disk_time, settings.speed as f64) };
@@ -1112,6 +1143,7 @@ impl CameraController {
                 }
             }
             CameraMode::Wormhole => {}
+            CameraMode::Nebula => self.nebula.arrive(now_ms, glide),
             CameraMode::Sun => {
                 let view = [SUN_YAW, SUN_PITCH, SUN_DIST];
                 [self.sun_yaw, self.sun_pitch, self.sun_dist] = view;
@@ -1151,7 +1183,7 @@ impl CameraController {
 
     /// The camera moves on its own or under the pointer.
     pub fn moving(&self) -> bool {
-        self.dragging || self.intro || self.glide.is_some()
+        self.dragging || self.intro || self.glide.is_some() || self.nebula.gliding()
     }
 
     /// Board the tracked ship (`CameraMode::Ship`), keeping its exact orbit,
@@ -1181,6 +1213,7 @@ impl CameraController {
             CameraMode::Planet => (self.planet_vyaw, self.planet_vpitch),
             CameraMode::Wormhole => (self.worm_vyaw, self.worm_vpitch),
             CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
+            CameraMode::Nebula => self.nebula.v.into(),
             CameraMode::Ship if self.aboard => self.cabin_v.into(),
             CameraMode::Ship => (self.ship_vyaw, self.ship_vpitch),
             CameraMode::Cabin => self.cabin_v.into(),
@@ -1264,6 +1297,8 @@ impl CameraController {
             self.sun_vpitch = dy * k;
             self.sun_yaw += self.sun_vyaw;
             self.sun_pitch = (self.sun_pitch + self.sun_vpitch).clamp(-1.35, 1.35);
+        } else if settings.cam == CameraMode::Nebula {
+            self.nebula.drag(dx, dy);
         } else if settings.cam == CameraMode::Ship && !self.aboard {
             self.ship_vyaw = -dx * 0.006;
             self.ship_vpitch = dy * 0.006;
@@ -1308,6 +1343,8 @@ impl CameraController {
             // Altitude scales, so the last stretch to the surface slows down.
             self.sun_dist = 1.0
                 + ((self.sun_dist - 1.0) * factor).clamp(SUN_DIST_MIN - 1.0, SUN_DIST_MAX - 1.0);
+        } else if settings.cam == CameraMode::Nebula {
+            self.nebula.zoom(factor);
         } else if settings.cam == CameraMode::Ship && !self.aboard {
             self.ship_dist = (self.ship_dist * factor).clamp(SHIP_DIST_MIN, SHIP_DIST_MAX);
         } else if settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard {
@@ -1332,7 +1369,7 @@ impl CameraController {
     fn keep_clear(&self, settings: &Settings, pos: &mut [f32; 3]) {
         let planet = settings.planet_visible();
         if !(planet || settings.probe)
-            || matches!(settings.cam, CameraMode::Planet | CameraMode::Wormhole | CameraMode::Sun)
+            || matches!(settings.cam, CameraMode::Planet | CameraMode::Wormhole | CameraMode::Sun | CameraMode::Nebula)
         {
             return;
         }
@@ -1411,6 +1448,7 @@ impl CameraController {
         if let Some(glide) = self.glide.as_mut() {
             glide.t0_ms += if glide.tour.is_some() { held } else { lost };
         }
+        self.nebula.wait(if self.nebula.flies() { held } else { lost });
         if lost > 0.0 {
             if let Some(fly) = self.worm_fly.as_mut() {
                 fly.2 += lost;
@@ -1461,8 +1499,8 @@ impl CameraController {
         if settings.worm_visible() && cam.worm == 0 {
             cam = worm_chart_frame(cam);
         }
-        let sun = settings.sun_visible();
-        let cache_mode = !sun
+        let (sun, apart) = (settings.sun_visible(), settings.apart());
+        let cache_mode = !apart
             && !moving
             && !settings.paused
             && settings.speed > 0.0
@@ -1484,10 +1522,10 @@ impl CameraController {
         } else {
             0.0
         };
-        // At the Sun the steps only set its detail (sunDetail in sun.wgsl):
+        // At the Sun and the nebula the steps only set the detail (sunDetail in sun.wgsl):
         // no bonus at rest, or the detail would change whenever the camera
         // stops, and a weak GPU would slow down at rest.
-        let eff_steps = if sun {
+        let eff_steps = if apart {
             eff_steps_base
         } else if settings.kerr_rays() {
             (eff_steps_base + kerr_extra).min(300.0)
@@ -1495,7 +1533,10 @@ impl CameraController {
             // Little effort stays little at rest (thrift in scene.wgsl).
             (eff_steps_base + if eff_steps_base <= 58.0 { kerr_extra } else { extra }).min(220.0)
         };
-        let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+        let mut focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+        if settings.nebula_visible() {
+            focal /= self.nebula.view.field as f32;
+        }
 
         let state = RenderState {
             disk_time: self.disk_time as f32,
@@ -1506,14 +1547,14 @@ impl CameraController {
             cam_rot: cam.cam_rot,
             jx,
             jy,
-            lensing: settings.lensing && !sun,
+            lensing: settings.lensing && !apart,
             doppler: settings.doppler,
             kerr: settings.metric == Metric::Kerr,
             spin: settings.hole_spin(),
             jets: settings.kerr_visual() && settings.jets,
             hdr_mode: settings.hdr_mode,
             tonemap: settings.tonemap,
-            compare: settings.compare && !sun,
+            compare: settings.compare && !apart,
             bundles: settings.kerr_visual() && settings.bundles,
             style: settings.style,
             probe: settings.probe || settings.planet_visible() || settings.worm_visible(),
@@ -1521,6 +1562,7 @@ impl CameraController {
             ice: settings.planet_visible() && settings.ice,
             worm: if settings.worm_visible() { cam.worm } else { 0 },
             sun,
+            nebula: settings.nebula_visible(),
             probe_r: settings.probe_r,
             probe_inc: settings.orbit_inclination(),
             beta: cam.beta,
@@ -1543,7 +1585,7 @@ impl CameraController {
             bloom_on: settings.bloom_on,
             film_burn: settings.film_burn
                 && settings.style == ImageStyle::Cinema
-                && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun),
+                && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun | CameraMode::Nebula),
             gas_glow: settings.gas_glow && settings.style == ImageStyle::Cinema,
             expo,
             bloom: settings.bloom,
@@ -1842,6 +1884,11 @@ impl CameraController {
                     worm: 0,
                 }
             }
+            CameraMode::Nebula => {
+                let cam_moved = self.nebula.step(now_ms, dt, &self.free_keys, self.dragging, settings.paused);
+                let (cam_pos, cam_rot) = self.nebula.frame();
+                CameraFrame { cam_pos, cam_rot, beta: [0.0; 3], cam_moved, worm: 0 }
+            }
             CameraMode::Ship if self.aboard => {
                 self.step_inertia(settings);
                 let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
@@ -2098,6 +2145,9 @@ impl CameraController {
         if settings.sun_visible() {
             let look = if settings.style == ImageStyle::Cinema { SUN_EXPO_CINEMA } else { SUN_EXPO_WHITE };
             return (settings.expo as f64 * look) as f32;
+        }
+        if settings.nebula_visible() {
+            return (settings.expo as f64 * nebula::EXPO) as f32;
         }
         let cam_r = ((cam_pos[0] as f64).powi(2)
             + (cam_pos[1] as f64).powi(2)
@@ -2394,7 +2444,7 @@ fn group_thousands(x: f64) -> String {
     out
 }
 
-fn smootherstep(k: f64) -> f64 {
+pub(crate) fn smootherstep(k: f64) -> f64 {
     k * k * k * (k * (6.0 * k - 15.0) + 10.0)
 }
 
@@ -2827,6 +2877,7 @@ mod tests {
             assert_eq!(settings.planet_visible(), to.cam == CameraMode::Planet);
             assert!(!settings.worm_visible());
             assert_eq!(settings.sun_visible(), to.id == "sun");
+            assert_eq!(settings.nebula_visible(), to.id == "nebula");
             // The glide starts where it should, moves evenly and stops.
             let mut last = cam.step(&settings, 1000.0, 16.0, 64, 36, 120.0, 0.6);
             for i in 1..500 {
@@ -2838,7 +2889,7 @@ mod tests {
                 assert!(jump < 0.15, "{}: {jump} Rs in one frame", to.id);
                 last = next;
             }
-            assert!(cam.glide.is_none());
+            assert!(!cam.moving());
             if to.cam == CameraMode::Planet {
                 assert_eq!(cam.planet_dist, PLANET_DIST);
             }
@@ -2847,6 +2898,12 @@ mod tests {
                 assert!(last.sun && !last.probe && !last.use_cache && !last.compare);
             } else {
                 assert!(!last.sun);
+            }
+            if to.id == "nebula" {
+                assert_eq!(cam.nebula.view, nebula::HOME);
+                assert!(last.nebula && !last.lensing && !last.probe && !last.use_cache && !last.compare);
+            } else {
+                assert!(!last.nebula);
             }
             here = to;
         }
@@ -2904,7 +2961,7 @@ mod tests {
         }
     }
 
-    const MODES: [CameraMode; 10] = [
+    const MODES: [CameraMode; 11] = [
         CameraMode::Orbit,
         CameraMode::Free,
         CameraMode::Geodesic,
@@ -2914,6 +2971,7 @@ mod tests {
         CameraMode::Planet,
         CameraMode::Wormhole,
         CameraMode::Sun,
+        CameraMode::Nebula,
         CameraMode::Ship,
     ];
 
@@ -3002,7 +3060,7 @@ mod tests {
                     assert!((det(state.cam_rot) - 1.0).abs() < 1e-4, "{}", at());
                     let b = state.beta.iter().map(|x| x * x).sum::<f32>().sqrt();
                     assert!(b < 1.0, "beta {b} {}", at());
-                    if state.sun || state.worm != 0 {
+                    if state.sun || state.nebula || state.worm != 0 {
                         continue;
                     }
                     let kerr = s.metric == Metric::Kerr;

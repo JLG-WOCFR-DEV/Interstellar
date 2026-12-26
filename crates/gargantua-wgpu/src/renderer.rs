@@ -13,6 +13,7 @@ use gargantua_core::{
 use crate::timer::CompletionTimer;
 use crate::hold;
 use crate::lazy::LazyPipeline;
+use crate::nebula::Nebula;
 use crate::timer::{GpuTimingSource, TimestampTimer};
 use crate::uniforms::{SceneUniform, ShipUniform, Vec4Uniform};
 
@@ -42,7 +43,7 @@ pub(crate) fn scene_source() -> String {
     )
 }
 
-const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+pub(crate) const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const RAY_CACHE_BUDGET_BYTES: usize = 48 * 1024 * 1024;
 
 /// Which ray-cache layout the renderer may use.
@@ -469,6 +470,8 @@ pub struct GargantuaRenderer {
     scene_bgl: wgpu::BindGroupLayout,
 
     // Samplers & uniform buffers
+    /// The Pillars of Creation, a scene of their own.
+    nebula: Nebula,
     samp_sky: wgpu::Sampler,
     samp_clamp: wgpu::Sampler,
     scene_ub: wgpu::Buffer,
@@ -1402,7 +1405,10 @@ impl GargantuaRenderer {
             None
         };
 
+        let nebula = Nebula::new(&device, &vs_mod);
+
         let mut renderer = Self {
+            nebula,
             device,
             queue,
             output_format,
@@ -1861,10 +1867,13 @@ impl GargantuaRenderer {
     /// Whether this frame can be drawn. If not, its pipeline is on the way:
     /// keep the last image, and start a new accumulation.
     pub fn scene_ready(&self, state: &RenderState) -> bool {
-        let wanted = self.wanted_scene(state);
         if !self.background {
             return true;
         }
+        if state.nebula {
+            return self.nebula.ready(&self.device);
+        }
+        let wanted = self.wanted_scene(state);
         self.p_scenes[wanted as usize].start(&self.device);
         if wanted == Scene::Sun {
             self.p_scenes[Scene::SunAbove as usize].start(&self.device);
@@ -1907,6 +1916,8 @@ impl GargantuaRenderer {
             Some(&self.p_snow),
             scene(Scene::Sun),
             scene(Scene::SunAbove),
+            Some(self.nebula.pipelines()[0]),
+            Some(self.nebula.pipelines()[1]),
             scene(Scene::General),
         ];
         for pipeline in order.into_iter().flatten().chain(&self.p_rings) {
@@ -2442,6 +2453,7 @@ impl GargantuaRenderer {
             // The cache keeps one midplane sample a layer, not a volume.
             && !state.near_disk()
             && !state.sun
+            && !state.nebula
             && !state.jets
             && !state.bundles
             && !state.probe
@@ -2482,7 +2494,7 @@ impl GargantuaRenderer {
                 self.held_eye = None;
             }
             self.held_run = if goes_on { self.held_run + 1 } else { 0 };
-            if !state.sun {
+            if !state.sun && !state.nebula {
                 self.targets.ensure_depth(&self.device, color_w, color_h);
             }
             if state.ship.is_some() {
@@ -2491,7 +2503,6 @@ impl GargantuaRenderer {
             let scene_bg = self.scene_bgs[usize::from(state.stars)]
                 .as_ref()
                 .expect("scene bind group initialized");
-            let pipeline = self.select_scene_pipeline(state);
             let target = if reduced {
                 self.targets.motion.as_ref().unwrap()
             } else if use_history {
@@ -2500,12 +2511,16 @@ impl GargantuaRenderer {
                 &self.targets.accum[dest_i]
             };
             let target_view = &target.view;
-            if state.sun {
+            if state.nebula {
+                self.nebula.draw_matter((&self.device, &self.queue), encoder, target_view, &ub, self.pass_ts());
+            } else if state.sun {
+                let pipeline = self.select_scene_pipeline(state);
                 // The Sun's H-alpha atmosphere (Cinema) is blended in the same pass.
                 let above = state.style != ImageStyle::Physics;
                 let then = above.then(|| self.p_scenes[Scene::SunAbove as usize].get());
                 draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
             } else {
+                let pipeline = self.select_scene_pipeline(state);
                 let depth = |w, h| self.targets.depth_of(w, h).expect("scene depth");
                 let two_scales = two_scales.then(|| self.two_scales_for(state)).flatten();
                 let held = holds.then(|| self.hold_for(state)).flatten().map(|[hole, half, fill, sort, known, whole]| {
@@ -2577,6 +2592,11 @@ impl GargantuaRenderer {
                     ],
                 });
                 draw_fullscreen(encoder, &self.p_upscale, dst_view, &up_bg, None, self.pass_ts());
+            }
+            if state.nebula {
+                let over = if use_history { &self.targets.scene } else { &self.targets.accum[dest_i] };
+                let size = [over.width, over.height];
+                self.nebula.draw_stars(&self.queue, encoder, &over.view, size, &ub, state.stars, self.pass_ts());
             }
         }
 
@@ -3049,7 +3069,14 @@ impl GargantuaRenderer {
             0,
             bytemuck::bytes_of(&Vec4Uniform([
                 if state.ana { 1.0 } else { 0.0 },
-                if state.ghost { 1.0 } else { 0.0 },
+                // At the nebula, its own tone curve instead (final.wgsl).
+                if state.nebula {
+                    -1.0
+                } else if state.ghost {
+                    1.0
+                } else {
+                    0.0
+                },
                 if state.ca { 1.0 } else { 0.0 },
                 if state.vig { 1.0 } else { 0.0 },
             ])),
@@ -3410,7 +3437,7 @@ fn over_pass<'a>(
 
 /// The vertices of the ship and of the air around it read the scene too, hence
 /// the visibility of these entries.
-fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -3423,7 +3450,7 @@ fn bgl_uniform(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn bgl_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn bgl_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
@@ -3445,7 +3472,7 @@ fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn bgl_tex_3d(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,

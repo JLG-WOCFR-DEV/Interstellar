@@ -3264,6 +3264,8 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
 }
 var<private> toneLast: GasTone; // at the end of the last step,
 var<private> toneKept: bool = false; // if it was in the gas
+// A picture gathered at rest, jittered from one sample to the next.
+fn still() -> bool { return any(u.jitter_pad.xy != vec2f(0.0)); }
 // Marches the step's curve through the gas; replaces the slab sample.
 fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
   let b = a + da + bend;
@@ -5589,7 +5591,6 @@ fn holeAgain(pixel: vec2i, uv: vec2f) {
   if (light.w < HOLE_END && !holeSky) { return; }
   holeKnown = light;
 }
-fn still() -> bool { return any(u.jitter_pad.xy != vec2f(0.0)); }
 struct WholeOut { @location(0) light: vec4f, @location(1) hole: vec4f }
 fn wholeOut(light: vec4f, kept: vec4f) -> WholeOut {
   return WholeOut(light, select(kept, vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN), still()));

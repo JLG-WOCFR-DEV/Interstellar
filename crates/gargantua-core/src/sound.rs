@@ -2,12 +2,14 @@
 //! the planets have air: wind, giant waves, cracking ice (SON2). Original Sound
 //! recordings and procedural details: loops and short sounds, which of them play,
 //! then a mixer for the native edition. Kept in step with `web/sound.js`; both are
-//! held to `tools/fixtures/sound.json`. An organ may play over all of it (SON3).
+//! held to `tools/fixtures/sound.json`. An organ may play over all of it (SON3). Among
+//! the Pillars of Creation nothing sounds either: there an ambience plays (NEB4).
 
 use std::{f64::consts::TAU, ops::Range, sync::Arc};
 
 use crate::{
     camera::RenderState,
+    nebula,
     sea::{self, smoothstep},
     settings::{CameraMode, ImageStyle, Settings},
 };
@@ -16,8 +18,8 @@ pub const RATE: f64 = 24_000.0;
 /// The loops: air and machines behind the panels, the fans, the engines through
 /// the metal, and the lowest note of all, the hole's; then those of the planets:
 /// the wind, the roar and the foam of the waves, the whistling cold, and the rain
-/// on the glass of the ship.
-const LOOPS: [usize; 9] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3, WIND + 4];
+/// on the glass of the ship; then the chord and the breath of the nebula.
+const LOOPS: [usize; 11] = [0, 1, 2, 3, WIND, WIND + 1, WIND + 2, WIND + 3, WIND + 4, NEBULA, NEBULA + 1];
 const ENGINE: usize = 2;
 const DEEP: usize = 3;
 const VALVE: usize = 18;
@@ -37,6 +39,9 @@ const CREST: usize = WIND + 5;
 const ORGAN: usize = CREST + 4;
 /// The MIDI note each was recorded at.
 const STOPS: [f64; 4] = [36.0, 58.0, 67.0, 79.0];
+/// The ambience of the nebula: a wide chord, the breath of the dust, then four
+/// notes that ring far away, now and then.
+const NEBULA: usize = ORGAN + 4;
 /// Seconds of a chord, then the chords: pedal and four voices.
 const CHORD: f64 = 8.4;
 const CHORDS: [[u32; 5]; 8] = [
@@ -53,8 +58,8 @@ const CHORDS: [[u32; 5]; 8] = [
 const PULSE: usize = 4;
 /// What happens by itself: every so many seconds, how often it does, the first of
 /// its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
-/// never over the ocean, where it rains; then on the ice, which cracks and groans.
-const HAPPENS: [(f64, f64, usize, usize); 7] = [
+/// never over the ocean, where it rains; then on the ice, which cracks and groans; last, the notes of the nebula.
+const HAPPENS: [(f64, f64, usize, usize); 8] = [
     (7.3, 0.54, 5, 3),
     (2.9, 0.50, 8, 2),
     (12.7, 0.80, 10, 2),
@@ -62,10 +67,12 @@ const HAPPENS: [(f64, f64, usize, usize); 7] = [
     (17.3, 0.85, 15, 3),
     (8.3, 0.70, CREST + 1, 2),
     (15.1, 0.75, CREST + 3, 1),
+    (6.7, 0.72, NEBULA + 2, 4),
 ];
 const ABOARD: Range<usize> = 0..3;
 const DUSTY: Range<usize> = 0..5;
 const ICE: Range<usize> = 5..7;
+const FAR: Range<usize> = 7..8;
 
 struct Noise(u32);
 impl Noise {
@@ -389,6 +396,44 @@ fn crack(seed: u32, from: f64, slow: f64, boom: f64) -> Vec<f32> {
     });
     afar(&dry, 0.52)
 }
+/// Fifths and seconds piled up from a low D, each doubled a hair apart: they swell
+/// and sink in turn, for ever.
+fn chord() -> Vec<f32> {
+    let (mut n, mut blow, mut air) = (Noise(0x2a5f1c37), Gust::new(0x4be98134, 0.15), Sweep::new(0.6));
+    looped(17, 0.075, || { let (w, g) = (n.next(), blow.next()); air.run(w, 240.0 + 420.0 * g) * (0.3 + g) }, &[
+        [1248.0, 1.6, 3.0],
+        [1250.0, 1.1, 2.0],
+        [1870.0, 1.2, 2.0],
+        [1873.0, 0.8, 5.0],
+        [2496.0, 0.8, 4.0],
+        [2497.0, 0.6, 3.0],
+        [2802.0, 0.55, 1.0],
+        [2804.0, 0.45, 2.0],
+        [3740.0, 0.42, 3.0],
+        [3743.0, 0.34, 1.0],
+        [4198.0, 0.28, 2.0],
+        [4200.0, 0.24, 5.0],
+        [11207.0, 0.07, 3.0],
+        [11210.0, 0.06, 2.0],
+    ])
+}
+/// Dust that slides by, with grains too fine to tell apart.
+fn breath() -> Vec<f32> {
+    let (mut n, mut blow, mut fine) = (Noise(0x3d20adea), Gust::new(0x1c69b3f7, 0.16), Gust::new(0x6ed9eba1, 0.6));
+    let (mut air, mut high, mut soft) = (Sweep::new(0.5), Low::new(2600.0), Low::new(5200.0));
+    looped(19, 0.060, || {
+        let (w, g, f) = (n.next(), blow.next(), fine.next());
+        air.run(w, 130.0 + 260.0 * g) * (0.35 + g * g) + 0.10 * soft.run(w - high.run(w)) * f * f
+    }, &[])
+}
+/// A star far away: a note of glass that opens slowly, in a nave.
+fn star(note: f64) -> Vec<f32> {
+    let dry = shot(2.6, |t, u| {
+        let x = (TAU * note * t).sin() * (-t / 0.80).exp() + 0.30 * (TAU * 2.003 * note * t).sin() * (-t / 0.45).exp() + 0.10 * (TAU * 3.011 * note * t).sin() * (-t / 0.25).exp();
+        x * smoothstep(0.0, 0.05, t) * (10.0 * (1.0 - u)).min(1.0)
+    });
+    nave(&dry, 0.115)
+}
 /// One stop: its partials, each on two ranks a hair apart that beat slowly, and
 /// the wind in the pipes. It swells, holds, and dies in a long echo.
 fn stop(seed: u32, note: f64, seconds: f64, breath: f64, partials: &[f64], peak: f64) -> Vec<f32> {
@@ -433,7 +478,7 @@ fn nave(dry: &[f64], peak: f64) -> Vec<f32> {
     level(&far, peak, true)
 }
 
-/// Every sound, at RATE: a third of a second of work, the organ
+/// Every sound, at RATE: half a second of work, the organ
 /// included.
 pub fn bank() -> Vec<Vec<f32>> {
     vec![
@@ -473,6 +518,12 @@ pub fn bank() -> Vec<Vec<f32>> {
         stop(0x550c7dc3, STOPS[1], 12.5, 0.12, &[1.0, 0.50, 0.24, 0.20, 0.07, 0.09, 0.0, 0.05], 0.175),
         stop(0x72be5d74, STOPS[2], 12.5, 0.14, &[1.0, 0.42, 0.20, 0.14, 0.05, 0.05], 0.135),
         stop(0x80deb1fe, STOPS[3], 4.5, 0.20, &[1.0, 0.10, 0.16, 0.02, 0.03], 0.090),
+        chord(),
+        breath(),
+        star(587.33),
+        star(659.26),
+        star(880.0),
+        star(987.77),
     ]
 }
 
@@ -559,6 +610,11 @@ fn organ(near: f64) -> f64 {
     0.7 + 0.5 * near
 }
 
+/// Levels of the chord and of the breath of the nebula, by how close its matter is.
+fn mist(close: f64) -> [f64; 2] {
+    [1.0 - 0.45 * close, 0.12 + 0.88 * close * close]
+}
+
 /// The lowest note, near the hole.
 fn near(r: f64) -> f64 {
     let k = ((16.0 - r) / 13.0).clamp(0.0, 1.0);
@@ -636,16 +692,19 @@ pub struct Heard {
     pub front: Option<f64>,
     /// Over a planet, the ship far from it included: there the air is none.
     pub air: Option<Air>,
+    /// Among the Pillars of Creation, how close their matter is, from 0 to 1.
+    pub nebula: Option<f64>,
     pub organ: bool,
 }
 impl Heard {
     pub fn of(state: &RenderState, settings: &Settings) -> Self {
         let cinema = settings.style == ImageStyle::Cinema;
-        let away = matches!(settings.cam, CameraMode::Planet | CameraMode::Sun | CameraMode::Wormhole);
+        let away = matches!(settings.cam, CameraMode::Planet | CameraMode::Sun | CameraMode::Nebula | CameraMode::Wormhole);
         Self {
             playing: !settings.paused,
             organ: settings.organ,
             aboard: state.ship.is_some_and(|ship| ship.inside),
+            nebula: state.nebula.then(|| nebula::close(state.cam_pos.map(f64::from))),
             r: (!away).then(|| state.cam_pos.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt()),
             cinema,
             // Over a planet it cruises.
@@ -668,6 +727,7 @@ impl Heard {
 pub struct Score {
     clock: f64,
     outside: f64,
+    adrift: f64,
     music: f64,
     air: Option<Air>,
     load: Option<f64>,
@@ -682,6 +742,8 @@ pub struct Orders {
     pub load: f64,
     /// `Air::levels`, when there is some to hear.
     pub air: Option<[f64; 6]>,
+    /// `mist`, at the nebula.
+    pub nebula: Option<[f64; 2]>,
     /// Level of the organ, fuller near the hole.
     pub organ: f64,
     pub cues: Vec<Cue>,
@@ -726,6 +788,12 @@ impl Score {
             self.music += dt.clamp(0.0, 0.25);
             orders.cues.extend(notes(from, self.music));
         }
+        if let Some(close) = heard.nebula.filter(|_| heard.playing) {
+            orders.nebula = Some(mist(close));
+            let from = self.adrift;
+            self.adrift += dt.clamp(0.0, 0.25);
+            orders.cues.extend(cues(from, self.adrift, FAR).into_iter().map(|cue| Cue { pace: 1.0, ..cue }));
+        }
         let air = heard.air.filter(|air| heard.playing && air.high < 0.12);
         let was = std::mem::replace(&mut self.air, air);
         if let Some(air) = air {
@@ -769,13 +837,17 @@ pub struct Mixer {
     open: f64,
     air: [f64; 6],
     air_to: Option<[f64; 6]>,
+    /// The same for the nebula.
+    adrift: f64,
+    mist: [f64; 2],
+    mist_to: Option<[f64; 2]>,
     organ: [f64; 2],
 }
 impl Mixer {
     pub fn new(bank: Arc<Vec<Vec<f32>>>, rate: f64) -> Self {
         let loops = LOOPS.map(|i| [0.0, 0.43 * bank[i].len() as f64]);
         let air = [0.0, 0.0, 0.0, 0.0, 0.0, 1.0];
-        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None, organ: [0.0; 2] }
+        Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None, adrift: 0.0, mist: [0.0; 2], mist_to: None, organ: [0.0; 2] }
     }
     pub fn obey(&mut self, orders: &Orders, volume: f64) {
         let volume = if orders.paused { 0.0 } else { volume };
@@ -788,12 +860,14 @@ impl Mixer {
         }
         self.to = [f64::from(u8::from(orders.aboard)), orders.near, 1.4 * volume * volume, 0.18 + 0.88 * orders.load.powi(2), 0.82 + 0.24 * orders.load];
         self.air_to = orders.air;
+        self.mist_to = orders.nebula;
         self.organ[1] = orders.organ;
         self.voices.extend(orders.cues.iter().map(|&cue| (cue, 0.0, false)));
     }
     pub fn hush(&mut self) {
         self.to[..3].fill(0.0);
         self.air_to = None;
+        self.mist_to = None;
         self.organ[1] = 0.0;
     }
     /// The next sample, left and right.
@@ -813,12 +887,19 @@ impl Mixer {
                 ease(x, to, 0.4);
             }
         }
+        ease(&mut self.adrift, f64::from(u8::from(self.mist_to.is_some())), if self.mist_to.is_some() { 1.2 } else { 0.25 });
+        if let Some(to) = self.mist_to {
+            for (x, to) in self.mist.iter_mut().zip(to) {
+                ease(x, to, 0.6);
+            }
+        }
         let step = RATE / self.rate;
         let mut sum = [0.0; 2];
         for (i, places) in LOOPS.into_iter().zip(&mut self.loops) {
             let data = &self.bank[i];
             let (gain, stride, width) = match i {
                 WIND => (self.open * self.air[0], step * self.air[5], 0.8),
+                NEBULA.. => (self.adrift * self.mist[i - NEBULA], step, 0.8),
                 WIND.. => (self.open * self.air[i - WIND], step, 0.8),
                 DEEP => (self.near, step, 0.7),
                 ENGINE => (self.aboard * self.engine, step * self.pace, 0.36),
@@ -838,7 +919,7 @@ impl Mixer {
                 }
             }
             let data = &self.bank[cue.sound];
-            let bus = [self.aboard, self.open, self.organ[0]][usize::from(cue.sound >= CREST) + usize::from(cue.sound >= ORGAN)];
+            let bus = [self.aboard, self.open, self.organ[0], self.adrift][[CREST, ORGAN, NEBULA].iter().filter(|&&first| cue.sound >= first).count()];
             add(&mut sum, bus * cue.level * sample(data, *at), cue.side);
             *at += step * cue.pace;
             *at < (data.len() - 1) as f64
@@ -885,6 +966,7 @@ mod tests {
         let mut started = cues(0.0, 120.0, DUSTY);
         let aboard = started.len();
         started.extend(cues(0.0, 120.0, ICE));
+        started.extend(cues(0.0, 120.0, FAR));
         let expected = fixture["cues"].as_array().unwrap();
         assert_eq!(started.len(), expected.len());
         for (cue, expected) in started.iter().zip(expected) {
@@ -926,7 +1008,7 @@ mod tests {
     fn burn_stages_only_on_threshold_crossings() {
         let mut score = Score::default();
         let mut run = |load, aboard| {
-            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, organ: false };
+            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, nebula: None, organ: false };
             score.step(&heard, 0.0).cues.into_iter().map(|cue| cue.sound).collect::<Vec<_>>()
         };
         assert!(run(0.9, true).is_empty());
@@ -939,13 +1021,13 @@ mod tests {
         assert_eq!(run(0.2, true), [VENT]);
         assert_eq!(run(0.97, true), [VALVE, PUMP, STRAIN, FRAME]);
         assert!(run(0.99, true).is_empty());
-        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), organ: false };
+        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), nebula: None, organ: false };
         assert!(score.step(&cut, 0.0).cues.is_empty());
         cut.air = None;
         cut.load = 0.99;
         assert!(score.step(&cut, 0.0).cues.is_empty());
         // Boarding from exterior follow at full thrust (6.2 Rs) never fires a valve cue.
-        let ext = Heard { playing: true, aboard: false, r: Some(6.2), cinema: true, front: None, load: 0.99, air: None, organ: false };
+        let ext = Heard { playing: true, aboard: false, r: Some(6.2), cinema: true, front: None, load: 0.99, air: None, nebula: None, organ: false };
         assert!(score.step(&ext, 0.0).cues.is_empty());
         let boarded = Heard { aboard: true, ..ext };
         assert!(score.step(&boarded, 0.0).cues.is_empty());
@@ -1044,6 +1126,11 @@ mod tests {
         }
         let (_, paused, _) = run(play("sea", true, true), 4);
         assert!(paused < 1e-4, "{paused}");
+        // Among the pillars an ambience, which leaves with them.
+        for (shot, levels) in [("nebula-face", 0.03..0.12), ("nebula-heads", 0.03..0.12), ("nebula-cluster", 0.03..0.12), ("ice-arrival", 0.0..1e-4)] {
+            let (_, adrift, peak) = run(play(shot, false, false), 14);
+            assert!(levels.contains(&adrift) && peak < 0.8, "{shot}: {adrift} {peak}");
+        }
         // The organ is no sound of the scene: it plays in space too, not in pause.
         for (shot, paused, levels) in [("arrival", false, 0.03..0.15), ("arrival", true, 0.0..1e-4), ("wide", false, 0.03..0.18)] {
             let (cam, mut settings) = play(shot, false, paused);

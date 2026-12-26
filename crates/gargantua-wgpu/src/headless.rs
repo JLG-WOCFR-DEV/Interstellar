@@ -654,6 +654,46 @@ mod tests {
         assert!(moved <= 2, "the ocean changed by {moved}");
     }
 
+    /// The Pillars of Creation: the same state twice gives the same picture, dark
+    /// pillars in front of blue gas; and the hole is as it was once back.
+    #[test]
+    fn nebula_renders_natively() {
+        use gargantua_core::Destination;
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut settings = Settings::interstellar();
+        let hole = CameraController::default().step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        let before = gpu.render_and_read_rgba(&hole).expect("orbit render");
+
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, Destination::find("nebula").unwrap(), 0.0, false);
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.nebula && !state.probe && !state.use_cache);
+        let picture = gpu.render_and_read_rgba(&state).expect("nebula render");
+        assert!(picture == gpu.render_and_read_rgba(&state).expect("nebula render"), "the same state renders the same image");
+        // Mean colour of a rectangle, in shares of the picture.
+        let mean = |[x0, x1, y0, y1]: [f64; 4]| {
+            let (mut sum, mut n) = ([0.0; 3], 0.0);
+            for y in (y0 * h as f64) as u32..(y1 * h as f64) as u32 {
+                for x in (x0 * w as f64) as u32..(x1 * w as f64) as u32 {
+                    let i = ((y * w + x) * 4) as usize;
+                    (0..3).for_each(|k| sum[k] += picture[i + k] as f64);
+                    n += 1.0;
+                }
+            }
+            sum.map(|x| x / n)
+        };
+        let (pillar, gas) = (mean([0.45, 0.54, 0.6, 0.8]), mean([0.36, 0.60, 0.05, 0.2]));
+        assert!(pillar[0] > 1.3 * pillar[2], "warm dust: {pillar:?}");
+        assert!(gas[2] > 1.5 * gas[0] && gas[2] > 1.5 * pillar[2], "blue gas: {gas:?}, dust {pillar:?}");
+
+        gpu.renderer.reset_history();
+        assert!(before == gpu.render_and_read_rgba(&hole).expect("orbit render"), "the hole changed");
+    }
+
     /// The Sun's own pipeline under gpui's limits: a disc darker and redder at
     /// the limb in white light, the corona past it in Cinema, the same image
     /// twice, and Gargantua untouched after the visit.
@@ -2797,6 +2837,62 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
     }
 
     /// Writes RGBA8 pixels as a binary PPM.
+    /// Writes views of the Pillars of Creation and times them: `NEBULA` holds,
+    /// between semicolons, seconds of the guided flight, ids of `SHOTS`, or an
+    /// eye, the point it looks at and the field, seven numbers between commas.
+    /// `SHOTS=dir NEBULA="0;22;nebula-jet" cargo test -p gargantua-wgpu --release
+    /// nebula_views -- --ignored --nocapture`. SIZE, FRAMES and STEPS as above;
+    /// MOVING=1 draws them as in motion.
+    #[test]
+    #[ignore]
+    fn nebula_views() {
+        use gargantua_core::{DESTINATIONS, nebula};
+        let env = |k: &str| std::env::var(k).ok();
+        let dir = env("SHOTS").expect("SHOTS directory");
+        let (w, h) = env("SIZE")
+            .and_then(|s| s.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())))
+            .unwrap_or((1280u32, 720u32));
+        let number = |k: &str, or: f32| env(k).map_or(or, |v| v.parse().unwrap());
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (mut settings, mut cam) = (Settings::interstellar(), CameraController::default());
+        cam.travel(&mut settings, &DESTINATIONS[4], 0.0, false);
+        let t0 = std::time::Instant::now();
+        for (i, what) in env("NEBULA").unwrap_or("0".into()).split(';').enumerate() {
+            let numbers: Vec<f64> = what.split(',').filter_map(|x| x.parse().ok()).collect();
+            cam.nebula.view = match numbers[..] {
+                [t] => nebula::flight(t),
+                [a, b, c, d, e, f, field] => nebula::View::from_eye([a, b, c], [d, e, f], field),
+                _ => nebula::shot(what),
+            };
+            let mut state = cam.step(&settings, 0.0, 16.0, w, h, number("STEPS", 120.0), 0.6);
+            state.moving = env("MOVING").is_some();
+            (state.sample_count, state.jx, state.jy) = (1, 0.0, 0.0);
+            gpu.renderer.reset_history();
+            let mut rgba = gpu.render_and_read_rgba(&state).expect("view");
+            if i == 0 {
+                eprintln!("first picture {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+            }
+            let ms = (0..12)
+                .map(|_| {
+                    let t0 = std::time::Instant::now();
+                    for _ in 0..3 {
+                        gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                    }
+                    gpu.poll_wait();
+                    t0.elapsed().as_secs_f64() * 1e3 / 3.0
+                })
+                .fold(f64::INFINITY, f64::min);
+            for k in 1..number("FRAMES", 1.0) as u32 {
+                let j = gargantua_core::settings::HALTON[k as usize % 8];
+                (state.jx, state.jy) = ((j[0] - 0.5) * 1.25 / w as f32, (j[1] - 0.5) * 1.25 / h as f32);
+                (state.sample_count, state.history_weight) = (k + 1, k as f32 / (k + 1) as f32);
+                rgba = gpu.render_and_read_rgba(&state).expect("view");
+            }
+            eprintln!("{what}: {ms:.2} ms");
+            write_ppm(&format!("{dir}/neb-{i}.ppm"), w, h, &rgba);
+        }
+    }
+
     fn write_ppm(path: &str, w: u32, h: u32, rgba: &[u8]) {
         let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
         rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));

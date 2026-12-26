@@ -371,13 +371,15 @@ pub fn render_overlay(
                                 || s.cam == CameraMode::Free
                                 || s.cam == CameraMode::Wormhole
                                 || s.cam == CameraMode::Planet
-                                || s.cam == CameraMode::Sun,
+                                || s.cam == CameraMode::Sun
+                                || s.cam == CameraMode::Nebula,
                             |this| {
                             let hud_text = match s.cam {
                                 CameraMode::Geodesic => app.camera.geodesic_hud(s),
                                 CameraMode::Wormhole => app.camera.worm_hud(),
                                 CameraMode::Planet => app.camera.planet_hud(s),
                                 CameraMode::Sun => app.camera.sun_hud(s),
+                                CameraMode::Nebula => app.camera.nebula.hud(),
                                 _ => app.camera.free_hud(s),
                             };
                             this.child(
@@ -633,6 +635,7 @@ pub fn render_overlay(
                                          T          Télémétrie relativiste (HUD scientifique)\n\
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
+                                         Z Q S D    Avancer (caméra libre, Piliers de la Création)\n\
                                          P / C      Lecture / Circulariser (géodésique) · À bord / Sortir (vaisseau)\n\
                                          N          Destinations (flèches, Entrée)\n\
                                          J          Vue suivante du lieu\n\
@@ -856,7 +859,8 @@ fn render_options_panel(
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
                                 .child(cam_btn("Planète", CameraMode::Planet, s.cam, cx))
                                 .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx))
-                                .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx)),
+                                .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx))
+                                .child(cam_btn("Piliers de la Création", CameraMode::Nebula, s.cam, cx)),
                         ))
                         .when(s.cam == CameraMode::Ship, |this| {
                             this.child(

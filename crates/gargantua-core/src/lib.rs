@@ -6,6 +6,7 @@ pub mod burst;
 pub mod camera;
 pub mod fall;
 pub mod physics;
+pub mod nebula;
 pub mod quality;
 pub mod ice;
 pub mod sea;

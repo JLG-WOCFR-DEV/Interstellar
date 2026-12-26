@@ -13,8 +13,8 @@ const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const file = path.join(root, 'tools/fixtures/sound.json');
 const clips = JSON.parse(fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/const SOUND_CLIPS = (\{[^}]+\});/)[1]);
-const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE } = new Function('SOUND_CLIPS',
-  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE };')(clips);
+const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR } = new Function('SOUND_CLIPS',
+  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR };')(clips);
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
 assert.deepEqual(soundBurn(0.9, 0.2), [[22, 1, 0.44, 0.86]], 'throttling down');
@@ -34,7 +34,7 @@ const bank = soundBank.make.map(make => {
   });
   return { length: data.length, levels: levels.map(x => +x.toFixed(8)) };
 });
-const aboard = soundCues(0, 120, SOUND_DUSTY), cues = aboard.concat(soundCues(0, 120, SOUND_ICE));
+const aboard = soundCues(0, 120, SOUND_DUSTY), cues = aboard.concat(soundCues(0, 120, SOUND_ICE), soundCues(0, 120, SOUND_FAR));
 const notes = soundNotes(0, 200);
 // [ice, altitude, before the crest, its height, its foam], then what is heard of it
 // in the open, and aboard.

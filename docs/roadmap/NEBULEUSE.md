@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette
+[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette, [NEB4](#résultats-neb4) dans l’application
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -217,6 +217,53 @@ le calcul : trous et courbes de niveau. Leur distance est maintenant normalisée
 
 **Reste à voir.** Le budget tient à 720p. À 1080p, la poussière dépassera sans doute
 16,7 ms : prévoir le calcul à demi-définition déjà utilisé par le moteur (NEB4).
+
+## Résultats NEB4
+
+**Les Piliers de la Création sont la cinquième destination du menu**, dans la page JS,
+l’édition Rust/Wasm et l’application native. Les trois lisent le même
+[shader](../../shaders/wgsl/nebula.wgsl) et la même caméra, écrite en Rust
+([`nebula.rs`](../../crates/gargantua-core/src/nebula.rs)) et recopiée dans `index.html`.
+
+- **Visiter.** On arrive en glissant vers les trois piliers. Glisser tourne autour du point
+  regardé, la molette approche, `ZQSD` ou `WASD` avance. L’œil reste hors des colonnes.
+- **Cinq plans.** Face, survol guidé de 55 s, entre les têtes, jet, amas. Le survol part de
+  la face, passe par le profil, traverse la poussière et monte vers l’amas. Toute touche
+  de déplacement, tout geste ou la molette rend la main. La pause le suspend.
+- **Entendre.** Un accord large, un souffle qui monte quand la matière est proche, quelques
+  notes lointaines. Tout est synthétisé, rien n’est repris du film. Le son s’éteint
+  en une seconde environ quand on part.
+- **Dire ce qui est vrai.** Le panneau de la vue indique la distance à l’amas, et rappelle que les
+  couleurs sont conventionnelles et les faces cachées reconstituées.
+
+| Contrôle | Relevé |
+| --- | --- |
+| Autres destinations | 60 vues témoins de la scène native, 640 × 360, identiques au bit près à `a329e68` |
+| Démarrage de la page JS, sans cache de shaders | 2,4 s avant et après |
+| Première visite, page JS | 0,4 s entre le clic et la première image, shaders et volume compris |
+| Mémoire | 9 Mo gardés, 40 de plus pendant la préparation |
+| Rotation du regard dans le survol | 0,27 rad/s au plus |
+
+Temps par image du survol, rendu natif, halo et étoiles compris, GTX 1070 :
+
+| Définition | Face 0 s | Profil 14 s | Têtes 22 s | Poussière 26,5 s | Amas 55 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1280 × 720 | 7,6 ms | 8,4 ms | 10,7 ms | 14,1 ms | 12,0 ms |
+| 1920 × 1080 | 16,8 ms | 18,2 ms | 23,9 ms | 30,9 ms | 26,2 ms |
+
+**Limites.** Le budget de 16,7 ms tient à 720p, pas à 1080p en pleine définition. Là, la qualité
+automatique réduit la définition de la matière. Les étoiles, elles, sont toujours
+dessinées à la taille de l’image. Les styles Cinéma et Physique donnent la même vue.
+Le lien partagé garde la pose dans la page JS seulement, comme pour le Soleil.
+Le réglage du nombre de pas n’a pas d’effet ici.
+
+**Défauts trouvés en route.** Les tests ont montré la cinquième carte seule sur une seconde
+ligne : la grille du menu a été refaite. L’édition Rust/Wasm affichait « Monter à bord » loin du vaisseau,
+depuis VA1. Sept tests GPU ne compilaient plus depuis MA22, à cause de l’ordre des fonctions
+dans `scene.wgsl`. Les deux sont corrigés, sans changer un pixel des vues témoins.
+
+**Différence avec la maquette.** Le pied du banc se défait en lambeaux, car la
+caméra libre pouvait en voir la coupe d’en dessous. La maquette reste figée comme étude.
 
 ## De la maquette à la visite
 

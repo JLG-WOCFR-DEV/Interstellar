@@ -126,23 +126,24 @@ chute libre ou l'orbite physique d'un observateur.
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
 - pastille en haut de l’écran : aller à Gargantua, à la planète océan, à la
-  planète de glace ou au Soleil ; les flèches passent à la destination voisine (le trou de ver reste
+  planète de glace, au Soleil ou aux Piliers de la Création ; les flèches passent à la destination voisine (le trou de ver reste
   dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
   survol, chute, éruption, vaisseau, cockpit ; arrivée, survol guidé, mer de nuages, ras des
   vagues, cockpit ; arrivée, survol guidé, falaises, ras de la glace, cockpit ; globe, surface,
-  éruption).
+  éruption ; face, survol guidé, entre les têtes, jet, amas).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
 - `F` : caméra libre ;
+- `ZQSD` ou `WASD` : avancer, en caméra libre et aux Piliers de la Création (`Maj` : plus vite) ;
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
 - `B` : comparaison côte à côte ;
 - `I` : preset Interstellar ;
 - `R` : réinitialiser la vue ;
-- `S` : enregistrer une capture ;
+- `S` : enregistrer une capture (en caméra libre et aux Piliers, `S` recule) ;
 - `L` : copier un lien vers la vue ;
 - `O` : ouvrir les options Essentiel et Avancé ;
 - `H` : afficher le HUD de performance ;
@@ -471,6 +472,15 @@ Sans argument, la commande affiche toute l’aide. Le film s’écrit par tronç
 deux secondes : après un arrêt, la même commande reprend au dernier tronçon
 fini. `films/` n’est pas suivi par git. Durées et preuves :
 [MATIERE](docs/validation/MATIERE.md#film-hors-ligne-ma16).
+
+### Piliers de la Création
+
+Une scène à part elle aussi : `shaders/wgsl/nebula.wgsl`, `nebula.rs` dans `gargantua-core`
+(caméra, survol) et dans `gargantua-wgpu` (rendu). À la première visite, le GPU sculpte puis
+éclaire un volume de 128³ cellules. Les couleurs sont conventionnelles et les faces
+cachées reconstituées. L’URL de l’édition JS garde la vue
+(`?cam=nebula&nx=&ny=&nz=&nyaw=&npitch=&ndist=&nfield=`). Mesures et limites :
+[NEBULEUSE](docs/roadmap/NEBULEUSE.md#résultats-neb4).
 
 ## Organisation du projet
 

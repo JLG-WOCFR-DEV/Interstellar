@@ -117,6 +117,8 @@ pub enum CameraMode {
     Wormhole,
     /// Orbits the Sun, a scene of its own (docs/roadmap/SOLEIL.md).
     Sun,
+    /// Among the Pillars of Creation, a scene of its own too (nebula.rs).
+    Nebula,
     /// Follows the ship over the gas of the disk (ship.rs).
     Ship,
     /// Aboard it, in the cockpit (cabin.wgsl).
@@ -480,8 +482,8 @@ impl Settings {
         if self.planet || self.cam == CameraMode::Planet {
             self.probe = false;
         }
-        // The Sun has no hole, no orbiting body and no split screen.
-        if self.sun_visible() {
+        // The Sun and the nebula have no hole, no orbiting body and no split screen.
+        if self.apart() {
             self.probe = false;
             self.planet = false;
             self.worm = false;
@@ -492,6 +494,16 @@ impl Settings {
     /// The Sun replaces the hole's scene while the camera is there.
     pub fn sun_visible(&self) -> bool {
         self.cam == CameraMode::Sun
+    }
+
+    /// The Pillars of Creation replace it likewise.
+    pub fn nebula_visible(&self) -> bool {
+        self.cam == CameraMode::Nebula
+    }
+
+    /// A scene of its own is shown, without the hole.
+    pub fn apart(&self) -> bool {
+        self.sun_visible() || self.nebula_visible()
     }
 
     /// The wormhole shows when enabled or when the camera flies through it.

@@ -110,6 +110,16 @@ async function visit(browser, url, edition) {
     assert.ok(air[1] > ship[1]/3, `${low}: ${air}, aboard ${ship}`);
     planets.push(far, air);
   }
+  // Among the Pillars of Creation an ambience, which leaves with them.
+  await page.click('.nav-here');
+  await page.click('.nav-card[data-id="nebula"]');
+  const adrift = await reach(level => level[0] > ship[0]/8);
+  assert.ok(adrift[0] > ship[0]/8, `nebula: ${adrift}, aboard ${ship}`);
+  await page.click('.nav-here');
+  await page.click('.nav-card[data-id="planet"]');
+  const left = await reach(level => level[0] < ship[0]/30);
+  assert.ok(left[0] < ship[0]/30, `past the nebula: ${left}`);
+  planets.push(adrift, left);
   await page.click('.nav-here');
   await page.click('.nav-card[data-id="gargantua"]');
   await page.click('.nav-shots [data-shot="cabin"]');
@@ -136,7 +146,7 @@ async function visit(browser, url, edition) {
   const browser = await chromium.launch({ args: ARGS });
   try {
     // Side by side: most of it is waiting for sounds to fade.
-    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, split, outside, ocean from space, with the organ, without, at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
+    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, split, outside, ocean from space, with the organ, without, at sea, ice alike, nebula, after it, back, paused ${await visit(browser, base + url, name)}`)));
   } finally {
     await browser.close();
     server.close();

@@ -1,7 +1,8 @@
 'use strict';
 // Headless check of the destination menu in both web editions, at desktop and
 // phone sizes: cards, steps, keys, and a pill that covers no other control;
-// at the Sun, its three options (activity, loops, corona).
+// at the Sun, its three options (activity, loops, corona); among the Pillars of
+// Creation, its views, its keys and the way back.
 // Build the Rust edition first (npm run build:web).
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
@@ -109,9 +110,9 @@ async function visit(browser, url, options, [width, height], edition) {
     return { id: el.dataset.id, top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       picture: getComputedStyle(el.querySelector('.nav-shot')).backgroundImage.startsWith('url("data:image/webp') };
   }));
-  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sun']);
+  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sun', 'nebula']);
   assert.ok(cards.every(c => c.inside && c.picture), JSON.stringify(cards));
-  // On a wide screen the four places fit on one row.
+  // On a wide screen the five places fit on one row.
   if (width >= 1200) assert.equal(new Set(cards.map(c => c.top)).size, 1, JSON.stringify(cards));
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
@@ -152,6 +153,27 @@ async function visit(browser, url, options, [width, height], edition) {
   assert.deepEqual(o.stored, [0, true, true], 'Sun options stored');
   await page.waitForTimeout(500);
   assert.deepEqual(errors, [], 'errors with the Sun options');
+  // The Pillars of Creation: carved on the first visit, then drawn, without error.
+  await page.click('.nav-step[data-step="1"]');
+  await at('nebula');
+  assert.deepEqual((await shots()).map(s => s.id), ['nebula-face', 'nebula-tour', 'nebula-heads', 'nebula-jet', 'nebula-cluster']);
+  await page.waitForTimeout(2500);
+  const tells = () => page.evaluate(edition => edition === 'rust' ? gargantua.telemetry() : document.getElementById('hud').textContent, edition);
+  assert.match(await tells(), /PILIERS DE LA CRÉATION[^]*Couleurs conventionnelles/, 'what is true of the picture is told');
+  assert.deepEqual(errors, [], 'errors among the pillars');
+  await page.click('.nav-shots [data-shot="nebula-tour"]');
+  await page.waitForTimeout(1500);
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['nebula-tour']);
+  // A walking key takes over from the flight, and S walks: it saves no picture.
+  await page.evaluate(() => document.activeElement?.blur());
+  const [far] = (await tells()).match(/[\d,]+ années/);
+  await page.keyboard.down('s'); await page.waitForTimeout(700); await page.keyboard.up('s');
+  await page.waitForTimeout(600);
+  const [walked] = (await tells()).match(/[\d,]+ années/);
+  await page.waitForTimeout(600);
+  assert.equal((await tells()).match(/[\d,]+ années/)[0], walked, 'the flight gave way');
+  assert.notEqual(walked, far, 'S walks back');
+  assert.deepEqual(errors, [], 'errors on the flight among the pillars');
   await page.click('.nav-step[data-step="1"]');
   await at('gargantua');
   assert.equal((await page.evaluate(sunOptions, [edition])).shown, false, 'Sun options only at the Sun');
@@ -163,8 +185,8 @@ async function visit(browser, url, options, [width, height], edition) {
   await at('gargantua');
   await page.evaluate(() => dispatchEvent(new KeyboardEvent('keyup', { key: 'm', code: 'Semicolon', bubbles: true })));
   // Arrows and +/- move the camera around every place.
-  if (edition === 'js') for (const cam of ['planet', 'sun', 'ship', 'cabin']) {
-    const eye = () => page.evaluate(cam => { const c = { planet: planetCam, sun: sunCam, ship: shipCam, cabin: cabinCam }[cam]; return [c.yaw, c.pitch, c.dist]; }, cam);
+  if (edition === 'js') for (const cam of ['planet', 'sun', 'nebula', 'ship', 'cabin']) {
+    const eye = () => page.evaluate(cam => { const c = { planet: planetCam, sun: sunCam, nebula: nebulaCam, ship: shipCam, cabin: cabinCam }[cam]; return [c.yaw, c.pitch, c.dist]; }, cam);
     await page.evaluate(cam => { setCameraMode(cam); glide = null; }, cam);
     const before = await eye();
     for (const key of ['ArrowRight', 'ArrowUp', '+']) await page.keyboard.press(key);
@@ -206,6 +228,8 @@ async function testBoarding(browser, url, edition) {
     return { cam: settings.cam, aboard: shipAboard, hyaw: shipCam.yaw, hpitch: shipCam.pitch, hdist: shipCam.dist, cyaw: cabinCam.yaw, cdist: cabinCam.dist, load: 0.5 + 0.5 * Math.sin(0.29 * diskTime), inside: pilots(), url: location.href };
   }, edition);
 
+  const btn = edition === 'rust' ? '#dockBoard' : '#boardBtn';
+  assert.equal(await page.isVisible(btn), false, `${edition}: no board button away from the ship`);
   await page.click('.nav-shots [data-shot="ship"]');
   await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.settings()).cam : settings.cam) === 'ship', edition);
   await page.evaluate(edition => {
@@ -215,7 +239,6 @@ async function testBoarding(browser, url, edition) {
   const ext = await snap();
   assert.equal(ext.cam, 'ship');
   assert.equal(ext.aboard, false);
-  const btn = edition === 'rust' ? '#dockBoard' : '#boardBtn';
   assert.equal(await page.isVisible(btn), true, `${edition}: board button visible in ship mode`);
 
   // Board via keyboard (C) and wait for the rendered frame to reflect `inside`

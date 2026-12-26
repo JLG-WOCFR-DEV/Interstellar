@@ -242,7 +242,7 @@ async function boot() {
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('ice')) patch.ice = params.get('ice') === '1';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
-  if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
+  if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun', 'nebula'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
   const viewPatch = {};
   for (const k of ['yaw', 'pitch', 'dist', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'pyaw', 'ppitch', 'pdist']) {
@@ -421,8 +421,8 @@ async function boot() {
   };
   ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
   const hear = now => {
-    const [playing, aboard, r, cinema, front, load, ice, high, s, crest, breaks] = app.heard();
-    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front,
+    const [playing, aboard, r, cinema, front, load, nebula, ice, high, s, crest, breaks] = app.heard();
+    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front, nebula: nebula < 0 ? null : nebula,
       air: high === undefined ? null : { ice: ice > 0, high, s, crest, breaks } }, now);
   };
   syncControls();
@@ -539,11 +539,11 @@ async function boot() {
   ui.bloom.onchange = () => app.set_settings(JSON.stringify({ bloom_on: ui.bloom.checked }));
   ui.filmBurn.onchange = () => app.set_settings(JSON.stringify({ film_burn: ui.filmBurn.checked }));
   ui.gasGlow.onchange = () => app.set_settings(JSON.stringify({ gas_glow: ui.gasGlow.checked }));
-  // The Sun's scene has no split screen, nor probe, planet or wormhole:
+  // The Sun and the nebula have no split screen, nor probe, planet or wormhole:
   // asking for one goes back to the hole.
-  const leaveSun = patch => { if (settings().cam === 'sun') patch.cam = 'orbit'; return patch; };
+  const leaveApart = patch => { if (['sun', 'nebula'].includes(settings().cam)) patch.cam = 'orbit'; return patch; };
   ui.compare.onchange = () => {
-    app.set_settings(JSON.stringify(ui.compare.checked ? leaveSun({ compare: true }) : { compare: false }));
+    app.set_settings(JSON.stringify(ui.compare.checked ? leaveApart({ compare: true }) : { compare: false }));
     syncControls();
   };
   ui.jets.onchange = () => app.set_settings(JSON.stringify({ jets: ui.jets.checked }));
@@ -553,7 +553,7 @@ async function boot() {
     if (ui.probe.checked) {
       patch.planet = false;
       patch.worm = false;
-      if (['planet', 'wormhole', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
+      if (['planet', 'wormhole', 'sun', 'nebula'].includes(settings().cam)) patch.cam = 'orbit';
     }
     app.set_settings(JSON.stringify(patch));
     syncControls();
@@ -563,7 +563,7 @@ async function boot() {
     if (box.checked) {
       patch.ice = ice;
       patch.worm = false;
-      if (['wormhole', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
+      if (['wormhole', 'sun', 'nebula'].includes(settings().cam)) patch.cam = 'orbit';
     }
     if (!box.checked && settings().cam === 'planet') patch.cam = 'orbit';
     app.set_settings(JSON.stringify(patch));
@@ -574,7 +574,7 @@ async function boot() {
     if (ui.worm.checked) {
       patch.probe = false;
       patch.planet = false;
-      if (['planet', 'sun'].includes(settings().cam)) patch.cam = 'orbit';
+      if (['planet', 'sun', 'nebula'].includes(settings().cam)) patch.cam = 'orbit';
     } else if (settings().cam === 'wormhole') {
       patch.cam = 'orbit';
     }
@@ -682,7 +682,7 @@ async function boot() {
       if (key === 'o') { setControlsOpen(controls.hidden); return; }
       if (key === '?') { shortcutsDialog.showModal(); return; }
       if (key === 'u') { setSound(!ui.sound.checked); return; }
-      if (key === 's' && settings().cam !== 'free') { downloadPng(app); return; }
+      if (key === 's' && !['free', 'nebula'].includes(settings().cam)) { downloadPng(app); return; }
     }
     if (e.key.startsWith('Arrow') || e.key === ' ') e.preventDefault();
     toast(app.key_down(e.key, e.shiftKey, e.repeat));

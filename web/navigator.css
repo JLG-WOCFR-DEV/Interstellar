@@ -13,6 +13,7 @@
   .nav[data-at="planet"], .nav-shots[data-at="planet"], .nav-card[data-id="planet"] { --tint: 96, 190, 250; }
   .nav[data-at="ice"], .nav-shots[data-at="ice"], .nav-card[data-id="ice"] { --tint: 202, 218, 226; }
   .nav[data-at="sun"], .nav-shots[data-at="sun"], .nav-card[data-id="sun"] { --tint: 255, 196, 90; }
+  .nav[data-at="nebula"], .nav-shots[data-at="nebula"], .nav-card[data-id="nebula"] { --tint: 92, 204, 214; }
   .nav button, .nav-card {
     appearance: none; border: 0; margin: 0; font: inherit; color: inherit;
     background: transparent; cursor: pointer;
@@ -63,11 +64,11 @@
   .nav-panel {
     position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 58px);
     transform: translateX(-50%); z-index: 26; box-sizing: border-box;
-    width: min(980px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
+    width: min(1200px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
     padding: 10px; border-radius: 26px; border: 1px solid var(--glass-border);
     background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
     animation: navIn 260ms var(--ease);
   }
   .nav-panel[hidden] { display: none; }
@@ -100,6 +101,7 @@
     position: absolute; top: 11px; left: 11px; padding: 3px 9px; border-radius: 999px;
     background: rgb(var(--tint)); color: #0b0c11; font-size: 11px; font-weight: 600;
   }
+  @media (max-width: 1080px) { .nav-panel { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 640px) {
     .nav-panel { grid-template-columns: 1fr; gap: 8px; border-radius: 22px; }
     .nav-card { aspect-ratio: auto; min-height: 92px; }

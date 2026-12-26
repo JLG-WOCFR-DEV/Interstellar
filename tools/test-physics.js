@@ -246,6 +246,31 @@ for(const [tour,samples] of [
 console.log('ok    guided flights as gargantua-core knows them');
 // The film of the fall: fall.rs holds the same frames.
 const cut=(from,to)=>{const i=html.indexOf(from);assert(i>0,from);return html.slice(i,html.indexOf(to,i));};
+// The camera among the Pillars of Creation: nebula.rs holds the same tables and flight.
+const nebula=vm.runInNewContext([
+  html.slice(html.indexOf('const NEBULA_EXPO'),html.indexOf('const nebulaCam')),
+  html.slice(html.indexOf('function posFromOrbit'),html.indexOf('function setCamFromPos')).replace('y = yaw, p = pitch, distance = dist','y, p, distance'),
+  html.slice(html.indexOf('// How far a point is from the matter of the pillars'),html.indexOf('// The views of the menu (SHOTS); of the flight')),
+  "const vNorm=v=>{const l=Math.hypot(...v)||1;return v.map(x=>x/l);},vDot=(v,w)=>v[0]*w[0]+v[1]*w[1]+v[2]*w[2];",
+  '({nebulaFlight,nebulaEye,nebulaMatter,NEBULA_FLIGHT,NEBULA_PILLARS,NEBULA_CLEAR,NEBULA_AIM,NEBULA_VIEW})'
+].join('\n'));
+const nebulaRs=fs.readFileSync(path.join(__dirname,'../crates/gargantua-core/src/nebula.rs'),'utf8');
+const tableRs=name=>nebulaRs.match(new RegExp('const '+name+': [^=]*= ([^;]*);'))[1].replace(/LENGTH/g,'55').match(/-?[\d.]+/g).map(Number);
+assert.deepEqual(Array.from(nebula.NEBULA_FLIGHT.flat()),tableRs('FLIGHT'),'keys of the flight');
+assert.deepEqual(Array.from(nebula.NEBULA_PILLARS.flat(2)),tableRs('PILLARS'),'matter of the pillars');
+assert.deepEqual(Array.from(nebula.NEBULA_AIM.flat()),tableRs('AIM'),'how far the point goes');
+const {aim,yaw:homeYaw,pitch:homePitch,dist:homeDist,field}=nebula.NEBULA_VIEW;
+assert.deepEqual([...aim,homeYaw,homePitch,homeDist,field],tableRs('HOME'),'where the place opens');
+const flown=tableRs('SAMPLES');
+for(let i=0;i<flown.length;i+=6){
+  const [t,x,y,z,yaw,pitch]=flown.slice(i),view=nebula.nebulaFlight(t),eye=nebula.nebulaEye(view);
+  [x,y,z].forEach((want,j)=>close(eye[j],want,2e-6,'eye of the flight at '+t));
+  close(view.yaw,yaw,2e-6,'yaw of the flight at '+t);close(view.pitch,pitch,2e-6,'pitch of the flight at '+t);
+}
+// An eye asked into a pillar comes out of it.
+const pushed=nebula.nebulaEye({aim:[0,0,0],yaw:0,pitch:0,dist:0.16,field:1});
+assert(nebula.nebulaMatter(pushed)[0]>nebula.NEBULA_CLEAR-0.01,'the eye stays out of the pillars');
+console.log('ok    flight among the Pillars of Creation as gargantua-core knows it');
 const fallFilm=vm.runInNewContext([
   cameraCode,cut('const FALL_PERIOD','// How far that film'),cut('const filmEase','function stepFlybyCamera'),
   cut('function lookMatrixToward','// The same with the image'),cut('function posFromOrbit','function setCamFromPos'),

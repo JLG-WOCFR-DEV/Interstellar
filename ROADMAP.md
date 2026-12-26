@@ -1,8 +1,8 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — NEB4.** Faire des Piliers de la Création
-une cinquième destination. La [maquette](tools/nebula/index.html) a ses
-[formes, sa lumière](docs/roadmap/NEBULEUSE.md#résultats-neb1-et-neb2) et ses [étoiles](docs/roadmap/NEBULEUSE.md#résultats-neb3).
+**26 décembre 2026 · Prochaine étape proposée — QA1.** Rendre les instruments du cockpit
+lisibles sur petit écran. Les Piliers de la Création sont la
+[cinquième destination](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
 Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
 sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
@@ -12,13 +12,14 @@ sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
 ## Priorités après l’audit
 
-La maquette de la nébuleuse et la lisibilité du pupitre sont indépendantes.
+La lisibilité du pupitre et les deux suites de la nébuleuse sont indépendantes.
 Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Visiter les Piliers de la Création depuis le menu | [NEB4](docs/roadmap/NEBULEUSE.md#de-la-maquette-à-la-visite) | M | Porter le volume 128³ dans les trois éditions, préparé à la première visite |
 | 1 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
+| 2 | Voir les Piliers étirés en arcs derrière Gargantua, en option | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
+| 2 | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
@@ -94,9 +95,8 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 
 ## Décisions à venir
 
-- **Nébuleuse.** [NEB0 et NEB1](docs/roadmap/NEBULEUSE.md) doivent montrer qu’on
-  peut traverser les piliers sans révéler les limites du volume. La cinquième
-  destination, le ciel déformé par Gargantua et la vue infrarouge se décident séparément.
+- **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place. Le ciel déformé
+  par Gargantua (NEB5) et la vue infrarouge (NEB6) se décident séparément.
 - **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
   terrain, mesurer le coût des vues proches de la mer et des cockpits déjà disponibles.
 - **Science.** Commencer par [R2, couleur thermique](docs/roadmap/RADIATIF.md#r2).
@@ -113,12 +113,13 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 | VA1 et QA1 | `npm run build:web` puis `npm run test:web`, tests de caméra Rust | Aller-retour, restauration par URL et parcours clavier et tactile |
 | SON5 | `cargo test --release -p gargantua-wgpu --example film` et `node tools/test-film-sound.js` | Comparaison du son décodé à 24 et 60 images/s avec `--full` |
 | NEB0 à NEB3 | `node tools/bench-nebula.js --quick` | Rejouer sans `--quick` et comparer les cinq poses, le coût en vol et la mémoire |
+| NEB4 | `node tools/test-physics.js`, `node tools/test-sound.js`, `npm run test:web`, `cargo test --release -p gargantua-wgpu nebula` | Vues des autres destinations identiques au bit près |
 
 ## Passation active
 
 Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
-correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. Pour NEB4,
-reprendre le shader de la [maquette](tools/nebula/volume.js) sur le modèle du Soleil (SOL0).
+correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. NEB4 suit
+`a329e68` ; la [maquette](tools/nebula/index.html) reste une étude figée.
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).

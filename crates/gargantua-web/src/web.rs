@@ -466,6 +466,9 @@ impl App {
         if self.settings.cam == CameraMode::Sun {
             return self.camera.sun_hud(&self.settings);
         }
+        if self.settings.cam == CameraMode::Nebula {
+            return self.camera.nebula.hud();
+        }
         format!(
             "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
             self.camera.telemetry(&self.settings).format_hud()
@@ -484,13 +487,14 @@ impl App {
     }
 
     /// What sound.js needs to know of the last image: `[playing, aboard, distance
-    /// of the hole, cinema, time of the disk, engine load]`, -1 for none, then over
+    /// of the hole, cinema, time of the disk, engine load, how close the matter of
+    /// the nebula is]`, -1 for none, then over
     /// a planet `[ice, altitude, before the crest, its height, its foam]`.
     pub fn heard(&self) -> Vec<f64> {
-        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0] };
+        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0] };
         let heard = Heard::of(state, &self.settings);
         let is = |on: bool| f64::from(u8::from(on));
-        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load];
+        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load, heard.nebula.unwrap_or(-1.0)];
         if let Some(air) = heard.air {
             out.extend([is(air.ice), air.high, air.s, air.crest, air.breaks]);
         }
@@ -705,7 +709,9 @@ impl App {
     pub fn key_down(&mut self, key: &str, shift: bool, repeat: bool) -> Option<String> {
         let key = normalize_key(key);
         self.camera.free_keys.fast = shift;
-        if self.settings.cam == CameraMode::Free {
+        // Among the pillars only the letters walk: the arrows turn, Space pauses.
+        let walks = matches!(key.as_str(), "w" | "z" | "s" | "a" | "q" | "d");
+        if self.settings.cam == CameraMode::Free || self.settings.cam == CameraMode::Nebula && walks {
             set_free_key(&mut self.camera, &key, true);
         }
         if repeat {

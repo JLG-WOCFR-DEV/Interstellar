@@ -1,11 +1,12 @@
 // The sounds: nothing carries them in space, the ship is alive aboard (SON1), and
 // the planets have air: wind, giant waves, cracking ice (SON2). An organ may play
-// over all of it (SON3).
+// over all of it (SON3). Among the Pillars of Creation nothing sounds either: there an
+// ambience plays (NEB4).
 // Original Sound recordings plus procedural detail, mixed in real time.
 // Both web editions stay in step with crates/gargantua-core/src/sound.rs (tools/test-sound.js).
 const SOUND_RATE = 24000;
 const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_PUMP = 20, SOUND_FRAME = 21, SOUND_VENT = 22;
-const SOUND_WIND = 23, SOUND_CREST = SOUND_WIND + 5, SOUND_ORGAN = SOUND_CREST + 4;
+const SOUND_WIND = 23, SOUND_CREST = SOUND_WIND + 5, SOUND_ORGAN = SOUND_CREST + 4, SOUND_NEBULA = SOUND_ORGAN + 4;
 const soundBank = (() => {
   const TAU = 2*Math.PI, R = SOUND_RATE;
   const noise = seed => () => {
@@ -249,7 +250,21 @@ const soundBank = (() => {
     }
     return yield* nave(dry, peak);
   };
-  // In the order of sound.rs. Those of the organ are only made for it.
+  // The nebula: fifths and seconds piled up from a low D, each doubled a hair apart,
+  // that swell and sink in turn; dust that slides by; a note of glass, far away.
+  const chord = () => {
+    const n = noise(0x2a5f1c37), blow = gust(0x4be98134, 0.15), air = sweep(0.6);
+    return loop(17, 0.075, () => { const w = n(), g = blow(); return air(w, 240 + 420*g)*(0.3 + g); },
+      [[1248, 1.6, 3], [1250, 1.1, 2], [1870, 1.2, 2], [1873, 0.8, 5], [2496, 0.8, 4], [2497, 0.6, 3], [2802, 0.55, 1], [2804, 0.45, 2], [3740, 0.42, 3], [3743, 0.34, 1], [4198, 0.28, 2], [4200, 0.24, 5], [11207, 0.07, 3], [11210, 0.06, 2]]);
+  };
+  const breath = () => {
+    const n = noise(0x3d20adea), blow = gust(0x1c69b3f7, 0.16), fine = gust(0x6ed9eba1, 0.6), air = sweep(0.5), high = low(2600), soft = low(5200);
+    return loop(19, 0.060, () => { const w = n(), g = blow(), f = fine(); return air(w, 130 + 260*g)*(0.35 + g*g) + 0.10*soft(w - high(w))*f*f; }, []);
+  };
+  const star = note => () => nave(shot(2.6, (t, u) =>
+    (Math.sin(TAU*note*t)*Math.exp(-t/0.80) + 0.30*Math.sin(TAU*2.003*note*t)*Math.exp(-t/0.45) + 0.10*Math.sin(TAU*3.011*note*t)*Math.exp(-t/0.25))
+      *step(0, 0.05, t)*Math.min(1, 10*(1 - u))), 0.115);
+  // In the order of sound.rs. Those of the organ and of the nebula are only made for them.
   return {
     loops: [0, 1, 2, 3, SOUND_WIND, SOUND_WIND + 1, SOUND_WIND + 2, SOUND_WIND + 3, SOUND_WIND + 4],
     make: [
@@ -273,6 +288,7 @@ const soundBank = (() => {
       stop(0x550c7dc3, 58, 12.5, 0.12, [1, 0.50, 0.24, 0.20, 0.07, 0.09, 0, 0.05], 0.175),
       stop(0x72be5d74, 67, 12.5, 0.14, [1, 0.42, 0.20, 0.14, 0.05, 0.05], 0.135),
       stop(0x80deb1fe | 0, 79, 4.5, 0.20, [1, 0.10, 0.16, 0.02, 0.03], 0.090),
+      chord, breath, star(587.33), star(659.26), star(880), star(987.77),
     ],
   };
 })();
@@ -289,9 +305,10 @@ function soundBurn(last, load) {
 }
 // What happens by itself: every so many seconds, how often it does, the first of
 // its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
-// never over the ocean, where it rains; then on the ice, which cracks and groans.
-const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, SOUND_CREST + 1, 2], [15.1, 0.75, SOUND_CREST + 3, 1]];
-const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 5], SOUND_ICE = [5, 7];
+// never over the ocean, where it rains; then on the ice, which cracks and groans; last,
+// the notes of the nebula.
+const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, SOUND_CREST + 1, 2], [15.1, 0.75, SOUND_CREST + 3, 1], [6.7, 0.72, SOUND_NEBULA + 2, 4]];
+const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 5], SOUND_ICE = [5, 7], SOUND_FAR = [7, 8];
 const soundHash = (a, b) => {
   let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca77);
   h = Math.imul(h ^ (h >>> 15), 0xc2b2ae3d); h = Math.imul(h ^ (h >>> 13), 0x27d4eb2f);
@@ -348,6 +365,8 @@ function soundFront(from, to, r) {
 const soundNear = r => { const k = Math.min(1, Math.max(0, (16 - r)/13)); return k*k*(3 - 2*k); };
 // Level of the organ: it swells near the hole.
 const soundOrgan = near => 0.7 + 0.5*near;
+// Levels of the chord and of the breath of the nebula, by how close its matter is.
+const soundMist = close => [1 - 0.45*close, 0.12 + 0.88*close*close];
 // How close a crest is, from 0 to 1. A place in the air of a planet, in planet
 // radii: {ice, high (altitude), s (ahead of the nearest crest), crest, breaks}.
 function soundWave({ high, s, crest }) {
@@ -391,7 +410,7 @@ const soundGain = volume => 1.4*volume*volume;
 
 // Plays them. `step` each frame: {playing, aboard, load (0..1), r (null away from the hole),
 // cinema, front: disk time while the fronts show, else null, air (soundWave) over a planet,
-// else null}, and the time in ms.
+// else null, nebula: how close its matter is (0..1), else null}, and the time in ms.
 function createSound({ changed }) {
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="${d}"/></svg>`;
   const button = document.createElement('button');
@@ -405,6 +424,8 @@ function createSound({ changed }) {
   let last = null, clock = 0, front = null, aboard = false, near = 0;
   // The organ: wanted, its bus, its level, the time it has played, its stops.
   let organ = false, choir = null, swell = 0, music = 0, stops = null;
+  // The nebula: its bus, whether it is heard, the time spent there, its two loops, its sounds.
+  let far = null, drifts = false, adrift = 0, mists = null, mist = null;
   let open = null, outside = 0, air = null, airs = [0, 0, 0, 0, 0, 1];
   const show = () => {
     button.innerHTML = icon(on ? 'M16 9a5 5 0 0 1 0 6M19.4 18.4a9 9 0 0 0 0-12.8' : 'm22 9-6 6M16 9l6 6');
@@ -447,7 +468,7 @@ function createSound({ changed }) {
     curve.connect(ctx.destination);
     const master = gain(0, curve);
     cabin = gain(0, master); deep = gain(0, master);
-    reactor = gain(0, cabin); open = gain(0, master); choir = gain(0, master);
+    reactor = gain(0, cabin); open = gain(0, master); choir = gain(0, master); far = gain(0, master);
     for (const i of soundBank.loops) {
       const outdoors = i >= SOUND_WIND, bus = outdoors ? gain(0, open) : i === 3 ? deep : i === SOUND_ENGINE ? reactor : cabin;
       if (outdoors) winds.push({ bus, sources: [] });
@@ -481,8 +502,8 @@ function createSound({ changed }) {
       stops = 'soon';
       (async () => {
         const made = [];
-        for (const make of soundBank.make.slice(SOUND_ORGAN)) made.push(await bake(make));
-        bank.push(...made);
+        for (const make of soundBank.make.slice(SOUND_ORGAN, SOUND_NEBULA)) made.push(await bake(make));
+        made.forEach((sound, i) => { bank[SOUND_ORGAN + i] = sound; });
         stops = 'made';
       })();
     }
@@ -491,6 +512,30 @@ function createSound({ changed }) {
     if (to === 0) return;
     for (const [sound, loud, side, pace] of soundNotes(music, music + dt)) play(sound, gain(loud, choir), { side, pace });
     music += dt;
+  }
+  // The ambience of the nebula, whose sounds are made on the first visit.
+  function drift(close, dt) {
+    const t = ctx.currentTime, on = close !== null;
+    if (on && !mist) {
+      mist = 'soon';
+      (async () => {
+        const made = [];
+        for (const make of soundBank.make.slice(SOUND_NEBULA)) made.push(await bake(make));
+        made.forEach((sound, i) => { bank[SOUND_NEBULA + i] = sound; });
+        mists = [0, 1].map(i => {
+          const bus = gain(0, far);
+          for (const side of [-1, 1]) play(SOUND_NEBULA + i, bus, { side: 0.8*side, loops: true, at: side < 0 ? 0 : 0.43*made[i].duration });
+          return bus.gain;
+        });
+        mist = [0, 0];
+      })();
+    }
+    if (!mists) return;
+    if (on !== drifts) { drifts = on; far.gain.setTargetAtTime(on ? 1 : 0, t, on ? 1.2 : 0.25); }
+    if (!on) return;
+    soundMist(close).forEach((x, i) => { if (Math.abs(x - mist[i]) > 0.004) { mist[i] = x; mists[i].setTargetAtTime(x, t, 0.6); } });
+    for (const [sound, loud, side] of soundCues(adrift, adrift + dt, SOUND_FAR)) play(sound, gain(loud, far), { side });
+    adrift += dt;
   }
   // The air of a planet, where there is some.
   function breathe(next, inside, dt) {
@@ -527,6 +572,7 @@ function createSound({ changed }) {
       for (const bus of burns) bus.gain.setTargetAtTime(0, t, 0.02);
       burns.clear();
     }
+    drift(view.playing ? view.nebula ?? null : null, dt);
     breathe(view.playing && view.air?.high < 0.12 ? view.air : null, inside, dt);
     // It fades in, and stops dead: outside there is no air.
     if (inside !== aboard) { aboard = inside; cabin.gain.setTargetAtTime(inside ? 1 : 0, t, inside ? 0.45 : 0.02); }

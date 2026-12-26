@@ -214,7 +214,9 @@ impl GargantuaApp {
         }
         self.camera.free_keys.fast = mods.shift;
 
-        if self.settings.cam == CameraMode::Free {
+        // Among the pillars only the letters walk: the arrows turn, Space pauses.
+        let walks = matches!(key, "w" | "z" | "s" | "a" | "q" | "d");
+        if self.settings.cam == CameraMode::Free || self.settings.cam == CameraMode::Nebula && walks {
             match key {
                 "w" | "z" | "up" => self.camera.free_keys.forward = true,
                 "s" | "down" => self.camera.free_keys.backward = true,
@@ -267,7 +269,7 @@ impl GargantuaApp {
             "3" => self.apply_preset(BlackHolePreset::SgrA, cx),
             "4" => self.apply_preset(BlackHolePreset::KerrExtreme, cx),
             "5" => self.apply_preset(BlackHolePreset::Plunge, cx),
-            "s" if self.settings.cam != CameraMode::Free => self.capture_png(cx),
+            "s" if !matches!(self.settings.cam, CameraMode::Free | CameraMode::Nebula) => self.capture_png(cx),
             "t" => {
                 self.show_sci_hud = !self.show_sci_hud;
                 cx.notify();

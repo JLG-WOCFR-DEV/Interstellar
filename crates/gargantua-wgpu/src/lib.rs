@@ -12,6 +12,7 @@ pub mod headless;
 pub mod renderer;
 mod hold;
 mod lazy;
+mod nebula;
 mod timer;
 pub mod uniforms;
 
