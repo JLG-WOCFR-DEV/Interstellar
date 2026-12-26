@@ -15,6 +15,11 @@ propagation sur le disque, catalogue HYG à V ≤ 9 et sonde optionnelle.
 
 ## Reprise en une minute
 
+- **26 décembre 2026** — [Audit du vaisseau et du son](docs/validation/VAISSEAU.md).
+  La poussée pilote les tuyères, le pupitre et les bruitages. Les arrivées à caméra
+  fixe passent sous 16,7 ms à 720p sur GTX 1070. En rotation à 0,3 rad/s, elles dépassent encore ce budget.
+  [Priorités proposées](#priorités-après-laudit) pour la prochaine itération.
+
 - **V2.1.0 : livrée** (tag `v2.1.0`, fusionnée dans `main`) ; [notes](RELEASE_V2_1.md).
 - **V2.0.0 : livrée** (tag `v2.0.0`) ; [notes](RELEASE_V2.md), [preuve](docs/validation/V2.md).
 - **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
@@ -189,12 +194,12 @@ Ordre : **SOL0 → SOL8**.
 | SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | Fait ([mesures](docs/validation/SOL.md)) |
 | SOL8 | Image du menu, options, tests, documentation | S | SOL7 | Fait ([mesures](docs/validation/SOL.md)) |
 
-## Matière (22 décembre 2026) — chantier terminé
+## Matière et son (22–26 décembre 2026)
 
 But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
 les plans rapprochés d'*Interstellar*. Fiches et critères :
 [MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-MA1 à MA16 sont livrés.
+Les lots MA1 à MA20 et SON1 à SON3 précèdent la passe locale MA21 et SON4.
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -222,6 +227,8 @@ MA1 à MA16 sont livrés.
 | SON2 | Sons des planètes : vent, vagues, glace | M | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#sons-des-planètes-son2)) |
 | OPT1 | Mode « PC léger » : la même image, moins de travail par pixel | M | MA20 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#mode--pc-léger--opt1)) |
 | SON3 | Orgue en option, composition originale | S | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#orgue-son3)) |
+| MA21 | Quatre blocs moteurs, poussée affichée et visible, horizon local | S | MA20 | Élevé | Fait en local ([mesures](docs/validation/VAISSEAU.md)) |
+| SON4 | Montée en régime, structure sous charge et décharge pneumatique, transitions et pause | S | SON1 | Élevé | Fait en local ([écoute et tests](docs/validation/VAISSEAU.md)) |
 
 ## Planètes (25 décembre 2026)
 
@@ -259,7 +266,7 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL14 | Le budget des arrivées : trou gardé en pleine définition, planète gardée quand la caméra reste en place, pixels lents et rapides triés | M | PL11 | Élevé | Fait : 28 → 15 ms sur l'océan, 25 → 12 ms sur la glace ([mesures](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14)) |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-Reste PL10, si l'envie reste.
+PL10 reste optionnel. Traiter d’abord les à-coups pendant le pilotage (PL15).
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y
@@ -276,6 +283,25 @@ Signalé, vérifié, laissé tel quel : la « fuite » des nœuds audio (la norm
 quand leur source finit), le double fil du son natif (sans effet), la case de l'orgue
 décochée quand le son est coupé (voulu), le seuil de couleur du remplissage en demi-
 résolution sur la mer (remesuré en PL9, gardé).
+
+## Priorités après l’audit
+
+Ces lots sont des propositions. Les chiffres de départ viennent de
+[PL14](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14) et de
+[l’audit du 26 décembre](docs/validation/VAISSEAU.md). Les cibles restent à valider
+sur le même parcours, en conservant la résolution et les réglages.
+
+| Priorité | Lot et effort | Première action | Critère de sortie proposé |
+| --- | --- | --- | --- |
+| 1 | PL15 · Fluidité au pilotage (M) | Chronométrer séparément fond, planète et cockpit sur 30 s à 0,3 rad/s, puis réutiliser seulement les pixels dont la reprojection reste valide. | À 720p sur GTX 1070, médiane ≤ 16,7 ms et 95ᵉ percentile ≤ 20 ms. Vérifier les silhouettes, le coût au ras des nuages et la mémoire à 1080p. |
+| 1 | MA22 · Scintillement en mouvement (M) | Rejouer le même trajet rasant et une rotation autour des tuyères. Comparer à une référence suréchantillonnée au même instant, par zone. | Réduire d’au moins 30 % le 95ᵉ percentile de l’erreur temporelle sur les bords. Garder les seuils fixes du cockpit et vérifier que les étoiles restent ponctuelles. |
+| 2 | VA1 · Passer à bord sans saut (M) | Ajouter une commande pour entrer dans le vaisseau suivi en conservant sa position, son cap et sa phase de poussée. Garder les deux plans actuels pour les favoris. | Aller-retour sans déplacement orbital, sans nouvelle vanne à la coupe, avec URL reproductible sur les deux éditions web. |
+| 2 | SON5 · Son des films exportés (M) | Alimenter le mixeur à partir de l’horloge du film, une fois par intervalle audio. Ignorer les sous-images du flou de mouvement. | Sur 70 s à 24 et 60 i/s, écart image-son inférieur à une image, mêmes événements et option d’export muet. |
+| 3 | QA1 · Lisibilité et accessibilité (S) | Vérifier les instruments à 390 et 768 px, proposer un gros plan clavier et une indication de poussée indépendante de la couleur et du son. | Lire la valeur et distinguer montée, maintien et décharge sans audio. Conserver le bouton Son et le retour au plan initial accessibles au clavier. |
+
+En parallèle du travail visuel, R2 reste le prochain lot scientifique. Avant de
+déclarer le HDR validé, mesurer les hautes lumières des tuyères et les noirs du
+cockpit sur un écran HDR. La lecture SDR de pixels ne couvre pas ce cas.
 
 ## Étalonner les solveurs contre PhysStudio
 
@@ -386,6 +412,13 @@ avant implémentation, jamais des résultats déjà obtenus ou des seuils à ass
 pour faire passer une variante.
 
 ## Passation active
+
+Au 26 décembre, sur `feat/light-mode-and-organ`, la base locale est `0036e5a`
+(PL14). MA21 et SON4 sont documentés dans [VAISSEAU](docs/validation/VAISSEAU.md).
+Commencer par enregistrer les trajectoires déterministes de PL15 et MA22.
+Le scénario au repos ne suffit pas pour conclure sur la fluidité en virage.
+
+### Archive du chantier Matière
 
 ```text
 Lot : chantier Matière terminé (MA1–MA16) ; branche feat/rust-gpui

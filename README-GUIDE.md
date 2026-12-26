@@ -292,7 +292,8 @@ survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
 ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
-autour de lui.
+autour de lui. Quand la poussée monte, les douze jets bleus s’allongent et
+la distorsion à l’arrière s’accentue.
 
 **Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
 deux sièges, une console suspendue, des baies d'équipement et le trou noir
@@ -302,6 +303,11 @@ de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
 heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
+
+Sur le pupitre de gauche, le schéma de l’anneau indique en ambre les quatre
+blocs moteurs. La jauge **POUSS.** donne la poussée en pourcentage. Le mouvement
+et la couleur suivent un cycle de mise en scène. Au-dessus des planètes, le
+vaisseau reste à 30 % et l’horizon artificiel suit la verticale locale.
 
 Chaque planète a son **Survol guidé** de 70 secondes : la face éclairée, la nuit, le lever du
 trou noir, la descente jusqu'à la vague géante ou dans le canyon de glace, puis la
@@ -320,9 +326,10 @@ le programme fait le même choix de lui-même quand la carte graphique peine.
 
 **Le son** est éteint au départ. Activez-le avec le bouton haut-parleur, la touche
 U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
-puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
-redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
-tournez la tête. De temps en temps, du sable crépite sur la verrière. Avec la
+puis la vanne qui s’ouvre et la pompe qui monte en régime. À forte poussée, les
+panneaux vibrent et la structure travaille à gauche du siège. À la baisse,
+une soupape relâche la pression sur la droite. Vous pouvez tourner la tête
+sans changer le régime du réacteur. De temps en temps, du sable crépite sur la verrière. Avec la
 lumière volumétrique, une pulsation grave accompagne
 le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
 très grave près du trou.

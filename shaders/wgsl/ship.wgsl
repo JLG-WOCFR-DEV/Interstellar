@@ -34,6 +34,12 @@ fn shipAxes() -> mat3x3f {
 }
 struct ShipRay { p: vec3f, d: vec3f, photon: vec2f }
 fn overSea() -> bool { return ship.light.w > 1.5; }
+// Same throttle cycle as Heard::of and hear(). Planetary flight is a cruise.
+fn engineLoad() -> f32 {
+  return select(0.5 + 0.5*sin(0.29*u.res_time_steps.z), 0.30, overSea());
+}
+const SHIP_FIRE = 3.0;
+fn engineLight() -> f32 { return SHIP_FIRE*mix(0.22, 1.35, engineLoad()); }
 // The bent ray of a pixel where it passes closest to the ship. Over the ocean
 // both move with the planet, and light takes its time: the ray is followed in
 // the planet's frame (planetLocate), straight over so short a way.
@@ -493,10 +499,11 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     out.albedo = vec3f(0.34, 0.36, 0.39)*(1.0 - 0.6*near*ring);
     out.metal = 0.9;
     out.rough = 0.32;
-    if (off < 0.049) {
+    let rim = clamp(0.5 + (0.049 - off)/max(foot, 1e-5), 0.0, 1.0);
+    if (rim > 0.0) {
       let deep = 1.0 - smoothstep(0.0, 0.049, off);
       let beaten = 1.0 + 0.9*(blot.x - 0.5) + 0.8*(grain(p + 1.3, 75.0, foot).x - 0.5);
-      out.lamp = SHIP_FIRE*beaten*mix(vec3f(0.05, 0.24, 0.95), vec3f(0.50, 0.80, 1.0), smoothstep(0.10, 0.75, deep))*(0.35 + 2.4*deep*deep);
+      out.lamp = rim*engineLight()*beaten*mix(vec3f(0.05, 0.24, 0.95), vec3f(0.50, 0.80, 1.0), smoothstep(0.10, 0.75, deep))*(0.35 + 2.4*deep*deep);
     }
   } else if (kind == 4.0 && length(p.yz) > 0.6) {
     // The wells of the engines and of the panels: matt black.
@@ -504,7 +511,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     out.rough = 0.62;
     // The walls take the light of the bowls.
     if (make == 2 && q.x < -0.1) {
-      out.lamp = SHIP_FIRE*vec3f(0.006, 0.026, 0.065)*exp(-45.0*max(bellOff(q) - 0.05, 0.0));
+      out.lamp = engineLight()*vec3f(0.006, 0.026, 0.065)*exp(-45.0*max(bellOff(q) - 0.05, 0.0));
     }
   } else if (kind == 4.0) {
     // The blades of the shuttles: blue steel, brushed along them and scratched.
@@ -553,8 +560,6 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
   out.rough = clamp(out.rough, 0.05, 1.0);
   return out;
 }
-// Light of a flame colour, for the whole ship.
-const SHIP_FIRE = 3.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let flat = hullNormal(p, max(0.0012, 0.8*foot));
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
@@ -620,8 +625,9 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
 }
 // The flames behind the twelve bells: thin cones of blue light, summed along
 // the ray where it passes closest to each axis, up to stop.
-fn flames(o: vec3f, d: vec3f, stop: f32) -> vec3f {
-  const LONG = 0.70;
+fn flames(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
+  let power = engineLoad();
+  let LONG = mix(0.26, 0.70, power);
   var sum = vec3f(0.0);
   let sine2 = dot(d.yz, d.yz);
   for (var i = 0; i < 12; i++) {
@@ -643,15 +649,20 @@ fn flames(o: vec3f, d: vec3f, stop: f32) -> vec3f {
     t = dot(vec3f(x, at) - o, d);
     if (t > stop) { continue; }
     let along = (-0.17 - x)/LONG;
-    let wide = 0.026 + 0.016*along;
+    // A subpixel jet spreads over the pixel, conserving its transverse integral.
+    let width = mix(0.020, 0.029, power) + 0.016*along;
+    let wide = sqrt(width*width + 0.17*foot*foot);
     let off = o + t*d - vec3f(x, at);
     let glow = exp(-dot(off, off)/(wide*wide))*(1.0 - along)*(1.0 - along);
-    let deep = wide/sqrt(sine2 + 0.012);
+    let deep = width*width/(wide*sqrt(sine2 + 0.012));
     // White hot at the bell, then deep blue, with faint knots.
-    let knots = 1.0 + 0.35*cos(38.0*along)*exp(-3.0*along);
+    // Fade the moving cells before Nyquist, including head-on views.
+    let phaseFoot = 38.0*foot/(LONG*sqrt(max(sine2, 1e-6)));
+    let detail = 1.0 - smoothstep(0.5*PI, PI, phaseFoot);
+    let knots = 1.0 + detail*0.30*cos(38.0*along - 4.0*PI*ship.above.w + f32(i))*exp(-3.0*along);
     sum += mix(vec3f(0.50, 0.78, 1.0), vec3f(0.05, 0.24, 1.0), smoothstep(0.0, 0.22, along))*(glow*deep*knots*(1.0 + 2.5*exp(-9.0*along)));
   }
-  return sum*ship.light.xyz*(5.0*SHIP_FIRE);
+  return sum*ship.light.xyz*(5.0*engineLight());
 }
 fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
   let t = ship.above.w;
@@ -714,7 +725,7 @@ struct ShipSeen { @location(0) light: vec4f, @location(1) hull: vec4f }
   }
   let cover = 1.0 - smoothstep(0.12, 0.85, best/foot);
   let stop = select(1e3, near, cover > 0.5);
-  let lamps = beacons(o, d, stop, foot) + flames(o, d, stop);
+  let lamps = beacons(o, d, stop, foot) + flames(o, d, stop, foot);
   if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
   let L = ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down);
   var body = vec3f(0.0);
@@ -837,7 +848,8 @@ fn airNoise(p: vec3f, f: f32, foot: f32) -> vec4f {
   var first = 1e3;
   // The exhaust of the four engine modules, where the ray passes closest to
   // the axis of each: no steps, no bands.
-  const LONG = 2.3;
+  let power = engineLoad();
+  let LONG = mix(1.05, 2.3, power);
   let sine2 = max(dot(d.yz, d.yz), 1e-3);
   for (var i = 0; i < 4; i++) {
     let a = ship.ahead.w + array<f32, 4>(1.0471976, 2.0943951, 4.1887902, 5.2359878)[i];
@@ -851,7 +863,7 @@ fn airNoise(p: vec3f, f: f32, foot: f32) -> vec4f {
     let off = p - vec3f(x, axis);
     let much = exp(-dot(off, off)/(wide*wide))*(1.0 - along)*(1.0 - along)*(0.30 + 0.70*smoothstep(0.0, 0.20, along))*smoothstep(0.1, 0.6, t)*smoothstep(0.0, 0.3, stop - t)*(1.0 - smoothstep(-0.32, -0.19, p.x));
     if (much < 0.004) { continue; }
-    bend += much*(airNoise(p*vec3f(0.55, 1.0, 1.0), 9.0, foot).yzw + 0.45*airNoise(p*vec3f(0.55, 1.0, 1.0) + 3.1, 19.0, foot).yzw);
+    bend += mix(0.20, 1.0, power)*much*(airNoise(p*vec3f(0.55, 1.0, 1.0), 9.0, foot).yzw + 0.45*airNoise(p*vec3f(0.55, 1.0, 1.0) + 3.1, 19.0, foot).yzw);
     first = min(first, t);
   }
   // The veil: a bow wave ahead of the ring, then shreds along its wake.

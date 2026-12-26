@@ -22,16 +22,19 @@ const ENGINE: usize = 2;
 const DEEP: usize = 3;
 const VALVE: usize = 18;
 const STRAIN: usize = 19;
-const WIND: usize = 20;
+const PUMP: usize = 20;
+const FRAME: usize = 21;
+const VENT: usize = 22;
+const WIND: usize = 23;
 /// What the glass lets through of the wind, the roar, the foam and the cold, and
 /// of the short sounds of the planets.
 const GLASS: [f64; 4] = [0.45, 0.50, 0.10, 0.20];
 const MUFFLED: f64 = 0.45;
 /// A wave that goes by. From here on, the short sounds of the planets.
-const CREST: usize = 25;
+const CREST: usize = WIND + 5;
 /// The stops of the organ, each a note swelling and dying in a nave: the pedal,
 /// two ranks of principals and a flute.
-const ORGAN: usize = 29;
+const ORGAN: usize = CREST + 4;
 /// The MIDI note each was recorded at.
 const STOPS: [f64; 4] = [36.0, 58.0, 67.0, 79.0];
 /// Seconds of a chord, then the chords: pedal and four voices.
@@ -57,8 +60,8 @@ const HAPPENS: [(f64, f64, usize, usize); 7] = [
     (12.7, 0.80, 10, 2),
     (1.13, 0.32, 12, 3),
     (17.3, 0.85, 15, 3),
-    (8.3, 0.70, 26, 2),
-    (15.1, 0.75, 28, 1),
+    (8.3, 0.70, CREST + 1, 2),
+    (15.1, 0.75, CREST + 3, 1),
 ];
 const ABOARD: Range<usize> = 0..3;
 const DUSTY: Range<usize> = 0..5;
@@ -454,6 +457,9 @@ pub fn bank() -> Vec<Vec<f32>> {
         room(&sand(4.2, 0x76f988da, 170.0), 0.5, 0.22),
         clip(include_bytes!("../../../assets/sound/valve.ulaw"), 0.21, false),
         clip(include_bytes!("../../../assets/sound/strain.ulaw"), 0.51, false),
+        clip(include_bytes!("../../../assets/sound/pump.ulaw"), 0.19, false),
+        clip(include_bytes!("../../../assets/sound/frame.ulaw"), 0.32, false),
+        clip(include_bytes!("../../../assets/sound/vent.ulaw"), 0.23, false),
         wind(),
         roar(),
         foam(),
@@ -644,7 +650,7 @@ impl Heard {
             cinema,
             // Over a planet it cruises.
             load: match state.ship {
-                Some(ship) if !ship.ocean => ((ship.ahead[1] as f64 + 0.053) / 0.016).clamp(0.0, 1.0),
+                Some(ship) if !ship.ocean => 0.5 + 0.5 * (0.29 * state.disk_time as f64).sin(),
                 Some(ship) if ship.inside => 0.3,
                 _ => 0.0,
             },
@@ -669,6 +675,8 @@ pub struct Score {
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Orders {
+    pub paused: bool,
+    pub burning: bool,
     pub aboard: bool,
     pub near: f64,
     pub load: f64,
@@ -681,21 +689,29 @@ pub struct Orders {
 impl Score {
     /// `dt`: seconds since the last image.
     pub fn step(&mut self, heard: &Heard, dt: f64) -> Orders {
-        let was = std::mem::replace(&mut self.front, heard.front);
         let aboard = heard.playing && heard.aboard;
-        let load = std::mem::replace(&mut self.load, aboard.then_some(heard.load));
-        let mut orders = Orders { aboard, load: heard.load, near: if heard.playing { heard.r.map_or(0.0, near) } else { 0.0 }, ..Orders::default() };
+        let burning = aboard && heard.air.is_none();
+        let was = std::mem::replace(&mut self.front, if aboard { heard.front } else { None });
+        let load = std::mem::replace(&mut self.load, burning.then_some(heard.load));
+        let mut orders = Orders { paused: !heard.playing, burning, aboard, load: heard.load, near: if heard.playing { heard.r.map_or(0.0, near) } else { 0.0 }, ..Orders::default() };
         if aboard {
             let from = self.clock;
             self.clock += dt.clamp(0.0, 0.25);
             let wet = heard.air.is_some_and(|air| !air.ice);
             orders.cues = cues(from, self.clock, if heard.cinema && !wet { DUSTY } else { ABOARD });
-            if let Some(last) = load {
+            if let Some(last) = load.filter(|_| burning) {
                 if last < 0.56 && heard.load >= 0.56 {
                     orders.cues.push(Cue { sound: VALVE, level: 1.0, side: -0.46, pace: 1.0 });
+                    orders.cues.push(Cue { sound: PUMP, level: 1.0, side: 0.08, pace: 1.0 });
                 }
                 if last < 0.82 && heard.load >= 0.82 {
                     orders.cues.push(Cue { sound: STRAIN, level: 1.0, side: 0.18, pace: 1.0 });
+                }
+                if last < 0.93 && heard.load >= 0.93 {
+                    orders.cues.push(Cue { sound: FRAME, level: 1.0, side: -0.32, pace: 0.90 });
+                }
+                if last > 0.45 && heard.load <= 0.45 {
+                    orders.cues.push(Cue { sound: VENT, level: 1.0, side: 0.44, pace: 0.86 });
                 }
             }
             if let (Some(a), Some(b), Some(r)) = (was, heard.front, heard.r)
@@ -742,7 +758,7 @@ pub struct Mixer {
     rate: f64,
     /// Read twice, from two places: wide, and never twice alike.
     loops: [[f64; 2]; LOOPS.len()],
-    voices: Vec<(Cue, f64)>,
+    voices: Vec<(Cue, f64, bool)>,
     aboard: f64,
     near: f64,
     volume: f64,
@@ -762,10 +778,18 @@ impl Mixer {
         Self { bank, rate, loops, voices: vec![], aboard: 0.0, near: 0.0, volume: 0.0, engine: 0.0, pace: 1.0, to: [0.0; 5], open: 0.0, air, air_to: None, organ: [0.0; 2] }
     }
     pub fn obey(&mut self, orders: &Orders, volume: f64) {
+        let volume = if orders.paused { 0.0 } else { volume };
+        if !orders.burning {
+            for (cue, _, fading) in &mut self.voices {
+                if (VALVE..WIND).contains(&cue.sound) {
+                    *fading = true;
+                }
+            }
+        }
         self.to = [f64::from(u8::from(orders.aboard)), orders.near, 1.4 * volume * volume, 0.18 + 0.88 * orders.load.powi(2), 0.82 + 0.24 * orders.load];
         self.air_to = orders.air;
         self.organ[1] = orders.organ;
-        self.voices.extend(orders.cues.iter().map(|&cue| (cue, 0.0)));
+        self.voices.extend(orders.cues.iter().map(|&cue| (cue, 0.0, false)));
     }
     pub fn hush(&mut self) {
         self.to[..3].fill(0.0);
@@ -806,7 +830,13 @@ impl Mixer {
                 add(&mut sum, x, side);
             }
         }
-        self.voices.retain_mut(|(cue, at)| {
+        self.voices.retain_mut(|(cue, at, fading)| {
+            if *fading {
+                ease(&mut cue.level, 0.0, 0.02);
+                if cue.level < 1e-5 {
+                    return false;
+                }
+            }
             let data = &self.bank[cue.sound];
             let bus = [self.aboard, self.open, self.organ[0]][usize::from(cue.sound >= CREST) + usize::from(cue.sound >= ORGAN)];
             add(&mut sum, bus * cue.level * sample(data, *at), cue.side);
@@ -893,21 +923,27 @@ mod tests {
     }
 
     #[test]
-    fn one_valve_and_one_rattle_per_burn() {
+    fn burn_stages_only_on_threshold_crossings() {
         let mut score = Score::default();
         let mut run = |load, aboard| {
             let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, organ: false };
             score.step(&heard, 0.0).cues.into_iter().map(|cue| cue.sound).collect::<Vec<_>>()
         };
         assert!(run(0.9, true).is_empty());
-        assert!(run(0.4, true).is_empty());
-        assert_eq!(run(0.56, true), [VALVE]);
+        assert_eq!(run(0.4, true), [VENT]);
+        assert_eq!(run(0.56, true), [VALVE, PUMP]);
         assert_eq!(run(0.82, true), [STRAIN]);
         assert!(run(0.9, true).is_empty());
         assert!(run(0.2, false).is_empty());
         assert!(run(0.9, true).is_empty());
-        assert!(run(0.2, true).is_empty());
-        assert_eq!(run(0.9, true), [VALVE, STRAIN]);
+        assert_eq!(run(0.2, true), [VENT]);
+        assert_eq!(run(0.97, true), [VALVE, PUMP, STRAIN, FRAME]);
+        assert!(run(0.99, true).is_empty());
+        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), organ: false };
+        assert!(score.step(&cut, 0.0).cues.is_empty());
+        cut.air = None;
+        cut.load = 0.99;
+        assert!(score.step(&cut, 0.0).cues.is_empty());
     }
 
     /// Each crest that catches the sea view falls once; one jumped over does not.
@@ -1011,7 +1047,7 @@ mod tests {
             assert!(levels.contains(&organ) && peak < 0.95, "{shot}, paused {paused}: {organ} {peak}");
         }
         run(play("cabin", false, false), 4);
-        let (pulses, paused, _) = run(play("cabin", false, true), 14);
+        let (pulses, paused, _) = run(play("cabin", false, true), 1);
         assert!(pulses == 0 && paused < 1e-4, "{paused}");
     }
 }

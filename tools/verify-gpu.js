@@ -2,7 +2,7 @@
 'use strict';
 const { spawnSync } = require('node:child_process');
 
-const suites = ['test:gpu', 'test:cache', 'test:held', 'test:render', 'test:v1-render',
+const suites = ['test:gpu', 'test:cache', 'test:held', 'test:render', 'test:weather', 'test:v1-render',
   'test:repeat', 'test:bloom', 'test:browser', 'test:table'];
 const results = [];
 for(const suite of suites){

@@ -4,6 +4,8 @@
 // Original Sound recordings plus procedural detail, mixed in real time.
 // Both web editions stay in step with crates/gargantua-core/src/sound.rs (tools/test-sound.js).
 const SOUND_RATE = 24000;
+const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_PUMP = 20, SOUND_FRAME = 21, SOUND_VENT = 22;
+const SOUND_WIND = 23, SOUND_CREST = SOUND_WIND + 5, SOUND_ORGAN = SOUND_CREST + 4;
 const soundBank = (() => {
   const TAU = 2*Math.PI, R = SOUND_RATE;
   const noise = seed => () => {
@@ -249,7 +251,7 @@ const soundBank = (() => {
   };
   // In the order of sound.rs. Those of the organ are only made for it.
   return {
-    loops: [0, 1, 2, 3, 20, 21, 22, 23, 24],
+    loops: [0, 1, 2, 3, SOUND_WIND, SOUND_WIND + 1, SOUND_WIND + 2, SOUND_WIND + 3, SOUND_WIND + 4],
     make: [
       hull, clip('cabin', 0.20, true), clip('reactor', 0.47, true), deep, pulse,
       () => room(beep([1046.5], 0.10), 0.55, 0.054),
@@ -264,6 +266,7 @@ const soundBank = (() => {
       () => room(struck(0.14, 0x11c9dc5, 1.2, [[604, 0.45, 0.018], [1033, 0.25, 0.010]]), 0.7, 0.152),
       () => room(sand(1.5, 0x3ad8025f, 90), 0.5, 0.20), () => room(sand(2.8, 0x0fc19dc6, 330), 0.5, 0.26), () => room(sand(4.2, 0x76f988da, 170), 0.5, 0.22),
       clip('valve', 0.21), clip('strain', 0.51),
+      clip('pump', 0.19), clip('frame', 0.32), clip('vent', 0.23),
       wind, roar, foam, cold, rain, crest, crack(0x71374491, 2900, 0.055, 0.5), crack(0x3956c25b, 1700, 0.085, 0.9),
       () => afar(creak(2.8, 0x59f111f1, 9, 23, [[71, 12], [118, 16], [187, 24], [322, 40]]), 0.42),
       stop(0x243185be, 36, 14, 0.10, [1, 0.55, 0.34, 0.20, 0.10, 0.07], 0.240),
@@ -273,20 +276,21 @@ const soundBank = (() => {
     ],
   };
 })();
-const SOUND_ENGINE = 2, SOUND_PULSE = 4, SOUND_VALVE = 18, SOUND_STRAIN = 19, SOUND_WIND = 20, SOUND_CREST = 25, SOUND_ORGAN = 29;
 // The bow rises under thrust. Catch the pressure valve on the way up,
 // then the panels shaking. Cuts into the middle of a burn start no cues.
 function soundBurn(last, load) {
   if (last === null) return [];
   const out = [];
-  if (last < 0.56 && load >= 0.56) out.push([SOUND_VALVE, 1, -0.46, 1]);
+  if (last < 0.56 && load >= 0.56) out.push([SOUND_VALVE, 1, -0.46, 1], [SOUND_PUMP, 1, 0.08, 1]);
   if (last < 0.82 && load >= 0.82) out.push([SOUND_STRAIN, 1, 0.18, 1]);
+  if (last < 0.93 && load >= 0.93) out.push([SOUND_FRAME, 1, -0.32, 0.90]);
+  if (last > 0.45 && load <= 0.45) out.push([SOUND_VENT, 1, 0.44, 0.86]);
   return out;
 }
 // What happens by itself: every so many seconds, how often it does, the first of
 // its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
 // never over the ocean, where it rains; then on the ice, which cracks and groans.
-const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, 26, 2], [15.1, 0.75, 28, 1]];
+const SOUND_HAPPENS = [[7.3, 0.54, 5, 3], [2.9, 0.50, 8, 2], [12.7, 0.80, 10, 2], [1.13, 0.32, 12, 3], [17.3, 0.85, 15, 3], [8.3, 0.70, SOUND_CREST + 1, 2], [15.1, 0.75, SOUND_CREST + 3, 1]];
 const SOUND_ABOARD = [0, 3], SOUND_DUSTY = [0, 5], SOUND_ICE = [5, 7];
 const soundHash = (a, b) => {
   let h = Math.imul(a + 1, 0x9e3779b1) ^ Math.imul(b + 1, 0x85ebca77);
@@ -395,7 +399,8 @@ function createSound({ changed }) {
   button.id = 'btnSound';
   let on = false, volume = 0.6, ctx = null, out = null, cabin = null, deep = null, bank = null;
   const engines = [];
-  let reactor, load = null;
+  let reactor, load = null, throttle = null, playing = false;
+  const burns = new Set();
   const winds = [];
   let last = null, clock = 0, front = null, aboard = false, near = 0;
   // The organ: wanted, its bus, its level, the time it has played, its stops.
@@ -456,7 +461,7 @@ function createSound({ changed }) {
     level();
   }
   // The curve takes half of what it is given.
-  const level = () => out?.gain.setTargetAtTime(on ? 0.5*soundGain(volume) : 0, ctx.currentTime, 0.03);
+  const level = () => out?.gain.setTargetAtTime(on && playing ? 0.5*soundGain(volume) : 0, ctx.currentTime, 0.03);
   const wake = () => { if (on) { start(); if (ctx.state !== 'running') ctx.resume(); } };
   // Browsers stay silent until the page is touched.
   for (const event of ['pointerdown', 'keydown']) addEventListener(event, wake, true);
@@ -511,23 +516,37 @@ function createSound({ changed }) {
     const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (now - last)/1000));
     last = now;
     const was = front;
-    front = view.front;
-    if (!on || !out || ctx.state !== 'running') { load = null; return; }
+    if (!on || !out || ctx.state !== 'running') { front = load = null; return; }
+    if (playing !== view.playing) { playing = view.playing; level(); }
     sing(view.playing && organ, view.playing && view.r !== null ? soundNear(view.r) : 0, dt);
     const t = ctx.currentTime, inside = view.playing && view.aboard;
+    front = inside ? view.front : null;
+    // Do not carry a burn across a cut to the planet, a pause or the exterior.
+    if (!inside || view.air) {
+      load = null;
+      for (const bus of burns) bus.gain.setTargetAtTime(0, t, 0.02);
+      burns.clear();
+    }
     breathe(view.playing && view.air?.high < 0.12 ? view.air : null, inside, dt);
     // It fades in, and stops dead: outside there is no air.
     if (inside !== aboard) { aboard = inside; cabin.gain.setTargetAtTime(inside ? 1 : 0, t, inside ? 0.45 : 0.02); }
     const close = view.playing && view.r !== null ? soundNear(view.r) : 0;
     if (Math.abs(close - near) > 0.002 || (close === 0 && near > 0)) { near = close; deep.gain.setTargetAtTime(near, t, 0.6); }
-    if (!inside) { load = null; return; }
+    if (!inside) return;
     const cues = soundCues(clock, clock + dt, view.cinema && !(view.air && !view.air.ice) ? SOUND_DUSTY : SOUND_ABOARD);
     clock += dt;
-    cues.push(...soundBurn(load, view.load));
-    if (load !== view.load) {
-      load = view.load;
-      reactor.gain.setTargetAtTime(0.18 + 0.88*load*load, t, 0.32);
-      for (const source of engines) source.playbackRate.setTargetAtTime(0.82 + 0.24*load, t, 0.32);
+    if (!view.air) {
+      for (const [sound, loud, side, pace] of soundBurn(load, view.load)) {
+        const bus = gain(loud, cabin);
+        burns.add(bus);
+        play(sound, bus, { side, pace }).onended = () => burns.delete(bus);
+      }
+    }
+    load = view.air ? null : view.load;
+    if (throttle !== view.load) {
+      throttle = view.load;
+      reactor.gain.setTargetAtTime(0.18 + 0.88*throttle*throttle, t, 0.32);
+      for (const source of engines) source.playbackRate.setTargetAtTime(0.82 + 0.24*throttle, t, 0.32);
     }
     if (was !== null && front !== null && soundFront(was, front, view.r)) cues.push([SOUND_PULSE, 1, 0, 1]);
     for (const [sound, loud, side, pace] of cues) play(sound, gain(loud, cabin), { side, pace });

@@ -1,0 +1,101 @@
+# Audit du vaisseau et du son · 26 décembre 2026
+
+Base locale `0036e5a`, Linux, GTX 1070, Vulkan. Les contrôles portent sur le
+vaisseau et ses transitions vers la comparaison et les planètes. Les temps de
+rendu des planètes cités plus bas viennent du bilan PL14. Le HDR sur écran et
+les autres familles de GPU restent à vérifier.
+
+## Défauts corrigés
+
+| Symptôme et reproduction | Cause | Correction et vérification |
+| --- | --- | --- |
+| Dans le cockpit, approcher le pupitre de gauche. Deux cases actives sur l’anneau pour quatre blocs moteurs. | Le schéma utilisait deux indices fixes décalés d’un demi-module. | Le dessin reprend la classification de la coque. Les blocs 2, 4, 8 et 10 s’allument en ambre. |
+| Le régime s’entendait à bord, mais aucune jauge ne le montrait et la longueur des jets restait fixe. | La jauge d’ergols oscillait indépendamment du moteur. | Le premier cadre affiche la poussée. Jauge, jets, chaleur et mixage suivent la même phase. Le second cadre conserve les ergols simulés. |
+| Le roulis était exagéré dans l’espace et l’horizon pouvait s’incliner à tort au-dessus d’une planète. | Le calcul doublait une composante de l’axe droit et prenait toujours le nord du monde comme verticale. | Angle obtenu à partir des axes haut et droit, avec la verticale du lieu sur les planètes. Vérification du calcul et du rendu des deux cockpits, sans lecture automatique des chiffres. |
+| Édition JS, cockpit avec son, activer la comparaison. Le cockpit disparaissait mais restait audible. | La condition audio ignorait la comparaison. | Même condition de visibilité pour le son et la géométrie. Vérification du signal avant, pendant et après sur les deux éditions web. |
+| Passer directement entre une croisière planétaire et une forte poussée dans l’espace pouvait déclencher une vanne. | Le mixeur comparait deux régimes de plans différents. | Réinitialisation de la détection et fondu des bruits de propulsion en cours. Le test Rust traverse les deux coupes. |
+| Pause avec le grave ou l’orgue actif. Leurs fondus prolongés restaient audibles. | Chaque piste s’éteignait à son rythme. | Fondu général de constante 30 ms. Test web à 850 ms, avec une fenêtre de mesure d’environ un tiers de seconde. |
+| La vérification locale s’arrêtait à la création des textures ou au dessin de l’anneau. | Le double de test WebGPU ignorait la qualité et la méthode `setViewport`. | Le test fournit la qualité et vérifie que le rectangle tient dans la texture. La suite GPU inclut aussi la météo. |
+
+## Rendu MA21
+
+Sur Chromium headless-shell, adaptateur NVIDIA Pascal matériel, 768 × 432 en
+Ultra, caméra et temps figés. Lecture des pixels du rendu, sans capture du bureau.
+Le tableau compte les pixels dont la luminance s’écarte de plus de 32/255 entre
+la première image et douze échantillons accumulés. Les seuils existants restent
+inchangés.
+
+| Vue | Base | MA21 | Limite du test |
+| --- | ---: | ---: | ---: |
+| Cockpit à 2,6 m | 132 | 132 | < 160 |
+| Pupitre à 1,9 m | 31 | 31 | < 80 |
+| Vaisseau, plan extérieur | 155 | 156 | observation |
+
+Les vues de contrôle sans vaisseau (orbite, gaz, bord) sont identiques pixel
+par pixel aux trois poses testées. Cette comparaison statique ne mesure pas
+le scintillement en mouvement. L’écart d’un pixel à l’extérieur ne permet pas
+de conclure à un gain global d’anticrénelage.
+
+Le test natif `exhaust_follows_the_sound_of_the_engines` fige la pose et coupe
+le halo et la déformation de l’air à 640 × 360. Il compte les pixels dont le
+bleu dépasse le rouge de 25 et le fond sans vaisseau de 16. On en mesure 871
+au ralenti et 2 455 à pleine charge. Les cellules lumineuses se déplacent le
+long des jets et s’effacent quand leur période projetée devient trop fine.
+Le test vérifie l’effet visible de la poussée et ne mesure pas une puissance
+physique.
+
+## Écoute SON4
+
+Les images de [l’extrait](https://youtu.be/OA3Txp94pjs) ont servi de repères
+visuels pour le contraste entre métal éclairé, habitacle sombre et instruments.
+La piste du film n’a pas été écoutée ni intégrée. Les trois bruitages originaux
+créés avec Sound ont été écoutés, filtrés, raccourcis et encodés en G.711 μ-law
+mono à 12 kHz, soit 144 000 octets au total avant encodage dans les pages.
+
+| Franchissement | Événement à bord |
+| --- | --- |
+| Montée à 56 % | Vanne à gauche et pompe près du centre |
+| Montée à 82 % | Vibrations des panneaux |
+| Montée à 93 % | Contraintes dans la structure, côté gauche |
+| Descente à 45 % | Décharge de pression, côté droit |
+
+La poussée suit un cycle artistique lié à l’horloge du disque. En vol planétaire,
+le régime reste à 30 %. Le mixage laisse la pluie, le vent ou la glace passer
+à travers la verrière. L’orgue reste facultatif et inchangé.
+
+L’extrait de contrôle dure 40 s au volume par défaut. Il passe du cockpit à
+l’extérieur à 24 s et revient à bord à 28 s. Niveau moyen mesuré par FFmpeg
+−25,6 dBFS, crête −10,2 dBFS. Pour le reproduire, lancer la commande suivante
+puis appliquer un fondu sur les deux dernières secondes.
+
+```sh
+cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 ship:4 cabin:12
+```
+
+## Points ouverts
+
+- **Fluidité**. À 720p, [PL14](PLANETES.md#le-budget-des-arrivées-pl14) mesure
+  15,4 ms à l’arrivée sur l’océan, puis 25,5 ms en rotation. Le ras de la mer
+  prend 19,5 ms et les cockpits 18,4 et 16,9 ms. Le cache ajoute 33 Mo en 1080p.
+  Au ras des nuages, le coût est passé de 8,1 à 9,0 ms.
+- **Stabilité en mouvement**. Le [damier du gaz rasant](MATIERE.md#pavés-dans-le-gaz-rasant)
+  a déjà été signalé. Sa persistance reste à mesurer sur une séquence. La mesure
+  fixe du cockpit ne couvre ni le damier ni les reflets en rotation.
+- **Continuité**. Les deux plans sont des compositions distinctes. Le suivi se
+  fait à 6,2 rayons de Schwarzschild et la cabine à 12,5. Changer de plan
+  déplace le spectateur même lorsque le régime reste cohérent.
+- **Export**. Le film hors ligne encode les images seules. Le mixeur sait déjà
+  produire un WAV séparé. Il reste à synchroniser les horloges et à réunir les pistes.
+
+Les [lots proposés](../../ROADMAP.md#priorités-après-laudit) précisent les critères
+de validation. Les contrôles locaux se relancent avec les commandes suivantes.
+
+```sh
+npm run verify
+npm run build:web
+npm run test:web
+node tools/test-cockpit-aa.js
+node tools/test-weather.js
+cargo test --release -p gargantua-core
+cargo test --release -p gargantua-wgpu --lib -- --test-threads=1
+```

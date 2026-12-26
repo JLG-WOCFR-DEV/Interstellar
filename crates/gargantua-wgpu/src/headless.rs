@@ -1914,6 +1914,36 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         }
     }
 
+    /// Keep the camera and the ship fixed. Subtract the same sky without the
+    /// ship at each instant so a moving filament cannot stand in for a jet.
+    #[test]
+    fn exhaust_follows_the_sound_of_the_engines() {
+        let (w, h) = (640, 360);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, gargantua_core::Shot::find("ship").unwrap(), 0.0, false);
+        let mut state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+        state.bloom_on = false;
+        state.gas_glow = false;
+        let [idle, full] = [1.5, 0.5].map(|phase| {
+            state.disk_time = phase * std::f32::consts::PI / 0.29;
+            let load = gargantua_core::sound::Heard::of(&state, &settings).load;
+            let [ship, sky] = [true, false].map(|on| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(&state).expect("exhaust")
+            });
+            let blue = ship.chunks_exact(4).zip(sky.chunks_exact(4)).filter(|(p, q)| {
+                p[2].saturating_sub(p[0]) > 25 && p[2].saturating_sub(q[2]) > 16
+            }).count();
+            eprintln!("load {load:.2}: {blue} blue pixels");
+            (load, blue)
+        });
+        assert!(idle.0 < 0.001 && full.0 > 0.999);
+        assert!(full.1 > idle.1 + 100, "idle {idle:?}, full {full:?}");
+    }
+
     /// The air around the ship, in Cinema: dust crosses the picture from one
     /// instant to the next, the exhaust bends what is behind it without
     /// touching the hull seen from the front, and a still image is the same to

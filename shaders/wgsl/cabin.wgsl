@@ -291,6 +291,7 @@ fn glyph(c: u32) -> u32 {
     case 37u: { return 2u; } // .
     case 38u: { return 448u; } // -
     case 39u: { return 4772u; } // /
+    case 40u: { return 21157u; } // % (standalone)
     default: { return 0u; }
   }
 }
@@ -363,15 +364,15 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     // The ship seen from ahead: its ring of twelve modules, and the seconds aboard.
     let b = a - vec2f(0.0, 0.10);
     let r = length(b);
-    let part = fract(atan2(b.y, b.x)/(2.0*PI))*12.0;
+    let part = fract(atan2(b.x, b.y)/(2.0*PI) + 1.0/24.0)*12.0;
     let k = floor(part);
-    let way = (k + 0.5)*(2.0*PI/12.0);
+    let way = (3.0 - k)*(2.0*PI/12.0);
     let m = vec2f(b.x*cos(way) + b.y*sin(way) - 0.575, b.y*cos(way) - b.x*sin(way));
     let form = max(plate(m, vec2f(0.110, 0.108)), abs(m.x) + abs(m.y) - 0.180);
-    let hot = k == 2.0 || k == 7.0;
+    let hot = slotKind(i32(k)) == 2;
     ink += 0.9*stroke(form, 0.013, foot) + 0.8*stroke(plate(m, vec2f(0.045, 0.030)), 0.010, foot);
     ink += 0.8*stroke(plate(m + vec2f(0.158, 0.0), vec2f(0.040, 0.026)), 0.010, foot) + 0.7*stroke(r - 0.375, 0.010, foot);
-    pale += select(0.0, 0.55, hot)*inside(form, foot);
+    if (hot) { c += INK_AMBER*(0.24 + 0.86*engineLoad())*inside(form, foot); }
     let arm = min(abs(b.x), abs(b.y));
     ink += 0.7*stroke(arm - 0.022, 0.009, foot)*step(r, 0.37)*step(0.10, r);
     pale += 0.8*stroke(plate(vec2f(abs(b.x) + abs(b.y), 0.0), vec2f(0.115, 1.0)), 0.012, foot);
@@ -405,11 +406,19 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     let bell = select(plate(e, vec2f(0.080 + 0.40*max(-e.y, 0.0), 0.125)), plate(abs(e) - vec2f(0.100, 0.068), vec2f(0.055, 0.040)), low);
     ink += stroke(bell, 0.013, foot) + 0.7*stroke(e.y - 0.02, 0.012, foot)*inside(plate(e, vec2f(0.085, 0.13)), foot);
     pale += word((b - vec2f(-0.14, 0.095))/dot, 1770965535u, fine) + word((b - vec2f(-0.14, -0.065))/dot, 1506911615u, fine);
-    let level = select(0.78 - 0.02*sin(0.13*t), 0.52 + 0.02*sin(0.17*t), low);
+    let level = select(engineLoad(), 0.52 + 0.02*sin(0.17*t), low);
     let tank = plate(b - vec2f(0.0, -0.285), vec2f(wide - 0.13, 0.040));
     ink += 0.7*stroke(tank, 0.010, foot);
-    c += mix(INK_GREEN, INK, 0.3)*0.95*inside(max(tank, b.x + wide - 0.13 - level*2.0*(wide - 0.13)), foot);
-    ink += word((b - vec2f(-wide + 0.13, -0.222))/(0.7*dot), 1608808909u, fine/0.7);
+    let fuel = mix(INK_GREEN, INK, 0.3);
+    let gauge = select(mix(INK, INK_AMBER, smoothstep(0.56, 0.82, level)), fuel, low);
+    if (!low) {
+      c += gauge*(0.12 + 0.65*level)*inside(bell, foot);
+      let readout = (b - vec2f(0.34, -0.222))/(0.7*dot);
+      pale += number(readout, 100.0*level, 3, 0, fine/0.7);
+      if (readout.x >= 13.0 && readout.x < 17.0) { pale += inked(40u, readout - vec2f(13.0, 0.0), fine/0.7); }
+    }
+    c += gauge*0.95*inside(max(tank, b.x + wide - 0.13 - level*2.0*(wide - 0.13)), foot);
+    ink += word((b - vec2f(-wide + 0.13, -0.222))/(0.7*dot), select(2728431597u, 1608808909u, low), fine/0.7); // POUSS. / ERGOLS
   } else if (kind == 2) {
     // The orbit: the hole, the ship where it is around it, how far it is in
     // radii of the hole and how much its time drags there.
@@ -435,8 +444,12 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     pale += number((a - vec2f(0.06, -0.695))/(1.15*dot), 100.0*far, 4, 2, fine/1.15) + number((a - vec2f(0.06, -0.885))/(1.15*dot), 1000.0*rate, 4, 3, fine/1.15);
   } else if (kind == 3) {
     // Attitude: horizon and ladder, rolling with the ship.
-    let roll = 2.0*cross(ship.ahead.xyz, ship.above.xyz).y;
-    let b = turned(a - vec2f(0.0, 0.10), roll) - vec2f(0.0, -4.0*(ship.ahead.y + 0.045));
+    // Project the local vertical onto the pilot's up and right axes.
+    var up = vec3f(0.0, 1.0, 0.0);
+    if (overSea()) { up = normalize(ship.place.xyz - probeCenter(u.res_time_steps.z)); }
+    let local = up*shipAxes();
+    let roll = atan2(-local.z, select(local.y, 1.0, length(local.yz) < 1e-5));
+    let b = turned(a - vec2f(0.0, 0.10), roll) + vec2f(0.0, 4.0*local.x);
     c = mix(INK*0.10, INK*0.32, smoothstep(-foot, foot, b.y));
     pale += 0.9*stroke(b.y, 0.020, foot);
     let rung = abs(fract(b.y/0.22 + 0.5) - 0.5)*0.22;
@@ -452,7 +465,8 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     let mark = abs(fract(a.x*2.5 + head*0.1) - 0.5)*0.4;
     ink += foot2*stroke(mark, 0.012, foot)*step(0.84, a.y)*step(a.y, 0.94) + 0.8*stroke(a.y - 0.80, 0.012, foot);
     ink += word((a - vec2f(-wide + 0.08, -0.880))/dot, 2933219989u, fine);
-    pale += number((a - vec2f(0.16, -0.885))/(1.15*dot), abs(roll)*572.958, 3, 1, fine/1.15);
+    let hundreds = abs(roll)*572.958 >= 999.5;
+    pale += number((a - vec2f(select(0.16, 0.05, hundreds), -0.885))/(1.15*dot), abs(roll)*572.958, select(3, 4, hundreds), 1, fine/1.15);
   } else if (kind == 4) {
     // Two columns of words and figures, under a solid heading.
     let right = a.x > 0.0;
@@ -922,6 +936,20 @@ const FILL_ALL = 0.022;
 const CABIN_SCREEN = 1.15;
 // Level of the lamps and screens aboard, against the light of the disk.
 const CABIN_LAMP = 3.0;
+// Only the broad shapes of the panel survive in the laminated glass.
+// Intersect its tilted plane once, without tracing the cabin a second time.
+fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
+  let slope = dot(reflected.xy, vec2f(0.917, -0.399));
+  if (slope <= 0.015) { return vec3f(0.0); }
+  let t = (0.018 - panelAt(at).y)/slope;
+  if (t <= 0.0 || t > 3.0) { return vec3f(0.0); }
+  let hit = at + t*reflected;
+  let p = vec2f(abs(hit.z), panelAt(hit).x + 0.18);
+  let blur = 0.026 + min(0.05, foot/slope);
+  let display = plate(vec2f(abs(p.x - 0.430) - 0.127, p.y), vec2f(0.105, 0.135));
+  let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
+  return CABIN_LAMP*(0.006*INK*inside(display, blur) + 0.003*INK_AMBER*inside(keys, blur));
+}
 @fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
   let d = normalize(inp.d);
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0);
@@ -982,6 +1010,7 @@ const CABIN_LAMP = 3.0;
     }
     veil *= 1.0 - cover;
     light = (1.0 - cover)*inp.bright*(0.0045*exp(-2.6*r)*(0.4 + 1.6*smudge)*(0.5 + 1.6*smoothstep(0.55, 0.80, arc)));
+    light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
   return ShipSeen(vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil), vec4f(0.0));

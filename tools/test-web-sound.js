@@ -77,6 +77,13 @@ async function visit(browser, url, edition) {
   await page.waitForTimeout(1500);
   const ship = await levels(page);
   assert.ok(ship[0] > 0.008 && ship[1] > 0.002, `aboard: ${ship}`);
+  const compare = () => page.evaluate(() => document.querySelector('#compare, #oCompare').click());
+  await compare();
+  if (edition === 'js') await page.click('#comparisonWarning [value="enable"]');
+  const split = await reach(level => level[1] < ship[1]/12);
+  assert.ok(split[1] < ship[1]/12, `hidden cockpit in comparison: ${split}, aboard ${ship}`);
+  await compare();
+  assert.ok((await reach(level => level[1] > ship[1]/3))[1] > ship[1]/3, 'back from comparison');
   await page.click('.nav-shots [data-shot="ship"]');
   const space = await reach(level => level[1] < ship[1]/12);
   assert.ok(space[1] < ship[1]/12, `outside: ${space}, aboard ${ship}`);
@@ -110,7 +117,7 @@ async function visit(browser, url, edition) {
   const back = await levels(page);
   assert.ok(back[1] > ship[1]/3, `aboard again: ${back}`);
   await page.click(edition === 'rust' ? '#playback' : '#pause');
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(850);
   const paused = await levels(page);
   assert.ok(paused[0] < ship[0]/30, `in pause: ${paused}`);
   await page.click(edition === 'rust' ? '#playback' : '#pause');
@@ -121,7 +128,7 @@ async function visit(browser, url, edition) {
   assert.equal(await page.evaluate(() => window.gargantuaSound.context.state), 'suspended');
   assert.deepEqual(errors, []);
   await page.close();
-  return [ship, space, ...planets, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
+  return [ship, split, space, ...planets, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
 }
 
 (async () => {
@@ -129,7 +136,7 @@ async function visit(browser, url, edition) {
   const browser = await chromium.launch({ args: ARGS });
   try {
     // Side by side: most of it is waiting for sounds to fade.
-    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, outside, ocean from space, with the organ, without, at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
+    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, split, outside, ocean from space, with the organ, without, at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
   } finally {
     await browser.close();
     server.close();

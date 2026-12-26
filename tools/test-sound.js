@@ -17,9 +17,12 @@ const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundW
   fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE };')(clips);
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
-assert.deepEqual(soundBurn(0.9, 0.2), [], 'throttling down');
-assert.deepEqual(soundBurn(0.4, 0.9), [[18, 1, -0.46, 1], [19, 1, 0.18, 1]]);
+assert.deepEqual(soundBurn(0.9, 0.2), [[22, 1, 0.44, 0.86]], 'throttling down');
+assert.deepEqual(soundBurn(0.4, 0.9), [[18, 1, -0.46, 1], [20, 1, 0.08, 1], [19, 1, 0.18, 1]]);
 assert.deepEqual(soundBurn(0.4, 0.56).concat(soundBurn(0.56, 0.82), soundBurn(0.82, 0.9)), soundBurn(0.4, 0.9));
+
+assert.deepEqual(soundBurn(0.9, 0.95), [[21, 1, -0.32, 0.90]]);
+assert.deepEqual(soundBurn(0.95, 1).concat(soundBurn(0.45, 0.2)), []);
 
 const PARTS = 16;
 const bank = soundBank.make.map(make => {
