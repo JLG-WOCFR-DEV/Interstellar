@@ -225,6 +225,8 @@
     flex-direction: column;
     align-items: center;
     gap: 10px;
+    /* Centred by its left edge, it would only take half of the page. */
+    width: max-content;
     max-width: calc(100vw - 24px);
     pointer-events: none;
   }
@@ -574,6 +576,11 @@
     body .nav-shots { top: calc(max(14px, env(safe-area-inset-top)) + 116px); }
     .hud-stack { top: calc(max(14px, env(safe-area-inset-top)) + 116px); }
   }
+  /* One button more in the cockpit: the dock takes a second row sooner. */
+  @media (max-width: 960px) {
+    .dock:has(#consoleBtn:not([hidden])) { flex-wrap: wrap; justify-content: center; border-radius: var(--radius-card); }
+    .dock:has(#consoleBtn:not([hidden])) .dock-sep { display: none; }
+  }
   @media (max-width: 720px) {
     .brand-text, .brand-sep, #btnHelp { display: none; }
     .brand { padding: 7px 12px; }
@@ -712,11 +719,25 @@
     .nav-here { min-height: 44px; }
     .nav-shots button { min-height: 40px; padding: 0 15px; }
   }
+
+  /* The thrust, read from the console of the cockpit (createConsole). */
+  #consoleRead {
+    display: flex; align-items: center; justify-content: center; gap: 9px; width: max-content; box-sizing: border-box;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-size: 14px; line-height: 1.2; pointer-events: none; user-select: none;
+  }
+  #consoleRead[hidden] { display: none; }
+  #consoleRead span { color: var(--fg-soft); }
+  #consoleRead b { min-width: 3.3em; text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #consoleRead svg { width: 13px; height: 13px; margin-left: 5px; fill: var(--accent); }
+  #consoleRead em { min-width: 5.2em; font-style: normal; font-weight: 600; }
 </style>
 <!-- /navigator style -->
 </head>
 <body>
-<canvas id="view" aria-label="Supermassive Black Hole rendu en WebGPU"></canvas>
+<canvas id="view" tabindex="-1" aria-label="Supermassive Black Hole rendu en WebGPU"></canvas>
 
 <div id="cinemaBars" hidden><i></i><i></i></div>
 <div id="splitLine" hidden></div>
@@ -1022,7 +1043,7 @@
     <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Exporter PNG sans interface · Télémétrie relativiste</dd>
     <dt><kbd>F</kbd> · <kbd>G</kbd> · <kbd>R</kbd></dt><dd>Caméra libre, géodésique, recentrer</dd>
     <dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Avancer (caméra libre, Piliers de la Création)</dd>
-    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser (géodésique) · Monter à bord / sortir (vaisseau)</dd>
+    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture (géodésique) ou gros plan du pupitre (cockpit) · Circulariser (géodésique) ou monter à bord / sortir (vaisseau)</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd> · <kbd>V</kbd></dt><dd>Destinations · Planète / retour Gargantua · Traverser le trou de ver</dd>
     <dt><kbd>J</kbd> · <kbd>U</kbd></dt><dd>Vue suivante du lieu · Son</dd>
     <dt><kbd>E</kbd></dt><dd>Éruption du disque ou du Soleil</dd>
@@ -1200,6 +1221,52 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
   sync();
   // `release`: the user moved the camera; `next`: the following shot.
   return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % row.children.length) };
+}
+
+// The console of the cockpit from close by (QA1): its button for the dock, and
+// the thrust in plain figures, with a shape and a word for the way it goes, for
+// who cannot hear the engines or tell the colours apart. `toggle` leans there or
+// back; `away` takes the focus once the button has gone.
+function createConsole({ toggle, away }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'consoleBtn';
+  button.hidden = true;
+  button.title = 'Lire la poussée sur le pupitre, puis revenir à la même vue (P ou Échap)';
+  button.setAttribute('aria-controls', 'consoleRead');
+  // As in the navigator, a pointer does not leave the focus behind it.
+  button.onclick = event => { toggle(); if (event.detail > 0) button.blur(); };
+  const read = document.createElement('div');
+  read.id = 'consoleRead';
+  read.hidden = true;
+  read.setAttribute('role', 'meter');
+  read.setAttribute('aria-label', 'Poussée des moteurs');
+  read.setAttribute('aria-valuemin', '0');
+  read.setAttribute('aria-valuemax', '100');
+  read.innerHTML = '<span>Poussée</span><b></b><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg><em></em>';
+  const [value, path, word] = ['b', 'path', 'em'].map(tag => read.querySelector(tag));
+  const ways = { 1: ['En montée', 'M8 2 15 14H1Z'], 0: ['Maintien', 'M1 6H15V10H1Z'], '-1': ['Décharge', 'M8 14 1 2H15Z'] };
+  let shown = '';
+  // What the last image showed: whether there is a console, whether it is seen
+  // from close by, the load of the engines (0 to 1) and which way it goes.
+  function show({ here, open, load, way }) {
+    const percent = Math.round(100*load), key = here ? `${open} ${open ? percent + ' ' + way : ''}` : '';
+    if (key === shown) return;
+    shown = key;
+    if (!here && document.activeElement === button) away().focus({ preventScroll: true });
+    button.hidden = !here;
+    button.textContent = open ? 'Revenir (P)' : 'Pupitre (P)';
+    button.setAttribute('aria-expanded', String(here && open));
+    read.hidden = !here || !open;
+    if (read.hidden) return;
+    const [name, shape] = ways[way];
+    value.textContent = `${percent} %`;
+    word.textContent = name;
+    path.setAttribute('d', shape);
+    read.setAttribute('aria-valuenow', String(percent));
+    read.setAttribute('aria-valuetext', `${percent} %, ${name.toLowerCase()}`);
+  }
+  return { button, read, show };
 }
 // The sounds: nothing carries them in space, the ship is alive aboard (SON1), and
 // the planets have air: wind, giant waves, cracking ice (SON2). An organ may play

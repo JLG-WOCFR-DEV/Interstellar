@@ -249,6 +249,7 @@ async function boot() {
     if (params.has(k) && Number.isFinite(Number(params.get(k)))) viewPatch[k] = Number(params.get(k));
   }
   if (params.has('aboard')) viewPatch.aboard = params.get('aboard') === '1';
+  if (params.has('console')) viewPatch.console = params.get('console') === '1';
   if (Object.keys(viewPatch).length) app.apply_view(JSON.stringify(viewPatch));
 
   const settings = () => JSON.parse(app.settings());
@@ -262,7 +263,7 @@ async function boot() {
       u.searchParams.set('spin', String(s.spin));
       u.searchParams.set('paused', s.paused ? '1' : '0');
       u.searchParams.set('cam', s.cam);
-      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
+      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
         u.searchParams.delete(k);
       }
       if (s.planet || s.cam === 'planet') u.searchParams.set('planet', '1');
@@ -288,6 +289,7 @@ async function boot() {
         u.searchParams.set('ppitch', v.ppitch.toFixed(3));
         u.searchParams.set('pdist', v.pdist.toFixed(4));
       }
+      if (v.console) u.searchParams.set('console', '1');
       history.replaceState(null, '', u);
     } catch {}
   };
@@ -412,6 +414,16 @@ async function boot() {
   const sound = createSound({ changed: setSound });
   sound.button.className = 'pill-btn icon-btn';
   ui.btnHelp.before(sound.button);
+  // The console of the cockpit, from close by (navigator.js).
+  const setConsole = on => { app.set_console(on); syncViewUrl(); };
+  const consoleUi = createConsole({ toggle: () => setConsole(!app.console()[1]), away: () => ui.dockBoard.hidden ? canvas : ui.dockBoard });
+  consoleUi.button.className = 'pill-btn';
+  ui.dockBoard.after(consoleUi.button);
+  document.querySelector('.dock').before(consoleUi.read);
+  const readConsole = () => {
+    const [here, open, load, way] = app.console();
+    consoleUi.show({ here: here > 0, open: open > 0, load, way });
+  };
   ui.sound.onchange = () => setSound(ui.sound.checked);
   // Asking for the organ turns the sound on.
   ui.organ.onchange = () => {
@@ -670,7 +682,11 @@ async function boot() {
       if (e.key === '?') shortcutsDialog.close();
       return;
     }
-    if (e.key === 'Escape' && !controls.hidden) { setControlsOpen(false); return; }
+    if (e.key === 'Escape') {
+      if (!controls.hidden) setControlsOpen(false);
+      else setConsole(false);
+      return;
+    }
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement ||
         (e.target instanceof HTMLButtonElement && e.key === ' ')) return;
     const key = e.key.toLowerCase();
@@ -688,7 +704,7 @@ async function boot() {
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
     if (key === 'm' && !e.repeat) setSciOpen(atBody());
     syncControls();
-    if (['c', 'm', 'f', 'g', 'r', 'k', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) {
+    if (['c', 'p', 'm', 'f', 'g', 'r', 'k', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) {
       syncViewUrl();
     }
   });
@@ -738,6 +754,7 @@ async function boot() {
     const tick = now => {
       app.frame(now);
       hear(now);
+      readConsole();
       if (app.compiling()) {
         waitingSince ??= now;
         if (now - waitingSince > 300) {

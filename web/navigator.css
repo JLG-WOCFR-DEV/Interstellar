@@ -112,3 +112,17 @@
     .nav-here { min-height: 44px; }
     .nav-shots button { min-height: 40px; padding: 0 15px; }
   }
+
+  /* The thrust, read from the console of the cockpit (createConsole). */
+  #consoleRead {
+    display: flex; align-items: center; justify-content: center; gap: 9px; width: max-content; box-sizing: border-box;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-size: 14px; line-height: 1.2; pointer-events: none; user-select: none;
+  }
+  #consoleRead[hidden] { display: none; }
+  #consoleRead span { color: var(--fg-soft); }
+  #consoleRead b { min-width: 3.3em; text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #consoleRead svg { width: 13px; height: 13px; margin-left: 5px; fill: var(--accent); }
+  #consoleRead em { min-width: 5.2em; font-style: normal; font-weight: 600; }

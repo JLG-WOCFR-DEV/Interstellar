@@ -10,6 +10,7 @@ struct Ship {
   ahead: vec4f,  // forward axis, turn of the ship around it
   above: vec4f,  // up axis, seconds for the beacons
   light: vec4f,  // level of its lamps, and 1 over the gas or 2 over the ocean
+  lean: vec4f,   // aboard: how far the eye has moved to the console (m)
 }
 @group(1) @binding(8) var<uniform> ship: Ship;
 struct ShipOut {

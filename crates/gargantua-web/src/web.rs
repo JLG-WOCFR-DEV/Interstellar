@@ -629,11 +629,26 @@ impl App {
         }
     }
 
+    /// Leans to the console of the cockpit, or back to the same view (QA1).
+    pub fn set_console(&mut self, on: bool) -> bool {
+        self.camera.set_console(&self.settings, on)
+    }
+
+    /// What the page says of it: `[there is one, seen from close by, load of the
+    /// engines (0 to 1), which way it goes (1, 0, -1)]`.
+    pub fn console(&self) -> Vec<f64> {
+        let shown = self.last_state.as_ref().is_some_and(|state| state.ship.is_some_and(|ship| ship.inside));
+        let here = shown && self.camera.can_read_console(&self.settings);
+        let (load, way) = gargantua_core::ship::thrust(self.camera.disk_time);
+        vec![f64::from(u8::from(here)), f64::from(u8::from(self.camera.console())), load, f64::from(way)]
+    }
+
     /// Current camera pose and flags for URL serialization.
     pub fn view_state(&self) -> String {
         json!({
             "cam": self.settings.cam,
             "aboard": self.camera.aboard,
+            "console": self.camera.console(),
             "yaw": self.camera.yaw,
             "pitch": self.camera.pitch,
             "dist": self.camera.dist,
@@ -671,6 +686,9 @@ impl App {
         if let Some(v) = num("disk_time") { self.camera.disk_time = v; }
         if let Some(on) = obj.get("aboard").and_then(Value::as_bool) {
             self.camera.aboard = on && matches!(self.settings.cam, CameraMode::Ship | CameraMode::Planet);
+        }
+        if let Some(on) = obj.get("console").and_then(Value::as_bool) {
+            self.camera.set_console(&self.settings, on);
         }
         self.camera.intro = false;
         self.camera.reset_accum();
@@ -787,6 +805,10 @@ impl App {
                 None
             }
             "c" if self.settings.cam == CameraMode::Ship => self.toggle_aboard(),
+            "p" => {
+                self.camera.toggle_console(&self.settings);
+                None
+            }
             "space" if orbiting => {
                 self.settings.paused = !self.settings.paused;
                 Some(if self.settings.paused { "Pause".into() } else { "Lecture".into() })

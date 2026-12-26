@@ -34,6 +34,48 @@ pub const CABIN_PITCH_MAX: f64 = 1.1;
 const CABIN_R: f64 = 12.5;
 const CABIN_Y: f64 = 1.25;
 
+/// The close view of the console (QA1): the eye goes from the pilots' to right
+/// before the screen of the engines, the first on the left. Its centre, from
+/// their eye level (m: ahead, up, to the right), half its height and width, and
+/// how its face leans (cabin.wgsl: panelAt).
+const SCREEN: [f64; 3] = [1.588, -0.525, -0.557];
+const SCREEN_HALF: [f64; 2] = [0.135, 0.105];
+const SCREEN_LEAN: [f64; 2] = [0.917, 0.399];
+/// Where the glass is ahead of that level (GLASS_X in cabin.wgsl).
+const GLASS_X: f64 = 1.95;
+/// How long the pilot takes to lean there, or back (s).
+pub const CONSOLE_TIME: f64 = 0.9;
+/// How far the head turns there, and the bounds of its zoom.
+pub const CONSOLE_TURN: f64 = 0.45;
+pub const CONSOLE_ZOOM: [f64; 2] = [0.75, 2.2];
+
+/// How the pilot at `cabin` (yaw, pitch, distance to the glass) sees once
+/// `lean` of the way to the console, turned and zoomed there by `look`: yaw,
+/// pitch, and how far the eye has moved (m). The screen fills a tall picture in
+/// width and a wide one in height, a little above its middle: the dock is below.
+pub fn lean(cabin: [f64; 3], lean: f64, look: [f64; 3], focal: f64, aspect: f64) -> ([f64; 2], [f64; 3]) {
+    if lean <= 0.0 {
+        return ([cabin[0], cabin[1]], [0.0; 3]);
+    }
+    let k = lean * lean * (3.0 - 2.0 * lean);
+    let away = look[2] * focal * (SCREEN_HALF[0] / 0.60).max(SCREEN_HALF[1] / (0.84 * aspect));
+    let below = 0.10 * aspect.min(1.0) * away / focal;
+    let [c, s] = SCREEN_LEAN;
+    let close = [SCREEN[0] - c * away - s * below, SCREEN[1] + s * away - c * below, SCREEN[2]];
+    let from = [GLASS_X - cabin[2], 0.0, 0.0];
+    // The shortest way round for a head that has turned a lot.
+    let turns = (cabin[0] / TAU).round() * TAU;
+    let to = [turns + look[0], look[1] - s.atan2(c)];
+    (std::array::from_fn(|i| cabin[i] + k * (to[i] - cabin[i])), std::array::from_fn(|i| k * (close[i] - from[i])))
+}
+
+/// Load of the engines over the gas, from 0 to 1, and which way it goes: 1 it
+/// rises, 0 it holds, -1 it falls (engineLoad in ship.wgsl, engineTrend in cabin.wgsl).
+pub fn thrust(t: f64) -> (f64, i32) {
+    let (s, c) = (0.29 * t).sin_cos();
+    (0.5 + 0.5 * s, i32::from(c > 0.35) - i32::from(c < -0.35))
+}
+
 /// The ship as ship.wgsl reads it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShipView {
@@ -48,6 +90,8 @@ pub struct ShipView {
     pub ocean: bool,
     /// Seen from its cockpit: `pos` is the eye, `size` how far behind the glass.
     pub inside: bool,
+    /// Aboard, how far the eye has moved to the console (m: ahead, up, to the right).
+    pub lean: [f32; 3],
 }
 
 /// A place with a heading: position, forward, up.
@@ -65,6 +109,7 @@ pub fn view([pos, ahead, above]: Pose, size: f64, clock: f64, ocean: bool) -> Sh
         clock: clock.rem_euclid(200.0) as f32,
         ocean,
         inside: false,
+        lean: [0.0; 3],
     }
 }
 
@@ -405,5 +450,95 @@ mod tests {
             }
             assert!(score.step(&Heard::of(&after, &settings), 1.0 / 60.0).cues.is_empty());
         }
+    }
+
+    /// QA1: the pilot leans to the console in both cockpits over the gas, sees the
+    /// screen of the engines whole on a phone, a tablet and a desktop, moves there
+    /// evenly, and comes back to the very view they left.
+    #[test]
+    fn the_console_is_read_from_close_by_and_left_as_it_was() {
+        for (shot, w, h, paused, still) in [("cabin", 390, 844, false, false), ("ship", 768, 1024, true, false), ("cabin", 1280, 720, true, true), ("ship", 844, 390, false, true)] {
+            let (mut cam, mut settings) = shown(shot, 3.0);
+            settings.paused = paused;
+            cam.reduced_motion = still;
+            let clock = std::cell::Cell::new(1000.0);
+            let step = |cam: &mut CameraController, settings: &Settings| {
+                clock.set(clock.get() + 16.0);
+                cam.step(settings, clock.get(), 16.0, w, h, 120.0, 0.6)
+            };
+            if shot == "ship" {
+                assert!(!cam.toggle_console(&settings), "no console from outside");
+                cam.toggle_aboard(&settings);
+            }
+            cam.cabin = [6.6, -0.21, 1.9];
+            let before = step(&mut cam, &settings);
+            assert_eq!(before.ship.unwrap().lean, [0.0; 3]);
+            assert!(cam.toggle_console(&settings) && cam.console());
+            let (mut last, mut frames) = (before.ship.unwrap().lean, 0);
+            let there = loop {
+                let state = step(&mut cam, &settings);
+                let eye = state.ship.unwrap().lean;
+                let moved = (0..3).map(|j| (eye[j] - last[j]).powi(2)).sum::<f32>().sqrt();
+                if moved == 0.0 {
+                    break state;
+                }
+                assert!(still || moved < 0.06, "{shot}: {moved} m in a frame");
+                assert!(state.moving);
+                (last, frames) = (eye, frames + 1);
+            };
+            assert!(if still { frames == 1 } else { (50..62).contains(&frames) }, "{frames} frames");
+            // Its four corners, in the picture (-1 to 1), clear of its edges, of the
+            // top buttons and of the dock, and large enough to read.
+            let (yaw, pitch) = (0.0f64, -(SCREEN_LEAN[1].atan2(SCREEN_LEAN[0])));
+            let eye = [GLASS_X - cam.cabin[2] + last[0] as f64, last[1] as f64, last[2] as f64];
+            let [fwd, up] = head([[0.0; 3], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]], yaw, pitch);
+            let aspect = w as f64 / h as f64;
+            let mut most = [0.0f64; 2];
+            for (a, b) in [(1.0, 1.0), (1.0, -1.0), (-1.0, 1.0), (-1.0, -1.0)] {
+                let [c, s] = SCREEN_LEAN;
+                let p = [SCREEN[0] + a * SCREEN_HALF[0] * s - eye[0], SCREEN[1] + a * SCREEN_HALF[0] * c - eye[1], SCREEN[2] + b * SCREEN_HALF[1] - eye[2]];
+                let deep: f64 = (0..3).map(|j| p[j] * fwd[j]).sum();
+                let x = there.focal as f64 * p[2] / deep / aspect;
+                let y = there.focal as f64 * (0..3).map(|j| p[j] * up[j]).sum::<f64>() / deep;
+                assert!(deep > 0.2 && x.abs() < 0.86 && (-0.55..0.75).contains(&y), "{w}x{h}: {x} {y}");
+                most = [most[0].max(x.abs()), most[1].max(y.abs())];
+            }
+            assert!(most[0] > 0.8 || most[1] > 0.6, "{w}x{h}: too small {most:?}");
+            // Turned and zoomed there, the view that is left does not move.
+            cam.on_drag(&mut settings, 900.0, -900.0, clock.get());
+            cam.on_zoom(&mut settings, 5000.0, clock.get());
+            assert_eq!(cam.cabin, [6.6, -0.21, 1.9]);
+            assert!(cam.toggle_console(&settings) && !cam.console());
+            for _ in 0..70 {
+                step(&mut cam, &settings);
+            }
+            let after = step(&mut cam, &settings);
+            assert_eq!((after.ship.unwrap().lean, cam.cabin), ([0.0; 3], [6.6, -0.21, 1.9]));
+            if paused {
+                assert_eq!((after.cam_pos, after.cam_rot), (before.cam_pos, before.cam_rot));
+            }
+            // Leaving the cockpit closes it, and so does another view of it.
+            cam.toggle_console(&settings);
+            cam.shoot(&mut settings, Shot::find("cabin").unwrap(), clock.get(), true);
+            assert!(!cam.console());
+            cam.toggle_console(&settings);
+            cam.shoot(&mut settings, Shot::find("wide").unwrap(), clock.get(), false);
+            step(&mut cam, &settings);
+            assert!(!cam.console() && !cam.toggle_console(&settings));
+        }
+    }
+
+    /// The word of the console agrees with the load it stands by.
+    #[test]
+    fn the_thrust_says_which_way_it_goes() {
+        let mut seen = [0; 3];
+        for i in 0..2200 {
+            let t = i as f64 * 0.01;
+            let ((a, way), (b, _)) = (thrust(t), thrust(t + 0.01));
+            assert!((0.0..=1.0).contains(&a));
+            assert!(if way == 0 { (b - a).abs() < 0.0006 } else { (b - a) * way as f64 > 0.0004 }, "{t}: {way}");
+            seen[(way + 1) as usize] += 1;
+        }
+        assert!(seen.iter().all(|&n| n > 300), "{seen:?}");
     }
 }

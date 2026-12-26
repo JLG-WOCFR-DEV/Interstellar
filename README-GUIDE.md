@@ -301,6 +301,10 @@ prendre place dans le vaisseau suivi. Regardez autour de vous, puis appuyez
 de nouveau sur **C** pour retrouver votre cadrage extérieur. Le plan **Cockpit**
 du menu garde sa propre orbite, plus éloignée du trou noir.
 
+À bord, appuyez sur **P** ou sur **Pupitre** pour lire de près l’écran des moteurs :
+la poussée s’affiche en chiffres, avec un signe et un mot selon qu’elle monte, tient
+ou baisse. **P**, **Échap** ou **Revenir** vous rend exactement votre vue.
+
 **Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
 deux sièges, une console suspendue, des baies d'équipement et le trou noir
 derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du

@@ -709,7 +709,7 @@ impl Heard {
             cinema,
             // Over a planet it cruises.
             load: match state.ship {
-                Some(ship) if !ship.ocean => 0.5 + 0.5 * (0.29 * state.disk_time as f64).sin(),
+                Some(ship) if !ship.ocean => crate::ship::thrust(state.disk_time as f64).0,
                 Some(ship) if ship.inside => 0.3,
                 _ => 0.0,
             },

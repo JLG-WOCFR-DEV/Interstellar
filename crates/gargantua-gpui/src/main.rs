@@ -176,6 +176,13 @@ impl GargantuaApp {
         }
     }
 
+    /// Lean to the console of the cockpit, or back to the same view (QA1).
+    pub fn toggle_console(&mut self, cx: &mut Context<Self>) {
+        if self.camera.toggle_console(&self.settings) {
+            cx.notify();
+        }
+    }
+
     pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {
         self.navigator.toggle(Destination::current(&self.settings));
         cx.notify();
@@ -322,6 +329,7 @@ impl GargantuaApp {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();
             }
+            "p" => self.toggle_console(cx),
             "c" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera
                     .geo
@@ -346,6 +354,10 @@ impl GargantuaApp {
                 cx.notify();
             }
             "escape" => {
+                // What lies over the view closes first.
+                if !self.menu_open && !self.show_shortcuts && self.navigator.open.is_none() {
+                    self.camera.set_console(&self.settings, false);
+                }
                 self.menu_open = false;
                 self.show_shortcuts = false;
                 self.navigator.open = None;

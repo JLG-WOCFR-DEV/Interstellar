@@ -2813,6 +2813,13 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             if let Some(v) = env("HEAD") {
                 cam.cabin = std::array::from_fn(|i| v.split(',').nth(i).unwrap().parse().unwrap());
             }
+            // CONSOLE=1: the pilot leans to the console (QA1), in LEAN of the way.
+            if env("CONSOLE").is_some() {
+                cam.set_console(&settings, true);
+                for _ in 0..env("LEAN").map_or(11, |v| v.parse().unwrap()) {
+                    cam.step(&settings, 0.0, 100.0, w, h, 120.0, 0.6);
+                }
+            }
             shot("cabine", &mut cam, &settings, None);
         }
         let mut settings = Settings::interstellar();

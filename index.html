@@ -47,7 +47,7 @@
     user-select: none; pointer-events: none;
     transition: opacity .8s var(--ease);
   }
-  #ui.dismissed { opacity: 0; }
+  #ui.dismissed, body:has(#consoleRead:not([hidden])) #ui { opacity: 0; }
   .touchHint { display: none; }
   @keyframes livePulse {
     0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.75); opacity: 1; }
@@ -189,15 +189,16 @@
   #menu #geoRow.open { display: flex; }
   #menu #shipRow { display: none; gap: 6px; }
   #menu #shipRow.open { display: flex; }
-  #boardBtn {
+  #boardBtn, #consoleBtn {
     position: static; transform: none; padding: 6px 12px; border-radius: 999px;
     border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.08);
     color: var(--fg); font: 600 12px/1 var(--font-ui); cursor: pointer; white-space: nowrap;
   }
-  #boardBtn[aria-pressed="true"] {
+  #boardBtn[aria-pressed="true"], #consoleBtn[aria-expanded="true"] {
     border-color: rgba(245, 185, 99, 0.7); background: rgba(245, 185, 99, 0.18); color: var(--accent);
   }
-  #boardBtn[hidden] { display: none; }
+  #boardBtn[hidden], #consoleBtn[hidden] { display: none; }
+  #playbackDock #consoleRead { position: absolute; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%); }
   #menu #wormRow { display: none; gap: 6px; }
   #menu #wormRow.open { display: flex; }
   #menu #sunRow { display: none; }
@@ -343,6 +344,9 @@
     body .nav-panel { top: calc(max(14px, env(safe-area-inset-top)) + 106px); }
     body .nav-shots { top: calc(max(14px, env(safe-area-inset-top)) + 104px); }
     #hud { top: 122px; white-space: pre-wrap; }
+    #playbackDock:has(#consoleBtn:not([hidden])) { flex-wrap: wrap; justify-content: center; row-gap: 8px; width: max-content; max-width: 350px; padding: 7px 12px; border-radius: 26px; }
+    #playbackDock:has(#consoleBtn:not([hidden])) .dockSep { display: none; }
+    #boardBtn, #consoleBtn { min-height: 38px; }
   }
   @media (max-width: 510px) {
     body:has(#performanceHud:not([hidden])) #menu { max-height: calc(100dvh - 162px); }
@@ -474,6 +478,20 @@
     .nav-here { min-height: 44px; }
     .nav-shots button { min-height: 40px; padding: 0 15px; }
   }
+
+  /* The thrust, read from the console of the cockpit (createConsole). */
+  #consoleRead {
+    display: flex; align-items: center; justify-content: center; gap: 9px; width: max-content; box-sizing: border-box;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-size: 14px; line-height: 1.2; pointer-events: none; user-select: none;
+  }
+  #consoleRead[hidden] { display: none; }
+  #consoleRead span { color: var(--fg-soft); }
+  #consoleRead b { min-width: 3.3em; text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #consoleRead svg { width: 13px; height: 13px; margin-left: 5px; fill: var(--accent); }
+  #consoleRead em { min-width: 5.2em; font-style: normal; font-weight: 600; }
 </style>
 <!-- /navigator style -->
 </head>
@@ -628,7 +646,7 @@
     <dt><kbd>Flèches</kbd> · <kbd>+/−</kbd></dt><dd>Orbiter et zoomer</dd>
     <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
     <dt><kbd>Z</kbd><kbd>Q</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Avancer (caméra libre, Piliers de la Création)</dd>
-    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire / circulariser (géodésique) · Monter à bord / sortir (vaisseau)</dd>
+    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire (géodésique) ou gros plan du pupitre (cockpit) · Circulariser (géodésique) ou monter à bord / sortir (vaisseau)</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd></dt><dd>Destinations, planète / retour Gargantua</dd>
     <dt><kbd>V</kbd> · <kbd>E</kbd></dt><dd>Traverser le trou de ver, éruption du disque ou du Soleil</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
@@ -795,6 +813,52 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
   sync();
   // `release`: the user moved the camera; `next`: the following shot.
   return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % row.children.length) };
+}
+
+// The console of the cockpit from close by (QA1): its button for the dock, and
+// the thrust in plain figures, with a shape and a word for the way it goes, for
+// who cannot hear the engines or tell the colours apart. `toggle` leans there or
+// back; `away` takes the focus once the button has gone.
+function createConsole({ toggle, away }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'consoleBtn';
+  button.hidden = true;
+  button.title = 'Lire la poussée sur le pupitre, puis revenir à la même vue (P ou Échap)';
+  button.setAttribute('aria-controls', 'consoleRead');
+  // As in the navigator, a pointer does not leave the focus behind it.
+  button.onclick = event => { toggle(); if (event.detail > 0) button.blur(); };
+  const read = document.createElement('div');
+  read.id = 'consoleRead';
+  read.hidden = true;
+  read.setAttribute('role', 'meter');
+  read.setAttribute('aria-label', 'Poussée des moteurs');
+  read.setAttribute('aria-valuemin', '0');
+  read.setAttribute('aria-valuemax', '100');
+  read.innerHTML = '<span>Poussée</span><b></b><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg><em></em>';
+  const [value, path, word] = ['b', 'path', 'em'].map(tag => read.querySelector(tag));
+  const ways = { 1: ['En montée', 'M8 2 15 14H1Z'], 0: ['Maintien', 'M1 6H15V10H1Z'], '-1': ['Décharge', 'M8 14 1 2H15Z'] };
+  let shown = '';
+  // What the last image showed: whether there is a console, whether it is seen
+  // from close by, the load of the engines (0 to 1) and which way it goes.
+  function show({ here, open, load, way }) {
+    const percent = Math.round(100*load), key = here ? `${open} ${open ? percent + ' ' + way : ''}` : '';
+    if (key === shown) return;
+    shown = key;
+    if (!here && document.activeElement === button) away().focus({ preventScroll: true });
+    button.hidden = !here;
+    button.textContent = open ? 'Revenir (P)' : 'Pupitre (P)';
+    button.setAttribute('aria-expanded', String(here && open));
+    read.hidden = !here || !open;
+    if (read.hidden) return;
+    const [name, shape] = ways[way];
+    value.textContent = `${percent} %`;
+    word.textContent = name;
+    path.setAttribute('d', shape);
+    read.setAttribute('aria-valuenow', String(percent));
+    read.setAttribute('aria-valuetext', `${percent} %, ${name.toLowerCase()}`);
+  }
+  return { button, read, show };
 }
 // The sounds: nothing carries them in space, the ship is alive aboard (SON1), and
 // the planets have air: wind, giant waves, cracking ice (SON2). An organ may play
@@ -9179,6 +9243,7 @@ struct Ship {
   ahead: vec4f,  // forward axis, turn of the ship around it
   above: vec4f,  // up axis, seconds for the beacons
   light: vec4f,  // level of its lamps, and 1 over the gas or 2 over the ocean
+  lean: vec4f,   // aboard: how far the eye has moved to the console (m)
 }
 @group(1) @binding(8) var<uniform> ship: Ship;
 struct ShipOut {
@@ -10565,6 +10630,11 @@ fn entry(k: f32) -> u32 {
     default: { return 3306535000u; }
   }
 }
+// Which way the thrust goes: 1 it rises, 0 it holds, -1 it falls (thrust in ship.rs).
+fn engineTrend() -> f32 {
+  let c = cos(0.29*u.res_time_steps.z);
+  return select(step(0.35, c) - step(0.35, -c), 0.0, overSea());
+}
 // What a screen shows: a from -1 to 1 up it, and as much across.
 fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
   let edge = plate(a, vec2f(wide, 1.0));
@@ -10627,6 +10697,13 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     let gauge = select(mix(INK, INK_AMBER, smoothstep(0.56, 0.82, level)), fuel, low);
     if (!low) {
       c += gauge*(0.12 + 0.65*level)*inside(bell, foot);
+      // Which way the thrust goes, by a shape and a word: MONTE, TIENT, BAISSE.
+      let goes = engineTrend();
+      let m = b - vec2f(0.170, 0.315);
+      let arrow = max(abs(m.x)*0.86 + 0.5*goes*m.y - 0.022, -goes*m.y - 0.036);
+      pale += inside(select(arrow, plate(m, vec2f(0.040, 0.012)), goes == 0.0), foot);
+      let says = select(select(1258223575u, 3121639600u, goes == 0.0), 2420784600u, goes > 0.0);
+      pale += word((b - vec2f(0.232, 0.272))/(0.8*dot), says, fine/0.8);
       let readout = (b - vec2f(0.34, -0.222))/(0.7*dot);
       pale += number(readout, 100.0*level, 3, 0, fine/0.7);
       if (readout.x >= 13.0 && readout.x < 17.0) { pale += inked(40u, readout - vec2f(13.0, 0.0), fine/0.7); }
@@ -11166,7 +11243,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
 }
 @fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
   let d = normalize(inp.d);
-  let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0);
+  let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
   let pix = pixAng();
   var s = 0.02;
   var hit = vec3f(1e3, 0.0, 0.0);
@@ -13237,6 +13314,13 @@ const shipCam = {...SHIP_VIEW, vyaw: 0, vpitch: 0, pos: null};
 const CABIN_VIEW = {yaw: 0, pitch: 0, dist: 2.6}, CABIN_FAR = {yaw: 0.75, pitch: -0.12, dist: 3.4};
 const CABIN_DIST_MIN = 1, CABIN_DIST_MAX = 3.4, CABIN_PITCH_MAX = 1.1, CABIN_R = 12.5, CABIN_Y = 1.25;
 const cabinCam = {...CABIN_VIEW, vyaw: 0, vpitch: 0, pos: null};
+// The console from close by (QA1; ship.rs: lean, thrust): the screen of the
+// engines from the pilots' eye level (m: ahead, up, to the right), half its
+// height and width, how its face leans, and where the glass is. `lean`: how far
+// on the way there; cabinCam stays as it was, to come back to.
+const CONSOLE_SCREEN = [1.588, -0.525, -0.557], CONSOLE_HALF = [0.135, 0.105], CONSOLE_LEAN = [0.917, 0.399];
+const CABIN_GLASS_X = 1.95, CONSOLE_TIME = 0.9, CONSOLE_TURN = 0.45, CONSOLE_ZOOM = [0.75, 2.2];
+const consoleCam = {open: false, lean: 0, yaw: 0, pitch: 0, zoom: 1};
 // Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
 let shipSea = null;
 // Over a planet, seen from the cockpit of the ship: the camera is the pilot.
@@ -13496,6 +13580,7 @@ function applyUrlCamera(){
   if(['geodesic','free','orbit','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun','nebula'].includes(camQ)) setCameraMode(camQ);
   else if(['geodesic','free','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun','nebula'].includes(settings.cam)) setCameraMode(settings.cam);
   shipAboard = (settings.cam === 'planet' || settings.cam === 'ship') && _qs.get('aboard') === '1';
+  consoleCam.open = _qs.get('console') === '1';
   syncShipBoardUi();
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
@@ -13522,6 +13607,10 @@ function applyUrlCamera(){
 const sound = createSound({changed: setSound});
 $('gear').before(sound.button);
 window.gargantuaSound = sound;
+// The console of the cockpit, from close by (web/navigator.js).
+const consoleUi = createConsole({toggle: () => setConsole(!consoleCam.open), away: () => $('boardBtn').hidden ? canvas : $('boardBtn')});
+$('boardBtn').after(consoleUi.button);
+$('playbackDock').append(consoleUi.read);
 function setSound(on){
   settings.sound = on;
   syncSound(); saveSettings();
@@ -13543,7 +13632,7 @@ function hear(camera, now){
   sound.step({
     playing: !settings.paused, aboard: pilots() && shipVisible(),
     r: away ? null : Math.hypot(...camera.camPos), cinema,
-    load: (settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard) ? 0.5 + 0.5*Math.sin(0.29*diskTime) : pilots() ? 0.3 : 0,
+    load: hasConsole() ? shipThrust(diskTime)[0] : pilots() ? 0.3 : 0,
     front: cinema && settings.gasGlow && !away ? diskTime : null,
     air: settings.sound && settings.cam === 'planet' ? planetAir() : null,
     nebula: nebulaVisible() ? nebulaClose(camera.camPos) : null
@@ -13605,7 +13694,7 @@ function viewUrl(){
   if(settings.gasGlow) u.searchParams.set('glow', '1'); else u.searchParams.delete('glow');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
-  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'ice', 'aboard', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona', 'nx', 'ny', 'nz', 'nyaw', 'npitch', 'ndist', 'nfield']) u.searchParams.delete(k);
+  for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'ice', 'aboard', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona', 'nx', 'ny', 'nz', 'nyaw', 'npitch', 'ndist', 'nfield']) u.searchParams.delete(k);
   if(settings.planet) u.searchParams.set('planet', '1');
   if(settings.ice && planetVisible()) u.searchParams.set('ice', '1');
   if(settings.worm) u.searchParams.set('worm', '1');
@@ -13630,6 +13719,7 @@ function viewUrl(){
     u.searchParams.set('cpitch', cabinCam.pitch.toFixed(3));
     u.searchParams.set('cdist', cabinCam.dist.toFixed(2));
   }
+  if(consoleCam.open && hasConsole()) u.searchParams.set('console', '1');
   if(settings.cam === 'sun'){
     u.searchParams.set('syaw', sunCam.yaw.toFixed(3));
     u.searchParams.set('spitch', sunCam.pitch.toFixed(3));
@@ -13865,6 +13955,24 @@ function setShipAboard(on){
   toast(on ? 'À bord du vaisseau' : 'Vue extérieure');
 }
 
+// Leans to the console, or back to where the pilot was looking.
+function setConsole(on){
+  if(consoleCam.open === on || !hasConsole()) return;
+  consoleCam.open = on;
+  if(on){
+    cabinCam.vyaw = cabinCam.vpitch = 0;
+    if(consoleCam.lean === 0) Object.assign(consoleCam, {yaw: 0, pitch: 0, zoom: 1});
+  }
+  resetAccum(); syncViewUrl();
+}
+// Whether it moved. Away from the cockpit over the gas nothing is left of it.
+function stepConsole(dt){
+  if(!hasConsole()){ consoleCam.open = false; consoleCam.lean = 0; return false; }
+  const by = reducedMotion?.matches ? 1 : dt/CONSOLE_TIME, before = consoleCam.lean;
+  consoleCam.lean = Math.max(0, Math.min(1, before + (consoleCam.open ? by : -by)));
+  return consoleCam.lean !== before;
+}
+
 // In pursuit of the ship, over the gas, or aboard it.
 function enterShip(mode){
   settings.cam = mode;
@@ -14074,6 +14182,7 @@ function shoot(id){
   if(['sea', 'sea-cabin', 'ice-cliffs', 'ice-ground', 'ice-cabin'].includes(id)) shipSea = {yaw: to.yaw, pitch: to.pitch};
   seaRide = ['sea', 'sea-cabin'].includes(id) ? SEA_AHEAD : null;
   shipAboard = ['sea-cabin', 'ice-cabin'].includes(id);
+  consoleCam.open = false;
   syncShipBoardUi();
   if(id === 'burst'){
     const {camPos: pos, rot} = orbitPose(to, 0);
@@ -14098,7 +14207,7 @@ const navigation = createNavigator({
 });
 function setCameraMode(mode){
   glide = seaRide = iceHigh = null;
-  shipAboard = false;
+  shipAboard = consoleCam.open = false;
   vyaw = vpitch = 0;
   if(settings.cam === 'geodesic' && mode !== 'geodesic') setCamFromPos(geoWorldPos());
   if(settings.cam === 'planet' && mode !== 'planet' && planetCam.pos) setCamFromPos(planetCam.pos);
@@ -15611,7 +15720,7 @@ async function createGPURenderer(canvas, first){
     const uniforms = {
       sceneUB: device.createBuffer({ size: 176, usage }),
       wUB: device.createBuffer({ size: 16, usage }),
-      shipUB: device.createBuffer({ size: 64, usage }),
+      shipUB: device.createBuffer({ size: 80, usage }),
       heldUB: device.createBuffer({ size: 144, usage }),
       finalUB: device.createBuffer({ size: 16, usage }),
       fxUB: device.createBuffer({ size: 16, usage })
@@ -16122,6 +16231,12 @@ function turnView(dx, dy){
     shipCam.yaw += shipCam.vyaw;
     shipCam.pitch = Math.max(-1.35, Math.min(1.35, shipCam.pitch+shipCam.vpitch));
   } else if(settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard){
+    if(consoleCam.open){
+      const turned = x => Math.max(-CONSOLE_TURN, Math.min(CONSOLE_TURN, x));
+      consoleCam.yaw = turned(consoleCam.yaw - dx*0.0014);
+      consoleCam.pitch = turned(consoleCam.pitch + dy*0.0014);
+      return;
+    }
     // The head turns: what is seen follows the hand.
     cabinCam.vyaw = -dx*0.0028;
     cabinCam.vpitch = dy*0.0028;
@@ -16175,6 +16290,7 @@ function shipZoom(k){
   shipCam.dist = Math.max(SHIP_DIST_MIN, Math.min(SHIP_DIST_MAX, shipCam.dist*k));
 }
 function cabinZoom(k){
+  if(consoleCam.open){ consoleCam.zoom = Math.max(CONSOLE_ZOOM[0], Math.min(CONSOLE_ZOOM[1], consoleCam.zoom*k)); return; }
   glide = null;
   cabinCam.dist = Math.max(CABIN_DIST_MIN, Math.min(CABIN_DIST_MAX, cabinCam.dist*k));
 }
@@ -16236,6 +16352,11 @@ canvas.addEventListener('dblclick', () => {
   if(fs && fs.catch) fs.catch(() => {});
 });
 
+// Closes what is open: the menu, then the close view of the console.
+function escape(){
+  if(menuEl.classList.contains('open')) setMenuOpen(false);
+  else setConsole(false);
+}
 addEventListener('keydown', e => {
   if(comparisonWarning.open || shortcuts.open || e.ctrlKey || e.metaKey || e.altKey) return;
   if(e.key === '?'){
@@ -16244,7 +16365,12 @@ addEventListener('keydown', e => {
   }
   const inWidget = e.target && e.target.closest && e.target.closest('input,select,button,textarea,label,summary');
   if(inWidget){
-    if(e.key === 'Escape') setMenuOpen(false);
+    if(e.key === 'Escape') escape();
+    // The two buttons of the ship answer to the letter they show.
+    if(!e.repeat && [$('boardBtn'), consoleUi.button].includes(e.target)){
+      if(e.code === 'KeyC' && settings.cam === 'ship') setShipAboard(!shipAboard);
+      if(e.code === 'KeyP') setConsole(!consoleCam.open);
+    }
     return;
   }
   // A small push that glides on: about 6° a tap, steady while held.
@@ -16272,6 +16398,7 @@ addEventListener('keydown', e => {
     geo.playing = !geo.playing;
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
   }
+  if(e.code === 'KeyP' && !e.repeat) setConsole(!consoleCam.open);
   if(e.code === 'KeyC' && !e.repeat && settings.cam === 'geodesic'){ geoCircularize(); resetAccum(); }
   if(e.code === 'KeyC' && !e.repeat && settings.cam === 'ship') setShipAboard(!shipAboard);
   if(e.code === 'KeyK' && !e.repeat){
@@ -16297,7 +16424,7 @@ addEventListener('keydown', e => {
   }
   if(e.code === 'KeyL' && !e.repeat) copyViewLink();
   if(e.key.toLowerCase() === 'u' && !e.repeat) setSound(!settings.sound);
-  if(e.key === 'Escape') setMenuOpen(false);
+  if(e.key === 'Escape') escape();
   if(!e.repeat && (e.key === 'o' || e.key === 'O')) setMenuOpen(!menuEl.classList.contains('open'));
 });
 addEventListener('keyup', e => { keys[e.code] = false; });
@@ -16780,6 +16907,7 @@ function shipOverSea(t, view, ice){
   return shipUpright(c.map((x, j) => x + k*zenith[j]), next.map((x, j) => x - zenith[j]), zenith, 0.20);
 }
 // Whether the view is from the cockpit.
+const hasConsole = () => settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard;
 const pilots = () => settings.cam === 'cabin' || (settings.cam === 'ship' || settings.cam === 'planet') && shipAboard;
 // Over a planet the camera is the pilot: it leans with the ship.
 function shipSway(rot, t){
@@ -16807,8 +16935,32 @@ function shipView(now, clock, camPos, rot){
     ...pose.pos, (cam === 'cabin' || cam === 'ship' && shipAboard) ? cabinCam.dist : pilots() ? CABIN_VIEW.dist : ocean ? SHIP_SIZE_SEA*PLANET_RADIUS : SHIP_SIZE,
     // The beacons repeat every 1/0.55 s: 200 s holds 110 of them.
     ...pose.ahead, pilots() ? 0 : (clock*SHIP_TURN) % (2*Math.PI), ...pose.above, clock % 200,
-    lamps, lamps, lamps, ocean ? 2 : 1
+    lamps, lamps, lamps, ocean ? 2 : 1,
+    // How far the eye has moved to the console.
+    ...(hasConsole() ? shipLean(cabinCam).eye : [0, 0, 0]), 0
   ];
+}
+// Load of the engines over the gas, from 0 to 1, and which way it goes: 1 it
+// rises, 0 it holds, -1 it falls (engineLoad in ship.wgsl, engineTrend in cabin.wgsl).
+function shipThrust(t){
+  const c = Math.cos(0.29*t);
+  return [0.5 + 0.5*Math.sin(0.29*t), c > 0.35 ? 1 : c < -0.35 ? -1 : 0];
+}
+// How the pilot sees once consoleCam.lean of the way to the console: turn of the
+// head, and how far the eye has moved (m). The screen fills a tall picture in
+// width and a wide one in height, a little above its middle: the dock is below.
+function shipLean(cabin){
+  const {lean, zoom} = consoleCam;
+  if(lean <= 0) return {yaw: cabin.yaw, pitch: cabin.pitch, eye: [0, 0, 0]};
+  const [w, h] = renderer.sceneSize, focal = focalLength(), k = lean*lean*(3 - 2*lean);
+  const away = zoom*focal*Math.max(CONSOLE_HALF[0]/0.60, CONSOLE_HALF[1]/(0.84*w/h)), below = 0.10*Math.min(1, w/h)*away/focal;
+  const [c, s] = CONSOLE_LEAN, [x, y, z] = CONSOLE_SCREEN;
+  // The shortest way round for a head that has turned a lot.
+  const yaw = Math.round(cabin.yaw/(2*Math.PI))*2*Math.PI + consoleCam.yaw, pitch = consoleCam.pitch - Math.atan2(s, c);
+  return {
+    yaw: cabin.yaw + k*(yaw - cabin.yaw), pitch: cabin.pitch + k*(pitch - cabin.pitch),
+    eye: [k*(x - c*away - s*below - CABIN_GLASS_X + cabin.dist), k*(y + s*away - c*below), k*z]
+  };
 }
 // The camera circles around it: yaw from behind, towards the outside.
 function stepShipCamera(state, t, {paused, dragging, moving}){
@@ -16826,8 +16978,8 @@ function stepShipCamera(state, t, {paused, dragging, moving}){
 function stepCabinCamera(state, t, {paused, dragging, moving}, poseFn = shipCabin){
   const next = stepCameraInertia(state, {paused, dragging});
   next.pitch = Math.max(-CABIN_PITCH_MAX, Math.min(CABIN_PITCH_MAX, next.pitch));
-  const {pos, ahead, above} = poseFn(t), side = vCross(ahead, above);
-  const cp = Math.cos(next.pitch), sp = Math.sin(next.pitch), cy = Math.cos(next.yaw), sy = Math.sin(next.yaw);
+  const {pos, ahead, above} = poseFn(t), side = vCross(ahead, above), seen = shipLean(next);
+  const cp = Math.cos(seen.pitch), sp = Math.sin(seen.pitch), cy = Math.cos(seen.yaw), sy = Math.sin(seen.yaw);
   const flat = ahead.map((x, j) => cy*x + sy*side[j]);
   const fwd = flat.map((x, j) => cp*x + sp*above[j]), up = above.map((x, j) => cp*x - sp*flat[j]);
   return {...next, pos, camPos: new Float32Array(pos), rot: new Float32Array([...vCross(fwd, up), ...up, ...fwd.map(x => -x)]), camMoved: moving};
@@ -17288,9 +17440,13 @@ function frame(now){
   diskTime += dtF*settings.speed*(1 - GAS_SLOWNESS*among);
 
   const gliding = !!glide && !(glide.tour && settings.paused); // a guided flight waits while paused
+  // The pilot leans while paused too.
+  const leaning = stepConsole(Math.min(0.1, delta/1000));
   const camera = advanceCamera(now, dtF);
   hear(camera, now);
-  const moving = dragging || gliding || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camera.camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
+  const [load, way] = shipThrust(diskTime);
+  consoleUi.show({here: hasConsole() && shipVisible(), open: consoleCam.open, load, way});
+  const moving = dragging || leaning || gliding || Math.abs(vyaw)+Math.abs(vpitch) > 1e-5 || now-lastInteract < 250 || camera.camMoved || (!settings.paused && intro) || (!settings.paused && settings.cam==='geodesic' && geo.playing);
   const [sw, sh] = renderer.sceneSize;
   let jx = 0, jy = 0;
   if(moving){

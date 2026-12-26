@@ -3,7 +3,8 @@
 // phone sizes: cards, steps, keys, and a pill that covers no other control;
 // at the Sun, its three options (activity, loops, corona); among the Pillars of
 // Creation, its views, its keys and the way back.
-// Build the Rust edition first (npm run build:web).
+// Build the Rust edition first (npm run build:web). Arguments: `rust` or `js` for one
+// edition, and `console` to skip the menu.
 const fs = require('node:fs'), path = require('node:path'), http = require('node:http');
 const assert = require('node:assert/strict');
 const { chromium } = require('playwright');
@@ -269,7 +270,9 @@ async function testBoarding(browser, url, edition) {
   assert.equal(reloaded.cam, 'ship', `${edition}: cam after URL reload`);
   assert.equal(reloaded.aboard, true, `${edition}: aboard after URL reload`);
   assert.equal(reloaded.inside, true, `${edition}: inside after URL reload`);
-  assert.ok(Math.abs(reloaded.cyaw - aboard2.cyaw) < 5e-3, `${edition}: cyaw restored (${reloaded.cyaw} vs ${aboard2.cyaw})`);
+  // The head still coasts after the last key: what counts is the address.
+  const linked = Number(new URL(reloadUrl).searchParams.get('cyaw'));
+  assert.ok(Math.abs(linked) > 0.01 && Math.abs(reloaded.cyaw - linked) < 5e-3, `${edition}: cyaw restored (${reloaded.cyaw} vs ${linked})`);
   assert.ok(Math.abs(reloaded.hyaw - -0.92) < 5e-3 && Math.abs(reloaded.hdist - 0.21) < 5e-3, `${edition}: chase pose restored`);
 
   // Exit via button -> back to exterior chase pose
@@ -285,17 +288,146 @@ async function testBoarding(browser, url, edition) {
   await page.close();
 }
 
+// QA1: the console of the cockpit from close by, on a phone, a tablet and a desktop,
+// by keys and by touch: its screen is whole in the picture and clear of every
+// control, the thrust reads as text, the sound can be cut, the focus stays, and
+// closing gives back the very view that was left.
+async function testConsole(browser, url, edition, [width, height], touch) {
+  const page = await browser.newPage({ viewport: { width, height }, hasTouch: touch });
+  const errors = [], where = `${edition} ${width}x${height}`;
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(url);
+  await page.evaluate(() => window.gargantuaReady);
+  await page.waitForSelector('.nav');
+  // Its first image comes after the view of the address is in place.
+  const drawn = () => page.waitForFunction(rust => rust ? gargantua.heard()[0] > 0 : visualTime > 0, edition === 'rust', { timeout: 20000 });
+  await drawn();
+  const press = async selector => {
+    if (touch) return page.tap(selector);
+    await page.focus(selector);
+    return page.keyboard.press('Enter');
+  };
+  const rust = edition === 'rust', board = rust ? '#dockBoard' : '#boardBtn', dock = rust ? '.dock' : '#playbackDock';
+  const pose = () => page.evaluate(rust => {
+    if (!rust) return { head: [cabinCam.yaw, cabinCam.pitch, cabinCam.dist], open: consoleCam.open, still: [0, 1].includes(consoleCam.lean) };
+    const v = JSON.parse(gargantua.view_state());
+    return { head: [v.cyaw, v.cpitch, v.cdist], open: v.console };
+  }, rust);
+  const settled = () => rust ? page.waitForTimeout(1500) : page.waitForFunction(() => consoleCam.lean === Number(consoleCam.open), null, { timeout: 10000 });
+  assert.equal(await page.isVisible('#consoleBtn'), false, `${where}: no console away from the cockpit`);
+
+  // Aboard, the head turned: that is the view to come back to.
+  await page.evaluate(rust => {
+    if (rust) { gargantua.set_settings('{"cam":"ship"}'); gargantua.apply_view('{"aboard":true,"cyaw":0.31,"cpitch":-0.12,"cdist":1.7}'); }
+    else { setCameraMode('ship'); setShipAboard(true); Object.assign(cabinCam, { yaw: 0.31, pitch: -0.12, dist: 1.7 }); }
+  }, rust);
+  await page.waitForSelector('#consoleBtn:not([hidden])', { timeout: 10000 });
+  assert.equal(await page.isVisible('#consoleRead'), false);
+  await press('#consoleBtn');
+  await page.waitForSelector('#consoleRead:not([hidden])');
+  await settled();
+  assert.ok((await pose()).open);
+  assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('console')), '1');
+  // A finger or a mouse leaves no focus behind, a key keeps it on the button.
+  assert.equal(await page.evaluate(() => document.activeElement.id === 'consoleBtn'), !touch, `${where}: focus once open`);
+
+  // Every control answers at its centre, the readout and the screen of the
+  // engines (ship.rs keeps it whole, a little above the middle) lie apart from all of them.
+  const seen = await page.evaluate(dock => {
+    const box = el => { const r = el.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; };
+    const inDock = [...document.querySelectorAll(`${dock} button, ${dock} input, ${dock} select`)].filter(el => el.checkVisibility());
+    const top = ['.nav', '.nav-shots', '#btnSound'].map(q => document.querySelector(q));
+    const missed = [...inDock, document.querySelector('#btnSound')].filter(el => {
+      const [l, t, r, b] = box(el);
+      return l < 0 || r > innerWidth || b > innerHeight || !el.contains(document.elementFromPoint((l + r)/2, (t + b)/2));
+    }).map(el => el.id);
+    return { read: box(document.querySelector('#consoleRead')), dock: box(document.querySelector(dock)), top: top.map(box), missed, w: innerWidth, h: innerHeight };
+  }, dock);
+  const apart = (a, b) => a[2] <= b[0] || b[2] <= a[0] || a[3] <= b[1] || b[3] <= a[1];
+  assert.deepEqual(seen.missed, [], `${where}: controls covered or off screen`);
+  assert.ok(seen.read[0] >= 0 && seen.read[2] <= seen.w, `${where}: readout off screen`);
+  for (const other of [seen.dock, ...seen.top]) assert.ok(apart(seen.read, other), `${where}: readout over a control`);
+  const lens = 1/Math.tan(46*Math.PI/360), away = lens*Math.max(0.135/0.60, 0.105/(0.84*width/height));
+  const [half, tall] = [0.105*lens/away*height/2, 0.135*lens/away*height/2], middle = height/2 - 0.10*Math.min(1, width/height)*height/2;
+  const screen = [width/2 - half, middle - tall, width/2 + half, middle + tall];
+  for (const other of [seen.read, seen.dock, ...seen.top]) assert.ok(apart(screen, other), `${where}: ${other.map(Math.round)} over the screen ${screen.map(Math.round)}`);
+
+  // The figure, the shape and the word, on the way up, at the top, on the way down.
+  const read = () => page.$eval('#consoleRead', el => ({ text: el.innerText.replace(/\s+/g, ' '), now: Number(el.getAttribute('aria-valuenow')), says: el.getAttribute('aria-valuetext'), shape: el.querySelector('path').getAttribute('d') }));
+  const shapes = new Set();
+  for (const [t, word] of [[1, 'En montée'], [5.417, 'Maintien'], [10.9, 'Décharge']]) {
+    await page.evaluate(([rust, t]) => { if (rust) gargantua.apply_view(JSON.stringify({ disk_time: t })); else diskTime = t; }, [rust, t]);
+    await page.waitForFunction(word => document.querySelector('#consoleRead em').textContent === word, word, { timeout: 5000 });
+    const r = await read(), load = 50 + 50*Math.sin(0.29*t);
+    assert.ok(Math.abs(r.now - load) < 12 && r.text === `Poussée ${r.now} % ${word}`, `${where}: ${JSON.stringify(r)}`);
+    assert.equal(r.says, `${r.now} %, ${word.toLowerCase()}`);
+    shapes.add(r.shape);
+  }
+  assert.equal(shapes.size, 3, 'a shape for each way');
+
+  // The sound goes on and off from there.
+  const sounds = () => page.getAttribute('#btnSound', 'aria-pressed');
+  const before = await sounds();
+  await press('#btnSound');
+  assert.notEqual(await sounds(), before, `${where}: sound switched`);
+  await press('#btnSound');
+  assert.equal(await sounds(), before);
+  assert.ok((await pose()).open);
+
+  // Back, by the same button, then by Escape, then by P.
+  const home = async how => {
+    await page.waitForSelector('#consoleRead', { state: 'hidden' });
+    await settled();
+    const { head, open } = await pose();
+    assert.ok(!open && [0.31, -0.12, 1.7].every((x, i) => Math.abs(head[i] - x) < 1e-9), `${where}: view after ${how}: ${head}`);
+    assert.equal(await page.evaluate(() => new URL(location.href).searchParams.get('console')), null);
+  };
+  await press('#consoleBtn');
+  await home('the button');
+  assert.equal(await page.evaluate(() => document.activeElement.id === 'consoleBtn'), !touch, `${where}: focus once back`);
+  await press('#consoleBtn');
+  await page.waitForSelector('#consoleRead:not([hidden])');
+  await page.keyboard.press('Escape');
+  await home('Escape');
+  await page.keyboard.press('p');
+  await page.waitForSelector('#consoleRead:not([hidden])');
+  await page.keyboard.press('p');
+  await home('P');
+
+  // A link opens on it; leaving the ship closes it and hands the focus on.
+  await page.keyboard.press('p');
+  await page.waitForSelector('#consoleRead:not([hidden])');
+  await page.goto(page.url());
+  await page.evaluate(() => window.gargantuaReady);
+  await drawn();
+  await page.waitForSelector('#consoleRead:not([hidden])', { timeout: 10000 });
+  assert.ok((await pose()).open, `${where}: open after a reload`);
+  await page.focus('#consoleBtn');
+  await page.keyboard.press('c');
+  await page.waitForSelector('#consoleBtn', { state: 'hidden' });
+  assert.equal(await page.isVisible('#consoleRead'), false);
+  assert.equal(await page.evaluate(() => '#' + document.activeElement.id), board, `${where}: focus once outside`);
+  assert.deepEqual(errors, [], `${where}: errors at the console`);
+  await page.close();
+}
+
 (async () => {
   const server = await serve(), base = 'http://127.0.0.1:' + server.address().port;
-  const browser = await chromium.launch({ args: ARGS });
+  const browser = await chromium.launch({ args: ARGS }), only = process.argv.slice(2);
   try {
     for (const [name, url, options] of [['rust', '/web/', '#btnOptions'], ['js', '/?nointro=1', '#gear']]) {
-      for (const size of [[1440, 810], [390, 844]]) {
+      if (only.length && !only.includes(name)) continue;
+      if (!only.includes('console')) for (const size of [[1440, 810], [390, 844]]) {
         await visit(browser, base + url, options, size, name);
         console.log(`ok    navigator ${name} ${size.join('x')}`);
       }
       await testBoarding(browser, base + url, name);
       console.log(`ok    boarding ${name} (VA1 URL reload + return)`);
+      for (const [size, touch] of [[[390, 844], true], [[768, 1024], true], [[390, 844], false], [[1280, 720], false]]) {
+        await testConsole(browser, base + url, name, size, touch);
+        console.log(`ok    console ${name} ${size.join('x')} by ${touch ? 'touch' : 'keys'}`);
+      }
     }
   } finally {
     await browser.close();

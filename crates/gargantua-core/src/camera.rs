@@ -580,6 +580,14 @@ pub struct CameraController {
     pub ship_pos: [f64; 3],
     /// Over a planet, seen from the cockpit of the ship.
     pub aboard: bool,
+    /// Aboard, over the gas: whether the pilot looks at the console from close by
+    /// (QA1), how far on the way there (0 to 1), and the turn of the head and the
+    /// zoom there. `cabin` stays as it was, to come back to.
+    console: bool,
+    lean: f64,
+    console_look: [f64; 3],
+    /// Focal length and shape of the last picture.
+    lens: [f64; 2],
     /// Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
     pub ship_sea: Option<[f64; 2]>,
     /// The sea view runs before a giant wave, this many of its heights ahead.
@@ -670,6 +678,10 @@ impl Default for CameraController {
             ship_vpitch: 0.0,
             ship_pos: [0.0, 0.0, 6.0],
             aboard: false,
+            console: false,
+            lean: 0.0,
+            console_look: [0.0, 0.0, 1.0],
+            lens: [2.0, 16.0 / 9.0],
             ship_sea: None,
             sea_ride: None,
             ice_high: None,
@@ -889,7 +901,7 @@ impl CameraController {
     }
 
     pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
-        self.aboard = false;
+        (self.aboard, self.console) = (false, false);
         if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
@@ -993,6 +1005,7 @@ impl CameraController {
     /// Moves to a shot, at once or in a glide (which films skip).
     pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
         let place = Destination::find(shot.place).expect("a shot of a known place");
+        self.console = false;
         match shot.id {
             "flyby" => return self.set_mode(settings, CameraMode::Flyby, now_ms),
             "fall" => return self.set_mode(settings, CameraMode::Fall, now_ms),
@@ -1207,6 +1220,52 @@ impl CameraController {
         self.set_aboard(settings, !self.aboard)
     }
 
+    /// Whether there is a console to read: in the cockpit over the gas.
+    pub fn can_read_console(&self, settings: &Settings) -> bool {
+        settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard
+    }
+
+    /// Whether the console is seen from close by, or about to be.
+    pub fn console(&self) -> bool {
+        self.console
+    }
+
+    /// Leans to the console, or back to where the pilot was looking.
+    pub fn set_console(&mut self, settings: &Settings, on: bool) -> bool {
+        if self.console == on || !self.can_read_console(settings) {
+            return false;
+        }
+        self.console = on;
+        if on {
+            // The head stops there; a glide goes on, to where it comes back.
+            self.cabin_v = [0.0; 2];
+            if self.lean == 0.0 {
+                self.console_look = [0.0, 0.0, 1.0];
+            }
+        }
+        self.reset_accum();
+        true
+    }
+
+    pub fn toggle_console(&mut self, settings: &Settings) -> bool {
+        self.set_console(settings, !self.console)
+    }
+
+    /// Goes on leaning, at once under prefers-reduced-motion. Away from the
+    /// cockpit nothing is left of it.
+    fn step_lean(&mut self, settings: &Settings, dt: f64) {
+        if !self.can_read_console(settings) {
+            (self.console, self.lean) = (false, 0.0);
+            return;
+        }
+        let by = if self.reduced_motion { 1.0 } else { dt / ship::CONSOLE_TIME };
+        self.lean = (self.lean + if self.console { by } else { -by }).clamp(0.0, 1.0);
+    }
+
+    fn leaned(&self) -> ([f64; 2], [f64; 3]) {
+        ship::lean(self.cabin, self.lean, self.console_look, self.lens[0], self.lens[1])
+    }
+
     /// Leftover speed of the camera in use; the others' never decays.
     fn coasting(&self, settings: &Settings) -> f64 {
         let (yaw, pitch) = match settings.cam {
@@ -1305,6 +1364,13 @@ impl CameraController {
             self.ship_yaw += self.ship_vyaw;
             self.ship_pitch = (self.ship_pitch + self.ship_vpitch).clamp(-1.35, 1.35);
         } else if settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard {
+            if self.console {
+                let [yaw, pitch, _] = &mut self.console_look;
+                *yaw = (*yaw - dx * 0.0015).clamp(-ship::CONSOLE_TURN, ship::CONSOLE_TURN);
+                *pitch = (*pitch + dy * 0.0015).clamp(-ship::CONSOLE_TURN, ship::CONSOLE_TURN);
+                self.reset_accum();
+                return;
+            }
             // The head turns: what is seen follows the hand.
             self.cabin_v = [-dx * 0.003, dy * 0.003];
             self.cabin[0] += self.cabin_v[0];
@@ -1348,7 +1414,12 @@ impl CameraController {
         } else if settings.cam == CameraMode::Ship && !self.aboard {
             self.ship_dist = (self.ship_dist * factor).clamp(SHIP_DIST_MIN, SHIP_DIST_MAX);
         } else if settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard {
-            self.cabin[2] = (self.cabin[2] * factor).clamp(CABIN_DIST_MIN, CABIN_DIST_MAX);
+            if self.console {
+                let [near, far] = ship::CONSOLE_ZOOM;
+                self.console_look[2] = (self.console_look[2] * factor).clamp(near, far);
+            } else {
+                self.cabin[2] = (self.cabin[2] * factor).clamp(CABIN_DIST_MIN, CABIN_DIST_MAX);
+            }
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_move(factor.ln());
         } else if settings.cam == CameraMode::Free {
@@ -1462,8 +1533,14 @@ impl CameraController {
         // A guided flight waits while paused.
         let gliding = self.glide.is_some_and(|g| !(settings.paused && g.tour.is_some()));
         self.step_glide(settings, now_ms);
+        let mut focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+        self.lens = [focal as f64, scene_w.max(1) as f64 / scene_h.max(1) as f64];
+        // The pilot leans while paused too.
+        let lean = self.lean;
+        self.step_lean(settings, (delta_ms / 1000.0).clamp(0.0, 0.1));
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
+            || self.lean != lean
             || gliding
             || self.coasting(settings) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
@@ -1533,7 +1610,6 @@ impl CameraController {
             // Little effort stays little at rest (thrift in scene.wgsl).
             (eff_steps_base + if eff_steps_base <= 58.0 { kerr_extra } else { extra }).min(220.0)
         };
-        let mut focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
         if settings.nebula_visible() {
             focal /= self.nebula.view.field as f32;
         }
@@ -1640,7 +1716,7 @@ impl CameraController {
             CameraMode::Ship if self.aboard => {
                 let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
                 let view = ship::view(pose, self.cabin[2], self.visual_time, false);
-                return Some(ShipView { turn: 0.0, inside: true, ..view });
+                return Some(ShipView { turn: 0.0, inside: true, lean: self.leaned().1.map(|x| x as f32), ..view });
             }
             CameraMode::Ship => {
                 (ship::over_gas(planet_spin_a(settings), self.disk_time), SHIP_SIZE, false)
@@ -1648,7 +1724,7 @@ impl CameraController {
             CameraMode::Cabin => {
                 let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
                 let view = ship::view(pose, self.cabin[2], self.visual_time, false);
-                return Some(ShipView { turn: 0.0, inside: true, ..view });
+                return Some(ShipView { turn: 0.0, inside: true, lean: self.leaned().1.map(|x| x as f32), ..view });
             }
             CameraMode::Flyby => {
                 let elapsed = now_ms - self.flyby_t0_ms?;
@@ -1893,7 +1969,8 @@ impl CameraController {
                 self.step_inertia(settings);
                 let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
                 self.ship_pos = pose[0];
-                let [ahead, above] = ship::head(pose, self.cabin[0], self.cabin[1]);
+                let ([yaw, pitch], _) = self.leaned();
+                let [ahead, above] = ship::head(pose, yaw, pitch);
                 let right = cross3(ahead, above);
                 let mut rot = [0.0; 9];
                 for j in 0..3 {
@@ -1927,7 +2004,8 @@ impl CameraController {
                 self.step_inertia(settings);
                 let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
                 self.cabin_pos = pose[0];
-                let [ahead, above] = ship::head(pose, self.cabin[0], self.cabin[1]);
+                let ([yaw, pitch], _) = self.leaned();
+                let [ahead, above] = ship::head(pose, yaw, pitch);
                 let right = cross3(ahead, above);
                 let mut rot = [0.0; 9];
                 for j in 0..3 {

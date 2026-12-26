@@ -562,6 +562,17 @@ pub fn render_overlay(
                                                 this.toggle_aboard(cx);
                                             })),
                                     )
+                                })
+                                .when(app.camera.can_read_console(s), |this| {
+                                    this.child(dock_divider(p.divider)).child(
+                                        Button::new("dock-console")
+                                            .small()
+                                            .when(app.camera.console(), |b| b.primary())
+                                            .label(if app.camera.console() { "Revenir (P)" } else { "Pupitre (P)" })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_console(cx);
+                                            })),
+                                    )
                                 }),
                         )),
                 )
@@ -578,6 +589,36 @@ pub fn render_overlay(
                         .child("Glisser : orbiter · Molette : zoom · N : destinations · ? : aide")
                 })),
         )
+        // The thrust in plain figures, with a shape and a word, over the dock (QA1)
+        .when(app.camera.console() && app.camera.can_read_console(s), |this| {
+            let (load, way) = gargantua_core::ship::thrust(app.camera.disk_time);
+            let (shape, word) = match way {
+                1 => ("▲", "En montée"),
+                0 => ("▬", "Maintien"),
+                _ => ("▼", "Décharge"),
+            };
+            this.child(
+                div().absolute().left_0().right_0().bottom(px(72.0)).flex().justify_center().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.0))
+                        .px(px(18.0))
+                        .py(px(8.0))
+                        .rounded(px(999.0))
+                        .bg(p.bg_strong)
+                        .border_1()
+                        .border_color(p.border)
+                        .shadow_lg()
+                        .text_sm()
+                        .text_color(p.fg)
+                        .child(div().text_color(p.fg_soft).child("Poussée"))
+                        .child(div().w(px(56.0)).text_right().text_lg().font_weight(FontWeight::SEMIBOLD).child(format!("{:.0} %", 100.0 * load)))
+                        .child(div().w(px(16.0)).text_color(p.accent).child(shape))
+                        .child(div().w(px(76.0)).font_weight(FontWeight::SEMIBOLD).child(word)),
+                ),
+            )
+        })
         .child(navigator::render(app, &p, window, cx))
         // Shortcuts modal (Liquid Glass dialog)
         .when(app.show_shortcuts, |this| {
@@ -636,7 +677,7 @@ pub fn render_overlay(
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
                                          Z Q S D    Avancer (caméra libre, Piliers de la Création)\n\
-                                         P / C      Lecture / Circulariser (géodésique) · À bord / Sortir (vaisseau)\n\
+                                         P / C      Lecture / Circulariser (géodésique) · Pupitre / À bord (vaisseau)\n\
                                          N          Destinations (flèches, Entrée)\n\
                                          J          Vue suivante du lieu\n\
                                          U          Son\n\

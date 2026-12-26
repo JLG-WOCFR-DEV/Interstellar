@@ -138,3 +138,49 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
   // `release`: the user moved the camera; `next`: the following shot.
   return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % row.children.length) };
 }
+
+// The console of the cockpit from close by (QA1): its button for the dock, and
+// the thrust in plain figures, with a shape and a word for the way it goes, for
+// who cannot hear the engines or tell the colours apart. `toggle` leans there or
+// back; `away` takes the focus once the button has gone.
+function createConsole({ toggle, away }) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.id = 'consoleBtn';
+  button.hidden = true;
+  button.title = 'Lire la poussée sur le pupitre, puis revenir à la même vue (P ou Échap)';
+  button.setAttribute('aria-controls', 'consoleRead');
+  // As in the navigator, a pointer does not leave the focus behind it.
+  button.onclick = event => { toggle(); if (event.detail > 0) button.blur(); };
+  const read = document.createElement('div');
+  read.id = 'consoleRead';
+  read.hidden = true;
+  read.setAttribute('role', 'meter');
+  read.setAttribute('aria-label', 'Poussée des moteurs');
+  read.setAttribute('aria-valuemin', '0');
+  read.setAttribute('aria-valuemax', '100');
+  read.innerHTML = '<span>Poussée</span><b></b><svg viewBox="0 0 16 16" aria-hidden="true"><path/></svg><em></em>';
+  const [value, path, word] = ['b', 'path', 'em'].map(tag => read.querySelector(tag));
+  const ways = { 1: ['En montée', 'M8 2 15 14H1Z'], 0: ['Maintien', 'M1 6H15V10H1Z'], '-1': ['Décharge', 'M8 14 1 2H15Z'] };
+  let shown = '';
+  // What the last image showed: whether there is a console, whether it is seen
+  // from close by, the load of the engines (0 to 1) and which way it goes.
+  function show({ here, open, load, way }) {
+    const percent = Math.round(100*load), key = here ? `${open} ${open ? percent + ' ' + way : ''}` : '';
+    if (key === shown) return;
+    shown = key;
+    if (!here && document.activeElement === button) away().focus({ preventScroll: true });
+    button.hidden = !here;
+    button.textContent = open ? 'Revenir (P)' : 'Pupitre (P)';
+    button.setAttribute('aria-expanded', String(here && open));
+    read.hidden = !here || !open;
+    if (read.hidden) return;
+    const [name, shape] = ways[way];
+    value.textContent = `${percent} %`;
+    word.textContent = name;
+    path.setAttribute('d', shape);
+    read.setAttribute('aria-valuenow', String(percent));
+    read.setAttribute('aria-valuetext', `${percent} %, ${name.toLowerCase()}`);
+  }
+  return { button, read, show };
+}

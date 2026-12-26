@@ -351,6 +351,11 @@ fn entry(k: f32) -> u32 {
     default: { return 3306535000u; }
   }
 }
+// Which way the thrust goes: 1 it rises, 0 it holds, -1 it falls (thrust in ship.rs).
+fn engineTrend() -> f32 {
+  let c = cos(0.29*u.res_time_steps.z);
+  return select(step(0.35, c) - step(0.35, -c), 0.0, overSea());
+}
 // What a screen shows: a from -1 to 1 up it, and as much across.
 fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
   let edge = plate(a, vec2f(wide, 1.0));
@@ -413,6 +418,13 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
     let gauge = select(mix(INK, INK_AMBER, smoothstep(0.56, 0.82, level)), fuel, low);
     if (!low) {
       c += gauge*(0.12 + 0.65*level)*inside(bell, foot);
+      // Which way the thrust goes, by a shape and a word: MONTE, TIENT, BAISSE.
+      let goes = engineTrend();
+      let m = b - vec2f(0.170, 0.315);
+      let arrow = max(abs(m.x)*0.86 + 0.5*goes*m.y - 0.022, -goes*m.y - 0.036);
+      pale += inside(select(arrow, plate(m, vec2f(0.040, 0.012)), goes == 0.0), foot);
+      let says = select(select(1258223575u, 3121639600u, goes == 0.0), 2420784600u, goes > 0.0);
+      pale += word((b - vec2f(0.232, 0.272))/(0.8*dot), says, fine/0.8);
       let readout = (b - vec2f(0.34, -0.222))/(0.7*dot);
       pale += number(readout, 100.0*level, 3, 0, fine/0.7);
       if (readout.x >= 13.0 && readout.x < 17.0) { pale += inked(40u, readout - vec2f(13.0, 0.0), fine/0.7); }
@@ -952,7 +964,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
 }
 @fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
   let d = normalize(inp.d);
-  let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0);
+  let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
   let pix = pixAng();
   var s = 0.02;
   var hit = vec3f(1e3, 0.0, 0.0);

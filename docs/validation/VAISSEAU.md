@@ -98,6 +98,45 @@ cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 
   `sound::tests::burn_stages_only_on_threshold_crossings`, `testBoarding` dans
   [`tools/test-navigator.js`](../../tools/test-navigator.js) (éditions Rust et JS).
 
+## Gros plan du pupitre (QA1)
+
+Sur un téléphone, l’écran des moteurs sortait du cadre et se lisait de biais.
+Dans le plan **Cockpit** et à bord du vaisseau suivi, la touche `P` ou le bouton
+**Pupitre** du dock amène maintenant l’œil juste devant cet écran, en 0,9 s
+(aussitôt si le système demande moins d’animations). `P`, `Échap` ou **Revenir**
+ramène la vue d’avant.
+
+- **Un vrai déplacement.** La tête quitte sa place et les objets proches défilent.
+  La distance finale dépend de la forme de l’image : l’écran occupe 84 % de la
+  largeur d’un téléphone ou 60 % de la hauteur d’un écran large.
+- **Une vue rendue intacte.** Le cadrage de départ n’est pas modifié pendant
+  le gros plan. Glisser et zoomer y agissent sur un regard séparé.
+- **La poussée sans couleur ni son.** L’écran porte un triangle vers le haut et
+  « MONTE », un trait et « TIENT », ou un triangle vers le bas et « BAISSE ».
+  La page répète la valeur en texte, lisible par un lecteur d’écran. « Maintien »
+  désigne les 2,5 s environ autour de chaque extrême, où elle varie peu.
+- **Reprise.** L’adresse garde `console=1` dans les deux éditions web.
+
+| Contrôle | Résultat |
+| --- | --- |
+| 60 vues témoins, 640 × 360 | 57 identiques au bit près. Dans les 3 vues de cockpit, seuls 34 pixels changent, à l’endroit du nouveau mot |
+| Coût GPU au repos, GTX 1070 | 14,8 ms en gros plan contre 19,0 ms pour le cockpit à 720p, 27,5 contre 35,9 ms à 1080p |
+| 390 × 844 et 768 × 1 024 au toucher, 390 × 844 et 1 280 × 720 au clavier | Ouverture, valeur et mot aux trois phases, son coupé et remis, retour au cadrage exact, focus conservé, aucun contrôle couvert |
+
+Tests : `the_console_is_read_from_close_by_and_left_as_it_was` et
+`the_thrust_says_which_way_it_goes` dans [`ship.rs`](../../crates/gargantua-core/src/ship.rs),
+`testConsole` dans [`test-navigator.js`](../../tools/test-navigator.js)
+(`node tools/test-navigator.js js console` pour une seule édition).
+
+Deux défauts plus anciens ont été corrigés au passage. Dans l’édition web Rust, le
+dock ne prenait que la moitié de la largeur d’un petit écran et s’empilait sur
+quatre rangées. Dans la page JS, `C` ne répondait plus tant que le bouton de
+montée à bord gardait le focus.
+
+**Limites.** Pas de gros plan dans les cockpits au-dessus des planètes : la caméra
+y est le pilote, et le régime reste à 30 %. Essais faits dans un navigateur sans
+écran avec toucher simulé, pas sur un vrai téléphone ni avec un lecteur d’écran.
+
 ## Films sonorisés (SON5)
 
 L’[outil de film](../../crates/gargantua-wgpu/examples/film.rs) accepte `--son`.

@@ -1,7 +1,8 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — QA1.** Rendre les instruments du cockpit
-lisibles sur petit écran. Les Piliers de la Création sont la
+**26 décembre 2026 · Prochaine étape à choisir — NEB5 ou NEB6.** Les instruments du
+cockpit se lisent en [gros plan](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
+sur petit écran (QA1). Les Piliers de la Création sont la
 [cinquième destination](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
 Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
 sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
@@ -12,14 +13,13 @@ sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
 ## Priorités après l’audit
 
-La lisibilité du pupitre et les deux suites de la nébuleuse sont indépendantes.
+Les deux suites de la nébuleuse sont des options indépendantes.
 Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
-| 2 | Voir les Piliers étirés en arcs derrière Gargantua, en option | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
-| 2 | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
+| 1 | Voir les Piliers étirés en arcs derrière Gargantua, en option | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
+| 1 | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
@@ -58,13 +58,14 @@ ajoute l’ambiance et les bruitages du plan à 48 kHz. Le mixage est continu,
 même après reprise, et indépendant du nombre d’instants par image. L’export
 reste muet par défaut. [Mesures et protocole](docs/validation/VAISSEAU.md#films-sonorisés-son5).
 
-## QA1 · Lisibilité du pupitre
+## QA1 · Lisibilité du pupitre (validé sur branche)
 
-**Lire la poussée sans dépendre de la couleur ou de l’audio.** Proposer un
-gros plan réversible du pupitre, avec valeur et indication de montée, maintien
-ou décharge. Vérifier à 390 et 768 px de large que le clavier et le toucher
-permettent de l’ouvrir, de couper le son et de revenir au cadrage initial.
-Tester aussi le retour du focus et l’absence de chevauchement avec le menu.
+**Lire la poussée sans dépendre de la couleur ou de l’audio.** Dans le cockpit au
+bord du disque, la touche `P` ou le bouton **Pupitre** penche le pilote vers
+l’écran des moteurs, puis lui rend son cadrage exact. La valeur s’affiche en
+clair avec une forme et un mot : en montée, maintien ou décharge.
+[Mesures et contrôles](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
+à 390, 768 et 1 280 px, au clavier et au toucher.
 
 ## Dernières mesures
 
@@ -118,8 +119,8 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 ## Passation active
 
 Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
-correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. NEB4 suit
-`a329e68` ; la [maquette](tools/nebula/index.html) reste une étude figée.
+correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. NEB4
+correspond à `9509612`, QA1 le suit ; la [maquette](tools/nebula/index.html) reste une étude figée.
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).
