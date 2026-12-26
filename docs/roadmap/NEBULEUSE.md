@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1 et NEB2](#résultats-neb1-et-neb2) validés en maquette
+[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -173,9 +173,50 @@ Mêmes conditions que NEB0, médiane / 95ᵉ centile en millisecondes :
 reste le réglage par défaut de la maquette. Le temps initial varie d’un essai à
 l’autre, de 230 à 790 ms sur les essais de réglage.
 
-**Reste à reprendre.** L’amas est encore un disque blanc et les étoiles du fond se
-ressemblent toutes (NEB3). La vue dans la poussière, à 26 s, manque de relief.
-Le bas des piliers reste plein, là où Hubble montre une matière à demi transparente.
+## Résultats NEB3
+
+**Chaque étoile sait ce qui la cache.** Le disque blanc et les points du fond laissent
+place à 9 000 étoiles dessinées une par une (`starVertex`). Avant de se dessiner, chacune
+mesure la poussière entre elle et l’œil. Elle rougit au bord d’un pilier, puis s’éteint
+derrière lui.
+
+- **Amas.** Vingt-six étoiles bleu-blanc, serrées au centre, éclairent la scène.
+- **Étoiles naissantes.** Cinq points orange, posés à la main juste sous la surface des
+  têtes et des flancs, réchauffent la poussière autour d’eux.
+- **Jet.** Deux faisceaux fins et noueux partent de la tête de gauche. Chacun finit sur
+  un arc de gaz choqué. C’est une évocation, pas un objet mesuré.
+- **Poussière traversée.** Le voile informe devient un paquet de filaments sculptés,
+  bordés de lumière comme les piliers.
+- **Pied des piliers.** La matière s’y déchire en lambeaux et laisse passer l’ocre.
+- **Image finale.** La scène est calculée en lumière linéaire (rgba16float), puis
+  développée dans une seconde passe, comme dans le moteur.
+
+| Contrôle ([test](../../tools/bench-nebula.js)) | Résultat |
+| --- | --- |
+| Étoiles suivies pendant cinq secondes de vol | 339 passent de visibles à cachées ; 1036 relevés de rougissement, 0 de bleuissement |
+| Amas masqué, vue de face | Le liseré passe de 1,01 % des pixels à 0,009 % |
+| Saut en vol (451 images) | Plus forte variation : 1,43 fois celle des images voisines (limite 1,6), à 26,5 s : l’œil sort d’un filament, en fondu sur une dizaine d’images |
+| Pas de calcul cinq fois plus fins, huit poses | Écart moyen de 0,2 à 3,2 sur 255, le plus fort dans la poussière à 24 s |
+
+Mêmes conditions que NEB0, médiane / 95ᵉ centile en millisecondes, étoiles et
+développement compris :
+
+| Volume | Initial (ms) | Face 0–5 s | Profil 5–15 s | Passage 15–23 s | Poussière 23–30 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 128³ simple | 144 | 5,94 / 6,38 | 6,28 / 9,48 | 9,16 / 10,36 | 10,38 / 12,27 |
+| 128³ détaillé | 136 | 6,49 / 7,16 | 6,81 / 9,83 | 9,63 / 12,06 | 12,13 / 14,73 |
+| 256³ simple | 228 | 6,12 / 6,73 | 6,54 / 9,67 | 9,21 / 10,42 | 10,08 / 12,34 |
+| 256³ détaillé | 202 | 6,86 / 7,50 | 7,24 / 10,09 | 9,74 / 11,92 | 12,07 / 14,85 |
+
+Les étoiles seules coûtent 0,1 à 0,3 ms. Le reste du surcoût vient des filaments, que
+le rayon traverse sans jamais s’arrêter.
+
+**Défauts trouvés en route.** Les premiers filaments, trop minces, étaient enjambés par
+le calcul : trous et courbes de niveau. Leur distance est maintenant normalisée, leur
+épaisseur ajustée, et la lumière de la peau est sommée exactement entre deux points.
+
+**Reste à voir.** Le budget tient à 720p. À 1080p, la poussière dépassera sans doute
+16,7 ms : prévoir le calcul à demi-définition déjà utilisé par le moteur (NEB4).
 
 ## De la maquette à la visite
 

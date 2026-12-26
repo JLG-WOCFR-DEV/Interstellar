@@ -28,6 +28,7 @@ function cameraAt(time, detail) {
 }
 
 const AGES = 12; // rounds of evaporation
+const STARS = 9000; // over the whole sphere, the cluster's first
 
 async function prepareNebula(size, timing=false) {
   const adapter = await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
@@ -40,12 +41,16 @@ async function prepareNebula(size, timing=false) {
   const module = device.createShaderModule({code:volumeShader});
   const compute = entryPoint => device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint}});
   const format = 'rgba8unorm';
-  const [grind, seed, erode, sculpt, illuminate, flight] = await Promise.all([
+  const screen = (vertex, fragment, texFormat, blend, topology='triangle-list') => device.createRenderPipelineAsync({
+    layout:'auto',vertex:{module,entryPoint:vertex},primitive:{topology},
+    fragment:{module,entryPoint:fragment,targets:[{format:texFormat,blend}]},
+  });
+  const add = {srcFactor:'one',dstFactor:'one'};
+  const [grind, seed, erode, sculpt, illuminate, flight, stars, develop] = await Promise.all([
     ...['grind','seed','erode','sculpt','illuminate'].map(compute),
-    device.createRenderPipelineAsync({
-      layout:'auto',vertex:{module,entryPoint:'vertex'},
-      fragment:{module,entryPoint:'flight',targets:[{format}]},
-    }),
+    screen('vertex','flight','rgba16float'),
+    screen('starVertex','starLight','rgba16float',{color:add,alpha:add},'triangle-strip'),
+    screen('vertex','develop',format),
   ]);
   const texture = (n, texFormat=format) => device.createTexture({
     dimension:'3d',size:[n,n,n],format:texFormat,
@@ -79,19 +84,33 @@ async function prepareNebula(size, timing=false) {
   run(illuminate,size,[[0,volume.createView()],[1,temp.createView()],[2,sampler]]);
   await queue.onSubmittedWorkDone();
   for (const t of [temp,...ages]) t.destroy();
-  const scene = group(flight,[[1,volume.createView()],[2,sampler],[3,{buffer:view}],...noise]);
+  const seen = [[1,volume.createView()],[2,sampler],[3,{buffer:view}],...noise];
+  const scene = group(flight,seen), sky = group(stars,seen);
+  const light = device.createTexture({size:[1280,720],format:'rgba16float',
+    usage:GPUTextureUsage.RENDER_ATTACHMENT|GPUTextureUsage.TEXTURE_BINDING});
+  const film = group(develop,[[8,light.createView()]]);
   function draw(target, time, detail, timestampWrites, lit=1) {
     queue.writeBuffer(view,0,new Float32Array([...cameraAt(time,detail),lit,0,0,0]));
     const cmd = device.createCommandEncoder();
-    const pass = cmd.beginRenderPass({
-      colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store'}],timestampWrites,
+    const {querySet, beginningOfPassWriteIndex:from, endOfPassWriteIndex:to} = timestampWrites || {};
+    const pass = (view, writes) => cmd.beginRenderPass({
+      colorAttachments:[{view,loadOp:'clear',storeOp:'store'}],timestampWrites:querySet && {querySet,...writes},
     });
-    pass.setPipeline(flight);
-    pass.setBindGroup(0,scene);
-    pass.draw(3);
-    pass.end();
+    const matter = pass(light.createView(),{beginningOfPassWriteIndex:from});
+    matter.setPipeline(flight);
+    matter.setBindGroup(0,scene);
+    matter.draw(3);
+    matter.setPipeline(stars);
+    matter.setBindGroup(0,sky);
+    matter.draw(4,STARS);
+    matter.end();
+    const print = pass(target.createView(),{endOfPassWriteIndex:to});
+    print.setPipeline(develop);
+    print.setBindGroup(0,film);
+    print.draw(3);
+    print.end();
     queue.submit([cmd.finish()]);
   }
-  return {device,format,draw,info:[adapter.info.vendor,adapter.info.architecture,adapter.info.description].join(' ').trim(),
-    close(){ volume.destroy(); grain.destroy(); view.destroy(); device.destroy(); }};
+  return {device,format,draw,group,seen,view,info:[adapter.info.vendor,adapter.info.architecture,adapter.info.description].join(' ').trim(),
+    close(){ volume.destroy(); light.destroy(); grain.destroy(); view.destroy(); device.destroy(); }};
 }

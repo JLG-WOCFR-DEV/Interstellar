@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// NEB0 to NEB2: replay the same 30 s at 60 fps without waiting for the compositor.
+// NEB0 to NEB3: replay the same 30 s at 60 fps without waiting for the compositor.
 // Use --quick for shader/pose checks. All measurements use 1280 x 720.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -95,10 +95,56 @@ async function start({size,detail}) {
     }
     return {spike,at};
   };
+  // Follow every star that crosses the picture for five seconds: how much of its
+  // light gets through the dust, by the very function that draws it.
+  window.followStars = async () => {
+    const steps=75;
+    const out = device.createBuffer({size:STARS*16,usage:GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC});
+    const back = device.createBuffer({size:STARS*16,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+    const module = device.createShaderModule({code:volumeShader+`
+      @group(0) @binding(9) var<storage,read_write> through: array<vec4f>;
+      @compute @workgroup_size(64) fn follow(@builtin(global_invocation_id) id: vec3u) {
+        if (id.x>=arrayLength(&through)) { return; }
+        let s = source(id.x);
+        let f = frame();
+        let z = dot(s.rel,f.front);
+        let at = vec2f(dot(s.rel,f.right),dot(s.rel,f.up))/(z*camera.lens);
+        let shown = z>0. && abs(at.x)<1.7 && abs(at.y)<.95;
+        through[id.x] = vec4f(dimmed(normalize(s.rel),s.far),select(0.,1.,shown));
+      }`});
+    const pipeline = device.createComputePipeline({layout:'auto',compute:{module,entryPoint:'follow'}});
+    const bound = scene.group(pipeline,[...scene.seen,[9,{buffer:out}]]);
+    const most=new Float32Array(STARS), least=new Float32Array(STARS).fill(2);
+    let bluer=0, reddened=0;
+    for(let i=0;i<steps;i++) {
+      queue.writeBuffer(scene.view,0,new Float32Array([...cameraAt(3+i/15,detail),1,0,0,0]));
+      const cmd = device.createCommandEncoder();
+      const pass = cmd.beginComputePass();
+      pass.setPipeline(pipeline); pass.setBindGroup(0,bound);
+      pass.dispatchWorkgroups(Math.ceil(STARS/64)); pass.end();
+      cmd.copyBufferToBuffer(out,0,back,0,STARS*16);
+      queue.submit([cmd.finish()]);
+      await back.mapAsync(GPUMapMode.READ);
+      const v = new Float32Array(back.getMappedRange());
+      for(let s=0;s<STARS;s++) {
+        const [r,g,b,shown] = v.subarray(s*4,s*4+4);
+        if(!shown) continue;
+        most[s]=Math.max(most[s],g); least[s]=Math.min(least[s],g);
+        if(b>r+1e-6) bluer++;
+        if(g>.1&&g<.8&&r>1.1*b) reddened++;
+      }
+      back.unmap();
+    }
+    out.destroy(); back.destroy();
+    let hidden=0;
+    for(let s=0;s<STARS;s++) if(most[s]>.9&&least[s]<.02) hidden++;
+    return {hidden,reddened,bluer};
+  };
   window.pose = async (time,lit=1) => {
     const pixels = await pixelsAt(time,lit);
     let sum=0, clipped=0, dark=0, rim=0;
-    const warm = i => .2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2]>115 && pixels[i]>1.15*pixels[i+2];
+    const warm = i => .2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2]>115 && pixels[i]>1.15*pixels[i+2]
+      && pixels[i+1]>.7*pixels[i]; // cream, not the orange of the newborn stars
     for(let i=0;i<pixels.length;i+=4) {
       const l = (.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2])/255;
       sum+=l;
@@ -150,13 +196,15 @@ async function measure(browser,size,detail) {
     // With the cluster hidden, no direct rim may remain.
     const unlit = (await page.evaluate(()=>window.pose(0,0))).rim;
     if(detail) assert.ok(poses[0].rim>.004 && unlit<.02*poses[0].rim, id+' rim '+poses[0].rim+' unlit '+unlit);
+    const stars = detail ? await page.evaluate(()=>window.followStars()) : undefined;
+    if(stars) assert.ok(stars.hidden>20 && stars.reddened>50 && stars.bluer===0,id+' stars '+JSON.stringify(stars));
     const steady = quick||!detail ? undefined : await page.evaluate(()=>window.steadiness());
     if(steady) assert.ok(steady.spike<1.6,id+' jumps at '+steady.at+' s: '+steady.spike);
     await page.evaluate(()=>window.release());
     await page.close();
     await new Promise(resolve=>setTimeout(resolve,800));
     assert.deepEqual(errors,[]);
-    const result = {id,...info,costs,rim:[poses[0].rim,unlit],steady,boardMiB:{before,peak,after:gpu.values.at(-1)}};
+    const result = {id,...info,costs,rim:[poses[0].rim,unlit],stars,steady,boardMiB:{before,peak,after:gpu.values.at(-1)}};
     console.log(JSON.stringify(result));
     return {...result,poses,times};
   } finally { gpu.stop(); }

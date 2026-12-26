@@ -1,8 +1,8 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — NEB3.** Remplacer le disque
-blanc de l’amas par de vraies étoiles dans la [maquette des Piliers de la Création](tools/nebula/index.html).
-[Formes et lumière](docs/roadmap/NEBULEUSE.md#résultats-neb1-et-neb2) sont faites (NEB1, NEB2).
+**26 décembre 2026 · Prochaine étape proposée — NEB4.** Faire des Piliers de la Création
+une cinquième destination. La [maquette](tools/nebula/index.html) a ses
+[formes, sa lumière](docs/roadmap/NEBULEUSE.md#résultats-neb1-et-neb2) et ses [étoiles](docs/roadmap/NEBULEUSE.md#résultats-neb3).
 Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
 sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
@@ -17,7 +17,7 @@ Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Voir l’amas et les étoiles naissantes à travers la poussière | [NEB3](docs/roadmap/NEBULEUSE.md#de-la-maquette-à-la-visite) | M | Suivre une étoile devant puis derrière un pilier |
+| 1 | Visiter les Piliers de la Création depuis le menu | [NEB4](docs/roadmap/NEBULEUSE.md#de-la-maquette-à-la-visite) | M | Porter le volume 128³ dans les trois éditions, préparé à la première visite |
 | 1 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
@@ -117,8 +117,8 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 ## Passation active
 
 Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
-correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. Pour NEB3,
-partir du [volume érodé](tools/nebula/volume.js) et garder les étoiles ponctuelles (E1).
+correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. Pour NEB4,
+reprendre le shader de la [maquette](tools/nebula/volume.js) sur le modèle du Soleil (SOL0).
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).

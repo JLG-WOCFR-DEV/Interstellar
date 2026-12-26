@@ -163,7 +163,8 @@ Les lots MA1 à MA20 et SON1 à SON3 précèdent MA21 et SON4 (`8682b54`).
 NEB0 a permis de retenir le volume 256³ simple pour NEB1
 ([mesures sur GTX 1070](NEBULEUSE.md#résultats-neb0)). NEB1 et NEB2 remplacent les
 piliers dessinés par une érosion simulée et une peau de gaz lumineuse
-([contrôles](NEBULEUSE.md#résultats-neb1-et-neb2)). Maquette isolée, hors de l’application.
+([contrôles](NEBULEUSE.md#résultats-neb1-et-neb2)). NEB3 ajoute 9 000 étoiles qui
+rougissent et s’éteignent derrière la poussière ([contrôles](NEBULEUSE.md#résultats-neb3)). Maquette isolée, hors de l’application.
 
 ## Planètes (25 décembre 2026)
 

@@ -80,7 +80,7 @@ async function load() {
     scene = await prepareNebula(Number(size.value));
     ctx.configure({device:scene.device, format:scene.format});
     show(slider.valueAsNumber);
-    byId('status').textContent = 'NEB2 · Étude artistique de M16 · Couleurs conventionnelles et relief reconstitué';
+    byId('status').textContent = 'NEB3 · Étude artistique de M16 · Couleurs conventionnelles et relief reconstitué';
     play.disabled = false;
   } catch(e) { byId('status').textContent = e.message; console.error(e); }
   size.disabled = false;
