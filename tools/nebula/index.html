@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="fr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Piliers de la Création · Gargantua</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; color:#e4ebeb; background:#090e13; font:14px system-ui; color-scheme:dark }
+  main { width:min(1280px,96vw,calc((100vh - 185px)*1.78)); min-width:min(96vw,720px); margin:3vh auto }
+  header,section,nav { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:12px 0 }
+  h1 { font-size:clamp(18px,2.2vw,26px); font-weight:500; margin:0 auto 0 0 }
+  canvas { width:100%; display:block; aspect-ratio:16/9; background:#040708 }
+  button,select { color:inherit; font:inherit; border:1px solid #394651; border-radius:5px; background:#131e27; padding:7px 12px }
+  :is(button,select):hover { border-color:#efc790; cursor:pointer }
+  input { accent-color:#efc790; vertical-align:middle }
+  #time { flex:1; min-width:90px }
+  output { color:#efc790; font-variant-numeric:tabular-nums }
+  small { color:#a0b0bb }
+</style>
+<main>
+<header>
+  <h1>Piliers de la Création</h1>
+  <select id="size" aria-label="Résolution du volume"><option value="128">128³</option><option value="256" selected>256³</option></select>
+  <label><input id="detail" type="checkbox"> Détails de près</label>
+</header>
+<canvas width="1280" height="720" aria-label="Survol de trois piliers de poussière dans un gaz bleu"></canvas>
+<section>
+  <button id="play">Lecture</button>
+  <input id="time" type="range" min="0" max="30" step=".01" value="0" aria-label="Temps du vol">
+  <output id="clock">0,0 / 30 s</output>
+</section>
+<nav aria-label="Plans de contrôle">
+  <button data-t="0">Face</button><button data-t="10">Profil</button><button data-t="20">Entre les têtes</button>
+  <button data-t="26">Poussière</button><button data-t="30">Sortie</button>
+</nav>
+<small id="status" role="status">Préparation du volume…</small>
+</main>
+<script src="volume.js"></script>
+<script src="flight.js"></script>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const slider = byId('time'), play = byId('play'), size = byId('size'), detail = byId('detail');
+const ctx = document.querySelector('canvas').getContext('webgpu');
+let scene, raf, origin;
+function show(t) {
+  slider.value = t;
+  byId('clock').value = t.toFixed(1).replace('.',',')+' / 30 s';
+  scene?.draw(ctx.getCurrentTexture(),t,detail.checked);
+}
+function pause() {
+  cancelAnimationFrame(raf);
+  raf = 0;
+  play.textContent = 'Lecture';
+}
+function tick(now) {
+  const t = Math.max(0,Math.min(30,(now-origin)/1000));
+  show(t);
+  if (t===30) pause();
+  else raf = requestAnimationFrame(tick);
+}
+play.onclick = () => {
+  if (raf) return pause();
+  origin = performance.now() - (slider.valueAsNumber%30)*1000;
+  play.textContent = 'Pause';
+  raf = requestAnimationFrame(tick);
+};
+slider.oninput = () => { pause(); show(slider.valueAsNumber); };
+detail.onchange = () => show(slider.valueAsNumber);
+for(const button of document.querySelectorAll('[data-t]')) {
+  button.onclick = () => { pause(); show(Number(button.dataset.t)); };
+}
+async function load() {
+  pause();
+  size.disabled = play.disabled = true;
+  byId('status').textContent = 'Préparation du volume…';
+  if(scene) { ctx.unconfigure(); scene.close(); scene = null; }
+  try {
+    scene = await prepareNebula(Number(size.value));
+    ctx.configure({device:scene.device, format:scene.format});
+    show(slider.valueAsNumber);
+    byId('status').textContent = 'NEB0 · Étude artistique de M16 · Couleurs conventionnelles et relief reconstitué';
+    play.disabled = false;
+  } catch(e) { byId('status').textContent = e.message; console.error(e); }
+  size.disabled = false;
+}
+size.onchange = load;
+if(!location.search.includes('bench')) load();
+</script>
+</html>

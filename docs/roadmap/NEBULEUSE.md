@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · Proposition du 26 décembre 2026 · Aucun lot engagé
+[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0 validé en local](#résultats-neb0)
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -51,6 +51,84 @@ dans la comparaison.
 - Si le volume paraît plat en rotation, reprendre la profondeur et l’éclairage
   avant de détailler les têtes. Si la silhouette reste peu convaincante après
   NEB1, suspendre l’intégration et consigner ce qui manque.
+
+## Résultats NEB0
+
+**Continuer vers NEB1 avec le volume 256³ simple.** La [maquette WebGPU](../../tools/nebula/index.html)
+fonctionne en ouvrant le fichier localement dans un navigateur compatible.
+Lecture lance un vol de 30 s. Les cinq boutons donnent les poses fixes.
+La résolution et les détails de près peuvent changer en gardant la pose.
+Cette étude reste séparée des quatre destinations et de leur démarrage.
+
+### Lecture des plans
+
+- **Face, 0 s.** Les trois sommets se distinguent du ciel et du socle.
+  En 256³ simple, 27,2 % des pixels restent sous 0,24 de luminosité à
+  l’écran et environ 0,1 % dépassent 0,98. Les deux sommets de gauche
+  étaient confondus au premier essai. Leur écart a été augmenté.
+- **Profil, 10 s.** Les piliers changent d’ordre avec la profondeur. Le creux
+  au centre reste ouvert. Au pas initial de 0,019, la variation régulière
+  du départ des rayons dessinait des stries diagonales sur les têtes.
+  L’échantillonnage au milieu de chaque pas de 0,0085 les supprime sur les poses.
+- **Entre les têtes, 20 s.** Le côté de l’amas est éclairé, les revers restent
+  bruns. Les silhouettes en 128³ sont plus floues. Le détail procédural affine
+  le voile de près mais ne rétablit pas les bords lointains.
+- **Poussière, 26 s, puis sortie à 30 s.** Le voile s’éclaircit, l’amas apparaît
+  puis passe derrière la tête centrale. Aucun bord du cube n’est visible sur les
+  vues examinées. La transition du cou au sommet de droite reste trop abrupte.
+  Pour NEB1, retravailler cette jonction et le relief des têtes en gardant le
+  même parcours. Les couleurs et la profondeur sont une interprétation artistique.
+
+### Coût GPU
+
+GTX 1070, Linux, Chromium 151 sans fenêtre, Vulkan, 1280 × 720, sans adaptation
+de qualité. Chaque variante rejoue 1 800 images espacées de 1/60 s dans la
+simulation. Chaque paire indique la médiane et le 95ᵉ centile en millisecondes
+de la passe de rendu WebGPU, mesurés par horodatage GPU, hors présentation.
+Le temps initial va de la demande d’adaptateur à la fin de la première image,
+avec un nouveau périphérique par variante. Le navigateur et ses caches sont partagés.
+
+| Volume | Initial (ms) | Face 0–5 s | Profil 5–15 s | Passage 15–23 s | Poussière 23–30 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 128³ simple | 85 | 2,81 / 3,22 | 2,86 / 3,38 | 3,03 / 3,27 | 2,40 / 2,81 |
+| 128³ détaillé | 116 | 3,26 / 3,32 | 3,54 / 6,20 | 8,08 / 9,01 | 6,09 / 7,87 |
+| **256³ simple** | **177** | **3,30 / 3,33** | **3,42 / 3,87** | **3,21 / 3,67** | **2,55 / 2,95** |
+| 256³ détaillé | 190 | 3,74 / 3,79 | 4,04 / 6,44 | 8,11 / 9,06 | 6,14 / 7,90 |
+
+Les quatre variantes respectent le budget médian de 16,7 ms. Le 128³ simple
+reste pertinent pour limiter la mémoire. En 256³, le détail rapproche le coût
+du passage de 8 ms sans changer la silhouette de face. Le conserver pour
+comparaison. Réévaluer le coût avec la composition du moteur avant NEB4.
+
+### Mémoire
+
+La [première passe](../../tools/nebula/volume.js) écrit la densité et les
+variations de matière. La seconde intègre l’extinction vers l’amas sur
+40 points et écrit le volume éclairé. Les deux textures 3D sont au format
+RGBA8Unorm, sans mipmaps. Elles occupent ensemble 16 ou 128 Mio à la préparation,
+puis 8 ou 64 Mio en vol après destruction de la première. La cible 1280 × 720
+RGBA8Unorm et la copie de lecture du test ajoutent 3,52 Mio chacune.
+La fermeture détruit explicitement le volume, les tampons et le périphérique.
+
+| Mémoire totale de la carte (Mio) | Avant | Pic relevé pendant préparation et vol | 800 ms après fermeture |
+| --- | ---: | ---: | ---: |
+| 128³ simple | 3 048 | 3 078 | 3 048 |
+| 128³ détaillé | 3 060 | 3 080 | 3 055 |
+| 256³ simple | 3 060 | 3 738 | 3 060 |
+| 256³ détaillé | 3 072 | 3 216 | 3 048 |
+
+Ces relevés de `nvidia-smi` toutes les 50 ms incluent les autres programmes
+et peuvent manquer des pics brefs. Le pic de 3 738 Mio ne peut pas être imputé
+à la seule maquette. La mémoire de la carte revient au niveau de départ ou
+en dessous après chaque essai.
+
+### Reproduire
+
+Depuis la racine, avec Playwright, Chromium et un GPU prenant en charge
+`timestamp-query`, exécuter `node tools/bench-nebula.js`. L’option `--quick`
+échantillonne seulement 60 images par variante. Le [test](../../tools/bench-nebula.js)
+enregistre les vingt poses et les temps bruts dans `artifacts/nebula/`.
+Sans `nvidia-smi`, seules les mesures de mémoire de la carte sont omises.
 
 ## De la maquette à la visite
 

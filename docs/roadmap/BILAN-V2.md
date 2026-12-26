@@ -158,6 +158,11 @@ Les lots MA1 à MA20 et SON1 à SON3 précèdent MA21 et SON4 (`8682b54`).
 | VA1 | Passage à bord du vaisseau suivi (6,2 Rs), retour caméra extérieure, rechargement URL 2 éditions web et natif | M | MA21, SON4 | Élevé | Validé sur branche `feat/light-mode-and-organ` ([tests](../validation/VAISSEAU.md#points-ouverts)) |
 | SON5 | Ambiance et bruitages synchronisés des films MP4 et MKV | M | MA16, SON1, SON2 | Élevé | [Tests locaux](../validation/VAISSEAU.md#films-sonorisés-son5) |
 
+## Nébuleuse (26 décembre 2026)
+
+NEB0 a permis de retenir le volume 256³ simple pour NEB1
+([mesures sur GTX 1070](NEBULEUSE.md#résultats-neb0)). Maquette isolée validée en local.
+
 ## Planètes (25 décembre 2026)
 
 But : que les planètes tiennent la comparaison avec le film et avec le disque, de
