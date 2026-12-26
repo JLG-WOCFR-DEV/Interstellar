@@ -27,6 +27,8 @@ function cameraAt(time, detail) {
   return new Float32Array(values);
 }
 
+const AGES = 12; // rounds of evaporation
+
 async function prepareNebula(size, timing=false) {
   const adapter = await navigator.gpu?.requestAdapter({powerPreference:'high-performance'});
   if (!adapter) throw new Error('WebGPU indisponible');
@@ -38,40 +40,48 @@ async function prepareNebula(size, timing=false) {
   const module = device.createShaderModule({code:volumeShader});
   const compute = entryPoint => device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint}});
   const format = 'rgba8unorm';
-  const [sculpt, illuminate, flight] = await Promise.all([
-    compute('sculpt'),compute('illuminate'),
+  const [grind, seed, erode, sculpt, illuminate, flight] = await Promise.all([
+    ...['grind','seed','erode','sculpt','illuminate'].map(compute),
     device.createRenderPipelineAsync({
       layout:'auto',vertex:{module,entryPoint:'vertex'},
       fragment:{module,entryPoint:'flight',targets:[{format}]},
     }),
   ]);
-  const texture = () => device.createTexture({
-    dimension:'3d',size:[size,size,size],format,
+  const texture = (n, texFormat=format) => device.createTexture({
+    dimension:'3d',size:[n,n,n],format:texFormat,
     usage:GPUTextureUsage.STORAGE_BINDING|GPUTextureUsage.TEXTURE_BINDING,
   });
-  const temp = texture(), volume = texture();
+  const grain = texture(64), temp = texture(size), volume = texture(size);
+  const ages = [texture(128,'rgba16float'),texture(128,'rgba16float')];
   const sampler = device.createSampler({minFilter:'linear',magFilter:'linear'});
-  const view = device.createBuffer({size:32,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+  const repeat = device.createSampler({minFilter:'linear',magFilter:'linear',
+    addressModeU:'repeat',addressModeV:'repeat',addressModeW:'repeat'});
+  const view = device.createBuffer({size:48,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
   const group = (pipeline, bindings) => device.createBindGroup({
     layout:pipeline.getBindGroupLayout(0), entries:bindings.map(([binding,resource])=>({binding,resource})),
   });
-  const encoder = device.createCommandEncoder();
-  for (const [pipeline,bindings] of [
-    [sculpt,[[0,temp.createView()]]],
-    [illuminate,[[0,volume.createView()],[1,temp.createView()],[2,sampler]]],
-  ]) {
+  const run = (pipeline, n, bindings) => {
+    const encoder = device.createCommandEncoder();
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0,group(pipeline,bindings));
-    pass.dispatchWorkgroups(size/4,size/4,size/4);
+    pass.dispatchWorkgroups(n/4,n/4,n/4);
     pass.end();
+    queue.submit([encoder.finish()]);
+  };
+  const noise = [[4,grain.createView()],[5,repeat]];
+  run(grind,64,[[0,grain.createView()]]);
+  run(seed,128,[...noise,[7,ages[0].createView()]]);
+  for (let i=0; i<AGES; i++) {
+    run(erode,128,[[2,sampler],[6,ages[i%2].createView()],[7,ages[1-i%2].createView()]]);
   }
-  queue.submit([encoder.finish()]);
+  run(sculpt,size,[...noise,[0,temp.createView()],[2,sampler],[6,ages[AGES%2].createView()]]);
+  run(illuminate,size,[[0,volume.createView()],[1,temp.createView()],[2,sampler]]);
   await queue.onSubmittedWorkDone();
-  temp.destroy();
-  const scene = group(flight,[[1,volume.createView()],[2,sampler],[3,{buffer:view}]]);
-  function draw(target, time, detail, timestampWrites) {
-    queue.writeBuffer(view,0,cameraAt(time,detail));
+  for (const t of [temp,...ages]) t.destroy();
+  const scene = group(flight,[[1,volume.createView()],[2,sampler],[3,{buffer:view}],...noise]);
+  function draw(target, time, detail, timestampWrites, lit=1) {
+    queue.writeBuffer(view,0,new Float32Array([...cameraAt(time,detail),lit,0,0,0]));
     const cmd = device.createCommandEncoder();
     const pass = cmd.beginRenderPass({
       colorAttachments:[{view:target.createView(),loadOp:'clear',storeOp:'store'}],timestampWrites,
@@ -83,5 +93,5 @@ async function prepareNebula(size, timing=false) {
     queue.submit([cmd.finish()]);
   }
   return {device,format,draw,info:[adapter.info.vendor,adapter.info.architecture,adapter.info.description].join(' ').trim(),
-    close(){ volume.destroy(); view.destroy(); device.destroy(); }};
+    close(){ volume.destroy(); grain.destroy(); view.destroy(); device.destroy(); }};
 }

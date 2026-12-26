@@ -1,8 +1,8 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — NEB1.** Affiner les silhouettes des
-Piliers de la Création dans la [maquette WebGPU](tools/nebula/index.html).
-Les [essais NEB0](docs/roadmap/NEBULEUSE.md#résultats-neb0) retiennent le volume 256³ simple.
+**26 décembre 2026 · Prochaine étape proposée — NEB3.** Remplacer le disque
+blanc de l’amas par de vraies étoiles dans la [maquette des Piliers de la Création](tools/nebula/index.html).
+[Formes et lumière](docs/roadmap/NEBULEUSE.md#résultats-neb1-et-neb2) sont faites (NEB1, NEB2).
 Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
 sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
@@ -17,7 +17,7 @@ Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Distinguer les reliefs des piliers de face et de profil | [NEB1](docs/roadmap/NEBULEUSE.md#de-la-maquette-à-la-visite) | L | Adoucir la jonction du sommet droit, creuser les cavités |
+| 1 | Voir l’amas et les étoiles naissantes à travers la poussière | [NEB3](docs/roadmap/NEBULEUSE.md#de-la-maquette-à-la-visite) | M | Suivre une étoile devant puis derrière un pilier |
 | 1 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
@@ -112,13 +112,13 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 | MA22 | `npm run test:held`, `npm run test:render` et `npm run test:weather` | Séquences rejouables, mesures par zone et temps GPU sur le parcours PL15 |
 | VA1 et QA1 | `npm run build:web` puis `npm run test:web`, tests de caméra Rust | Aller-retour, restauration par URL et parcours clavier et tactile |
 | SON5 | `cargo test --release -p gargantua-wgpu --example film` et `node tools/test-film-sound.js` | Comparaison du son décodé à 24 et 60 images/s avec `--full` |
-| NEB0 et NEB1 | `node tools/bench-nebula.js --quick` | Rejouer sans `--quick` et comparer les cinq poses, le coût en vol et la mémoire |
+| NEB0 à NEB3 | `node tools/bench-nebula.js --quick` | Rejouer sans `--quick` et comparer les cinq poses, le coût en vol et la mémoire |
 
 ## Passation active
 
 Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
-correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. Pour NEB1,
-partir du [trajet NEB0](tools/nebula/flight.js) et garder l’éclairage fixe.
+correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. Pour NEB3,
+partir du [volume érodé](tools/nebula/volume.js) et garder les étoiles ponctuelles (E1).
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).

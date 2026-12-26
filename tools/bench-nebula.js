@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 'use strict';
-// NEB0: replay the same 30 s at 60 fps without waiting for the compositor.
+// NEB0 to NEB2: replay the same 30 s at 60 fps without waiting for the compositor.
 // Use --quick for shader/pose checks. All measurements use 1280 x 720.
 const { chromium } = require('playwright');
 const assert = require('node:assert/strict');
@@ -59,26 +59,58 @@ async function start({size,detail}) {
     }
     return ms;
   };
-  window.pose = async time => {
-    draw(texture,time,detail);
+  const pixelsAt = async (time,lit) => {
+    draw(texture,time,detail,undefined,lit);
     const cmd = device.createCommandEncoder();
     cmd.copyTextureToBuffer({texture},{buffer:poses,bytesPerRow:5120},[1280,720]);
     queue.submit([cmd.finish()]);
     await poses.mapAsync(GPUMapMode.READ);
-    const pixels = new Uint8ClampedArray(poses.getMappedRange());
-    let sum=0, clipped=0, dark=0;
+    const pixels = new Uint8ClampedArray(poses.getMappedRange().slice(0));
+    poses.unmap();
+    return pixels;
+  };
+  // Mean change between two pictures, on one pixel out of sixteen.
+  const change = (a,b) => {
+    let sum=0, n=0;
+    for(let y=0;y<720;y+=4) for(let x=0;x<1280;x+=4) {
+      const i=(y*1280+x)*4;
+      sum+=Math.abs(a[i]-b[i])+Math.abs(a[i+1]-b[i+1])+Math.abs(a[i+2]-b[i+2]); n+=3;
+    }
+    return sum/n;
+  };
+  // The largest change between two frames against the ones around it: a shape or
+  // a detail that pops shows as a spike, the camera's own motion does not.
+  window.steadiness = async () => {
+    const steps=[];
+    let last=await pixelsAt(0,1);
+    for(let i=1;i<=450;i++) {
+      const next=await pixelsAt(i/15,1);
+      steps.push(change(last,next));
+      last=next;
+    }
+    let spike=0, at=0;
+    for(let i=2;i<steps.length-2;i++) {
+      const around=Math.max((steps[i-2]+steps[i-1]+steps[i+1]+steps[i+2])/4,.2);
+      if(steps[i]/around>spike) { spike=steps[i]/around; at=(i+1)/15; }
+    }
+    return {spike,at};
+  };
+  window.pose = async (time,lit=1) => {
+    const pixels = await pixelsAt(time,lit);
+    let sum=0, clipped=0, dark=0, rim=0;
+    const warm = i => .2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2]>115 && pixels[i]>1.15*pixels[i+2];
     for(let i=0;i<pixels.length;i+=4) {
       const l = (.2126*pixels[i]+.7152*pixels[i+1]+.0722*pixels[i+2])/255;
       sum+=l;
       if(l>.98) clipped++;
       if(l<.24) dark++;
+      if(warm(i)&&(warm(i+16)||warm(i-16))) rim++; // four pixels wide: not a star
     }
     const canvas = document.createElement('canvas');
     canvas.width=1280; canvas.height=720;
     canvas.getContext('2d').putImageData(new ImageData(pixels,1280,720),0,0);
-    poses.unmap();
     const n=1280*720;
-    return {mean:sum/n,dark:dark/n,clipped:clipped/n,png:canvas.toDataURL().split(',')[1]};
+    return {mean:sum/n,dark:dark/n,clipped:clipped/n,rim:rim/n,png:canvas.toDataURL().split(',')[1]};
   };
   window.release = () => {
     for(const object of [querySet,texture,resolve,read,poses]) object.destroy();
@@ -115,11 +147,16 @@ async function measure(browser,size,detail) {
       poses.push({t,...stats});
       fs.writeFileSync(path.join(out,id+'-'+t+'.png'),Buffer.from(png,'base64'));
     }
+    // With the cluster hidden, no direct rim may remain.
+    const unlit = (await page.evaluate(()=>window.pose(0,0))).rim;
+    if(detail) assert.ok(poses[0].rim>.004 && unlit<.02*poses[0].rim, id+' rim '+poses[0].rim+' unlit '+unlit);
+    const steady = quick||!detail ? undefined : await page.evaluate(()=>window.steadiness());
+    if(steady) assert.ok(steady.spike<1.6,id+' jumps at '+steady.at+' s: '+steady.spike);
     await page.evaluate(()=>window.release());
     await page.close();
     await new Promise(resolve=>setTimeout(resolve,800));
     assert.deepEqual(errors,[]);
-    const result = {id,...info,costs,boardMiB:{before,peak,after:gpu.values.at(-1)}};
+    const result = {id,...info,costs,rim:[poses[0].rim,unlit],steady,boardMiB:{before,peak,after:gpu.values.at(-1)}};
     console.log(JSON.stringify(result));
     return {...result,poses,times};
   } finally { gpu.stop(); }

@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0 validé en local](#résultats-neb0)
+[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1 et NEB2](#résultats-neb1-et-neb2) validés en maquette
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -129,6 +129,53 @@ Depuis la racine, avec Playwright, Chromium et un GPU prenant en charge
 échantillonne seulement 60 images par variante. Le [test](../../tools/bench-nebula.js)
 enregistre les vingt poses et les temps bruts dans `artifacts/nebula/`.
 Sans `nvidia-smi`, seules les mesures de mémoire de la carte sont omises.
+
+## Résultats NEB1 et NEB2
+
+**Les piliers ne sont plus dessinés, ils sont érodés.** Un champ de gaz irrégulier
+part avec trois colonnes et seize nœuds denses. Une lumière lointaine le ronge en
+douze passes (`erode`, 128³) : ce qu’elle atteint perd une couche, ce qui reste à
+l’ombre d’un nœud dense survit. Têtes en surplomb, pic secondaire, crochet du pilier
+droit et globules détachés viennent de là. Les deux lots sont menés ensemble : la
+forme ne se juge pas sous un éclairage qui la fait ressembler à de la terre.
+
+- **Bords nets de près.** Le volume garde la distance à l’érosion, pas une densité.
+  Une pente reste nette entre deux points de la grille, un seuil non. Trois étages de
+  plis fins, étirés dans le sens de la lumière, s’ajoutent tant qu’un pixel peut les
+  montrer, puis s’effacent en fondu.
+- **Lumière.** Une peau de gaz mince brille du côté de l’amas, crème puis bleu-vert en
+  s’éloignant. La poussière dessous reste brune et rougit ce qu’elle voile. L’éclat est
+  renforcé sur les plis vus par la tranche et à contre-jour : choix artistique.
+- **Fond.** Le gaz bleu se concentre autour de l’amas. Le bas tire vers l’ocre, comme
+  sur l’image de Hubble. Un nouveau bruit supprime des cassures droites dans le ciel.
+
+**Contrôles** ([test](../../tools/bench-nebula.js), image de Hubble en regard) :
+
+| Contrôle | Résultat |
+| --- | --- |
+| Amas masqué, vue de face | Le liseré passe de 0,54 % des pixels à 0,002 % |
+| Saut de forme ou de détail en vol (451 images) | Plus forte variation : 1,07 fois celle des images voisines (limite 1,6) |
+| Pas de calcul cinq fois plus fins, quatre poses | Écart moyen de 0,5 à 1,2 sur 255. Un motif en écailles près de l’œil, à 28 s, a été corrigé |
+| Bords du cube, image éclaircie, douze poses de 0 à 13 s | Aucun visible, après correction du halo ocre et du pied des piliers |
+| Volume 128³ contre 256³, quatre poses | Écart moyen de 0,8 à 1,7 sur 255 |
+
+Mêmes conditions que NEB0, médiane / 95ᵉ centile en millisecondes :
+
+| Volume | Initial (ms) | Face 0–5 s | Profil 5–15 s | Passage 15–23 s | Poussière 23–30 s |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 128³ simple | 304 | 4,18 / 4,24 | 4,33 / 7,20 | 6,53 / 7,10 | 5,70 / 6,13 |
+| **128³ détaillé** | **342** | **4,60 / 4,75** | **4,85 / 7,63** | **6,97 / 7,51** | **5,82 / 6,42** |
+| 256³ simple | 397 | 4,22 / 4,32 | 4,49 / 7,31 | 6,64 / 7,24 | 5,63 / 6,11 |
+| 256³ détaillé | 503 | 4,95 / 5,04 | 5,10 / 7,67 | 7,04 / 7,67 | 5,87 / 6,52 |
+
+**Le 128³ détaillé devient le candidat pour l’application** : 8 Mio en vol au lieu de
+64, plus 1 Mio de bruit. L’érosion demande 32 Mio de plus, libérés ensuite. Le 256³
+reste le réglage par défaut de la maquette. Le temps initial varie d’un essai à
+l’autre, de 230 à 790 ms sur les essais de réglage.
+
+**Reste à reprendre.** L’amas est encore un disque blanc et les étoiles du fond se
+ressemblent toutes (NEB3). La vue dans la poussière, à 26 s, manque de relief.
+Le bas des piliers reste plein, là où Hubble montre une matière à demi transparente.
 
 ## De la maquette à la visite
 
