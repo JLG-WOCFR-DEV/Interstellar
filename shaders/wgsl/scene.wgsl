@@ -486,9 +486,7 @@ const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
 struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32, shaded: bool }
 var<private> planetRay: PlanetRay;
 var<private> planetLook: PlanetLook;
-var<private> gDither: f32 = 0.5; // per pixel and frame, for the marches
-// Its share in fsHalf: four even levels over 2x2 rays, which fsFill averages out.
-var<private> gEven: f32 = 0.0;
+var<private> gDither: f32 = 0.5; // per pixel and frame, for static accumulation marches
 // Parabola of the current step: a + t*segVel + t*t*segBend.
 var<private> segVel: vec3f;
 var<private> segBend: vec3f;
@@ -3163,7 +3161,7 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let side = select(-1.0, 1.0, y >= 0.0);
   // Light comes from the hole's side and from the arch of the disk above it.
   let toLight = vec3f(-0.75, 0.0, 0.66*side);
-  let keep = 1.0 - smoothstep(0.20, 0.60, foot*70.0/R);
+  let keep = 1.0 - smoothstep(0.18, 0.52, foot*70.0/R);
   let ahead = max(gasFacing, 0.0);
   gasLeft = 0.0;
   if (glowScene) { gasNear = 0.0; gasShone = 0.0; gasHeart = 0.0; gasRelief = 0.0; }
@@ -3212,7 +3210,8 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
 fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
   let track = gasTrack(xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
-  let keep = 1.0 - smoothstep(vec2f(0.25), vec2f(0.75), foot*vec2f(34.0, 90.0)/R);
+  let keep = 1.0 - smoothstep(vec2f(0.18), vec2f(0.55), foot*vec2f(34.0, 90.0)/R);
+  let keep1 = 1.0 - smoothstep(0.24, 0.70, foot*22.0/R);
   var out = vec2f(0.0);
   for (var k = 0; k < 2; k++) {
     let phase = fract(cycle + f32(k)*0.5);
@@ -3223,7 +3222,8 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
     let shift = f32(k)*13.7;
     let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, shift));
     let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
-    let n1 = noiseD(vec3f(lr*22.0, turn*48.0, 7.1) + bend);
+    var n1 = vec4f(0.5, 0.0, 0.0, 0.0);
+    if (keep1 > 0.01) { n1 = mix(n1, noiseD(vec3f(lr*22.0, turn*48.0, 7.1) + bend), keep1); }
     let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
     var n2 = 0.5;
     var n3 = 0.5;
@@ -3257,7 +3257,7 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
   let R = diskR(pos);
   let din = diskIn();
   if (R < gasEdge(din) || R > DISK_OUT) { return vec4f(0.0); }
-  let far = strands(pos.xz, R, time, max(ringFoot, folded*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
+  let far = strands(pos.xz, R, time, max(ringFoot, folded*max(1.6*length(pos - camWorld())*pixAng(), 0.45*rayFoot)));
   let tone = gasTone(pos, E, Lz, doppler);
   let lit = select(1.0, fallGlow(R, din), R < din);
   return vec4f(tone.light*(lit*magma(far.x)), diskEnvelope(R, din)*tone.thick*far.y);
@@ -3275,7 +3275,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let cam = camWorld();
   if (glowScene) { eyeAmong = amongClouds(cam); }
   let din = diskIn();
-  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
+  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0);
   let rise = max(abs(b.y - a.y)/len, 0.25);
   let ang = readAng();
   let longer = 1.0 + 0.3*thrift();
@@ -3304,7 +3304,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let level = clamp(0.45*cinemaHeightAt(a.xz + span.x*da.xz)/rise, 0.026, pace*far);
     volumeWas = vec4f(0.0);
     volumePace = 0.0;
-    volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
+    let phase = select(0.0, gDither, still());
+    volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace + phase))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
   }
   var s = span.x + volumeLeft/len;
   for (var i = 0; i < 96; i++) {
@@ -3320,7 +3321,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       hitDelay = segmentStart + s*segmentDuration;
       gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
-      let gas = gasAt(p, R, H, time - hitDelay, far*ang);
+      let stepFoot = 0.45*min(pace*far, 0.45*H/rise);
+      let gas = gasAt(p, R, H, time - hitDelay, max(far*ang, stepFoot));
       if (gas.x > 0.001) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
@@ -3413,7 +3415,7 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var T = 1.0;
   let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
   // Seen from inside, the arch is squeezed as much as a later image is afar.
-  let plain = select(1.0, mix(20.0, 1.0, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
+  let plain = select(1.0, mix(20.0, 2.2, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
   let roped = burstScene && burstOn && arcState > 0 && arcLen > 0.0;
   for (var k = 0; k < runCount; k++) {
     if (roped && k == arcRun) {
@@ -4879,8 +4881,6 @@ fn sceneLight(inp: FSIn) -> vec3f {
   let dither0 = fract(52.9829189*fract(dot(inp.uv*res, vec2f(0.06711056, 0.00583715)))
     + dot(jitter*res, vec2f(3.7548777, 2.5698403)) + time*7.0);
   gDither = dither0;
-  let odd = 2.0*fract(0.5*floor(0.5*inp.uv*res));
-  gEven = 0.25*(2.0*abs(odd.x - odd.y) + odd.y);
   let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5 && !wormChart();
 
   // A ray that leaves the wormhole's far mouth carries on in a new pass.
@@ -5178,29 +5178,45 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   let at = vec2i(pos.xy)/2;
   let met = textureLoad(halfLight, clamp(at, vec2i(0), size - 1), 0).w;
   if (met < 0.5) { discard; }
-  // The parabolas through the three nearest rays, along x and along y.
+  // The parabolas through the three nearest rays, along x and along y, clamped
+  // to the four surrounding rays so thin strands stay crisp without ringing.
   let t = clamp(inp.uv*vec2f(size) - vec2f(at) - 0.5, vec2f(-0.5), vec2f(0.5));
   let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
-  // For the light, a softer curve that takes out what gEven does to the march.
-  let soft = array<vec2f, 3>(0.5*(0.5 - t)*(0.5 - t), 0.75 - t*t, 0.5*(0.5 + t)*(0.5 + t));
+  let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
   var low = 1e9;
   var high = -1e9;
+  var loRGB = vec3f(1e9);
+  var hiRGB = vec3f(-1e9);
+  var tones = array<f32, 9>();
   var light = vec3f(0.0);
   for (var k = 0; k < 9; k++) {
-    let c = textureLoad(halfLight, clamp(at + vec2i(k%3 - 1, k/3 - 1), vec2i(0), size - 1), 0);
+    let step = vec2i(k%3 - 1, k/3 - 1);
+    let c = textureLoad(halfLight, clamp(at + step, vec2i(0), size - 1), 0);
     if (c.w != met) { discard; }
     let v = fillTone(c.rgb);
+    tones[k] = v;
     low = min(low, v);
     high = max(high, v);
-    light += c.rgb*(soft[k%3].x*soft[k/3].y);
+    light += c.rgb*(across[k%3].x*across[k/3].y);
+    if (all((step == vec2i(0)) | (step == near))) {
+      loRGB = min(loRGB, c.rgb);
+      hiRGB = max(hiRGB, c.rgb);
+    }
   }
+  light = clamp(light, loRGB, hiRGB);
   // What shows through the air is judged as it would be without it.
   let byPlanet = met > 15.5 && met < 31.5;
   let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
   let ground = select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
-  if (!(high - low <= (1.0 + 1.5*thrift())*select(gas, ground, byPlanet))) { discard; }
+  let limit = (1.0 + 1.5*thrift())*select(gas, ground, byPlanet);
+  if (!(high - low <= limit)) { discard; }
+  if (!byPlanet) {
+    let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
+    let curveLimit = (1.0 + 1.5*thrift())*select(0.40*gas, 0.52*gas, planetOn());
+    if (!(curve <= curveLimit)) { discard; }
+  }
   gSkyW = 0.0;
   if (met == 2.0 || met == 34.0) {
     var d = array<vec3f, 9>();
@@ -5326,9 +5342,10 @@ fn holeBefore(uv: vec2f) -> vec4f {
       let to = clamp(at + step, vec2i(0), size - 1);
       let w = across[k%3].x*across[k/3].y;
       let c = textureLoad(heldLight, to, 0);
-      same = same && (c.w < HOLE_END) == (light.w < HOLE_END) && c.w <= HOLE_END;
+      let matchSky = (c.w < HOLE_END) == (light.w < HOLE_END) || max(c.w%HOLE_END, light.w%HOLE_END) < HOLE_FAINT;
+      same = same && c.w <= HOLE_END && matchSky;
       let s = textureLoad(heldSky, to, 0);
-      sum += w*c;
+      sum += w*vec4f(c.rgb, c.w%HOLE_END);
       sumDir += w*fromOctahedral(bitcast<vec2f>(s.xy));
       sumLook += w*skyLook(s);
       if (all((step == vec2i(0)) | (step == near))) {
@@ -5369,13 +5386,20 @@ fn holeBefore(uv: vec2f) -> vec4f {
     let q = textureLoad(freshSky, at/2, 0);
     holdSky(fromOctahedral(bitcast<vec2f>(q.xy)), skyLook(q));
   } else if (holeKnown.w <= HOLE_OWN) {
+    let prevUv = seenBefore(inp.uv);
     let size = vec2f(textureDimensions(heldLight));
-    holeAge = u32(min(heldAge(vec2i(floor(seenBefore(inp.uv)*size))) + 1, 7));
+    holeAge = u32(min(heldAge(vec2i(floor(prevUv*size))) + 1, 7));
+    if (holeKnown.w <= HOLE_END && !still()) {
+      let whole = keptAt(heldWhole, prevUv*vec2f(textureDimensions(heldWhole)) - 0.5);
+      let same = (whole.w < HOLE_END) == (holeKnown.w < HOLE_END) || max(whole.w%HOLE_END, holeKnown.w%HOLE_END) < HOLE_FAINT;
+      if (whole.w <= HOLE_END && same) {
+        holeKnown = vec4f(whole.rgb, select(holeKnown.w, whole.w, whole.w < HOLE_END && holeKnown.w < HOLE_END));
+      }
+    }
   }
   holding = true;
   holdStill = true;
   let light = sceneLight(inp);
-  if (gSkyW < 0.02*u.rot0_sky.w && (rayMet == 2.0 || rayMet == 34.0)) { rayMet -= 1.0; }
   return HoldOut(vec4f(light, rayMet), packSky(), keepSeen(vec4f(light, rayMet), holeSeen));
 }
 fn onLand(code: f32) -> bool { return code > 5.0 && code < 6.99; }
@@ -5508,22 +5532,31 @@ fn holeAround(at: vec2i, uv: vec2f) {
   let sky = code < HOLE_END;
   let t = clamp(uv*vec2f(size) - vec2f(at) - 0.5, vec2f(-0.5), vec2f(0.5));
   let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
-  let soft = array<vec2f, 3>(0.5*(0.5 - t)*(0.5 - t), 0.75 - t*t, 0.5*(0.5 + t)*(0.5 + t));
+  let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
   var tone = vec2f(1e9, -1e9);
   var seen = vec2f(1e9, -1e9);
+  var tones = array<f32, 9>();
+  var loRGB = vec3f(1e9);
+  var hiRGB = vec3f(-1e9);
   var light = vec4f(0.0);
   var d = array<vec3f, 9>();
   var dir = vec3f(0.0);
   var look = vec3f(0.0);
   for (var k = 0; k < 9; k++) {
-    let to = clamp(at + vec2i(k%3 - 1, k/3 - 1), vec2i(0), size - 1);
+    let step = vec2i(k%3 - 1, k/3 - 1);
+    let to = clamp(at + step, vec2i(0), size - 1);
     let c = textureLoad(heldLight, to, 0);
     if (c.w > HOLE_END || (c.w < HOLE_END) != sky) { return; }
     let v = fillTone(c.rgb);
+    tones[k] = v;
     tone = vec2f(min(tone.x, v), max(tone.y, v));
     seen = vec2f(min(seen.x, c.w), max(seen.y, c.w));
     let w = across[k%3].x*across[k/3].y;
-    light += vec4f(c.rgb*(soft[k%3].x*soft[k/3].y), c.w*w);
+    light += vec4f(c.rgb*w, c.w*w);
+    if (all((step == vec2i(0)) | (step == near))) {
+      loRGB = min(loRGB, c.rgb);
+      hiRGB = max(hiRGB, c.rgb);
+    }
     if (sky) {
       let q = textureLoad(heldSky, to, 0);
       d[k] = fromOctahedral(bitcast<vec2f>(q.xy));
@@ -5531,6 +5564,7 @@ fn holeAround(at: vec2i, uv: vec2f) {
       look += skyLook(q)*w;
     }
   }
+  light = vec4f(clamp(light.rgb, loRGB, hiRGB), light.w);
   if (sky) {
     let bendX = length(d[3] + d[5] - 2.0*d[4]) + length(d[0] + d[8] - d[2] - d[6])*0.25;
     let bendY = length(d[1] + d[7] - 2.0*d[4]);
@@ -5540,13 +5574,15 @@ fn holeAround(at: vec2i, uv: vec2f) {
     holeSky = true;
   }
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
-  if (tone.y - tone.x > (1.0 + 1.5*thrift())*gas || (sky && seen.y - seen.x >= 0.25)) { return; }
+  let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
+  if (tone.y - tone.x > (1.0 + 1.5*thrift())*gas || curve > (1.0 + 1.5*thrift())*select(0.40*gas, 0.52*gas, planetOn()) || (sky && seen.y - seen.x >= 0.25)) { return; }
   holeKnown = vec4f(max(light.rgb, vec3f(0.0)), select(HOLE_END, clamp(light.w, 0.0, 1.9), sky));
 }
-// Where they do not, its own pixel in the last picture, unless it is its turn.
+// Where they do not, its own pixel in the last picture, unless it is its 16x16 tile's turn.
 // Not in a view at rest, whose pictures add up with their jitter.
 fn holeAgain(pixel: vec2i, uv: vec2f) {
-  if (still() || !tileWaits(pixel/16)) { return; }
+  let tile = pixel/16;
+  if (still() || !tileWaits(tile)) { return; }
   let light = keptAt(heldWhole, seenBefore(uv)*vec2f(textureDimensions(heldWhole)) - 0.5);
   if (light.w > HOLE_END) { return; }
   if (light.w < HOLE_FAINT && !holeSky) { holeFaint(pixel/2, uv); }

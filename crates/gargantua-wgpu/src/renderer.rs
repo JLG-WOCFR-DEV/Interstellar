@@ -1097,7 +1097,7 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&fill_bgl)],
             immediate_size: 0,
         });
-        let held_bgls = [&[11, 12][..0], &[11, 12], &[13]].map(|more| {
+        let held_bgls = [&[11, 12][..0], &[11, 12, 13], &[13]].map(|more| {
             let mut entries = vec![bgl_uniform(8), bgl_tex_2d_unfilterable_f32(9), bgl_tex_2d_u32(10)];
             entries.extend(more.iter().map(|&i| if i == 12 { bgl_tex_2d_u32(i) } else { bgl_tex_2d_unfilterable_f32(i) }));
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -2075,7 +2075,8 @@ impl GargantuaRenderer {
             pass.draw(0..3, 0..1);
         }
         let [fresh, fresh_sky] = &held.fresh;
-        let bg = bind(&self.held_bgls[1], &[(9, &last[0]), (10, &last[1]), (11, fresh), (12, fresh_sky)], true);
+        let whole = &held.whole[self.held_i];
+        let bg = bind(&self.held_bgls[1], &[(9, &last[0]), (10, &last[1]), (11, fresh), (12, fresh_sky), (13, whole)], true);
         draw_scene(
             encoder,
             &[],
@@ -2084,7 +2085,6 @@ impl GargantuaRenderer {
             self.targets.depth_of(light.width, light.height).expect("scene depth"),
             self.pass_ts(),
         );
-        let whole = &held.whole[self.held_i];
         [
             bind(&self.fill_bgl, &[(4, light), (5, &new[1])], false),
             bind(&self.held_bgls[2], &[(9, &new[0]), (10, &new[1]), (13, whole)], true),

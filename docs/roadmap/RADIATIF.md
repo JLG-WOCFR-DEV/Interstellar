@@ -2,7 +2,7 @@
 
 But : donner au style Physique un contrat vérifiable et conserver une image
 Cinéma agréable. Cette étape ne crée pas une simulation du plasma.
-Budgets/dépendances : [index](../../ROADMAP.md).
+Voir les [budgets et dépendances](SOCLE.md#lots-du-socle).
 
 ## R0
 

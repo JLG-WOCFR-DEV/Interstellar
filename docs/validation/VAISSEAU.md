@@ -74,7 +74,9 @@ cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 
 
 ## Points ouverts
 
-- **Fluidité**. À 720p, [PL14](PLANETES.md#le-budget-des-arrivées-pl14) mesure
+- **Fluidité au moment de l’audit**. Depuis, [PL15](PLANETES.md#la-fluidité-au-pilotage-pl15)
+  a amélioré les deux arrivées en rotation. Les chiffres suivants restent ceux de PL14.
+  À 720p, [PL14](PLANETES.md#le-budget-des-arrivées-pl14) mesure
   15,4 ms à l’arrivée sur l’océan, puis 25,5 ms en rotation. Le ras de la mer
   prend 19,5 ms et les cockpits 18,4 et 16,9 ms. Le cache ajoute 33 Mo en 1080p.
   Au ras des nuages, le coût est passé de 8,1 à 9,0 ms.

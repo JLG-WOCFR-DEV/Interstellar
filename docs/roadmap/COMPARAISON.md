@@ -1,7 +1,7 @@
 # P5 : deux vues complètes et pédagogie
 
 But : comparer ce que les métriques produisent avec des conditions observateur,
-disque et affichage explicites. Budgets et dépendances : [index](../../ROADMAP.md).
+disque et affichage explicites. Voir les [budgets et dépendances](SOCLE.md#lots-du-socle).
 
 ## C0
 

@@ -1,7 +1,7 @@
 # Planètes : mesures
 
 Vues de `scene_views` à 1280 × 720 sur GTX 1070, `TIME=54`, meilleur de plusieurs
-passes. Feuille de route : [ROADMAP](../../ROADMAP.md#planètes-25-décembre-2026).
+passes. Feuille de route : [ROADMAP](../../ROADMAP.md#planètes-en-rotation).
 
 ## Temps rendu (PL0)
 

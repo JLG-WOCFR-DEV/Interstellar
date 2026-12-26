@@ -46,7 +46,7 @@ amélioration de l'intégration géodésique dans une passe plein écran.
 
 **Essai borné : port d'un seul test de disque vers Node/Dawn.**
 
-Budget et dépendances : [index](../../ROADMAP.md). Priorité optionnelle ; M3,
+Voir les [budgets et dépendances](SOCLE.md#expériences-optionnelles). Priorité optionnelle ; M3,
 Kerr et P4 peuvent avancer sans cet essai. L'évaluation documentaire ci-dessus
 est faite ; le prototype reste à lancer dans une future tâche autorisée.
 

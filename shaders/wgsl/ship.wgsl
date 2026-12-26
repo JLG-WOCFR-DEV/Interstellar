@@ -24,6 +24,8 @@ struct ShipOut {
   @location(5) @interpolate(flat) below: vec3f,
   @location(6) @interpolate(flat) sky: vec3f,
   @location(7) @interpolate(flat) down: vec3f,
+  @location(8) @interpolate(flat) ddx: vec3f, // one pixel ray step along x and y
+  @location(9) @interpolate(flat) ddy: vec3f,
 }
 // Axes of the turning ship: forward, then the two that carry the modules.
 fn shipAxes() -> mat3x3f {
@@ -106,9 +108,14 @@ fn shipPlace(uv: vec2f) -> vec4f {
   let sine = min(SHIP_REACH*ship.place.w/far, 0.95);
   let reach = sine/sqrt(1.0 - sine*sine)*zoom*(1.0 + dot(uv, uv)/(zoom*zoom)) + 4.0/u.res_time_steps.y;
   let straight = shipRay(uv).d;
+  let axes = shipAxes();
+  let px = 2.0/u.res_time_steps.y;
+  let rx = shipRay(spot.xy + vec2f(px, 0.0)).d;
+  let ry = shipRay(spot.xy + vec2f(0.0, px)).d;
+  out.ddx = (rx/dot(rx, straight) - straight)*axes;
+  out.ddy = (ry/dot(ry, straight) - straight)*axes;
   uv += corner*reach;
   let ray = shipRay(uv);
-  let axes = shipAxes();
   let d = ray.d/dot(ray.d, straight);
   out.eye = (ray.p - ship.place.xyz - far*d)*axes/ship.place.w;
   out.d = d*axes;
@@ -270,10 +277,16 @@ fn hullAt(p: vec3f) -> vec2f {
   if (shuttle.x < best.x) { best = shuttle; }
   return best;
 }
-fn hullNormal(p: vec3f, e: f32) -> vec3f {
+fn hullNormal(p: vec3f, e: f32) -> vec4f {
   let k = vec2f(1.0, -1.0);
-  return normalize(k.xyy*hullAt(p + e*k.xyy).x + k.yyx*hullAt(p + e*k.yyx).x
-    + k.yxy*hullAt(p + e*k.yxy).x + k.xxx*hullAt(p + e*k.xxx).x);
+  let h0 = hullAt(p + e*k.xyy).x;
+  let h1 = hullAt(p + e*k.yyx).x;
+  let h2 = hullAt(p + e*k.yxy).x;
+  let h3 = hullAt(p + e*k.xxx).x;
+  let n = normalize(k.xyy*h0 + k.yyx*h1 + k.yxy*h2 + k.xxx*h3);
+  // Sum of the four tetrahedron taps estimates sub-pixel curvature (0 on planes).
+  let curv = clamp(abs(h0 + h1 + h2 + h3)/max(e, 1e-4), 0.0, 4.0);
+  return vec4f(n, curv);
 }
 struct ShipLight { sun: vec3f, size: f32, bright: vec3f, below: vec3f, sky: vec3f, down: vec3f }
 // What lights it: the burning rim of the disk around the hole, and the deck of
@@ -560,8 +573,14 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
   out.rough = clamp(out.rough, 0.05, 1.0);
   return out;
 }
+var<private> lastCurv: f32 = 0.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
-  let flat = hullNormal(p, max(0.0012, 0.8*foot));
+  let savedMid = shipMid;
+  let savedFine = shipFine;
+  let nc = hullNormal(p, max(0.0012, 0.8*foot));
+  let flat = nc.xyz;
+  let curv = nc.w;
+  lastCurv = curv;
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
   if (shipFine > 0.0 && kind != 3.0) {
     // Paint wears off along the edges: a step inwards comes out again.
@@ -570,6 +589,8 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
     paint.rough = mix(paint.rough, 0.42, 0.6*worn);
   }
   let n = normalize(flat - (paint.bump - flat*dot(paint.bump, flat)));
+  // Curvature specular AA: widen the GGX lobe only on sub-pixel bevels and rims.
+  paint.rough = sqrt(min(paint.rough*paint.rough + 0.14*curv, 1.0));
   // The shadows need no small relief.
   shipFine = 0.0;
   shipMid = 0.0;
@@ -621,11 +642,13 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let fit = min(k.x*k.x, exp2(-9.28*nv))*k.x + k.y;
   let gloss = F0*(-1.04*fit + k.z) + 1.04*fit + k.w;
   let mirror = mix(L.sky, L.below, smoothstep(-0.15 - 0.6*paint.rough, 0.25 + 0.6*paint.rough, dot(r, L.down)))*hollow;
+  shipMid = savedMid;
+  shipFine = savedFine;
   return dull + glint + mirror*gloss + ship.light.xyz*paint.lamp;
 }
 // The flames behind the twelve bells: thin cones of blue light, summed along
-// the ray where it passes closest to each axis, up to stop.
-fn flames(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
+// the ray where it passes closest to each axis, smoothly occluded by the hull.
+fn flames(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
   let power = engineLoad();
   let LONG = mix(0.26, 0.70, power);
   var sum = vec3f(0.0);
@@ -647,7 +670,8 @@ fn flames(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
     var t = dot(at - o.yz, d.yz)/max(sine2, 1e-4);
     let x = clamp(o.x + t*d.x, -0.17 - LONG, -0.17);
     t = dot(vec3f(x, at) - o, d);
-    if (t > stop) { continue; }
+    let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, t);
+    if (vis < 1e-3) { continue; }
     let along = (-0.17 - x)/LONG;
     // A subpixel jet spreads over the pixel, conserving its transverse integral.
     let width = mix(0.020, 0.029, power) + 0.016*along;
@@ -660,11 +684,11 @@ fn flames(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
     let phaseFoot = 38.0*foot/(LONG*sqrt(max(sine2, 1e-6)));
     let detail = 1.0 - smoothstep(0.5*PI, PI, phaseFoot);
     let knots = 1.0 + detail*0.30*cos(38.0*along - 4.0*PI*ship.above.w + f32(i))*exp(-3.0*along);
-    sum += mix(vec3f(0.50, 0.78, 1.0), vec3f(0.05, 0.24, 1.0), smoothstep(0.0, 0.22, along))*(glow*deep*knots*(1.0 + 2.5*exp(-9.0*along)));
+    sum += mix(vec3f(0.50, 0.78, 1.0), vec3f(0.05, 0.24, 1.0), smoothstep(0.0, 0.22, along))*(vis*glow*deep*knots*(1.0 + 2.5*exp(-9.0*along)));
   }
   return sum*ship.light.xyz*(5.0*engineLight());
 }
-fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
+fn beacons(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
   let t = ship.above.w;
   let blink = smoothstep(0.86, 0.94, fract(t*0.55));
   var spots = array<vec4f, 4>(vec4f(0.0, 0.0, 1.01, 1.0), vec4f(0.0, 0.0, -1.01, 1.0),
@@ -673,13 +697,73 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, foot: f32) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0; i < 4; i++) {
     let s = dot(spots[i].xyz - o, d);
-    if (s > stop + 0.03) { continue; }
+    let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, s - 0.03);
+    if (vis < 1e-3) { continue; }
     let off = distance(o + s*d, spots[i].xyz);
     // As small as a lamp, but never finer than a pixel.
     let width = max(0.010, 0.75*foot);
-    sum += tints[i]*(spots[i].w*exp(-off*off/(width*width)));
+    sum += tints[i]*(vis*spots[i].w*exp(-off*off/(width*width)));
   }
   return sum*ship.light.xyz*1.6;
+}
+// Traces one ship ray (hull + grazing edge + beacons + flames).
+struct ShipSample { body: vec3f, lamps: vec3f, cover: f32, near: f32, edge: bool }
+fn shipTrace(eye: vec3f, d: vec3f, foot: f32, L: ShipLight) -> ShipSample {
+  let o = eye - d*dot(eye, d);
+  let b2 = dot(o, o);
+  let R = 1.06;
+  let tube = 1.02 + 2.0*foot;
+  let across = max(dot(d.yz, d.yz), 1e-6);
+  let mid = -dot(o.yz, d.yz)/across;
+  let off = o.yz + mid*d.yz;
+  let wide = tube*tube - dot(off, off);
+  if (b2 > SHIP_REACH*SHIP_REACH) { return ShipSample(vec3f(0.0), vec3f(0.0), 0.0, 1e3, false); }
+  var hit = vec2f(1e3, 0.0);
+  var best = 1e3;
+  var near = 1e3;
+  var graze = vec3f(1e3, 0.0, 0.0);
+  if (b2 < R*R && wide > 0.0) {
+    shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
+    shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
+    let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
+    var s = max(-sqrt(R*R - b2), mid - sqrt(wide/across));
+    var prevH = 1e3;
+    var prevS = s;
+    var prevK = 0.0;
+    for (var i = 0; i < 72; i++) {
+      let h = hullAt(o + s*d);
+      if (h.x > prevH && prevH < 0.95*foot && prevH < graze.x) {
+        graze = vec3f(prevH, prevS, prevK);
+      }
+      if (h.x < best) { best = h.x; near = s; hit = h; }
+      if (h.x < 0.08*foot + 1e-4) {
+        best = 0.0;
+        near += h.x;
+        near += hullAt(o + near*d).x;
+        break;
+      }
+      prevH = h.x;
+      prevS = s;
+      prevK = h.y;
+      s += max(h.x*0.96, 0.04*foot + 5e-5);
+      if (s > half) { break; }
+    }
+  }
+  let cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
+  let lamps = beacons(o, d, near, cover, foot) + flames(o, d, near, cover, foot);
+  var body = vec3f(0.0);
+  lastCurv = 0.0;
+  if (cover > 0.0) {
+    let p = o + near*d;
+    body = shipColour(p, hit.y, d, foot, L);
+    if (graze.x < 0.95*foot && graze.y < near - 1.5*foot) {
+      let gcov = 1.0 - smoothstep(0.05, 0.95, graze.x/foot);
+      let gbody = shipColour(o + graze.y*d, graze.z, d, foot, L);
+      body = mix(body, gbody, gcov);
+    }
+  }
+  let edge = (cover > 0.0 && cover < 0.99) || graze.x < 1.1*foot || (cover > 0.0 && (lastCurv > 0.16 || hit.y == 3.0));
+  return ShipSample(body, lamps, cover, near, edge);
 }
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
@@ -690,54 +774,39 @@ struct ShipSeen { @location(0) light: vec4f, @location(1) hull: vec4f }
   // Where the ray passes closest to the centre, there and in the hole's space.
   let o = inp.eye - d*dot(inp.eye, d);
   let at = ship.place.xyz + shipAxes()*o*ship.place.w;
-  let b2 = dot(o, o);
+  if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
   let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
-  // Hull and flames fit in a sphere, the hull in a cylinder around the axis.
-  let R = 1.06;
-  let tube = 1.02 + 2.0*foot;
-  let across = max(dot(d.yz, d.yz), 1e-6);
-  let mid = -dot(o.yz, d.yz)/across;
-  let off = o.yz + mid*d.yz;
-  let wide = tube*tube - dot(off, off);
-  if (b2 > SHIP_REACH*SHIP_REACH) { return none; }
-  var hit = vec2f(1e3, 0.0);
-  var best = 1e3;
-  var near = 1e3;
-  if (b2 < R*R && wide > 0.0) {
-    shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
-    shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
-    // March, and keep the closest call: it gives the edge its share of a pixel.
-    let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
-    var s = max(-sqrt(R*R - b2), mid - sqrt(wide/across));
-    for (var i = 0; i < 72; i++) {
-      let h = hullAt(o + s*d);
-      if (h.x < best) { best = h.x; near = s; hit = h; }
-      // On the hull: no light of the disk goes through it, however bright.
-      if (h.x < 0.3*foot + 2e-4) {
-        best = 0.0;
-        near += h.x;
-        near += hullAt(o + near*d).x;
-        break;
-      }
-      s += h.x*0.96;
-      if (s > half) { break; }
-    }
-  }
-  let cover = 1.0 - smoothstep(0.12, 0.85, best/foot);
-  let stop = select(1e3, near, cover > 0.5);
-  let lamps = beacons(o, d, stop, foot) + flames(o, d, stop, foot);
-  if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
   let L = ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down);
-  var body = vec3f(0.0);
-  if (cover > 0.0) {
-    let p = o + near*d;
-    body = shipColour(p, hit.y, d, foot, L);
-    // The air in front of it, over the ocean.
-    if (overSea()) { body = mix(0.30*L.sky, body, exp(-5.0*distance(at, u.camPos_focal.xyz)/u.probe.w)); }
+  let s0 = shipTrace(inp.eye, d, foot, L);
+  var bodyCov = s0.cover*s0.body;
+  var lamps = s0.lamps;
+  var cover = s0.cover;
+  let near = s0.near;
+  // Adaptive 4x RGSS on silhouette edges, sharp bevels, and nozzle bells only
+  // (~8% of ship pixels, <1% of the frame): eliminates sub-pixel shimmer without blur.
+  if (s0.edge && !still()) {
+    let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
+    var sumBody = vec3f(0.0);
+    var sumLamps = vec3f(0.0);
+    var sumCov = 0.0;
+    for (var k = 0; k < 4; k++) {
+      let dk = normalize(inp.d + taps[k].x*inp.ddx + taps[k].y*inp.ddy);
+      let sk = shipTrace(inp.eye, dk, foot, L);
+      sumBody += sk.cover*sk.body;
+      sumLamps += sk.lamps;
+      sumCov += sk.cover;
+    }
+    bodyCov = 0.25*sumBody;
+    lamps = 0.25*sumLamps;
+    cover = 0.25*sumCov;
+  }
+  if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
+  if (cover > 0.0 && overSea()) {
+    bodyCov = mix(0.30*cover*L.sky, bodyCov, exp(-5.0*distance(at, u.camPos_focal.xyz)/u.probe.w));
   }
   if (overSea() && waveBefore(shipAxes()*(o - inp.eye)*ship.place.w)) { return none; }
   let gas = gasBefore(at, inp.photon);
-  return ShipSeen(vec4f(min(cover*(gas.xyz + gas.w*body) + gas.w*lamps, vec3f(65504.0)), cover),
+  return ShipSeen(vec4f(min(cover*gas.xyz + gas.w*(bodyCov + lamps), vec3f(65504.0)), cover),
     vec4f(select(0.0, near - dot(inp.eye, d), cover > 0.5)));
 }
 

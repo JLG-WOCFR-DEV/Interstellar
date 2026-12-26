@@ -1274,3 +1274,86 @@ dimensions de sortie, les comptes passent respectivement de 38 à 30 et de 55
 à 12. Cet écart mesure la sensibilité à
 l’échantillonnage spatial. Il reste des écarts sur les silhouettes très contrastées
 et près du disque en vue extérieure.
+
+## Stabilité en mouvement (MA22)
+
+Harnais rejouable : [`crates/gargantua-wgpu/examples/ma22.rs`](../../crates/gargantua-wgpu/examples/ma22.rs)
+(`FRAMES=300 SSAA=4 STARS=1 PL15=1 cargo run --release -p gargantua-wgpu --example ma22`).
+Chaque séquence dure 5 s à 60 images/s (300 images) à 1280 × 720 sur GTX 1070 (Vulkan),
+horloges, pose, exposition et résolution verrouillées. Chaque image en direct est comparée
+à la référence spatiale suréchantillonnée au même instant (4× RGSS sans biais ni flou de
+mouvement) : écart de luminance `e_k(p) = Y(I_k(p)) - Y(R_k(p))`, instabilité temporelle
+`d_k(p) = |e_k(p) - e_{k-1}(p)|`, publiée par son 95ᵉ centile (`d_p95`) et l'écart spatial
+moyen (`mean_err = mean(|e_k|)`).
+
+**Causes isolées et corrigées** (`shaders/wgsl/scene.wgsl`, `shaders/wgsl/ship.wgsl`,
+`crates/gargantua-wgpu/src/renderer.rs`, `index.html`) :
+
+1. **Arcs du disque derrière la planète** (`ocean` à 0,3 rad/s, `ice` à 0,6 rad/s, masque
+   suivant la projection du trou noir hors disque planétaire) :
+   - `fsHoldHalf` lit désormais `heldWhole` (pleine résolution, Catmull-Rom 4×4) au lieu de
+     se contenter de `heldLight` (demi-résolution 3×3) lors de la reprojection des rayons du
+     trou, sans tracer de rayon supplémentaire.
+   - Préfiltrage Nyquist de l'octave `n1` et des octaves hautes de `strands()` sur les arcs
+     lentillés (`plain` et empreinte rasante `0.45 * rayFoot`).
+   - Reconstruction parabolique bornée (`across` clampé aux 4 voisins) à la place du filtre
+     B-spline flou `soft` dans `fillFrom` et `holeAround`, complétée par un critère de
+     courbure (`curveLimit`).
+2. **Gaz rasant et bord du gaz** (`graze`, survol `t = 13 → 18 s` ; `edge`, ras du bord) :
+   - Retrait du tremblement par image et par damier 2×2 (`gDither` et `gEven`) dans le pas
+     `pace` de `volumeStep` (phase réservée à l'accumulation au repos `still()`).
+   - Empreinte le long du rayon (`stepFoot`) dans `gasAt` pour estomper `n2` avant le
+     repliement en vol rasant, plus `curveLimit` (`0.40 * gas`) hors planète dans `fillFrom`.
+3. **Vaisseau en rotation** (`ship-idle` au ralenti, `ship-thrust` à pleine poussée) :
+   - La déformation thermique (`fsAir`) n'est pas à l'origine du scintillement (l'écart est
+     légèrement plus élevé sans `fsAir`, et les étoiles voisines restent stables).
+   - Anticrénelage spéculaire par courbure SDF sans appel supplémentaire (`hullNormal`),
+     couverture continue des silhouettes et rasants internes, occlusion progressive des jets
+     et balises (`flames`, `beacons`), et suréchantillonnage 4× RGSS adaptatif limité aux
+     pixels d'arêtes et de tuyères (`edge && !still()`).
+
+Mesures avant / après sur 300 images (5 s à 60 img/s, 1280 × 720, GTX 1070 Vulkan) :
+
+| Séquence | Variante | Zone | `mean_err` avant → après | `d_p95` avant → après | Gain `d_p95` |
+| --- | --- | --- | ---: | ---: | ---: |
+| `ocean` (0,3 rad/s) | `hold=1` (direct) | `disk-arcs` | 1,440 → 0,910 | 6,294 → 4,285 | **−31,9 %** |
+| `ocean` (0,3 rad/s) | `hold=0` (2scale) | `disk-arcs` | 1,059 → 0,541 | 4,507 → 2,647 | **−41,3 %** |
+| `ice` (0,6 rad/s) | `hold=1` (direct) | `disk-arcs` | 1,635 → 1,103 | 8,630 → 6,353 | **−26,4 %** |
+| `ice` (0,6 rad/s) | `hold=0` (2scale) | `disk-arcs` | 1,127 → 0,615 | 5,493 → 3,434 | **−37,5 %** |
+| `graze` (13 → 18 s) | `scale=1.0` (2scale) | `gas-horizon` | 1,589 → 0,923 | 4,503 → 2,503 | **−44,4 %** |
+| `graze` (13 → 18 s) | `scale=0.7` (mouvement) | `gas-horizon` | 2,160 → 1,260 | 5,085 → 2,647 | **−47,9 %** |
+| `graze` (13 → 18 s) | `scale=1.0` (1pass) | `gas-horizon` | 1,069 → 0,636 | 5,081 → 2,140 | **−57,9 %** |
+| `edge` (bord du gaz) | `scale=0.7` (mouvement) | `gas-limb` | 2,074 → 1,259 | 1,575 → 0,928 | **−41,1 %** |
+| `edge` (bord du gaz) | `scale=1.0` (1pass) | `gas-limb` | 1,126 → 0,702 | 1,647 → 0,787 | **−52,2 %** |
+| `ship-idle` | `air=1` (direct) | `ship-body` | 1,014 → 0,599 | 6,000 → 3,715 | **−38,1 %** |
+| `ship-thrust` | `air=1` (direct) | `ship-body` | 1,054 → 0,629 | 6,571 → 3,856 | **−41,3 %** |
+
+**Temps GPU sur le parcours PL15 (30 s à 0,3 rad/s, 1800 images, 1280 × 720, GTX 1070)** :
+
+| Arrivée | Médiane avant → après | 95ᵉ centile avant → après | Plafond |
+| --- | ---: | ---: | ---: |
+| Océan | 13,45 → **13,70 ms** | 19,37 → **19,71 ms** | 16,7 / 20,0 ms |
+| Glace | 11,51 → **11,44 ms** | 17,41 → **17,03 ms** | 16,7 / 20,0 ms |
+
+**Contrôles de non-régression** :
+
+- Étoiles ponctuelles (coin supérieur gauche du ciel) : `194` pics, aire moyenne à > 25 % du pic
+  `5,39 px²` avant et après (aucun élargissement).
+- Cockpit AA (`node tools/test-cockpit-aa.js`, 768 × 432) : `131` pixels (< 160) en vue normale,
+  `22` pixels (< 80) au pupitre.
+- `npm run verify`, `npm run test:held` (`ocean, turning` rmse 1,569 ; `ice, turning fast` 2,222),
+  `npm run test:render`, `npm run test:weather`, `npm run test:web`, `npm run test:bloom`,
+  `npm run test:cache`, `cargo test --release -p gargantua-core` (50/50),
+  `cargo test --release -p gargantua-wgpu --lib` (41/41), `cargo check -p gargantua-gpui` : tous au vert.
+
+**Essais écartés** : rafraîchissement 1 sur 2 de tuiles 8×8 ou 1×1 dans `fsHoldHalf` (+4 à +6 ms
+au 95ᵉ centile PL15) ; tuiles 8×8 dans `fsHole` (dérive de 3 images sans voisin frais) ; rejet
+par pixel d'âge disque dans `holeAgain` (+3 à +4 ms PL15) ; marge d'overshoot `pad = 0.10` dans
+`holeBefore` / `keptAt` (amplifie le contraste sur 3 reprojections).
+
+**Limites** : sur la glace en rotation rapide (`0,6 rad/s`) avec `hold=1` sur les 5 s complètes,
+le gain est de −26,4 % (−33,1 % à l'arrivée, −37,5 % sans cache `hold=0`, `mean_err` −32,5 %) :
+à 3,5 pixels/image, la reprojection sur 4 images laisse un décalage résiduel que seule une
+réduction de période de rafraîchissement dépassant le budget PL15 de 20 ms pourrait effacer.
+Sur `edge` à `scale=1.0` (`2scale`), `d_p95` descend à `0,860` (−29,1 %, `d_p99` −50,0 %), au
+plancher de quantification 8 bits.

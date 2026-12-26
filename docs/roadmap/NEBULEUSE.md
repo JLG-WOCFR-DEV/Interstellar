@@ -1,0 +1,101 @@
+# Nébuleuse — les Piliers de la Création
+
+[Feuille de route](../../ROADMAP.md) · Proposition du 26 décembre 2026 · Aucun lot engagé
+
+**Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
+révèle l’espace entre les colonnes, puis traverse un filet de poussière.
+À sa sortie, une tête brun sombre masque l’amas. Un liseré crème se détache sur le gaz bleu.
+Ce passage doit suffire pour décider si le lieu mérite une cinquième destination.
+
+L’[animation de Denys Bondartsov](https://x.com/ZimOby/status/2136320995426189518)
+sert de référence visuelle. Sa licence reste inconnue. Construire une géométrie
+et une lumière originales, sans importer d’images ou de code du post.
+
+## NEB0
+
+**Question à trancher** — la même matière reste-t-elle convaincante depuis
+la vue d’ensemble jusque dans la poussière, sur la GTX 1070 ?
+
+Construire une maquette WebGPU isolée. Trois volumes irréguliers reliés à leur
+socle suffisent. Calculer une première fois la densité, puis la lumière reçue
+depuis l’amas. Comparer un volume seul à la même base enrichie de détails
+procéduraux de près. Conserver la forme, l’éclairage, l’exposition et le parcours
+entre les deux variantes.
+Comparer les deux techniques à 128³ et à 256³, soit quatre essais.
+
+| Plan de contrôle | Ce qu’on doit pouvoir juger | Défaut à rechercher |
+| --- | --- | --- |
+| Face, pose fixe | Les trois silhouettes se détachent et le cœur reste sombre | Contours brûlés, aplats opaques |
+| Quart de tour latéral | Les têtes se décalent selon leur profondeur | Décor plat, texture alignée sur la caméra |
+| Passage entre deux têtes | Le liseré reste du côté de l’amas | Halo uniforme, marches dans les ombres |
+| Entrée et sortie de la poussière | La lumière s’atténue puis revient progressivement | Mur, bord de boîte, grain immobile à l’écran, bandes |
+
+**Mesures proposées.** À 1280 × 720, répéter le trajet de 30 s à qualité fixe.
+Séparer le temps de préparation à froid du temps par image en vol. Donner
+médiane et 95ᵉ centile GPU pour chaque passage, mémoire maximale, dimensions et
+format des textures. Mesurer aussi la mémoire après avoir quitté la maquette.
+Le budget cible est une médiane de 16,7 ms ou moins, y compris dans la poussière.
+
+**Pourquoi tester deux résolutions.** À titre de calcul, une texture volumique
+avec deux canaux de 16 bits par voxel occupe 8 Mio à 128³ et 64 Mio à 256³,
+hors niveaux de détail, copies et textures temporaires. Vérifier si le détail
+calculé près de la caméra permet de garder le petit volume. Inclure son coût GPU
+dans la comparaison.
+
+**Décision à l’issue de NEB0**
+
+- Si le relief se lit, que la traversée ne révèle aucun bord et que le budget
+  tient, passer à NEB1 avec la variante la moins coûteuse qui remplit ces critères.
+- Si seule la vue lointaine convainc, conserver cette étude pour un fond de ciel.
+  Tester la réduction du coût de la traversée avant d’engager la destination.
+- Si le volume paraît plat en rotation, reprendre la profondeur et l’éclairage
+  avant de détailler les têtes. Si la silhouette reste peu convaincante après
+  NEB1, suspendre l’intégration et consigner ce qui manque.
+
+## De la maquette à la visite
+
+| Lot | Dépend de | Effort | Résultat attendu et contrôle |
+| --- | --- | --- | --- |
+| NEB1 · Formes | NEB0 | L | Têtes en bulbe, cavités, filaments arrachés et globules détachés. Comparer face et profil. Vérifier qu’aucune silhouette ne saute au changement de détail. |
+| NEB2 · Lumière | NEB1 | M | Cœur brun sombre, liseré crème ionisé, voile lumineux et gaz bleu en profondeur. Masquer l’amas pour vérifier la disparition du liseré direct. Régler exposition et halo sans modifier les autres vues. |
+| NEB3 · Étoiles | NEB2 | M | Amas, étoiles enfouies et jet fin. Suivre une étoile devant puis derrière une colonne et vérifier son atténuation par la poussière. |
+| NEB4 · Destination | NEB3 et décision d’intégrer | M | Menu, caméra libre, survol guidé et ambiance originale. Parcourir le même vol dans les pages JS et Rust/Wasm et dans l’application native. Revenir aux quatre destinations actuelles sans résidu sonore ou visuel. |
+
+Le survol guidé reprend les quatre plans de NEB0, puis remonte le long d’une
+tête jusqu’à l’amas. L’utilisateur peut à tout moment prendre la main et revenir
+à la vue d’ensemble.
+
+## Deux options indépendantes
+
+- **NEB5 · Derrière Gargantua (M, après NEB2 et E2).** Rendre le volume une fois
+  dans le fond de ciel, puis laisser la lentille l’étirer en arcs. Présenter cette
+  juxtaposition comme une fiction. Vérifier les coutures du ciel et retrouver
+  exactement les pixels du ciel initial après désactivation.
+- **NEB6 · Infrarouge (S, après NEB3).** Faire varier en fondu la transparence
+  de la poussière pour dévoiler les étoiles cachées. Garder la pose et la
+  géométrie fixes. Préciser qu’il s’agit d’une interprétation inspirée de Webb.
+
+## Ce que le moteur peut réutiliser
+
+| Besoin | Point d’appui existant |
+| --- | --- |
+| Éclairage précalculé et ombres | [Gaz du disque, MA8](../validation/MATIERE.md#ombres-du-gaz-ma8) et [nuages, PL4](../validation/PLANETES.md#nuages-pl4) |
+| Petites structures et détails à distance | [Bruits de matière, PL1](../validation/PLANETES.md#vague-pl1-pl2) et [étoiles, E1](CIEL.md#e1) |
+| Ciel lentillé | [Fond diffus, E2](CIEL.md#e2) |
+| Destination, caméra et film | [Soleil](SOLEIL.md), [survol guidé, PL13](../validation/PLANETES.md#survol-guidé-pl13) et [film, MA16](../validation/MATIERE.md#film-hors-ligne-ma16) |
+
+Préparer le volume à la première visite. Mesurer le démarrage de l’application
+avant et après intégration. Hors vignette du menu, ne pas ajouter d’image aux pages.
+Comparer les vues témoins des autres destinations bit à bit avec NEB5 désactivé.
+Vérifier sur les mêmes poses que le passage du mouvement à l’arrêt conserve la
+forme et la lumière, sans apparition de bandes.
+
+## Repères visuels
+
+Les Piliers de la Création se trouvent dans la nébuleuse de l’Aigle (M16).
+Les [observations de Webb](https://science.nasa.gov/universe/nasas-webb-takes-star-filled-portrait-of-pillars-of-creation/)
+donnent l’échelle des piliers, environ cinq années-lumière, et montrent les étoiles enfouies. Utiliser la [reconstruction de l’ESO](https://eso.org/public/news/eso1518/)
+pour placer le pilier de gauche derrière l’amas NGC 6611 et les autres devant.
+Utiliser la [palette de Hubble](https://svs.gsfc.nasa.gov/30774) pour comparer la vue de face.
+Indiquer dans la destination que les couleurs sont conventionnelles et que les
+faces invisibles depuis la Terre sont reconstituées.
