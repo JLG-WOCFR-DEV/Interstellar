@@ -42,8 +42,16 @@ struct U {
 struct Held {
   back0: vec4f, // rows that lead a direction of this eye to the last one; w: 1 when there is one,
   back1: vec4f, // whose turn it is among four rays,
-  back2: vec4f, // how far the camera has gone around the hole since
-  back3: vec4f, // x: 1 when it has not moved over its planet, high enough, nor turned
+  back2: vec4f,
+  back3: vec4f, // how the camera has gone around the hole since, as a small turn;
+  // w: 1 when it has not moved over its planet, high enough, nor turned
+  // The same three rows for a point of the planet, in its radii from the camera;
+  // w: how far the camera has moved over it along each.
+  land0: vec4f,
+  land1: vec4f,
+  land2: vec4f,
+  land3: vec4f, // the centre of the planet from this eye; w: 1 when its points can be followed
+  drift: vec4f, // the speed the last eye had (beta_pad); w: how much farther from the hole it was
 }
 @group(1) @binding(8) var<uniform> held: Held;
 @group(1) @binding(9) var heldLight: texture_2d<f32>;
@@ -1208,9 +1216,10 @@ fn planetAurora(o: vec3f, d: vec3f, t0: f32, to: f32, time: f32) -> vec3f {
   return sum;
 }
 // Lightning inside the clouds of the night side, for the clouds above p. A stroke
-// that shines, or that will within the next few pictures, leaves its mark.
+// that shines, or that will within the next few pictures, leaves its mark where it
+// would show, brighter than faint.
 var<private> planetStruck: bool = false;
-fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
+fn planetLightning(p: vec3f, mass: f32, time: f32, faint: f32) -> f32 {
   let cell = floor(p*1.35);
   let seed = hash13(cell + vec3f(17.0, 5.0, 31.0));
   let clock = time*0.45 + seed*37.0;
@@ -1226,7 +1235,7 @@ fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
   let wall = min(p*1.35 - cell, cell + vec3f(1.0) - p*1.35);
   let room = smoothstep(0.0, 0.22, min(wall.x, min(wall.y, wall.z)));
   let here = room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
-  planetStruck = planetStruck || (here > 1e-3 && (soon || f < 0.45));
+  planetStruck = planetStruck || (here > faint && (soon || f < 0.35));
   return select(pulse*here, 0.0, soon);
 }
 // The weather between the decks and the sea, along o + t*d from one place to
@@ -1333,6 +1342,8 @@ const RAIN_CELL = 28.0;
 // Light coming along the recorded ray from the planet and its air, and the
 // share of what lies behind that gets through.
 struct PlanetLook { light: vec3f, through: vec3f }
+// How high over the ground is what a ray mostly sees, in planet radii.
+var<private> planetHigh: f32 = 0.0;
 fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   let o = ray.o;
   let d = ray.d;
@@ -1465,7 +1476,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         var glow = (0.92*lit*on + 0.6*rim)*sun + sky;
         let dark = (1.0 - smoothstep(-0.30, 0.05, x));
         if (dark > 0.0) {
-          glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time)*vec3f(0.55, 0.66, 1.00)*1.1;
+          glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time, (1e-3 + 0.01*glow.g)/dark)*vec3f(0.55, 0.66, 1.00)*1.1;
         }
         let gain = T*(1.0 - seen);
         ground += gain*glow;
@@ -1480,6 +1491,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     }
     cover = 1.0 - T;
     if (sumW > 1e-4) { tCloud = sumT/sumW; }
+    if (cover > 0.5) { planetHigh = length(o + tCloud*d) - 1.0; }
     if (hit && cover < 0.985) {
       let qs = normalize(o + to*d);
       // Shadow: the clouds between this point and the disk.
@@ -1853,6 +1865,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   if (met.hit) {
     let p = o + met.t*d;
     let r = length(p);
+    planetHigh = r - 1.0;
     let q = p/r;
     let pix = max(select(ray.foot, (met.t - ray.start)*readAng(), near), 1e-5);
     var n = q;
@@ -2284,7 +2297,15 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
 // ray saw of it. The codes of w are those of holeCode.
 const HOLE_END = 2.0;
 const HOLE_OWN = 4.0;
-const HOLE_PLANET = 6.0; // the light of the pixel itself is kept: the planet hides the hole, most often
+// The light of the pixel itself is kept: on the planet, which hides the hole,
+// with HOLE_AGE more for each picture since it was traced and HOLE_LEVEL for each
+// HIGH_STEP of height; elsewhere, for an eye that stays only.
+const HOLE_PLANET = 6.0;
+const HOLE_AGE = 0.0625;
+const HOLE_LEVEL = 0.00390625;
+const HIGH_STEP = 0.0022;
+const HOLE_SHOWN = 7.0;
+fn shown(code: f32) -> bool { return code > 5.0 && code < 7.5; }
 const HOLE_UNKNOWN = 8.0;
 const HOLE_NEAR = 5.0; // how far from the planet it is kept, in radii (hold.rs)
 var<private> holding: bool = false;
@@ -2295,9 +2316,12 @@ var<private> holdStill: bool = false;
 var<private> holeKnown: vec4f = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
 var<private> holeSeen: vec4f = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
 // What a ray met, in one number: the weight of its sky, or one of the three above.
+// The rays that cross the disk three times draw lines too thin to be read between
+// two rays: they only serve at the whole size, each for its own pixel.
+var<private> holeWhole: bool = false;
 fn holeCode(met: f32, weight: f32) -> f32 {
-  if (met < 0.5) { return HOLE_OWN; }
-  return select(HOLE_END, clamp(weight/u.rot0_sky.w, 0.0, 1.9), met > 1.5);
+  if (met < 0.5 && !holeWhole) { return HOLE_OWN; }
+  return select(HOLE_END, clamp(weight/u.rot0_sky.w, 0.0, 1.9), met > 1.5 || (met < 0.5 && weight > 0.0));
 }
 fn planetApply(col: vec3f, time: f32) -> vec3f {
   if (!planetRay.met) {
@@ -4863,7 +4887,7 @@ fn sceneLight(inp: FSIn) -> vec3f {
   var scale = 1.0;
   for (var leg = 0; leg < 3; leg++) {
     if (home || (skyApart && holeSkip)) { break; }
-    if (planetScene && holeKnown.w == HOLE_PLANET) {
+    if (planetScene && shown(holeKnown.w)) {
       col = holeKnown.rgb;
       rayMet = 16.0;
       break;
@@ -5217,13 +5241,37 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
 // rays disagree. The stars stay exact: the camera goes around with the planet,
 // so the sky behind a direction turns with it.
 struct HoldOut { @location(0) light: vec4f, @location(1) sky: vec4u, @location(2) hole: vec4f }
-// Place of the ray of each block of four that is traced in this picture.
+// Which tile of each four goes anew in this picture.
 fn holeTurn() -> vec2i {
   let k = i32(held.back1.w);
   return vec2i(k & 1, ((k + 1) >> 1u) & 1);
 }
+// Place of the ray of each block of four that is traced in this picture: the one
+// that has waited longest. In a fixed order, what moves by a pixel a picture
+// could go along with it and never be traced again.
+fn rayTurn(block: vec2i) -> vec2i {
+  let first = holeTurn();
+  let size = vec2f(textureDimensions(heldLight));
+  var best = first;
+  var most = -1;
+  for (var k = 0; k < 4; k++) {
+    let place = (first + vec2i(k & 1, ((k + 1) >> 1u) & 1)) & vec2i(1);
+    let spot = vec2i(floor(seenBefore((vec2f(2*block + place) + 0.5)/size)*size));
+    let age = heldAge(spot);
+    if (age > most) { most = age; best = place; }
+  }
+  return best;
+}
+// How many pictures ago the ray of the last one there was traced: in the lowest
+// bits of its direction.
+var<private> holeAge: u32 = 0u;
+fn heldAge(at: vec2i) -> i32 {
+  if (any(at < vec2i(0)) || any(at >= vec2i(textureDimensions(heldLight)))) { return 0; }
+  return i32(textureLoad(heldSky, at, 0).x & 7u);
+}
 fn packSky() -> vec4u {
-  return vec4u(bitcast<vec2u>(octahedral(gSkyDir)),
+  let dir = bitcast<vec2u>(octahedral(gSkyDir));
+  return vec4u((dir.x & ~7u) | holeAge, dir.y,
     pack2x16float(vec2f(gSkyW, gSkyShift)), pack2x16float(vec2f(gSkyLod, gSkyBlur)));
 }
 fn holdSky(dir: vec3f, look: vec3f) {
@@ -5231,11 +5279,20 @@ fn holdSky(dir: vec3f, look: vec3f) {
   gSkyShift = look.x; gSkyLod = look.y; gSkyBlur = look.z;
 }
 fn skyLook(q: vec4u) -> vec3f { return vec3f(unpack2x16float(q.z).y, unpack2x16float(q.w)); }
-// Where the last picture looked in this direction, outside it when nowhere.
+// Where the last picture saw the ray that comes here, outside it when nowhere. An
+// eye farther from the hole sees the same ray closer to it, and has it turned a
+// little around the hole: turnBefore, as a small turn.
+var<private> turnBefore: vec3f = vec3f(0.0);
 fn seenBefore(uv: vec2f) -> vec2f {
   if (held.back0.w < 0.5) { return vec2f(-1.0); }
   let wide = u.res_time_steps.x/u.res_time_steps.y;
-  let n = vec3f((2.0*uv.x - 1.0)*wide, 1.0 - 2.0*uv.y, -u.camPos_focal.w);
+  let axes = ringAxes();
+  let s = boosted(axes*normalize(vec3f((2.0*uv.x - 1.0)*wide, 1.0 - 2.0*uv.y, -u.camPos_focal.w)), u.beta_pad.xyz);
+  let r = length(u.camPos_focal.xyz);
+  let far = held.drift.w/max(-s.x, 0.2);
+  let closer = vec3f(-1.0, 0.0, 0.0) + s*min(s.x, -0.2);
+  let n = transpose(axes)*boosted(normalize(s + far*(r - 1.5)/(r*(r - 1.0))*closer), -held.drift.xyz);
+  turnBefore = held.back3.xyz + staticTetrad(u.camPos_focal.xyz)*(vec3f(0.0, s.z, -s.y)*far*inverseSqrt(r*(r - 1.0)));
   let b = vec3f(dot(held.back0.xyz, n), dot(held.back1.xyz, n), dot(held.back2.xyz, n));
   if (b.z > -1e-3) { return vec2f(-1.0); }
   return vec2f(-b.x/(b.z*wide), b.y/b.z)*0.5 + 0.5;
@@ -5285,12 +5342,12 @@ fn holeBefore(uv: vec2f) -> vec4f {
       look = sumLook;
     }
   }
-  let turn = held.back2.w;
-  holdSky(vec3f(dir.x*cos(turn) - dir.z*sin(turn), dir.y, dir.x*sin(turn) + dir.z*cos(turn)), look);
+  let turned = cross(turnBefore, dir);
+  holdSky(normalize(dir + turned + 0.5*cross(turnBefore, turned)), look);
   return light;
 }
 @fragment fn fsHole(@builtin(position) pos: vec4f) -> HalfOut {
-  let at = 2*vec2i(pos.xy) + holeTurn();
+  let at = 2*vec2i(pos.xy) + rayTurn(vec2i(pos.xy));
   let uv = (vec2f(at) + 0.5)/vec2f(textureDimensions(heldLight));
   // What the planet hid is still hidden, most often. No return here: the stars
   // of sceneLight ask for uniform control flow, even left out.
@@ -5302,11 +5359,18 @@ fn holeBefore(uv: vec2f) -> vec4f {
 @fragment fn fsHoldHalf(inp: FSIn, @builtin(position) pos: vec4f) -> HoldOut {
   let at = vec2i(pos.xy);
   holeKnown = holeBefore(inp.uv);
-  if (holeKnown.w == HOLE_PLANET && !planetKept(at/8)) { holeKnown.w = HOLE_UNKNOWN; }
-  if (holeKnown.w != HOLE_PLANET && held.back0.w > 0.5 && all((at & vec2i(1)) == holeTurn())) {
+  if (shown(holeKnown.w) && !planetKept(at/8)) { holeKnown.w = HOLE_UNKNOWN; }
+  if (!shown(holeKnown.w)) {
+    let land = landBefore(heldLight, at/8, inp.uv);
+    if (land.w > 0.0) { holeKnown = land; }
+  }
+  if (!shown(holeKnown.w) && held.back0.w > 0.5 && all((at & vec2i(1)) == rayTurn(at/2))) {
     holeKnown = textureLoad(freshLight, at/2, 0);
     let q = textureLoad(freshSky, at/2, 0);
     holdSky(fromOctahedral(bitcast<vec2f>(q.xy)), skyLook(q));
+  } else if (holeKnown.w <= HOLE_OWN) {
+    let size = vec2f(textureDimensions(heldLight));
+    holeAge = u32(min(heldAge(vec2i(floor(seenBefore(inp.uv)*size))) + 1, 7));
   }
   holding = true;
   holdStill = true;
@@ -5314,16 +5378,128 @@ fn holeBefore(uv: vec2f) -> vec4f {
   if (gSkyW < 0.02*u.rot0_sky.w && (rayMet == 2.0 || rayMet == 34.0)) { rayMet -= 1.0; }
   return HoldOut(vec4f(light, rayMet), packSky(), keepSeen(vec4f(light, rayMet), holeSeen));
 }
+fn onLand(code: f32) -> bool { return code > 5.0 && code < 6.99; }
+fn landAge(code: f32) -> f32 { return floor((code - HOLE_PLANET)/HOLE_AGE); }
 // What the next picture may take from a pixel of this one.
 fn keepSeen(light: vec4f, hole: vec4f) -> vec4f {
-  return select(hole, vec4f(light.rgb, HOLE_PLANET), light.w == 16.0 && !planetStruck);
+  if (shown(holeKnown.w)) {
+    return vec4f(light.rgb, select(HOLE_SHOWN, holeKnown.w + select(0.0, HOLE_AGE, landAge(holeKnown.w) < 14.0), onLand(holeKnown.w)));
+  }
+  let level = clamp(round(planetHigh/HIGH_STEP), 0.0, 15.0);
+  return select(hole, vec4f(light.rgb, HOLE_PLANET + level*HOLE_LEVEL), light.w == 16.0 && !planetStruck);
 }
 // Whether a pixel of the planet waits for its turn: by tiles, one in four each
 // time, for a graphics card shades pixels by the dozen and waits for the slowest.
 fn tileWaits(tile: vec2i) -> bool { return held.back0.w > 0.5 && any((tile & vec2i(1)) != holeTurn()); }
-fn planetKept(tile: vec2i) -> bool { return held.back3.x > 0.5 && tileWaits(tile); }
+fn planetKept(tile: vec2i) -> bool { return held.back3.w > 0.5 && tileWaits(tile); }
+// What the last picture kept at this spot, between its pixels: the planet, the sky
+// or neither, as the nearest one. HOLE_UNKNOWN on an edge.
+fn keptAt(tex: texture_2d<f32>, near: vec2f) -> vec4f {
+  let size = vec2i(textureDimensions(tex));
+  let none = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
+  let at = floor(near + 0.5);
+  let spot = select(at, near, any(abs(near - at) > vec2f(0.02)));
+  let first = vec2i(floor(spot)) - 1;
+  if (any(first < vec2i(0)) || any(first + 3 >= size)) { return none; }
+  let mid = textureLoad(tex, vec2i(at), 0);
+  let land = onLand(mid.w);
+  if (!land && mid.w > HOLE_END) { return none; }
+  // A cubic a little sharper than the usual one, for it is taken again and again;
+  // never past the four pixels around.
+  let t = spot - floor(spot);
+  let across = array<vec2f, 4>(-0.5*t*(1.0 - t)*(1.0 - t), (1.5*t - 2.5)*t*t + 1.0, ((2.0 - 1.5*t)*t + 0.5)*t, -0.5*t*t*(1.0 - t));
+  var sum = vec4f(0.0);
+  var low = vec4f(1e9);
+  var high = vec4f(-1e9);
+  for (var k = 0; k < 16; k++) {
+    let step = vec2i(k%4, k/4);
+    let w = across[step.x].x*across[step.y].y;
+    var c = textureLoad(tex, first + step, 0);
+    // Gas that hides nearly all the sky is as good as gas that hides it.
+    let same = (c.w < HOLE_END) == (mid.w < HOLE_END) || max(c.w%HOLE_END, mid.w%HOLE_END) < HOLE_FAINT;
+    if (!select(c.w <= HOLE_END && same, onLand(c.w), land)) {
+      if (abs(w) > 1e-3) { return none; }
+      c = mid;
+    }
+    if (!land) { c.w = c.w%HOLE_END; }
+    sum += w*c;
+    if (all((step == vec2i(1)) | (step == vec2i(2)))) {
+      low = min(low, c);
+      high = max(high, c);
+    }
+  }
+  // On the planet, the age of the oldest and the height of the nearest.
+  let old = mid.w + (landAge(high.w) - landAge(mid.w))*HOLE_AGE;
+  let code = select(select(HOLE_END, clamp(sum.w, 0.0, 1.9), mid.w < HOLE_END), old, land);
+  return vec4f(clamp(sum.rgb, low.rgb, high.rgb), code);
+}
+// Where a direction of this eye points around the planet, on its own axes: the eye
+// goes so fast around the hole that the two are some hundredths apart.
+fn landSight(n: vec3f) -> vec3f {
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let a = 0.5*spinOn();
+  let k = launchPhoton(n, camRot, u.camPos_focal.xyz, u.beta_pad.xyz);
+  let flow = kerrFlow(u.camPos_focal.xyz, k.xyz, k.w, a);
+  let c = probeCenter(u.res_time_steps.z);
+  let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a);
+  return normalize((flow.dx + cross(probeNormal(), c)*(Omega*flow.delayRate))*camRot);
+}
+// Its light where this point of the planet was in the last picture, when the eye
+// moves over it. How high the point is, that picture tells, from a first guess.
+// w: 0 where it is not known.
+const LAND_HIGH = 0.016;
+const LAND_OLD = 5.0;
+fn landBefore(tex: texture_2d<f32>, tile: vec2i, uv: vec2f) -> vec4f {
+  if (held.land3.w < 0.5 || held.back3.w > 0.5 || still() || !tileWaits(tile)) { return vec4f(0.0); }
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  let n = normalize(vec3f((2.0*uv.x - 1.0)*wide, 1.0 - 2.0*uv.y, -u.camPos_focal.w));
+  let c = held.land3.xyz;
+  if (dot(n, c) < 0.0 || dot(c - dot(n, c)*n, c - dot(n, c)*n) > 1.3) { return vec4f(0.0); }
+  let to = landSight(n);
+  let B = dot(to, c);
+  let off = dot(c - B*to, c - B*to);
+  let gone = (held.land0.xyz*held.land0.w + held.land1.xyz*held.land1.w)/dot(held.land0.xyz, held.land0.xyz) + held.land2.xyz*held.land2.w;
+  let size = vec2f(textureDimensions(tex));
+  var spot = vec2f(0.0);
+  var high = LAND_HIGH;
+  for (var k = 0; k < 2; k++) {
+    let inside = (1.0 + high)*(1.0 + high) - off;
+    // Not on the edge, where the relief shows from the side.
+    if (inside < 0.04) { return vec4f(0.0); }
+    let was = normalize((B - sqrt(inside))*to + gone);
+    var m = normalize(n + was - to);
+    if (k == 1) { m += was - landSight(m); }
+    let b = vec3f(dot(held.land0.xyz, m), dot(held.land1.xyz, m), dot(held.land2.xyz, m));
+    if (b.z > -1e-3) { return vec4f(0.0); }
+    spot = (vec2f(-b.x/(b.z*wide), b.y/b.z)*0.5 + 0.5)*size;
+    if (any(spot < vec2f(0.0)) || any(spot >= size)) { return vec4f(0.0); }
+    let code = textureLoad(tex, vec2i(spot), 0).w;
+    if (!onLand(code)) { return vec4f(0.0); }
+    if (k == 0) { high = fract(code/HOLE_AGE)*HOLE_AGE/HOLE_LEVEL*HIGH_STEP; }
+  }
+  let light = keptAt(tex, spot - 0.5);
+  if (!onLand(light.w) || landAge(light.w) >= LAND_OLD) { return vec4f(0.0); }
+  return light;
+}
+var<private> holeSky: bool = false; // holeAround or holeFaint knows the sky at least
+// Through gas that hides nearly all of it, the sky of the nearest ray that sees it,
+// spread as an even one: the gas ends some of the rays around, and the others early.
+const HOLE_FAINT = 0.05;
+fn holeFaint(at: vec2i, uv: vec2f) {
+  let size = vec2i(textureDimensions(heldLight));
+  var close = 9.0;
+  for (var k = 0; k < 9; k++) {
+    let to = clamp(at + vec2i(k%3, k/3) - 1, vec2i(0), size - 1);
+    let by = (uv*vec2f(size) - vec2f(to) - 0.5)*2.0*pixAng();
+    if (dot(by, by) >= close || textureLoad(heldLight, to, 0).w >= HOLE_END) { continue; }
+    close = dot(by, by);
+    let q = textureLoad(heldSky, to, 0);
+    let dir = fromOctahedral(bitcast<vec2f>(q.xy));
+    holdSky(normalize(dir + by.x*u.rot0_sky.xyz - by.y*u.rot1_physx.xyz), skyLook(q));
+    holeSky = true;
+  }
+}
 // As in fsFill, for the hole alone: known where the nine nearest rays agree.
-var<private> holeSky: bool = false; // they agree on the sky at least
 fn holeAround(at: vec2i, uv: vec2f) {
   let size = vec2i(textureDimensions(heldLight));
   let code = textureLoad(heldLight, clamp(at, vec2i(0), size - 1), 0).w;
@@ -5371,34 +5547,10 @@ fn holeAround(at: vec2i, uv: vec2f) {
 // Not in a view at rest, whose pictures add up with their jitter.
 fn holeAgain(pixel: vec2i, uv: vec2f) {
   if (still() || !tileWaits(pixel/16)) { return; }
-  let size = vec2i(textureDimensions(heldWhole));
-  let spot = seenBefore(uv)*vec2f(size) - 0.5;
-  let at = vec2i(floor(spot + 0.5));
-  if (any(at < vec2i(1)) || any(at >= size - 1)) { return; }
-  var light = textureLoad(heldWhole, at, 0);
-  if (light.w > HOLE_END || (light.w < HOLE_END && !holeSky)) { return; }
-  let t = spot - vec2f(at);
-  let moved = max(abs(t.x), abs(t.y)) > 0.02;
-  // The stars need the four pixels of a quad together.
-  let first = select(at & vec2i(-2), at - 1, moved);
-  let side = select(2, 3, moved);
-  let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
-  var sum = vec4f(0.0);
-  // Bounded as in holeBefore.
-  var low = light.rgb;
-  var high = light.rgb;
-  let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
-  for (var k = 0; k < side*side; k++) {
-    let c = textureLoad(heldWhole, first + vec2i(k%side, k/side), 0);
-    if (c.w > HOLE_END || (c.w < HOLE_END) != (light.w < HOLE_END)) { return; }
-    let step = vec2i(k%side, k/side) - 1;
-    sum += across[k%side].x*across[k/side].y*c;
-    if (all((step == vec2i(0)) | (step == near))) {
-      low = min(low, c.rgb);
-      high = max(high, c.rgb);
-    }
-  }
-  if (moved) { light = vec4f(clamp(sum.rgb, low, high), select(HOLE_END, clamp(sum.w, 0.0, 1.9), light.w < HOLE_END)); }
+  let light = keptAt(heldWhole, seenBefore(uv)*vec2f(textureDimensions(heldWhole)) - 0.5);
+  if (light.w > HOLE_END) { return; }
+  if (light.w < HOLE_FAINT && !holeSky) { holeFaint(pixel/2, uv); }
+  if (light.w < HOLE_END && !holeSky) { return; }
   holeKnown = light;
 }
 fn still() -> bool { return any(u.jitter_pad.xy != vec2f(0.0)); }
@@ -5418,8 +5570,10 @@ fn holeRecall(inp: FSIn, pos: vec4f) {
   if (planetKept(pixel/16) && !still()) {
     let size = vec2f(textureDimensions(heldWhole));
     let light = textureLoad(heldWhole, vec2i(floor(seenBefore(inp.uv)*size)), 0);
-    if (light.w == HOLE_PLANET) { holeKnown = light; return; }
+    if (shown(light.w)) { holeKnown = light; return; }
   }
+  let land = landBefore(heldWhole, pixel/16, inp.uv);
+  if (land.w > 0.0) { holeKnown = land; return; }
   holeAround(pixel/2, inp.uv);
   if (holeKnown.w == HOLE_UNKNOWN) { holeAgain(pixel, inp.uv); }
 }
@@ -5431,7 +5585,7 @@ fn holeRecall(inp: FSIn, pos: vec4f) {
 @fragment fn fsHoldSort(inp: FSIn, @builtin(position) pos: vec4f) {
   holeRecall(inp, pos);
   // x: not known; y: known whole, which must go for the four.
-  let row = select(vec2f(0.0), vec2f(1.0), vec2<bool>(holeKnown.w == HOLE_UNKNOWN, holeKnown.w == HOLE_PLANET));
+  let row = select(vec2f(0.0), vec2f(1.0), vec2<bool>(holeKnown.w == HOLE_UNKNOWN, shown(holeKnown.w)));
   let pair = vec2f(max(row.x, abs(dpdxFine(row.x))), abs(dpdxFine(row.y)));
   let quad = vec3f(max(pair.x, abs(dpdyFine(pair.x))), max(pair.y, abs(dpdyFine(pair.y))), abs(dpdyFine(row.y)));
   if (any(quad > vec3f(0.5))) { discard; }
@@ -5439,16 +5593,19 @@ fn holeRecall(inp: FSIn, pos: vec4f) {
 @fragment fn fsHoldKnown(inp: FSIn, @builtin(position) pos: vec4f) -> WholeOut {
   holeRecall(inp, pos);
   holding = true;
+  holeWhole = true;
   let col = sceneLight(inp);
   let light = vec4f(col, rayMet);
   return wholeOut(light, keepSeen(light, holeSeen));
 }
 @fragment fn fsHold(inp: FSIn) -> WholeOut {
   holding = true;
+  holeWhole = true;
   let light = sceneLight(inp);
   // From an eye that stays, all that the pixel shows can serve again.
-  let whole = !planetStruck && (held.back3.x > 0.5 || rayMet == 16.0);
-  return wholeOut(vec4f(light, rayMet), select(holeSeen, vec4f(light, HOLE_PLANET), whole));
+  let kept = keepSeen(vec4f(light, rayMet), holeSeen);
+  let whole = !planetStruck && held.back3.w > 0.5 && !onLand(kept.w);
+  return wholeOut(vec4f(light, rayMet), select(kept, vec4f(light, HOLE_SHOWN), whole));
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.

@@ -1117,7 +1117,7 @@ impl GargantuaRenderer {
             held_pipelines(&device, [read_pl, half_pl, whole_pl, &fill_pl], &vs_mod, &scene_mod);
         let held_ub = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("held_ub"),
-            size: std::mem::size_of::<[[f32; 4]; 4]>() as u64,
+            size: std::mem::size_of::<[[f32; 4]; 9]>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });

@@ -16,6 +16,7 @@ const views=[
   // Four pixels a picture: the last pictures are not of the same place any more,
   // so all that the disk has turned since shows in the difference.
   {name:'ocean, turning',ice:false,yaw:-1.0,pitch:.35,dist:1.9,turn:.3,rmse:2.2},
+  {name:'ice, turning fast',ice:true,yaw:-1.0,pitch:.35,dist:1.9,turn:.6,rmse:2.6},
 ];
 const LIMIT={rmse:1.5,hotFrac:.003};
 (async()=>{

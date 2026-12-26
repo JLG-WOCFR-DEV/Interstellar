@@ -570,3 +570,62 @@ JavaScript : 35 s contre 34 s (45 s sans cela). Première image de la page : 2,4
   bit près.
 
 Coût : deux textures de plus à la taille du rendu, 33 Mo en 1080p, seulement près d'une planète.
+
+## La fluidité au pilotage (PL15)
+
+Après PL14, une arrivée tenait 60 images par seconde caméra immobile, mais plus dès qu'on tournait
+autour de la planète : rien du globe n'était gardé, et une partie du ciel était retracée pour rien.
+
+**Ce qui est fait** (`landBefore`, `landSight`, `keptAt`, `seenBefore`, `rayTurn` dans `scene.wgsl`,
+`hold.rs`, `heldFrom` dans `index.html`)
+
+- **Le globe est gardé pendant qu'on tourne** : chaque pixel montre un point de la planète, repris
+  là où il était dans l'image précédente. Son altitude est gardée avec lui (sommet d'un nuage, mer,
+  glace), et l'aberration est comptée : la caméra suit la planète à 22 % de la vitesse de la
+  lumière, ce qui déplace les points de quelques centièmes. Sans ces deux corrections, les nuages
+  prenaient 0,3 pixel de retard ; il en reste environ 0,1 au pire. Ni le bord du globe ni les
+  éclairs ne sont repris.
+- **Le trou est suivi quand la caméra s'en approche ou s'en éloigne**, ce que tourner autour de la
+  planète fait toujours : le même rayon courbe est relu là où il passait.
+- **Le rayon retracé est le plus ancien de son carré de quatre.** L'ordre était fixe : là où le ciel
+  défilait d'un pixel par image, il avançait avec cet ordre et certains rayons n'étaient jamais
+  refaits. Une tache de ciel était alors entièrement retracée, et grandissait avec le temps.
+- **Un éclair n'est recalculé que là où il se voit** : ceux du côté jour l'étaient aussi.
+- **Les arcs les plus fins** (rayons qui traversent trois fois le disque) sont gardés pixel par
+  pixel.
+
+Mesures sur GTX 1070, 1280 × 720, horodatage de la carte graphique, 30 s de rotation à 0,3 rad/s,
+soit plus d'un tour :
+
+| Arrivée (ms) | Médiane avant | Médiane après | 95ᵉ centile avant | 95ᵉ centile après |
+| --- | ---: | ---: | ---: | ---: |
+| Océan | 16,2 | **13,5** | 26,3 | **19,6** |
+| Glace | 16,5 | **11,7** | 25,5 | **17,4** |
+
+Les 5 premières secondes, le 95ᵉ centile selon la vitesse, avant les deux derniers réglages :
+
+| Vitesse (rad/s) | Océan avant | Océan après | Glace avant | Glace après |
+| --- | ---: | ---: | ---: | ---: |
+| 0,1 | 26,1 | 19,4 | 23,2 | 16,5 |
+| 0,3 | 23,1 | 18,2 | 20,8 | 15,8 |
+| 0,6 | 29,2 | 18,7 | 28,6 | 15,8 |
+| 1,0 | 31,1 | 18,0 | 29,5 | 15,3 |
+
+En 1080p, en tournant à 0,3 rad/s, la médiane passe de 53 à 34 ms sur l'océan et de 47 à 28 ms
+sur la glace ; pas de mémoire en plus. Caméra immobile : inchangé (15 et 12 ms). Ras des nuages :
+inchangé (8,5 ms). Près de la mer et devant les tours : 0,2 à 0,3 ms de plus.
+
+Au tout premier passage, cache du pilote vide, dans l'édition JavaScript : première image en 2,4 s,
+inchangé ; l'arrivée est gardée après 44 s, contre 42 s juste avant, carte partagée avec d'autres
+programmes.
+
+**Fidélité**
+
+- Test natif, écart moyen sur 255 : 0,06 à l'arrivée, 0,50 en tournant à 0,3 rad/s sur l'océan
+  (limite 0,5, inchangée). Un cas est ajouté, la glace à 0,6 rad/s : 0,62, limite 0,7. À cette
+  vitesse rien n'était gardé avant ; les quatre dernières images ne se superposent plus, et le
+  retard du gaz compte alors comme un écart.
+- En tournant, la planète perd environ un dixième de son détail le plus fin.
+- Les 60 images fixes de contrôle sont identiques au bit près.
+- Reste visible à la loupe : de petits tirets dans les filets fins du disque quand la vue tourne.
+  Ils existaient avant ; c'est l'objet de MA22.

@@ -245,8 +245,8 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 **Ce qui manque encore**, du plus visible au moins visible :
 
 - **Quelques vues encore sous les 60 i/s** : face à la mer (près de 20 ms), les deux
-  cockpits et le sol gelé (17 à 18 ms), et les arrivées pendant que la caméra tourne
-  (23 à 26 ms).
+  cockpits et le sol gelé (17 à 18 ms), et par moments l'arrivée sur l'océan pendant
+  que la caméra tourne (jusqu'à 22 ms ; médiane 13,5 ms).
 
 | ID | Livrable | Effort | Dépendances | Rendement | Statut |
 | --- | --- | --- | --- | --- | --- |
@@ -264,9 +264,10 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL13 | Survol guidé, une vue de plus par planète : orbite, trouée dans les nuages, vague ou falaises au ras du sol, remontée face au trou. Même chemin dans les trois éditions et pour le film hors ligne | M | PL7, PL8 | Élevé | Fait : 70 secondes par planète ([mesures](docs/validation/PLANETES.md#survol-guidé-pl13)) |
 | PL9 | Finition : comparaison au film, « PC léger », sons accordés, pôles (les vagues s'y étiraient), tests | M | PL2 à PL8, PL13 | Élevé | Fait ([mesures](docs/validation/PLANETES.md#finition-pl9)) |
 | PL14 | Le budget des arrivées : trou gardé en pleine définition, planète gardée quand la caméra reste en place, pixels lents et rapides triés | M | PL11 | Élevé | Fait : 28 → 15 ms sur l'océan, 25 → 12 ms sur la glace ([mesures](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14)) |
+| PL15 | Fluidité au pilotage : planète, trou et ciel suivis pendant que la caméra tourne | M | PL14 | Élevé | Fait : 95ᵉ centile sur 30 s de rotation, 26 → 20 ms sur l'océan, 26 → 17 ms sur la glace ([mesures](docs/validation/PLANETES.md#la-fluidité-au-pilotage-pl15)) |
 | PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
 
-PL10 reste optionnel. Traiter d’abord les à-coups pendant le pilotage (PL15).
+PL10 reste optionnel.
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y
@@ -293,7 +294,7 @@ sur le même parcours, en conservant la résolution et les réglages.
 
 | Priorité | Lot et effort | Première action | Critère de sortie proposé |
 | --- | --- | --- | --- |
-| 1 | PL15 · Fluidité au pilotage (M) | Chronométrer séparément fond, planète et cockpit sur 30 s à 0,3 rad/s, puis réutiliser seulement les pixels dont la reprojection reste valide. | À 720p sur GTX 1070, médiane ≤ 16,7 ms et 95ᵉ percentile ≤ 20 ms. Vérifier les silhouettes, le coût au ras des nuages et la mémoire à 1080p. |
+| Fait | PL15 · Fluidité au pilotage (M) | Chronométrer séparément fond, planète et cockpit sur 30 s à 0,3 rad/s, puis réutiliser seulement les pixels dont la reprojection reste valide. | À 720p sur GTX 1070, médiane ≤ 16,7 ms et 95ᵉ percentile ≤ 20 ms. Vérifier les silhouettes, le coût au ras des nuages et la mémoire à 1080p. |
 | 1 | MA22 · Scintillement en mouvement (M) | Rejouer le même trajet rasant et une rotation autour des tuyères. Comparer à une référence suréchantillonnée au même instant, par zone. | Réduire d’au moins 30 % le 95ᵉ percentile de l’erreur temporelle sur les bords. Garder les seuils fixes du cockpit et vérifier que les étoiles restent ponctuelles. |
 | 2 | VA1 · Passer à bord sans saut (M) | Ajouter une commande pour entrer dans le vaisseau suivi en conservant sa position, son cap et sa phase de poussée. Garder les deux plans actuels pour les favoris. | Aller-retour sans déplacement orbital, sans nouvelle vanne à la coupe, avec URL reproductible sur les deux éditions web. |
 | 2 | SON5 · Son des films exportés (M) | Alimenter le mixeur à partir de l’horloge du film, une fois par intervalle audio. Ignorer les sous-images du flou de mouvement. | Sur 70 s à 24 et 60 i/s, écart image-son inférieur à une image, mêmes événements et option d’export muet. |
@@ -413,10 +414,10 @@ pour faire passer une variante.
 
 ## Passation active
 
-Au 26 décembre, sur `feat/light-mode-and-organ`, la base locale est `0036e5a`
-(PL14). MA21 et SON4 sont documentés dans [VAISSEAU](docs/validation/VAISSEAU.md).
-Commencer par enregistrer les trajectoires déterministes de PL15 et MA22.
-Le scénario au repos ne suffit pas pour conclure sur la fluidité en virage.
+Au 26 décembre, sur `feat/light-mode-and-organ`, PL15 suit MA21 et SON4 (`8682b54`).
+[PL15](docs/validation/PLANETES.md#la-fluidité-au-pilotage-pl15) est fait ; la suite est
+MA22, le scintillement en mouvement. Commencer par enregistrer ses trajectoires
+déterministes : le scénario au repos ne suffit pas pour conclure en virage.
 
 ### Archive du chantier Matière
 

@@ -2457,6 +2457,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             ("ocean, arriving", false, [-1.0, 0.35, 1.9], 0.0),
             ("ice, arriving", true, [-1.0, 0.35, 1.9], 0.0),
             ("ocean, turning", false, [-1.0, 0.35, 1.9], 0.3),
+            ("ice, turning fast", true, [-1.0, 0.35, 1.9], 0.6),
             ("ocean, by night", false, [0.6, 0.25, 1.6], 0.0),
         ] {
             let mut run = |hold: bool| {
@@ -2493,7 +2494,10 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
                 (far + f64::from(u8::from(most > 24)) / (w * h) as f64, mean + sum as f64 / kept[3].len() as f64)
             });
             eprintln!("{shot}: {mean:.3} apart, {:.3}% of the pixels far", far * 100.0);
-            assert!(mean < 0.5 && far < 0.003, "{shot}: {mean:.3}, {far:.5}");
+            // In a fast turn the four pictures no longer lie over each other: gas that
+            // is one of them late counts too.
+            let most = if turn > 0.5 { 0.7 } else { 0.5 };
+            assert!(mean < most && far < 0.003, "{shot}: {mean:.3}, {far:.5}");
         }
     }
 
