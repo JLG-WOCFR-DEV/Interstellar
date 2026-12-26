@@ -944,6 +944,11 @@ mod tests {
         cut.air = None;
         cut.load = 0.99;
         assert!(score.step(&cut, 0.0).cues.is_empty());
+        // Boarding from exterior follow at full thrust (6.2 Rs) never fires a valve cue.
+        let ext = Heard { playing: true, aboard: false, r: Some(6.2), cinema: true, front: None, load: 0.99, air: None, organ: false };
+        assert!(score.step(&ext, 0.0).cues.is_empty());
+        let boarded = Heard { aboard: true, ..ext };
+        assert!(score.step(&boarded, 0.0).cues.is_empty());
     }
 
     /// Each crest that catches the sea view falls once; one jumped over does not.

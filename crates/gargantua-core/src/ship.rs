@@ -329,4 +329,81 @@ mod tests {
         settings.lensing = false;
         assert_eq!(cam.step(&settings, 1016.0, 16.0, 1280, 720, 120.0, 0.6).ship, None);
     }
+
+    /// VA1: boarding the tracked ship keeps its exact orbit, heading, thrust load
+    /// and previous chase camera — both paused and running at full thrust.
+    #[test]
+    fn boarding_the_tracked_ship_keeps_its_orbit_and_chase_camera() {
+        use crate::sound::{Heard, Score};
+        // Peak thrust around t = 27.08 (sin(0.29 * t) ~ +1, load ~ 1.0)
+        for &paused in &[true, false] {
+            let (mut cam, mut settings) = shown("ship", 27.08);
+            settings.paused = paused;
+            [cam.ship_yaw, cam.ship_pitch, cam.ship_dist] = [-0.82, 0.27, 0.19];
+            let mut score = Score::default();
+            let mut now = 1000.0;
+            let dt = 1000.0 / 60.0;
+
+            let before = cam.step(&settings, now, dt, 1280, 720, 120.0, 0.6);
+            let h_before = Heard::of(&before, &settings);
+            assert!(score.step(&h_before, 1.0 / 60.0).cues.is_empty());
+            let s_before = before.ship.unwrap();
+            assert!(!s_before.inside && !s_before.ocean);
+            assert!(h_before.load > 0.99, "peak thrust: {}", h_before.load);
+
+            // Board the tracked ship
+            assert!(cam.toggle_aboard(&settings));
+            assert!(cam.aboard);
+            // Reference at the same instant if paused, or next frame if running
+            let same_t = cam.step(&settings, now, 0.0, 1280, 720, 120.0, 0.6);
+            let s_same = same_t.ship.unwrap();
+            assert!(s_same.inside && !s_same.ocean);
+            assert_eq!(s_same.pos, s_before.pos);
+            assert_eq!(s_same.ahead, s_before.ahead);
+            assert_eq!(s_same.above, s_before.above);
+            let h_same = Heard::of(&same_t, &settings);
+            assert!((h_same.load - h_before.load).abs() < 1e-9);
+            // Valve must NOT fire at the cut into full thrust
+            assert!(score.step(&h_same, 1.0 / 60.0).cues.is_empty(), "valve fired on boarding cut");
+
+            // Turn head & zoom inside cockpit: exterior chase must stay untouched
+            cam.on_drag(&mut settings, 40.0, -20.0, now);
+            cam.on_zoom(&mut settings, -150.0, now);
+            assert_eq!([cam.ship_yaw, cam.ship_pitch, cam.ship_dist], [-0.82, 0.27, 0.19]);
+
+            // Advance a few frames while aboard (orbit continues smoothly when running)
+            let mut prev_pos = s_same.pos;
+            for _ in 0..10 {
+                now += dt;
+                let st = cam.step(&settings, now, dt, 1280, 720, 120.0, 0.6);
+                let sh = st.ship.unwrap();
+                assert!(sh.inside);
+                let step_d = length(std::array::from_fn(|j| sh.pos[j] - prev_pos[j]));
+                if paused {
+                    assert!(step_d < 1e-6);
+                } else {
+                    assert!(step_d > 1e-5 && step_d < 0.02, "orbit continuity: {step_d}");
+                }
+                prev_pos = sh.pos;
+                let _ = score.step(&Heard::of(&st, &settings), 1.0 / 60.0);
+            }
+
+            // Leave the ship: exterior pose & chase camera restored
+            let aboard_last = cam.step(&settings, now, 0.0, 1280, 720, 120.0, 0.6);
+            assert!(cam.toggle_aboard(&settings));
+            assert!(!cam.aboard);
+            let after = cam.step(&settings, now, 0.0, 1280, 720, 120.0, 0.6);
+            let s_after = after.ship.unwrap();
+            assert!(!s_after.inside && !s_after.ocean);
+            assert_eq!(s_after.pos, aboard_last.ship.unwrap().pos);
+            assert_eq!(s_after.ahead, aboard_last.ship.unwrap().ahead);
+            assert_eq!(s_after.above, aboard_last.ship.unwrap().above);
+            assert_eq!([cam.ship_yaw, cam.ship_pitch, cam.ship_dist], [-0.82, 0.27, 0.19]);
+            if paused {
+                assert_eq!(after.cam_pos, before.cam_pos);
+                assert_eq!(after.cam_rot, before.cam_rot);
+            }
+            assert!(score.step(&Heard::of(&after, &settings), 1.0 / 60.0).cues.is_empty());
+        }
+    }
 }

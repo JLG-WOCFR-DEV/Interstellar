@@ -155,6 +155,7 @@ Les lots MA1 à MA20 et SON1 à SON3 précèdent MA21 et SON4 (`8682b54`).
 | MA21 | Quatre blocs moteurs, poussée affichée et visible, horizon local | S | MA20 | Élevé | Fait ([mesures](../validation/VAISSEAU.md)) |
 | SON4 | Montée en régime, structure sous charge et décharge pneumatique, transitions et pause | S | SON1 | Élevé | Fait ([écoute et tests](../validation/VAISSEAU.md)) |
 | MA22 | Stabilité en mouvement : arcs du disque, gaz rasant et vaisseau (harnais 300 images) | M | PL15, MA21 | Élevé | Validé sur branche `feat/light-mode-and-organ` ([mesures](../validation/MATIERE.md#stabilité-en-mouvement-ma22)) |
+| VA1 | Passage à bord du vaisseau suivi (6,2 Rs), retour caméra extérieure, rechargement URL 2 éditions web et natif | M | MA21, SON4 | Élevé | Validé sur branche `feat/light-mode-and-organ` ([tests](../validation/VAISSEAU.md#points-ouverts)) |
 
 ## Planètes (25 décembre 2026)
 

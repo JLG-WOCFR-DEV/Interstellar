@@ -83,9 +83,20 @@ cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 
 - **Stabilité en mouvement**. Le [damier du gaz rasant](MATIERE.md#pavés-dans-le-gaz-rasant)
   a déjà été signalé. Sa persistance reste à mesurer sur une séquence. La mesure
   fixe du cockpit ne couvre ni le damier ni les reflets en rotation.
-- **Continuité**. Les deux plans sont des compositions distinctes. Le suivi se
-  fait à 6,2 rayons de Schwarzschild et la cabine à 12,5. Changer de plan
-  déplace le spectateur même lorsque le régime reste cohérent.
+- **Continuité (VA1 — validé sur branche)**. Depuis le suivi extérieur (`Vaisseau`,
+  6,2 Rs), la commande « Monter à bord / Sortir (C) » (bouton dans le dock, dans les
+  options Caméra et raccourci `C` dans les trois éditions) place la caméra dans le
+  cockpit **du même vaisseau** sur l’orbite `over_gas` à 6,2 Rs, avec position, cap et
+  poussée (`engineLoad`) identiques au bit près à temps égal, puis ramène exactement à
+  la caméra extérieure précédente (`ship_yaw`, `ship_pitch`, `ship_dist`) sans qu’elle
+  soit modifiée pendant le séjour en cabine. À la coupe vers la pleine poussée, `Score::step`
+  et `soundBurn` réinitialisent le seuil sans déclencher la vanne. L’URL conserve
+  `cam=ship&aboard=1` avec les deux poses (`hyaw/hpitch/hdist` et `cyaw/cpitch/cdist`) et
+  recharge exactement la vue dans les deux éditions web (Rust/WASM et JavaScript). Les deux
+  plans existants (`ship` à 6,2 Rs et `cabin` à 12,5 Rs) et les anciens favoris restent
+  inchangés. Tests : `ship::tests::boarding_the_tracked_ship_keeps_its_orbit_and_chase_camera`,
+  `sound::tests::burn_stages_only_on_threshold_crossings`, `testBoarding` dans
+  [`tools/test-navigator.js`](../../tools/test-navigator.js) (éditions Rust et JS).
 - **Export**. Le film hors ligne encode les images seules. Le mixeur sait déjà
   produire un WAV séparé. Il reste à synchroniser les horloges et à réunir les pistes.
 

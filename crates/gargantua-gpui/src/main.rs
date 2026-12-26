@@ -161,6 +161,21 @@ impl GargantuaApp {
         self.shoot(Shot::after(&self.settings, self.navigator.last), cx);
     }
 
+    /// Enter or leave the tracked ship's cockpit (VA1), keeping its orbit and previous camera.
+    pub fn toggle_aboard(&mut self, cx: &mut Context<Self>) {
+        if self.camera.toggle_aboard(&self.settings) {
+            self.toast(
+                if self.camera.aboard {
+                    "À bord du vaisseau"
+                } else {
+                    "Vue extérieure"
+                },
+                cx,
+            );
+            cx.notify();
+        }
+    }
+
     pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {
         self.navigator.toggle(Destination::current(&self.settings));
         cx.notify();
@@ -312,6 +327,7 @@ impl GargantuaApp {
                 self.camera.reset_accum();
                 cx.notify();
             }
+            "c" if self.settings.cam == CameraMode::Ship => self.toggle_aboard(cx),
             "o" => {
                 self.menu_open = !self.menu_open;
                 cx.notify();

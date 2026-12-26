@@ -186,6 +186,82 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.close();
 }
 
+// VA1: board the tracked ship (6.2 Rs), reload from its URL, and return to the previous chase pose.
+async function testBoarding(browser, url, edition) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+  const errors = [];
+  page.on('pageerror', e => errors.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') errors.push(m.text()); });
+  await page.goto(url);
+  await page.evaluate(() => window.gargantuaReady);
+  await page.waitForSelector('.nav');
+
+  const snap = () => page.evaluate(edition => {
+    if (edition === 'rust') {
+      const s = JSON.parse(window.gargantua.settings());
+      const v = JSON.parse(window.gargantua.view_state());
+      const h = window.gargantua.heard();
+      return { cam: s.cam, aboard: v.aboard, hyaw: v.hyaw, hpitch: v.hpitch, hdist: v.hdist, cyaw: v.cyaw, cdist: v.cdist, load: h[5], inside: h[1] > 0, url: location.href };
+    }
+    return { cam: settings.cam, aboard: shipAboard, hyaw: shipCam.yaw, hpitch: shipCam.pitch, hdist: shipCam.dist, cyaw: cabinCam.yaw, cdist: cabinCam.dist, load: 0.5 + 0.5 * Math.sin(0.29 * diskTime), inside: pilots(), url: location.href };
+  }, edition);
+
+  await page.click('.nav-shots [data-shot="ship"]');
+  await page.waitForFunction(edition => (edition === 'rust' ? JSON.parse(gargantua.settings()).cam : settings.cam) === 'ship', edition);
+  await page.evaluate(edition => {
+    if (edition === 'rust') window.gargantua.apply_view(JSON.stringify({ hyaw: -0.92, hpitch: 0.24, hdist: 0.21 }));
+    else { glide = null; Object.assign(shipCam, { yaw: -0.92, pitch: 0.24, dist: 0.21 }); syncViewUrl(); }
+  }, edition);
+  const ext = await snap();
+  assert.equal(ext.cam, 'ship');
+  assert.equal(ext.aboard, false);
+  const btn = edition === 'rust' ? '#dockBoard' : '#boardBtn';
+  assert.equal(await page.isVisible(btn), true, `${edition}: board button visible in ship mode`);
+
+  // Board via keyboard (C) and wait for the rendered frame to reflect `inside`
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('c');
+  await page.waitForFunction(edition => (edition === 'rust' ? window.gargantua.heard()[1] > 0 : pilots()), edition, { timeout: 10000 });
+  const aboard1 = await snap();
+  assert.equal(aboard1.cam, 'ship');
+  assert.equal(aboard1.aboard, true);
+  assert.equal(aboard1.inside, true);
+  assert.ok(Math.abs(aboard1.hyaw - -0.92) < 1e-3 && Math.abs(aboard1.hdist - 0.21) < 1e-3, 'chase pose kept');
+  const u1 = new URL(aboard1.url);
+  assert.equal(u1.searchParams.get('cam'), 'ship');
+  assert.equal(u1.searchParams.get('aboard'), '1');
+
+  // Turn head and zoom while aboard
+  for (const key of ['ArrowRight', 'ArrowRight', '+']) await page.keyboard.press(key);
+  const aboard2 = await snap();
+  assert.ok(Math.abs(aboard2.cyaw) > 0.01 && aboard2.cdist < aboard1.cdist, `${edition}: head steered while aboard`);
+  assert.ok(Math.abs(aboard2.hyaw - -0.92) < 1e-3, `${edition}: chase pose untouched while aboard`);
+
+  // Reload from URL and verify boarded state + chase pose are restored
+  const reloadUrl = aboard2.url;
+  await page.goto(reloadUrl);
+  await page.evaluate(() => window.gargantuaReady);
+  await page.waitForFunction(edition => (edition === 'rust' ? window.gargantua.heard()[1] > 0 : pilots()), edition, { timeout: 10000 });
+  const reloaded = await snap();
+  assert.equal(reloaded.cam, 'ship', `${edition}: cam after URL reload`);
+  assert.equal(reloaded.aboard, true, `${edition}: aboard after URL reload`);
+  assert.equal(reloaded.inside, true, `${edition}: inside after URL reload`);
+  assert.ok(Math.abs(reloaded.cyaw - aboard2.cyaw) < 5e-3, `${edition}: cyaw restored (${reloaded.cyaw} vs ${aboard2.cyaw})`);
+  assert.ok(Math.abs(reloaded.hyaw - -0.92) < 5e-3 && Math.abs(reloaded.hdist - 0.21) < 5e-3, `${edition}: chase pose restored`);
+
+  // Exit via button -> back to exterior chase pose
+  await page.click(btn);
+  await page.waitForFunction(edition => (edition === 'rust' ? window.gargantua.heard()[1] === 0 : !pilots()), edition, { timeout: 10000 });
+  const back = await snap();
+  assert.equal(back.cam, 'ship');
+  assert.equal(back.aboard, false);
+  assert.equal(back.inside, false);
+  assert.ok(Math.abs(back.hyaw - -0.92) < 5e-3 && Math.abs(back.hdist - 0.21) < 5e-3, `${edition}: chase pose after exit`);
+  assert.equal(new URL(back.url).searchParams.get('aboard'), null, `${edition}: aboard cleared in URL`);
+  assert.deepEqual(errors, [], `${edition}: errors during boarding`);
+  await page.close();
+}
+
 (async () => {
   const server = await serve(), base = 'http://127.0.0.1:' + server.address().port;
   const browser = await chromium.launch({ args: ARGS });
@@ -195,6 +271,8 @@ async function visit(browser, url, options, [width, height], edition) {
         await visit(browser, base + url, options, size, name);
         console.log(`ok    navigator ${name} ${size.join('x')}`);
       }
+      await testBoarding(browser, base + url, name);
+      console.log(`ok    boarding ${name} (VA1 URL reload + return)`);
     }
   } finally {
     await browser.close();

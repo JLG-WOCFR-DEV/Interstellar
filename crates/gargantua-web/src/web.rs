@@ -8,6 +8,7 @@ use gargantua_core::{
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
+    ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX, SHIP_DIST_MAX, SHIP_DIST_MIN},
     sound::Heard,
 };
 use gargantua_wgpu::{CacheLayout, CachePreference, GargantuaRenderer, wgpu};
@@ -605,6 +606,73 @@ impl App {
         self.camera.reset_accum();
     }
 
+    /// Whether the camera is aboard the ship (tracked ship at 6.2 Rs, or over a planet).
+    pub fn aboard(&self) -> bool {
+        self.camera.aboard
+    }
+
+    /// Enter or leave the tracked ship's cockpit (VA1), keeping its exact orbit,
+    /// heading, thrust load and the previous exterior chase camera.
+    pub fn set_aboard(&mut self, on: bool) -> bool {
+        self.camera.set_aboard(&self.settings, on)
+    }
+
+    pub fn toggle_aboard(&mut self) -> Option<String> {
+        if self.camera.toggle_aboard(&self.settings) {
+            Some(if self.camera.aboard { "À bord du vaisseau" } else { "Vue extérieure" }.into())
+        } else {
+            None
+        }
+    }
+
+    /// Current camera pose and flags for URL serialization.
+    pub fn view_state(&self) -> String {
+        json!({
+            "cam": self.settings.cam,
+            "aboard": self.camera.aboard,
+            "yaw": self.camera.yaw,
+            "pitch": self.camera.pitch,
+            "dist": self.camera.dist,
+            "hyaw": self.camera.ship_yaw,
+            "hpitch": self.camera.ship_pitch,
+            "hdist": self.camera.ship_dist,
+            "cyaw": self.camera.cabin[0],
+            "cpitch": self.camera.cabin[1],
+            "cdist": self.camera.cabin[2],
+            "pyaw": self.camera.planet_yaw,
+            "ppitch": self.camera.planet_pitch,
+            "pdist": self.camera.planet_dist,
+            "disk_time": self.camera.disk_time,
+        })
+        .to_string()
+    }
+
+    /// Restores camera poses and `aboard` flag from a JSON object (URL reload).
+    pub fn apply_view(&mut self, json_str: &str) -> Result<(), JsValue> {
+        let map: Value = serde_json::from_str(json_str).map_err(js_err)?;
+        let Some(obj) = map.as_object() else { return Ok(()); };
+        let num = |k: &str| obj.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+        if let Some(v) = num("yaw") { self.camera.yaw = v; }
+        if let Some(v) = num("pitch") { self.camera.pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("dist") { self.camera.dist = v; self.camera.clamp_orbit_dist(&self.settings); }
+        if let Some(v) = num("hyaw") { self.camera.ship_yaw = v; }
+        if let Some(v) = num("hpitch") { self.camera.ship_pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("hdist") { self.camera.ship_dist = v.clamp(SHIP_DIST_MIN, SHIP_DIST_MAX); }
+        if let Some(v) = num("cyaw") { self.camera.cabin[0] = v; }
+        if let Some(v) = num("cpitch") { self.camera.cabin[1] = v.clamp(-CABIN_PITCH_MAX, CABIN_PITCH_MAX); }
+        if let Some(v) = num("cdist") { self.camera.cabin[2] = v.clamp(CABIN_DIST_MIN, CABIN_DIST_MAX); }
+        if let Some(v) = num("pyaw") { self.camera.planet_yaw = v; }
+        if let Some(v) = num("ppitch") { self.camera.planet_pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("pdist") { self.camera.planet_dist = v.clamp(1.0 + 1e-4, 14.0); }
+        if let Some(v) = num("disk_time") { self.camera.disk_time = v; }
+        if let Some(on) = obj.get("aboard").and_then(Value::as_bool) {
+            self.camera.aboard = on && matches!(self.settings.cam, CameraMode::Ship | CameraMode::Planet);
+        }
+        self.camera.intro = false;
+        self.camera.reset_accum();
+        Ok(())
+    }
+
     pub fn pointer_down(&mut self, x: f64, y: f64) {
         self.camera.dragging = true;
         self.pointer = Some((x, y));
@@ -712,6 +780,7 @@ impl App {
                 self.camera.reset_accum();
                 None
             }
+            "c" if self.settings.cam == CameraMode::Ship => self.toggle_aboard(),
             "space" if orbiting => {
                 self.settings.paused = !self.settings.paused;
                 Some(if self.settings.paused { "Pause".into() } else { "Lecture".into() })

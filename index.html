@@ -187,6 +187,17 @@
   }
   #menu #geoRow { display: none; gap: 6px; }
   #menu #geoRow.open { display: flex; }
+  #menu #shipRow { display: none; gap: 6px; }
+  #menu #shipRow.open { display: flex; }
+  #boardBtn {
+    position: static; transform: none; padding: 6px 12px; border-radius: 999px;
+    border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.08);
+    color: var(--fg); font: 600 12px/1 var(--font-ui); cursor: pointer; white-space: nowrap;
+  }
+  #boardBtn[aria-pressed="true"] {
+    border-color: rgba(245, 185, 99, 0.7); background: rgba(245, 185, 99, 0.18); color: var(--accent);
+  }
+  #boardBtn[hidden] { display: none; }
   #menu #wormRow { display: none; gap: 6px; }
   #menu #wormRow.open { display: flex; }
   #menu #sunRow { display: none; }
@@ -469,6 +480,7 @@
 <div id="fpsPill" aria-label="Images par seconde">— FPS</div>
 <div id="playbackDock" role="toolbar" aria-label="Lecture et vitesse">
   <button id="pause" type="button" aria-pressed="false">Play</button>
+  <button id="boardBtn" type="button" hidden aria-pressed="false" title="Monter à bord du vaisseau suivi ou revenir à la caméra extérieure (C)">Monter à bord (C)</button>
   <span class="dockSep" aria-hidden="true"></span>
   <label class="speedControl" for="dockSpeed">
     <span>Vitesse</span>
@@ -524,6 +536,9 @@
         <option value="wormhole">Trou de ver (traversée)</option>
         <option value="sun">Soleil</option>
       </select></div>
+    <div class="row" id="shipRow">
+      <button id="oBoard" type="button" title="Monter à bord du vaisseau suivi ou revenir à la caméra extérieure (C)">Monter à bord (C)</button>
+    </div>
     <div class="row" id="wormRow">
       <button id="oWormGo" type="button">Traverser (V)</button>
     </div>
@@ -609,7 +624,7 @@
   <dl>
     <dt><kbd>Flèches</kbd> · <kbd>+/−</kbd></dt><dd>Orbiter et zoomer</dd>
     <dt><kbd>R</kbd> · <kbd>F</kbd> · <kbd>G</kbd></dt><dd>Recentrer, caméra libre, géodésique</dd>
-    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire ou circulariser la géodésique</dd>
+    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lire / circulariser (géodésique) · Monter à bord / sortir (vaisseau)</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd></dt><dd>Destinations, planète / retour Gargantua</dd>
     <dt><kbd>V</kbd> · <kbd>E</kbd></dt><dd>Traverser le trou de ver, éruption du disque ou du Soleil</dd>
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Changer de métrique ou comparer</dd>
@@ -12886,7 +12901,8 @@ function applyUrlCamera(){
   }
   if(['geodesic','free','orbit','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun'].includes(camQ)) setCameraMode(camQ);
   else if(['geodesic','free','flyby','fall','ship','cabin','cinematic','planet','wormhole','sun'].includes(settings.cam)) setCameraMode(settings.cam);
-  shipAboard = settings.cam === 'planet' && _qs.get('aboard') === '1';
+  shipAboard = (settings.cam === 'planet' || settings.cam === 'ship') && _qs.get('aboard') === '1';
+  syncShipBoardUi();
   if(settings.cam === 'free'){
     if(_qs.has('x')) freePos[0] = qNum('x', freePos[0]);
     if(_qs.has('y')) freePos[1] = qNum('y', freePos[1]);
@@ -12933,7 +12949,7 @@ function hear(camera, now){
   sound.step({
     playing: !settings.paused, aboard: pilots() && shipVisible(),
     r: away ? null : Math.hypot(...camera.camPos), cinema,
-    load: settings.cam === 'cabin' ? 0.5 + 0.5*Math.sin(0.29*diskTime) : pilots() ? 0.3 : 0,
+    load: (settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard) ? 0.5 + 0.5*Math.sin(0.29*diskTime) : pilots() ? 0.3 : 0,
     front: cinema && settings.gasGlow && !away ? diskTime : null,
     air: settings.sound && settings.cam === 'planet' ? planetAir() : null
   }, now);
@@ -13007,6 +13023,12 @@ function viewUrl(){
     u.searchParams.set('hyaw', shipCam.yaw.toFixed(3));
     u.searchParams.set('hpitch', shipCam.pitch.toFixed(3));
     u.searchParams.set('hdist', shipCam.dist.toFixed(3));
+    if(shipAboard){
+      u.searchParams.set('aboard', '1');
+      u.searchParams.set('cyaw', cabinCam.yaw.toFixed(3));
+      u.searchParams.set('cpitch', cabinCam.pitch.toFixed(3));
+      u.searchParams.set('cdist', cabinCam.dist.toFixed(2));
+    }
   }
   if(settings.cam === 'cabin'){
     u.searchParams.set('cyaw', cabinCam.yaw.toFixed(3));
@@ -13223,6 +13245,27 @@ function enterWormhole(){
   resetAccum();
 }
 
+function syncShipBoardUi(){
+  const isShip = settings.cam === 'ship';
+  const aboard = isShip && shipAboard;
+  $('shipRow').classList.toggle('open', isShip);
+  $('oBoard').textContent = aboard ? 'Sortir du vaisseau (C)' : 'Monter à bord (C)';
+  $('boardBtn').hidden = !isShip;
+  $('boardBtn').textContent = aboard ? 'Sortir (C)' : 'Monter à bord (C)';
+  $('boardBtn').setAttribute('aria-pressed', String(aboard));
+}
+function setShipAboard(on){
+  if(settings.cam !== 'ship' || shipAboard === on) return;
+  shipAboard = on;
+  glide = null;
+  shipCam.vyaw = shipCam.vpitch = cabinCam.vyaw = cabinCam.vpitch = 0;
+  if(on) Object.assign(cabinCam, CABIN_VIEW);
+  syncShipBoardUi();
+  resetAccum();
+  syncViewUrl();
+  toast(on ? 'À bord du vaisseau' : 'Vue extérieure');
+}
+
 // In pursuit of the ship, over the gas, or aboard it.
 function enterShip(mode){
   settings.cam = mode;
@@ -13235,6 +13278,7 @@ function enterShip(mode){
   shipCam.vyaw = shipCam.vpitch = cabinCam.vyaw = cabinCam.vpitch = 0;
   $('hud').style.display = 'none';
   $('geoRow').classList.remove('open');
+  syncShipBoardUi();
   intro = false;
   resetAccum();
 }
@@ -13395,6 +13439,7 @@ function shoot(id){
   if(['sea', 'sea-cabin', 'ice-cliffs', 'ice-ground', 'ice-cabin'].includes(id)) shipSea = {yaw: to.yaw, pitch: to.pitch};
   seaRide = ['sea', 'sea-cabin'].includes(id) ? SEA_AHEAD : null;
   shipAboard = ['sea-cabin', 'ice-cabin'].includes(id);
+  syncShipBoardUi();
   if(id === 'burst'){
     const {camPos: pos, rot} = orbitPose(to, 0);
     // It rises as the camera comes to rest.
@@ -13427,6 +13472,7 @@ function setCameraMode(mode){
   if(settings.cam === 'cabin' && mode !== 'cabin' && cabinCam.pos) setCamFromPos(cabinCam.pos);
   if(mode !== 'wormhole') $('wormRow').classList.remove('open');
   if(mode !== 'sun') $('sunRow').classList.remove('open');
+  if(mode !== 'ship') syncShipBoardUi();
   // Leaving the Sun returns to the last orbit: its positions are in solar radii.
   if(mode === 'planet') enterPlanet();
   else if(mode === 'wormhole') enterWormhole();
@@ -15108,6 +15154,9 @@ function wireMenu(){
   $('hud').style.display = ['free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(settings.cam) ? 'block' : 'none';
   $('wormRow').classList.toggle('open', settings.cam === 'wormhole');
   $('sunRow').classList.toggle('open', settings.cam === 'sun');
+  syncShipBoardUi();
+  $('oBoard').addEventListener('click', () => setShipAboard(!shipAboard));
+  $('boardBtn').addEventListener('click', () => setShipAboard(!shipAboard));
 
   $('oQuality').addEventListener('change', e => setQuality(e.target.value));
   const toCustom = () => {
@@ -15333,12 +15382,12 @@ function turnView(dx, dy){
     planetCam.vpitch = dy*s;
     planetCam.yaw += planetCam.vyaw;
     planetCam.pitch = Math.max(-1.35, Math.min(1.35, planetCam.pitch+planetCam.vpitch));
-  } else if(settings.cam === 'ship'){
+  } else if(settings.cam === 'ship' && !shipAboard){
     shipCam.vyaw = -dx*0.005;
     shipCam.vpitch = dy*0.005;
     shipCam.yaw += shipCam.vyaw;
     shipCam.pitch = Math.max(-1.35, Math.min(1.35, shipCam.pitch+shipCam.vpitch));
-  } else if(settings.cam === 'cabin'){
+  } else if(settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard){
     // The head turns: what is seen follows the hand.
     cabinCam.vyaw = -dx*0.0028;
     cabinCam.vpitch = dy*0.0028;
@@ -15363,9 +15412,9 @@ function zoomView(k){
     sunZoom(k);
   } else if(settings.cam === 'planet'){
     planetZoom(k);
-  } else if(settings.cam === 'ship'){
+  } else if(settings.cam === 'ship' && !shipAboard){
     shipZoom(k);
-  } else if(settings.cam === 'cabin'){
+  } else if(settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard){
     cabinZoom(k);
   } else if(settings.cam === 'wormhole'){
     wormMove(Math.log(k));
@@ -15428,10 +15477,10 @@ canvas.addEventListener('wheel', e => {
   } else if(settings.cam === 'sun'){
     sunZoom(Math.exp(e.deltaY*0.001));
     syncViewUrl();
-  } else if(settings.cam === 'ship'){
+  } else if(settings.cam === 'ship' && !shipAboard){
     shipZoom(Math.exp(e.deltaY*0.001));
     syncViewUrl();
-  } else if(settings.cam === 'cabin'){
+  } else if(settings.cam === 'cabin' || settings.cam === 'ship' && shipAboard){
     cabinZoom(Math.exp(e.deltaY*0.001));
     syncViewUrl();
   } else if(settings.cam === 'wormhole'){
@@ -15485,6 +15534,7 @@ addEventListener('keydown', e => {
     $('oPlay').textContent = geo.playing ? 'Pause (P)' : 'Lecture (P)';
   }
   if(e.code === 'KeyC' && !e.repeat && settings.cam === 'geodesic'){ geoCircularize(); resetAccum(); }
+  if(e.code === 'KeyC' && !e.repeat && settings.cam === 'ship') setShipAboard(!shipAboard);
   if(e.code === 'KeyK' && !e.repeat){
     const p = settings.cam === 'geodesic' ? geoWorldPos() : null;
     settings.metric = settings.metric === 'kerr' ? 'schwarzschild' : 'kerr';
@@ -15877,7 +15927,7 @@ function shipOverSea(t, view, ice){
   return shipUpright(c.map((x, j) => x + k*zenith[j]), next.map((x, j) => x - zenith[j]), zenith, 0.20);
 }
 // Whether the view is from the cockpit.
-const pilots = () => settings.cam === 'cabin' || settings.cam === 'planet' && shipAboard;
+const pilots = () => settings.cam === 'cabin' || (settings.cam === 'ship' || settings.cam === 'planet') && shipAboard;
 // Over a planet the camera is the pilot: it leans with the ship.
 function shipSway(rot, t){
   const up = rot.slice(3, 6), nose = 0.008*Math.sin(0.29*t), bank = 0.045*Math.sin(0.17*t) + 0.014*Math.sin(0.43*t);
@@ -15901,7 +15951,7 @@ function shipView(now, clock, camPos, rot){
   const lamps = ocean ? 1.2 : 4;
   return [
     // Aboard: the eye, and how far it is behind the glass.
-    ...pose.pos, cam === 'cabin' ? cabinCam.dist : pilots() ? CABIN_VIEW.dist : ocean ? SHIP_SIZE_SEA*PLANET_RADIUS : SHIP_SIZE,
+    ...pose.pos, (cam === 'cabin' || cam === 'ship' && shipAboard) ? cabinCam.dist : pilots() ? CABIN_VIEW.dist : ocean ? SHIP_SIZE_SEA*PLANET_RADIUS : SHIP_SIZE,
     // The beacons repeat every 1/0.55 s: 200 s holds 110 of them.
     ...pose.ahead, pilots() ? 0 : (clock*SHIP_TURN) % (2*Math.PI), ...pose.above, clock % 200,
     lamps, lamps, lamps, ocean ? 2 : 1
@@ -15920,10 +15970,10 @@ function stepShipCamera(state, t, {paused, dragging, moving}){
 }
 
 // Aboard: the head turns by yaw (to its right) and pitch (up) from the bow.
-function stepCabinCamera(state, t, {paused, dragging, moving}){
+function stepCabinCamera(state, t, {paused, dragging, moving}, poseFn = shipCabin){
   const next = stepCameraInertia(state, {paused, dragging});
   next.pitch = Math.max(-CABIN_PITCH_MAX, Math.min(CABIN_PITCH_MAX, next.pitch));
-  const {pos, ahead, above} = shipCabin(t), side = vCross(ahead, above);
+  const {pos, ahead, above} = poseFn(t), side = vCross(ahead, above);
   const cp = Math.cos(next.pitch), sp = Math.sin(next.pitch), cy = Math.cos(next.yaw), sy = Math.sin(next.yaw);
   const flat = ahead.map((x, j) => cy*x + sy*side[j]);
   const fwd = flat.map((x, j) => cp*x + sp*above[j]), up = above.map((x, j) => cp*x - sp*flat[j]);
@@ -16046,8 +16096,8 @@ function advanceCamera(now, dt){
   filmLight = 1;
   if(glide && cam === 'planet') Object.assign(planetCam, stepGlide(now));
   else if(glide && cam === 'sun') Object.assign(sunCam, stepGlide(now));
-  else if(glide && cam === 'ship') Object.assign(shipCam, stepGlide(now));
-  else if(glide && cam === 'cabin') Object.assign(cabinCam, stepGlide(now));
+  else if(glide && cam === 'ship' && !shipAboard) Object.assign(shipCam, stepGlide(now));
+  else if(glide && (cam === 'cabin' || cam === 'ship' && shipAboard)) Object.assign(cabinCam, stepGlide(now));
   else if(glide) ({yaw, pitch, dist} = stepGlide(now));
   if(cam === 'sun'){
     const next = stepSunCamera(sunCam, {paused, dragging});
@@ -16056,6 +16106,12 @@ function advanceCamera(now, dt){
     return next;
   }
   if(cam === 'ship'){
+    if(shipAboard){
+      const next = stepCabinCamera(cabinCam, diskTime, {paused, dragging, moving: !paused && speed > 0}, shipOverGas);
+      Object.assign(cabinCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch});
+      shipCam.pos = next.pos;
+      return next;
+    }
     const next = stepShipCamera(shipCam, diskTime, {paused, dragging, moving: !paused && speed > 0});
     Object.assign(shipCam, {yaw:next.yaw, pitch:next.pitch, vyaw:next.vyaw, vpitch:next.vpitch, pos:next.pos});
     return next;

@@ -1,8 +1,9 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape proposée — VA1 ou SON5.** MA22 est validé sur la
-branche `feat/light-mode-and-organ` ([mesures](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22)).
-La suite porte sur le passage à bord du vaisseau (VA1) ou l'export de films sonorisés (SON5).
+**26 décembre 2026 · Prochaine étape proposée — SON5.** MA22 et VA1 sont validés sur la
+branche `feat/light-mode-and-organ` ([MA22](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22),
+[VA1](docs/validation/VAISSEAU.md#points-ouverts)). La suite porte sur l'export de films
+sonorisés (SON5).
 
 [Priorités](#priorités-après-laudit) · [Dernières mesures](#dernières-mesures) ·
 [Piliers de la Création](docs/roadmap/NEBULEUSE.md) · [Science](docs/roadmap/SOCLE.md) ·
@@ -16,7 +17,6 @@ Aucune date de livraison n’est fixée.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Entrer dans le vaisseau que l’on suit, puis en ressortir | [VA1](#va1--passage-à-bord) | M | Conserver la trajectoire de la vue extérieure |
 | 1 | Exporter un film avec ses sons synchronisés | [SON5](#son5--films-sonorisés) | M | Raccorder le mixeur à l’horloge du film |
 | 2 | Traverser les Piliers de la Création dans une maquette | [NEB0](docs/roadmap/NEBULEUSE.md#neb0) | M | Vérifier le relief et le coût de la traversée |
 | 2 | Lire les instruments sur petit écran, son coupé | [QA1](#qa1--lisibilité-du-pupitre) | S | Tester une vue rapprochée au clavier et au toucher |
@@ -40,18 +40,16 @@ Sur 300 images (5 s à 60 img/s, 1280 × 720, GTX 1070 Vulkan) :
 Le parcours PL15 de 30 s reste sous le plafond (`13,70 / 19,71 ms` océan, `11,44 / 17,03 ms` glace)
 et le cockpit AA passe à `131` (< 160) et `22` (< 80) pixels.
 
-## VA1 · Passage à bord
+## VA1 · Passage à bord (validé sur branche)
 
-**Passer à bord du même vaisseau.** Le [suivi extérieur et le cockpit](crates/gargantua-core/src/ship.rs)
-utilisent aujourd’hui deux orbites, à 6,2 et 12,5 rayons de Schwarzschild.
-Ajouter une commande « Monter à bord » depuis le suivi, avec retour à la caméra
-précédente. Garder les deux plans existants et les anciens favoris.
-
-**Essai de réception** — faire l’aller-retour en pause, puis en pleine poussée.
-À temps égal, vérifier la même position du vaisseau, le même cap et la même
-charge. En marche, vérifier que l’orbite continue et que la vanne ne se déclenche
-pas à la coupe. Recharger la vue depuis son URL dans les deux éditions web et
-rejouer la manœuvre en natif.
+Validé sur `feat/light-mode-and-organ` ([détails et tests](docs/validation/VAISSEAU.md#points-ouverts)).
+Depuis le suivi extérieur (`Vaisseau`, 6,2 Rs), le bouton « Monter à bord / Sortir (C) »
+(dock, options Caméra et touche `C` dans les trois éditions) fait entrer dans le cockpit
+du même vaisseau (même orbite `over_gas`, même cap, même poussée) et revient exactement à
+la caméra extérieure précédente, sans déclencher la vanne à la coupe. Rechargement complet
+par URL validé dans les deux éditions web (`tools/test-navigator.js`), tests unitaires
+Rust (`ship::tests`, `sound::tests`) et compilation `gargantua-gpui` au vert. Les plans
+`ship` et `cabin` existants ainsi que les anciens favoris restent inchangés.
 
 ## SON5 · Films sonorisés
 
@@ -125,7 +123,7 @@ dans la vue normale et 22 au pupitre (seuils : 160 et 80 pixels).
 
 ## Passation active
 
-La prochaine étape est [VA1](#va1--passage-à-bord) ou [SON5](#son5--films-sonorisés) sur la branche `feat/light-mode-and-organ` (MA22 validé sur branche).
+La prochaine étape est [SON5](#son5--films-sonorisés) sur la branche `feat/light-mode-and-organ` (MA22 et VA1 validés sur branche).
 Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
 [la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
 écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).

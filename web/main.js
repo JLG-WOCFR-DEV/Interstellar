@@ -68,6 +68,10 @@ const ui = {
   planet: document.getElementById('planet'),
   ice: document.getElementById('ice'),
   worm: document.getElementById('worm'),
+  shipBoard: document.getElementById('shipBoard'),
+  shipBoardLabel: document.getElementById('shipBoardLabel'),
+  shipBoardCell: document.getElementById('shipBoardCell'),
+  dockBoard: document.getElementById('dockBoard'),
   wormGo: document.getElementById('wormGo'),
   wormGoLabel: document.getElementById('wormGoLabel'),
   wormGoCell: document.getElementById('wormGoCell'),
@@ -240,8 +244,53 @@ async function boot() {
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
   if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
+  const viewPatch = {};
+  for (const k of ['yaw', 'pitch', 'dist', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'pyaw', 'ppitch', 'pdist']) {
+    if (params.has(k) && Number.isFinite(Number(params.get(k)))) viewPatch[k] = Number(params.get(k));
+  }
+  if (params.has('aboard')) viewPatch.aboard = params.get('aboard') === '1';
+  if (Object.keys(viewPatch).length) app.apply_view(JSON.stringify(viewPatch));
 
   const settings = () => JSON.parse(app.settings());
+  const viewState = () => JSON.parse(app.view_state());
+  const syncViewUrl = () => {
+    try {
+      const s = settings();
+      const v = viewState();
+      const u = new URL(location.href);
+      u.searchParams.set('metric', s.metric);
+      u.searchParams.set('spin', String(s.spin));
+      u.searchParams.set('paused', s.paused ? '1' : '0');
+      u.searchParams.set('cam', s.cam);
+      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
+        u.searchParams.delete(k);
+      }
+      if (s.planet || s.cam === 'planet') u.searchParams.set('planet', '1');
+      if (s.ice && (s.planet || s.cam === 'planet')) u.searchParams.set('ice', '1');
+      if (s.worm || s.cam === 'wormhole') u.searchParams.set('worm', '1');
+      if (s.cam === 'ship') {
+        u.searchParams.set('hyaw', v.hyaw.toFixed(3));
+        u.searchParams.set('hpitch', v.hpitch.toFixed(3));
+        u.searchParams.set('hdist', v.hdist.toFixed(3));
+        if (v.aboard) {
+          u.searchParams.set('aboard', '1');
+          u.searchParams.set('cyaw', v.cyaw.toFixed(3));
+          u.searchParams.set('cpitch', v.cpitch.toFixed(3));
+          u.searchParams.set('cdist', v.cdist.toFixed(2));
+        }
+      } else if (s.cam === 'cabin') {
+        u.searchParams.set('cyaw', v.cyaw.toFixed(3));
+        u.searchParams.set('cpitch', v.cpitch.toFixed(3));
+        u.searchParams.set('cdist', v.cdist.toFixed(2));
+      } else if (s.cam === 'planet') {
+        if (v.aboard) u.searchParams.set('aboard', '1');
+        u.searchParams.set('pyaw', v.pyaw.toFixed(3));
+        u.searchParams.set('ppitch', v.ppitch.toFixed(3));
+        u.searchParams.set('pdist', v.pdist.toFixed(4));
+      }
+      history.replaceState(null, '', u);
+    } catch {}
+  };
   const orbit = () => JSON.parse(app.camera_orbit());
   const syncOrbitSliders = () => {
     const o = orbit();
@@ -262,11 +311,13 @@ async function boot() {
     shoot: id => {
       toast(app.shoot(id, !still.matches));
       syncControls();
+      syncViewUrl();
     },
     travel: id => {
       toast(app.travel(id, !still.matches));
       setSciOpen(atBody());
       syncControls();
+      syncViewUrl();
     },
   });
   const syncControls = () => {
@@ -326,6 +377,16 @@ async function boot() {
     ui.probeRLabel.hidden = !s.probe && !planet;
     ui.probeRCell.hidden = !s.probe && !planet;
     ui.worm.checked = s.worm || s.cam === 'wormhole';
+    const isShip = s.cam === 'ship';
+    const aboard = isShip && app.aboard();
+    const boardLabel = aboard ? 'Sortir du vaisseau (C)' : 'Monter à bord (C)';
+    ui.shipBoardLabel.hidden = !isShip;
+    ui.shipBoardCell.hidden = !isShip;
+    ui.shipBoard.textContent = boardLabel;
+    ui.shipBoard.setAttribute('aria-pressed', String(aboard));
+    ui.dockBoard.hidden = !isShip;
+    ui.dockBoard.textContent = aboard ? 'Sortir (C)' : 'Monter à bord (C)';
+    ui.dockBoard.setAttribute('aria-pressed', String(aboard));
     ui.wormGoLabel.hidden = s.cam !== 'wormhole';
     ui.wormGoCell.hidden = s.cam !== 'wormhole';
     ui.sunFlareLabel.hidden = s.cam !== 'sun';
@@ -373,8 +434,16 @@ async function boot() {
     if (!nextPaused && cur.speed <= 0) p.speed = 1.0;
     app.set_settings(JSON.stringify(p));
     syncControls();
+    syncViewUrl();
     toast(nextPaused ? 'En pause' : 'En direct');
   };
+  const toggleBoard = () => {
+    toast(app.toggle_aboard());
+    syncControls();
+    syncViewUrl();
+  };
+  ui.shipBoard.onclick = toggleBoard;
+  ui.dockBoard.onclick = toggleBoard;
   ui.metric.onchange = () => { app.set_settings(JSON.stringify({ metric: ui.metric.value })); syncControls(); };
   ui.spin.oninput = () => {
     const spin = Number(ui.spin.value);
@@ -397,6 +466,7 @@ async function boot() {
     app.set_settings(JSON.stringify({ cam: ui.cam.value }));
     if (atBody()) setSciOpen(true);
     syncControls();
+    syncViewUrl();
   };
   ui.expo.oninput = () => {
     const ev = Number(ui.expo.value);
@@ -584,12 +654,14 @@ async function boot() {
     grab();
     navigation.release();
     if (!controls.hidden) syncOrbitSliders();
+    if (type === 'pointerup') syncViewUrl();
   });
   canvas.addEventListener('wheel', e => {
     e.preventDefault();
     app.wheel(e.deltaMode === 1 ? e.deltaY * 40 : e.deltaY);
     navigation.release();
     if (!controls.hidden) syncOrbitSliders();
+    syncViewUrl();
   }, { passive: false });
   addEventListener('keydown', e => {
     // The browser's own shortcuts, and the keys of an open dialog.
@@ -616,6 +688,9 @@ async function boot() {
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
     if (key === 'm' && !e.repeat) setSciOpen(atBody());
     syncControls();
+    if (['c', 'm', 'f', 'g', 'r', 'k', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) {
+      syncViewUrl();
+    }
   });
   addEventListener('keyup', e => app.key_up(e.key, e.shiftKey));
   // Keys and pointers let go outside the page never say so.

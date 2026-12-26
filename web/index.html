@@ -908,6 +908,11 @@
         <option value="sun">Soleil</option>
       </select>
 
+      <label for="shipBoard" class="sub-row" id="shipBoardLabel">Vaisseau</label>
+      <div class="sub-row" id="shipBoardCell">
+        <button id="shipBoard" class="pill-btn" type="button" title="Monter à bord du vaisseau suivi ou revenir à la caméra extérieure (C)">Monter à bord (C)</button>
+      </div>
+
       <label for="wormGo" class="sub-row" id="wormGoLabel">Trou de ver</label>
       <div class="sub-row" id="wormGoCell">
         <button id="wormGo" class="pill-btn" type="button" title="Traverser le trou de ver (V)">Traverser (V)</button>
@@ -1012,7 +1017,7 @@
     <dt><kbd>K</kbd> · <kbd>B</kbd></dt><dd>Basculer Schwarzschild/Kerr · Comparaison côte à côte</dd>
     <dt><kbd>S</kbd> · <kbd>T</kbd></dt><dd>Exporter PNG sans interface · Télémétrie relativiste</dd>
     <dt><kbd>F</kbd> · <kbd>G</kbd> · <kbd>R</kbd></dt><dd>Caméra libre, géodésique, recentrer</dd>
-    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser la géodésique</dd>
+    <dt><kbd>P</kbd> · <kbd>C</kbd></dt><dd>Lecture / circulariser (géodésique) · Monter à bord / sortir (vaisseau)</dd>
     <dt><kbd>N</kbd> · <kbd>M</kbd> · <kbd>V</kbd></dt><dd>Destinations · Planète / retour Gargantua · Traverser le trou de ver</dd>
     <dt><kbd>J</kbd> · <kbd>U</kbd></dt><dd>Vue suivante du lieu · Son</dd>
     <dt><kbd>E</kbd></dt><dd>Éruption du disque ou du Soleil</dd>
@@ -1024,6 +1029,7 @@
   <div id="toast" class="glass" role="status" aria-live="polite"></div>
   <div class="dock glass" role="toolbar" aria-label="Contrôles principaux">
     <button id="playback" class="pill-btn" type="button" disabled aria-label="Mettre en pause" aria-pressed="false">Play</button>
+    <button id="dockBoard" class="pill-btn" type="button" hidden title="Monter à bord du vaisseau suivi ou revenir à la caméra extérieure (C)">Monter à bord (C)</button>
     <span class="dock-sep" aria-hidden="true"></span>
     <div class="dock-field">
       <label for="dockSpeed">Vitesse</label>

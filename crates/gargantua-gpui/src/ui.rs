@@ -545,7 +545,22 @@ pub fn render_overlay(
                                             this.camera.reset_interstellar();
                                             this.toast("Caméra réinitialisée", cx);
                                         })),
-                                ),
+                                )
+                                .when(s.cam == CameraMode::Ship, |this| {
+                                    this.child(dock_divider(p.divider)).child(
+                                        Button::new("dock-board")
+                                            .small()
+                                            .when(app.camera.aboard, |b| b.primary())
+                                            .label(if app.camera.aboard {
+                                                "Sortir (C)"
+                                            } else {
+                                                "Monter à bord (C)"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_aboard(cx);
+                                            })),
+                                    )
+                                }),
                         )),
                 )
                 // Bottom-right subtle interaction pill; the other cameras have their HUD card
@@ -618,7 +633,7 @@ pub fn render_overlay(
                                          T          Télémétrie relativiste (HUD scientifique)\n\
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
-                                         P / C      Lecture géodésique / Circulariser\n\
+                                         P / C      Lecture / Circulariser (géodésique) · À bord / Sortir (vaisseau)\n\
                                          N          Destinations (flèches, Entrée)\n\
                                          J          Vue suivante du lieu\n\
                                          U          Son\n\
@@ -843,6 +858,23 @@ fn render_options_panel(
                                 .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx))
                                 .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx)),
                         ))
+                        .when(s.cam == CameraMode::Ship, |this| {
+                            this.child(
+                                div().flex().gap(px(6.0)).child(
+                                    Button::new("ship-board")
+                                        .xsmall()
+                                        .when(app.camera.aboard, |b| b.primary())
+                                        .label(if app.camera.aboard {
+                                            "Sortir du vaisseau (C)"
+                                        } else {
+                                            "Monter à bord (C)"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_aboard(cx);
+                                        })),
+                                ),
+                            )
+                        })
                         .when(s.cam == CameraMode::Wormhole, |this| {
                             this.child(
                                 div().flex().gap(px(6.0)).child(
