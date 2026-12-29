@@ -2,6 +2,7 @@
 'use strict';
 // In a still cockpit, compare a single frame (as when dragging) to twelve
 // accumulated samples. Hard steps on the small displays flash in whole rows.
+// And the scene leaves out what the cockpit hides without a trace.
 const assert = require('node:assert/strict');
 const F = require('./fixtures'), H = require('./browser-harness');
 
@@ -31,6 +32,10 @@ const F = require('./fixtures'), H = require('./browser-harness');
       }
       console.log({ pitch, dist, hot });
       assert.ok(hot < limit, `cockpit: ${hot} pixels differ by more than 32/255`);
+      await page.evaluate(() => { blinds = false; renderer.invalidate?.(); resetAccum(); window.fixture.index = 0; });
+      const whole = await H.render(page, 1, true);
+      await page.evaluate(() => { blinds = true; });
+      assert.ok(whole.state.sampleCount === 1 && whole.b64 === first.b64, 'the scene shows where the cockpit hid it');
     }
     H.check(page);
   } finally { await run.close(); }

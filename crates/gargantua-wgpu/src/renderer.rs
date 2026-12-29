@@ -31,6 +31,8 @@ const WGSL_NOISE: &str = include_str!("../../../shaders/wgsl/noise.wgsl");
 const WGSL_SHIP: &str = include_str!("../../../shaders/wgsl/ship.wgsl");
 /// Its cockpit, appended to both in a module of its own.
 const WGSL_CABIN: &str = include_str!("../../../shaders/wgsl/cabin.wgsl");
+/// What it hides of the scene.
+const WGSL_BLIND: &str = include_str!("../../../shaders/wgsl/blind.wgsl");
 const WGSL_SNOW: &str = include_str!("../../../shaders/wgsl/snow.wgsl");
 /// The Sun's scene, appended to WGSL_SCENE (docs/roadmap/SOLEIL.md).
 pub(crate) const WGSL_SUN: &str = include_str!("../../../shaders/wgsl/sun.wgsl");
@@ -146,6 +148,8 @@ struct RenderTargets {
     held: Option<HeldTargets>,
     /// Depth of the ship's hull, and the picture under the air around it.
     air: Option<[Tex2D; 2]>,
+    /// The cockpit, before it is laid over the picture.
+    cabin: Option<Tex2D>,
     /// Depth buffers of the scene pass, by size: fsFill closes in them the
     /// pixels that need no ray.
     depth: Vec<Tex2D>,
@@ -176,6 +180,7 @@ impl RenderTargets {
             half: None,
             held: None,
             air: None,
+            cabin: None,
             depth: Vec::new(),
             bloom_a: Tex2D::new(device, "bloomA", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
             bloom_b: Tex2D::new(device, "bloomB", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
@@ -237,6 +242,12 @@ impl RenderTargets {
     fn ensure_air(&mut self, device: &wgpu::Device, w: u32, h: u32) {
         if self.air.as_ref().is_none_or(|t| t[0].width != w || t[0].height != h) {
             self.air = Some([Tex2D::new(device, "hull", w, h, HULL_FORMAT), Tex2D::new(device, "behind", w, h, HDR_FORMAT)]);
+        }
+    }
+
+    fn ensure_cabin(&mut self, device: &wgpu::Device, w: u32, h: u32) {
+        if self.cabin.as_ref().is_none_or(|t| t.width != w || t.height != h) {
+            self.cabin = Some(Tex2D::new(device, "cabin", w, h, HDR_FORMAT));
         }
     }
 
@@ -453,6 +464,11 @@ pub struct GargantuaRenderer {
     /// Ship, air, dust.
     p_ship: [LazyPipeline; 3],
     p_cabin: LazyPipeline,
+    /// What lays it over the picture, then what closes the scene behind it, at
+    /// the whole size and at half of it.
+    p_blind: [LazyPipeline; 3],
+    blind_bgl: wgpu::BindGroupLayout,
+    blind: bool,
     p_snow: LazyPipeline,
     ship_ub: wgpu::Buffer,
     ship_bg: wgpu::BindGroup,
@@ -637,6 +653,8 @@ fn scene_depth(closes: bool) -> wgpu::DepthStencilState {
 /// what is left behind them.
 const KNOWN: f32 = 0.5;
 const LEFT: f32 = 0.75;
+/// The alpha of a pixel that keeps nothing of the hole (HOLE_UNKNOWN in scene.wgsl).
+const UNKNOWN: f64 = 8.0;
 /// Draws the pixels it has marked, and no other.
 fn known_depth() -> wgpu::DepthStencilState {
     wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Equal), ..scene_depth(false) }
@@ -885,7 +903,7 @@ fn ship_pipelines(
     ]
 }
 
-/// The cockpit, laid over the whole picture (cabin.wgsl).
+/// The cockpit, on its own: its light, and how much it covers (cabin.wgsl).
 fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyPipeline {
     let (device, layout) = (device.clone(), layout.clone());
     LazyPipeline::new(move || {
@@ -902,14 +920,7 @@ fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyP
             fragment: Some(wgpu::FragmentState {
                 module: &module,
                 entry_point: fs,
-                targets: &[
-                    Some(wgpu::ColorTargetState {
-                        format: HDR_FORMAT,
-                        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                        write_mask: wgpu::ColorWrites::COLOR,
-                    }),
-                    Some(wgpu::ColorTargetState { format: HULL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::empty() }),
-                ],
+                targets: &[Some(HDR_FORMAT.into())],
                 compilation_options: fs_options,
             }),
             primitive: wgpu::PrimitiveState { topology: wgpu::PrimitiveTopology::TriangleStrip, ..Default::default() },
@@ -917,6 +928,47 @@ fn cabin_pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout) -> LazyP
             multisample: wgpu::MultisampleState::default(),
             multiview_mask: None,
             cache: None,
+        })
+    })
+}
+
+/// The cockpit over the picture, then the depth it closes, whole then half size
+/// (blind.wgsl).
+fn blind_pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vs_mod: &wgpu::ShaderModule) -> [LazyPipeline; 3] {
+    ["fsLay", "fsShut", "fsShutHalf"].map(|entry| {
+        let (device, layout, vs_mod) = (device.clone(), layout.clone(), vs_mod.clone());
+        LazyPipeline::new(move || {
+            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("gargantua_blind"),
+                source: wgpu::ShaderSource::Wgsl(WGSL_BLIND.into()),
+            });
+            let over = [Some(wgpu::ColorTargetState {
+                format: HDR_FORMAT,
+                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+                write_mask: wgpu::ColorWrites::COLOR,
+            })];
+            let lays = entry == "fsLay";
+            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                label: Some(entry),
+                layout: Some(&layout),
+                vertex: wgpu::VertexState {
+                    module: &vs_mod,
+                    entry_point: Some("vs"),
+                    buffers: &[],
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                },
+                fragment: Some(wgpu::FragmentState {
+                    module: &module,
+                    entry_point: Some(entry),
+                    targets: if lays { &over } else { &[] },
+                    compilation_options: wgpu::PipelineCompilationOptions::default(),
+                }),
+                primitive: wgpu::PrimitiveState::default(),
+                depth_stencil: (!lays).then(|| scene_depth(true)),
+                multisample: wgpu::MultisampleState::default(),
+                multiview_mask: None,
+                cache: None,
+            })
         })
     })
 }
@@ -1175,6 +1227,16 @@ impl GargantuaRenderer {
         });
         let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
         let p_cabin = cabin_pipeline(&device, &ship_pl);
+        let blind_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_blind_bgl"),
+            entries: &[bgl_tex_2d(0), bgl_sampler(1)],
+        });
+        let blind_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_blind_pl"),
+            bind_group_layouts: &[Some(&blind_bgl)],
+            immediate_size: 0,
+        });
+        let p_blind = blind_pipelines(&device, &blind_pl, &vs_mod);
         let p_snow = snow_pipeline(&device, &scene_pl);
         let p_glow = glow_pipelines(&device, &scene_pl, &vs_mod, &scene_mod);
         let (p_halves, p_fill) = half_pipelines(&device, &scene_pl, &fill_pl, &vs_mod, &scene_mod);
@@ -1430,6 +1492,9 @@ impl GargantuaRenderer {
             ship_missed: false,
             p_ship,
             p_cabin,
+            p_blind,
+            blind_bgl,
+            blind: true,
             p_snow,
             ship_ub,
             ship_bg,
@@ -1904,6 +1969,9 @@ impl GargantuaRenderer {
             Some(&self.p_ship[1]),
             Some(&self.p_ship[2]),
             Some(&self.p_cabin),
+            Some(&self.p_blind[0]),
+            Some(&self.p_blind[1]),
+            Some(&self.p_blind[2]),
             scene(Scene::KerrBurst),
             half(Scene::KerrBurst),
             ring(Scene::KerrBurst),
@@ -2049,6 +2117,7 @@ impl GargantuaRenderer {
         [hole, half]: [&wgpu::RenderPipeline; 2],
         scene_bg: &wgpu::BindGroup,
         goes_on: bool,
+        cabin: Option<&wgpu::BindGroup>,
     ) -> [wgpu::BindGroup; 2] {
         let held = self.targets.held.as_ref().expect("held targets");
         let light = &self.targets.half.as_ref().expect("half targets")[0];
@@ -2088,12 +2157,14 @@ impl GargantuaRenderer {
         let [fresh, fresh_sky] = &held.fresh;
         let whole = &held.whole[self.held_i];
         let bg = bind(&self.held_bgls[1], &[(9, &last[0]), (10, &last[1]), (11, fresh), (12, fresh_sky), (13, whole)], true);
+        let depth = self.targets.depth_of(light.width, light.height).expect("scene depth");
+        let shut = self.shut(encoder, cabin, true, depth);
         draw_scene(
             encoder,
             &[],
             (half, scene_bg, Some(&bg)),
             &[&light.view, &new[1].view, &new[0].view],
-            self.targets.depth_of(light.width, light.height).expect("scene depth"),
+            (depth, shut),
             self.pass_ts(),
         );
         [
@@ -2138,7 +2209,66 @@ impl GargantuaRenderer {
     /// What draws the ship of this view, once compiled. It is asked for here.
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
         let ship = state.ship.as_ref().filter(|_| self.ship)?;
-        self.once_ready(if ship.inside { &self.p_cabin } else { &self.p_ship[0] })
+        if !ship.inside {
+            return self.once_ready(&self.p_ship[0]);
+        }
+        let blind = self.p_blind.each_ref().map(|p| self.once_ready(p).is_some());
+        self.once_ready(&self.p_cabin).filter(|_| blind == [true; 3])
+    }
+
+    /// Draws the cockpit on its own, at the size of the picture it goes over.
+    /// Returns what lays it there and closes the scene behind it.
+    fn draw_cabin(&self, encoder: &mut wgpu::CommandEncoder, state: &RenderState, scene_bg: &wgpu::BindGroup) -> Option<wgpu::BindGroup> {
+        let ship = state.ship.as_ref().filter(|s| s.inside)?;
+        let pipeline = self.ship_for(state)?;
+        self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
+        let cabin = self.targets.cabin.as_ref().expect("target of the cockpit");
+        let ops = wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("cabin_pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &cabin.view, depth_slice: None, resolve_target: None, ops })],
+            depth_stencil_attachment: None,
+            timestamp_writes: self.pass_ts(),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_pipeline(pipeline);
+        pass.set_bind_group(0, scene_bg, &[]);
+        pass.set_bind_group(1, &self.ship_bg, &[]);
+        pass.draw(0..4, 0..1);
+        let entry = |binding, resource| wgpu::BindGroupEntry { binding, resource };
+        Some(self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("blind_bg"),
+            layout: &self.blind_bgl,
+            entries: &[
+                entry(0, wgpu::BindingResource::TextureView(&cabin.view)),
+                entry(1, wgpu::BindingResource::Sampler(&self.samp_clamp)),
+            ],
+        }))
+    }
+
+    /// Closes in the `depth` buffer of a scene pass, whole or half size, what the
+    /// cockpit hides. The pass then starts from it.
+    fn shut(&self, encoder: &mut wgpu::CommandEncoder, cabin: Option<&wgpu::BindGroup>, half: bool, depth: &wgpu::TextureView) -> bool {
+        let Some(cabin) = cabin.filter(|_| self.blind) else { return false };
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("shut_pass"),
+            color_attachments: &[],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: self.pass_ts(),
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        let size = depth.texture().size();
+        pass.set_viewport(0.0, 0.0, size.width as f32, size.height as f32, 0.0, 0.0);
+        pass.set_pipeline(self.p_blind[1 + usize::from(half)].get());
+        pass.set_bind_group(0, cabin, &[]);
+        pass.draw(0..3, 0..1);
+        true
     }
 
     /// The same for the air around it, which only Cinema shows: air and dust.
@@ -2175,13 +2305,15 @@ impl GargantuaRenderer {
         pipeline.ready()
     }
 
-    /// Lays what stands apart from the scene over `target`: ring, snow, ship.
+    /// Lays what stands apart from the scene over `target`: ring, snow, then the
+    /// `cabin` drawn before it, or the ship.
     fn draw_over(
         &self,
         encoder: &mut wgpu::CommandEncoder,
         state: &RenderState,
         target: &Tex2D,
         scene_bg: &wgpu::BindGroup,
+        cabin: Option<&wgpu::BindGroup>,
     ) {
         if let Some(ring) = self.ring_for(state) {
             self.draw_ring(encoder, ring, target, scene_bg);
@@ -2192,7 +2324,14 @@ impl GargantuaRenderer {
             pass.set_bind_group(0, scene_bg, &[]);
             pass.draw(0..4, 0..FLAKES);
         }
-        let (Some(pipeline), Some(ship)) = (self.ship_for(state), &state.ship) else { return };
+        if let Some(cabin) = cabin {
+            let mut pass = over_pass(encoder, "ship_pass", &target.view, None, self.pass_ts());
+            pass.set_pipeline(self.p_blind[0].get());
+            pass.set_bind_group(0, cabin, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        let Some(ship) = state.ship.as_ref().filter(|s| !s.inside) else { return };
+        let Some(pipeline) = self.ship_for(state) else { return };
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
         let [hull, behind] = self.targets.air.as_ref().expect("targets of the ship");
         {
@@ -2227,6 +2366,12 @@ impl GargantuaRenderer {
     /// and the snow of the frozen planet (`fsFlake`); on by default.
     pub fn set_air(&mut self, on: bool) {
         self.air = on;
+    }
+
+    /// Whether the scene leaves out what the cockpit hides; on by default. Tests
+    /// compare with all of it.
+    pub fn set_blind(&mut self, on: bool) {
+        self.blind = on;
     }
 
     /// Whether the ship is drawn where the view has one; on by default.
@@ -2497,8 +2642,10 @@ impl GargantuaRenderer {
             if !state.sun && !state.nebula {
                 self.targets.ensure_depth(&self.device, color_w, color_h);
             }
-            if state.ship.is_some() {
-                self.targets.ensure_air(&self.device, color_w, color_h);
+            match &state.ship {
+                Some(ship) if ship.inside => self.targets.ensure_cabin(&self.device, color_w, color_h),
+                Some(_) => self.targets.ensure_air(&self.device, color_w, color_h),
+                None => {}
             }
             let scene_bg = self.scene_bgs[usize::from(state.stars)]
                 .as_ref()
@@ -2521,24 +2668,20 @@ impl GargantuaRenderer {
                 draw_fullscreen_then(encoder, pipeline, then, target_view, scene_bg, self.pass_ts());
             } else {
                 let pipeline = self.select_scene_pipeline(state);
+                let cabin = self.draw_cabin(encoder, state, scene_bg);
                 let depth = |w, h| self.targets.depth_of(w, h).expect("scene depth");
                 let two_scales = two_scales.then(|| self.two_scales_for(state)).flatten();
                 let held = holds.then(|| self.hold_for(state)).flatten().map(|[hole, half, fill, sort, known, whole]| {
-                    ([fill, sort, known, whole], self.draw_held(encoder, [hole, half], scene_bg, goes_on))
+                    ([fill, sort, known, whole], self.draw_held(encoder, [hole, half], scene_bg, goes_on, cabin.as_ref()))
                 });
                 let fill = two_scales.map(|(first, fill)| {
                     if let Some(([fill, ..], [bg, _])) = &held {
                         return (*fill, bg.clone());
                     }
                     let [light, sky] = self.targets.half.as_ref().expect("half targets");
-                    draw_scene(
-                        encoder,
-                        &[],
-                        (first, scene_bg, None),
-                        &[&light.view, &sky.view],
-                        depth(light.width, light.height),
-                        self.pass_ts(),
-                    );
+                    let depth = depth(light.width, light.height);
+                    let shut = self.shut(encoder, cabin.as_ref(), true, depth);
+                    draw_scene(encoder, &[], (first, scene_bg, None), &[&light.view, &sky.view], (depth, shut), self.pass_ts());
                     let read = |binding, view| wgpu::BindGroupEntry {
                         binding,
                         resource: wgpu::BindingResource::TextureView(view),
@@ -2563,8 +2706,9 @@ impl GargantuaRenderer {
                 if held.is_some() {
                     views.push(&self.targets.held.as_ref().expect("held targets").whole[1 - self.held_i].view);
                 }
-                draw_scene(encoder, &before, scene, &views, depth, self.pass_ts());
-                self.draw_over(encoder, state, target, scene_bg);
+                let shut = self.shut(encoder, cabin.as_ref(), false, depth);
+                draw_scene(encoder, &before, scene, &views, (depth, shut), self.pass_ts());
+                self.draw_over(encoder, state, target, scene_bg, cabin.as_ref());
                 if held.is_some() {
                     self.held_i = 1 - self.held_i;
                 }
@@ -2824,8 +2968,10 @@ impl GargantuaRenderer {
             self.ray_cache.builds += 1;
         }
 
-        if state.ship.is_some() {
-            self.targets.ensure_air(&self.device, self.targets.scene.width, self.targets.scene.height);
+        match &state.ship {
+            Some(ship) if ship.inside => self.targets.ensure_cabin(&self.device, sc_w, sc_h),
+            Some(_) => self.targets.ensure_air(&self.device, sc_w, sc_h),
+            None => {}
         }
         let dst_tex = if use_history {
             &self.targets.scene
@@ -2846,7 +2992,8 @@ impl GargantuaRenderer {
         );
         self.ray_cache.shades += 1;
         let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
-        self.draw_over(encoder, state, dst_tex, scene_bg);
+        let cabin = self.draw_cabin(encoder, state, scene_bg);
+        self.draw_over(encoder, state, dst_tex, scene_bg, cabin.as_ref());
 
         if allow_probe
             && !self.ray_cache.probe_verified
@@ -3160,23 +3307,23 @@ fn draw_fullscreen(
 }
 
 /// The scene pass. What comes `before`, each at its depth, first closes the pixels
-/// it can do without a ray.
+/// it can do without a ray. The depth buffer may hold what the cockpit has `shut`.
 fn draw_scene(
     encoder: &mut wgpu::CommandEncoder,
     before: &[(&wgpu::RenderPipeline, &wgpu::BindGroup, f32)],
     scene: (&wgpu::RenderPipeline, &wgpu::BindGroup, Option<&wgpu::BindGroup>),
     targets: &[&wgpu::TextureView],
-    depth: &wgpu::TextureView,
+    (depth, shut): (&wgpu::TextureView, bool),
     ts: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) {
-    let clear = wgpu::Operations {
-        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-        store: wgpu::StoreOp::Store,
-    };
+    // A pixel left out met nothing, and leaves nothing to the next picture.
     let colors: Vec<_> = targets
         .iter()
-        .map(|&view| {
-            Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops: clear })
+        .enumerate()
+        .map(|(i, &view)| {
+            let none = wgpu::Color { a: if i == 0 { 0.0 } else { UNKNOWN }, ..wgpu::Color::TRANSPARENT };
+            let ops = wgpu::Operations { load: wgpu::LoadOp::Clear(none), store: wgpu::StoreOp::Store };
+            Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops })
         })
         .collect();
     let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -3185,7 +3332,7 @@ fn draw_scene(
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: depth,
             depth_ops: Some(wgpu::Operations {
-                load: wgpu::LoadOp::Clear(1.0),
+                load: if shut { wgpu::LoadOp::Load } else { wgpu::LoadOp::Clear(1.0) },
                 store: wgpu::StoreOp::Discard,
             }),
             stencil_ops: None,

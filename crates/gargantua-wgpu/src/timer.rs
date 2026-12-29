@@ -23,8 +23,8 @@ pub enum GpuTimingSource {
     Completion,
 }
 
-/// Timestamps per slot: begin and end of up to 16 passes.
-const QUERIES: u32 = 32;
+/// Timestamps per slot: begin and end of up to 32 passes.
+const QUERIES: u32 = 64;
 const SLOTS: usize = 3;
 
 const IDLE: u8 = 0;

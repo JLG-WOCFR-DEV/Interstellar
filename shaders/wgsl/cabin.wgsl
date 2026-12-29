@@ -1,6 +1,7 @@
 // The cockpit of the ship: what surrounds the camera aboard it. Appended to
-// scene.wgsl and ship.wgsl as a module of its own and drawn over the scene,
-// which shows through its windows: every ray outside is still Kerr's.
+// scene.wgsl and ship.wgsl as a module of its own and laid over the scene, which
+// shows through its windows: every ray outside is still Kerr's. Drawn first, for
+// the scene leaves out what it hides (blind.wgsl).
 //
 // Lengths are in metres, x forward, y up, z to the right, from the eye level of
 // the pilots. ship.place holds the eye: where in the hole's space, and how far
@@ -1026,7 +1027,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
   return CABIN_LAMP*(0.012*INK*inside(display, blur) + 0.007*INK_AMBER*inside(keys, blur));
 }
-@fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
+@fragment fn fsCabin(inp: CabinOut) -> @location(0) vec4f {
   let d = normalize(inp.d);
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
   let pix = pixAng();
@@ -1095,5 +1096,5 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
     light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return ShipSeen(vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil), vec4f(0.0));
+  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil);
 }

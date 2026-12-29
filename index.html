@@ -10281,8 +10281,9 @@ struct DustOut {
 }
 `;
 const WGSL_CABIN = `// The cockpit of the ship: what surrounds the camera aboard it. Appended to
-// scene.wgsl and ship.wgsl as a module of its own and drawn over the scene,
-// which shows through its windows: every ray outside is still Kerr's.
+// scene.wgsl and ship.wgsl as a module of its own and laid over the scene, which
+// shows through its windows: every ray outside is still Kerr's. Drawn first, for
+// the scene leaves out what it hides (blind.wgsl).
 //
 // Lengths are in metres, x forward, y up, z to the right, from the eye level of
 // the pilots. ship.place holds the eye: where in the hole's space, and how far
@@ -11308,7 +11309,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
   return CABIN_LAMP*(0.012*INK*inside(display, blur) + 0.007*INK_AMBER*inside(keys, blur));
 }
-@fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
+@fragment fn fsCabin(inp: CabinOut) -> @location(0) vec4f {
   let d = normalize(inp.d);
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
   let pix = pixAng();
@@ -11377,7 +11378,34 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
     light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return ShipSeen(vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil), vec4f(0.0));
+  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil);
+}
+`;
+const WGSL_BLIND = `// What the cockpit hides is not worth a ray. It is drawn first, on its own
+// (cabin.wgsl: its light, and how much it covers); it closes the depth buffer of
+// the scene where nothing shows through (fsShut, fsShutHalf); then it is laid
+// over the picture (fsLay).
+@group(0) @binding(0) var cabin: texture_2d<f32>;
+@group(0) @binding(1) var near: sampler;
+// Whether four pixels, from this one on, are all behind the walls.
+fn walled(at: vec2i) -> bool {
+  let c = textureGather(3, cabin, near, vec2f(at + 1)/vec2f(textureDimensions(cabin)));
+  return all(c >= vec4f(1.0));
+}
+@fragment fn fsLay(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  return textureLoad(cabin, vec2i(pos.xy), 0);
+}
+// By quads: the scene needs the four rays of each together (skyQuadStars).
+@fragment fn fsShut(@builtin(position) pos: vec4f) {
+  if (!walled(vec2i(pos.xy) & vec2i(~1))) { discard; }
+}
+// At half the size a ray serves the pixels of the nine quads around it (fsFill,
+// holeAround). By quads of rays too: 8 x 8 pixels.
+@fragment fn fsShutHalf(@builtin(position) pos: vec4f) {
+  let first = 2*(vec2i(pos.xy) & vec2i(~1)) - 2;
+  for (var k = 0; k < 16; k++) {
+    if (!walled(first + 2*vec2i(k%4, k/4))) { discard; }
+  }
 }
 `;
 const WGSL_SNOW = `// Snow that flies past the camera over the frozen planet (Cinema). Appended to
@@ -14454,7 +14482,9 @@ function createTargets(device, format){
     const fit = fitter(color), {width, height} = color;
     return {hull: fit('hull', width, height, 'r16float'), behind: fit('behind', width, height, format, GPUTextureUsage.COPY_DST)};
   }
-  return { targets, makeTex, allocate, destroy, motionTarget, sceneTargets, airTargets };
+  // The cockpit, before it is laid over the picture.
+  const cabinTarget = color => fitter(color)('cabin', color.width, color.height, format);
+  return { targets, makeTex, allocate, destroy, motionTarget, sceneTargets, airTargets, cabinTarget };
 }
 
 // Bindings of every scene pipeline: one layout keeps one bind group valid for
@@ -14873,6 +14903,8 @@ async function createBloomChain(device, hdr, makePipe2, makeModule){
 // How much of the film's glare and highlights the image takes (final.wgsl).
 // Near views are traced at two scales; tests compare them with a single one.
 let twoScales = true;
+// Leave out of the scene what the cockpit hides; tests compare with all of it.
+let blinds = true;
 // Redraw the thin images along the edge of the shadow; tests leave it out.
 let shadowRing = true;
 // The film's glare and highlights among the gas; false leaves them out.
@@ -14943,14 +14975,47 @@ function shipPass(encoder, ship, target, view, bind){
   p.draw(4, DUST);
   p.end();
 }
+// The cockpit on its own, at the size of the picture it goes over (cabin.wgsl).
+// Returns it bound for what lays it there (layCabin) and what closes the scene
+// behind it (shut).
+function cabinPass(encoder, cabin, target, bind){
+  const {view, over} = cabin.targetOf(target);
+  const p = encoder.beginRenderPass({colorAttachments: [{view, loadOp: 'clear', storeOp: 'store', clearValue: {r:0, g:0, b:0, a:0}}]});
+  p.setPipeline(cabin.pipeline);
+  p.setBindGroup(0, bind);
+  p.setBindGroup(1, cabin.bind);
+  p.draw(4);
+  p.end();
+  return {...cabin.blind, over};
+}
+function layCabin(encoder, cabin, view){
+  const p = encoder.beginRenderPass({colorAttachments: [{view, loadOp: 'load', storeOp: 'store'}]});
+  p.setPipeline(cabin.lay);
+  p.setBindGroup(0, cabin.over);
+  p.draw(3);
+  p.end();
+}
+// Closes in the depth buffer of a scene pass what the cockpit hides (blind.wgsl).
+function shut(encoder, pipeline, over, texture, view){
+  const p = encoder.beginRenderPass({colorAttachments: [],
+    depthStencilAttachment: {view, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'store'}});
+  p.setViewport(0, 0, texture.width, texture.height, 0, 0);
+  p.setPipeline(pipeline);
+  p.setBindGroup(0, over);
+  p.draw(3);
+  p.end();
+}
 // The scene pass. What comes `before`, each at its depth, first closes the pixels
-// it can do without a ray. The scene may read a group of its `own`.
+// it can do without a ray. The scene may read a group of its `own`. The depth buffer
+// may hold what the cockpit has `closed`. A pixel left out met nothing, and leaves
+// nothing to the next picture.
+const HOLE_UNKNOWN = 8; // HOLE_UNKNOWN in scene.wgsl
 const DEPTH_KNOWN = 0.5, DEPTH_LEFT = 0.75; // KNOWN and LEFT in renderer.rs
-function scenePass(encoder, pipeline, views, depth, bind, before = [], own){
+function scenePass(encoder, pipeline, views, depth, bind, before = [], own, closed){
   const p = encoder.beginRenderPass({
-    colorAttachments: views.map(view => ({ view, loadOp: 'clear', storeOp: 'store',
-      clearValue: { r:0, g:0, b:0, a:0 } })),
-    ...(depth && {depthStencilAttachment: { view: depth, depthClearValue: 1, depthLoadOp: 'clear', depthStoreOp: 'discard' }})
+    colorAttachments: views.map((view, i) => ({ view, loadOp: 'clear', storeOp: 'store',
+      clearValue: { r:0, g:0, b:0, a: i ? HOLE_UNKNOWN : 0 } })),
+    ...(depth && {depthStencilAttachment: { view: depth, depthClearValue: 1, depthLoadOp: closed ? 'load' : 'clear', depthStoreOp: 'discard' }})
   });
   p.setBindGroup(0, bind);
   for(const {pipeline, bind, size, z = 0} of before){
@@ -15126,12 +15191,12 @@ function createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModul
 // A busy readback slot drops the sample. Rendering never waits for mapping.
 function createGpuFrameTimer(device){
   if(!device.features?.has('timestamp-query')) return null;
-  const count = 32;
+  const count = 64;
   const querySet = device.createQuerySet({type:'timestamp', count:3*count});
-  const resolve = device.createBuffer({size:256, usage:GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC});
+  const resolve = device.createBuffer({size:8*count, usage:GPUBufferUsage.QUERY_RESOLVE | GPUBufferUsage.COPY_SRC});
   const slots = Array.from({length:3}, (_, i) => ({
     first:i*count, busy:false,
-    read:device.createBuffer({size:256, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ})
+    read:device.createBuffer({size:8*count, usage:GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ})
   }));
   let next = 0;
   return {
@@ -15207,21 +15272,22 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   }
   // A quarter of the hole, then the view at half the size over all of it.
   // Returns what the whole size reads.
-  function drawHeld(enc, state, hold, t, bind){
+  function drawHeld(enc, state, hold, t, bind, cabin){
     const last = held?.of === t.holes[0][0] ? held : null, eye = eyeOf(state);
     const groups = bindHeld(t), i = last ? 1 - last.i : 0;
     const from = heldFrom(last?.eye, eye, last ? last.turn + 1 : 0), goesOn = from[3] > 0;
     device.queue.writeBuffer(heldUB, 0, from);
     if(goesOn) scenePass(enc, hold.hole, t.fresh.map(viewOf), null, bind, [], groups[1 - i].read);
     const [light, sky] = t.holes[i];
-    scenePass(enc, hold.half, [viewOf(t.light), viewOf(sky), viewOf(light)], viewOf(t.halfDepth), bind, [], groups[1 - i].half);
+    if(cabin) shut(enc, cabin.shutHalf, cabin.over, t.halfDepth, viewOf(t.halfDepth));
+    scenePass(enc, hold.half, [viewOf(t.light), viewOf(sky), viewOf(light)], viewOf(t.halfDepth), bind, [], groups[1 - i].half, !!cabin);
     held = {eye, of: t.holes[0][0], i, turn: last ? last.turn + 1 : 0, run: goesOn ? last.run + 1 : 0};
     return groups[i];
   }
   function accumOf(i){ return i ? targets.accumB : targets.accumA; }
   // Among the gas and by the planet most of the picture is smooth: trace it at
   // half the size, then only what that leaves (fsHalf, fsFill in scene.wgsl).
-  function drawScene(enc, state, color, bind){
+  function drawScene(enc, state, color, bind, cabin){
     const {pipeline, above} = glowOf(state)?.whole ?? sceneOf(state)();
     if(state.sun){
       pass(enc, pipeline, viewOf(color), bind, state.style !== 'physics' ? above : null);
@@ -15235,19 +15301,22 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     }
     const two = halvesOf(state), hold = two && holdOf(state);
     const t = sceneTargets(color, !!two, !!hold);
+    const shutWhole = () => { if(cabin) shut(enc, cabin.shut, cabin.over, t.depth, viewOf(t.depth)); };
     if(hold){
-      const groups = drawHeld(enc, state, hold, t, bind), size = [color.width, color.height];
+      const groups = drawHeld(enc, state, hold, t, bind, cabin), size = [color.width, color.height];
+      shutWhole();
       scenePass(enc, hold.whole, [viewOf(color), viewOf(t.whole[held.i])], viewOf(t.depth), bind, [
         {pipeline: hold.fill, bind: groups.fill, size},
         {pipeline: hold.sort, bind: groups.whole, size, z: DEPTH_KNOWN},
         {pipeline: hold.known, bind: groups.whole, size, z: DEPTH_KNOWN}
-      ], groups.whole);
+      ], groups.whole, !!cabin);
       return;
     }
     held = null;
     const before = [];
     if(two){
-      scenePass(enc, two.half, [viewOf(t.light), viewOf(t.sky)], viewOf(t.halfDepth), bind);
+      if(cabin) shut(enc, cabin.shutHalf, cabin.over, t.halfDepth, viewOf(t.halfDepth));
+      scenePass(enc, two.half, [viewOf(t.light), viewOf(t.sky)], viewOf(t.halfDepth), bind, [], undefined, !!cabin);
       let half = fillGroups.get(t.light);
       if(!half){
         half = device.createBindGroup({layout: fillLayout, entries: [
@@ -15257,7 +15326,8 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       }
       before.push({pipeline: two.fill, bind: half, size: [color.width, color.height]});
     }
-    scenePass(enc, pipeline, [viewOf(color)], viewOf(t.depth), bind, before);
+    shutWhole();
+    scenePass(enc, pipeline, [viewOf(color)], viewOf(t.depth), bind, before, undefined, !!cabin);
   }
 
   // The stars of the nebula over it, at the whole size even in motion.
@@ -15385,16 +15455,17 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     // The moving probe is not in the cached rays, and near the disk they keep one
     // sample a layer, not a volume: trace every frame.
     const usedCache = state.useCache && !state.sun && !state.nebula && !state.nearDisk && !state.jets && !state.bundles && !state.probe && !erupts(state) && rayCache.draw(state, current, enc);
-    if(!usedCache){
-      device.queue.writeBuffer(sceneUB, 0, ub);
-      drawScene(enc, state, color, sceneBG(!!state.stars));
-    }
+    // The ship, or its cockpit: that one first, for the scene leaves out what it hides.
+    const ship = shipOf(state), over = usedCache ? current : color;
+    if(!usedCache) device.queue.writeBuffer(sceneUB, 0, ub);
+    const cabin = ship?.blind && cabinPass(enc, ship, over, sceneBG(!!state.stars));
+    if(!usedCache) drawScene(enc, state, color, sceneBG(!!state.stars), blinds && cabin);
     const ring = ringOf(state);
-    if(ring) ringPass(enc, ring, viewOf(usedCache ? current : color), sceneBG(!!state.stars), color.height);
+    if(ring) ringPass(enc, ring, viewOf(over), sceneBG(!!state.stars), color.height);
     const snow = snowOf(state);
     if(snow) snowPass(enc, snow, viewOf(color), sceneBG(!!state.stars));
-    const ship = shipOf(state);
-    if(ship) shipPass(enc, ship, usedCache ? current : color, viewOf(usedCache ? current : color), sceneBG(!!state.stars));
+    if(cabin) layCabin(enc, cabin, viewOf(over));
+    else if(ship) shipPass(enc, ship, over, viewOf(over), sceneBG(!!state.stars));
     if(!usedCache){
       if(reduced) upscale(enc, color, current);
     }
@@ -15669,19 +15740,41 @@ async function createGPURenderer(canvas, first){
         })
       ]).catch(e => { if(!unavailable()) console.warn('ship', e.message); });
     })();
-    // Its cockpit (cabin.wgsl), over the whole picture.
+    // Its cockpit (cabin.wgsl), then what lays it over the picture and closes the
+    // scene behind it, at the whole size and at half of it (blind.wgsl).
     let cabin = null, cabinCompiling = null, cabinMissed = false;
     const cabinScene = () => { cabinScene.compile(); return cabin; };
     cabinScene.compile = () => cabinCompiling ??= (() => {
-      const module = makeModule(WGSL_SCENE + WGSL_SHIP + WGSL_CABIN);
-      return device.createRenderPipelineAsync({
-        label: 'cabin', layout: device.createPipelineLayout({bindGroupLayouts: [sceneLayout, shipLayout]}),
-        vertex: {module, entryPoint: 'vsCabin'}, primitive: {topology: 'triangle-strip'},
-        fragment: {module, entryPoint: 'fsCabin', targets: [{format: hdr, writeMask: 7, blend: {color: add, alpha: add}}, {format: 'r16float', writeMask: 0}]}
-      }).then(pipeline => {
+      const module = makeModule(WGSL_SCENE + WGSL_SHIP + WGSL_CABIN), blinds = makeModule(WGSL_BLIND);
+      const blindLayout = device.createBindGroupLayout({label: 'blind', entries: [
+        {binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {}},
+        {binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {}}
+      ]});
+      const layout = device.createPipelineLayout({bindGroupLayouts: [blindLayout]});
+      const blind = (entryPoint, options) => makePipe2(blinds, hdr, entryPoint, undefined, layout, {entryPoint, ...options});
+      const closes = {formats: [], depthStencil: sceneDepth(true)};
+      return Promise.all([
+        device.createRenderPipelineAsync({
+          label: 'cabin', layout: device.createPipelineLayout({bindGroupLayouts: [sceneLayout, shipLayout]}),
+          vertex: {module, entryPoint: 'vsCabin'}, primitive: {topology: 'triangle-strip'},
+          fragment: {module, entryPoint: 'fsCabin', targets: [{format: hdr}]}
+        }),
+        blind('fsLay', {target: {blend: {color: add, alpha: add}, writeMask: 7 /* not the alpha */}}),
+        blind('fsShut', closes), blind('fsShutHalf', closes)
+      ]).then(([pipeline, lay, shut, shutHalf]) => {
         if(unavailable()) return;
         const bind = device.createBindGroup({layout: shipLayout, entries: [{binding: 8, resource: {buffer: uniforms.shipUB}}]});
-        cabin = {pipeline, bind, airTargets};
+        const bound = new WeakMap();
+        const targetOf = color => {
+          const texture = targetPool.cabinTarget(color);
+          if(!bound.has(texture)){
+            const view = texture.createView();
+            bound.set(texture, {view, over: device.createBindGroup({layout: blindLayout, entries: [
+              {binding: 0, resource: view}, {binding: 1, resource: sampClamp}]})});
+          }
+          return bound.get(texture);
+        };
+        cabin = {pipeline, bind, blind: {lay, shut, shutHalf}, targetOf};
         if(cabinMissed) redraw();
       }).catch(e => { if(!unavailable()) console.warn('cabin', e.message); });
     })();

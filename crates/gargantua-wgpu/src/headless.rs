@@ -2025,6 +2025,37 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         }
     }
 
+    /// No ray is traced behind the walls of the cockpit, and it does not show: at
+    /// rest, in motion, over the three places, to the bit.
+    #[test]
+    fn the_scene_leaves_out_what_the_cockpit_hides() {
+        // An odd size: half a pixel of the small one is outside the picture.
+        let (w, h) = (641u32, 363u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        for shot in ["cabin", "sea-cabin", "ice-cabin"] {
+            for (head, moving) in [([0.0, 0.0, 2.6], false), ([0.7, 0.2, 1.2], false), ([-0.4, 0.9, 3.4], true)] {
+                let mut settings = Settings::interstellar();
+                let mut cam = CameraController::default();
+                cam.disk_time = 20.0;
+                cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+                cam.cabin = head;
+                let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                assert!(state.ship.is_some_and(|s| s.inside), "{shot}: not aboard");
+                (state.moving, state.motion_scale) = (moving, if moving { 0.7 } else { 1.0 });
+                let [with, without] = [true, false].map(|on| {
+                    gpu.renderer.set_blind(on);
+                    gpu.renderer.reset_history();
+                    [1, 2].map(|n| {
+                        (state.sample_count, state.history_weight) = (n, (n - 1) as f32 / n as f32);
+                        (state.jx, state.jy) = if n == 1 { (0.0, 0.0) } else { (0.4 / w as f32, -0.3 / h as f32) };
+                        gpu.render_and_read_rgba(&state).expect("a view from the cockpit")
+                    })
+                });
+                assert!(with == without, "{shot} {head:?}, moving {moving}: something shows");
+            }
+        }
+    }
+
     /// Snow flies by low over the frozen planet, in Cinema only: not higher up,
     /// not over the ocean. It moves with time and leaves a still image still.
     #[test]
