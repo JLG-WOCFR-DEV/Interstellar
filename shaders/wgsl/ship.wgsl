@@ -517,7 +517,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     if (rim > 0.0) {
       let deep = 1.0 - smoothstep(0.0, 0.049, off);
       let beaten = 1.0 + 0.9*(blot.x - 0.5) + 0.8*(grain(p + 1.3, 75.0, foot).x - 0.5);
-      out.lamp = rim*engineLight()*beaten*mix(vec3f(0.05, 0.24, 0.95), vec3f(0.50, 0.80, 1.0), smoothstep(0.10, 0.75, deep))*(0.35 + 2.4*deep*deep);
+      out.lamp = rim*engineLight()*beaten*mix(vec3f(0.06, 0.28, 1.0), vec3f(0.72, 0.88, 1.0), smoothstep(0.05, 0.55, deep))*(0.35 + 9.0*deep*deep);
     }
   } else if (kind == 4.0 && length(p.yz) > 0.6) {
     // The wells of the engines and of the panels: matt black.
@@ -645,7 +645,10 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let mirror = mix(L.sky, L.below, smoothstep(-0.15 - 0.6*paint.rough, 0.25 + 0.6*paint.rough, dot(r, L.down)))*hollow;
   shipMid = savedMid;
   shipFine = savedFine;
-  return dull + glint + mirror*gloss + ship.light.xyz*paint.lamp;
+  // Against the light the disk, far wider than its middle, wraps the edges.
+  let wrap = pow(1.0 - nv, 6.0)*smoothstep(0.25, 0.95, dot(d, L.sun))*hollow*(1.0 - 0.8*thin);
+  let rim = L.bright*(0.30 + paint.albedo)*(0.55*wrap);
+  return dull + glint + rim + mirror*gloss + ship.light.xyz*paint.lamp;
 }
 // The flames behind the twelve bells: thin cones of blue light, summed along
 // the ray where it passes closest to each axis, smoothly occluded by the hull.

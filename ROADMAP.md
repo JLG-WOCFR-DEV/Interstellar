@@ -1,25 +1,30 @@
 # Gargantua — feuille de route
 
-**26 décembre 2026 · Prochaine étape à choisir — NEB5 ou NEB6.** Les instruments du
-cockpit se lisent en [gros plan](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
+**29 décembre 2026 · Prochaine étape — DET5, alléger le cockpit.** Les vitres du
+cockpit ont retrouvé des cadres nets, bordés de lampes, et la lumière du disque
+rase la cabine ([DET1 à DET4](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det1-à-det4)).
+Les instruments se lisent en [gros plan](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
 sur petit écran (QA1). Les Piliers de la Création sont la
 [cinquième destination](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
-Le [passage à bord](docs/validation/VAISSEAU.md#points-ouverts) est disponible
-sur la branche, ainsi que [l’export sonore](#son5--films-sonorisés).
 
 [Priorités](#priorités-après-laudit) · [Dernières mesures](#dernières-mesures) ·
+[Détails du vaisseau](docs/roadmap/VAISSEAU-DETAIL.md) ·
 [Piliers de la Création](docs/roadmap/NEBULEUSE.md) · [Science](docs/roadmap/SOCLE.md) ·
 [Bilan des versions](docs/roadmap/BILAN-V2.md)
 
 ## Priorités après l’audit
 
-Les deux suites de la nébuleuse sont des options indépendantes.
-Aucune date de livraison n’est fixée.
+Aucune date de livraison n’est fixée. Les deux suites de la nébuleuse sont des
+options indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Voir les Piliers étirés en arcs derrière Gargantua, en option | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
-| 1 | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
+| 1 | Garder le cockpit fluide à 720p | [DET5](docs/roadmap/VAISSEAU-DETAIL.md#det5--ne-pas-calculer-ce-que-la-cabine-cache) | M | Ne plus calculer la scène derrière les parois |
+| 2 | Lire un pupitre en trois zones | [DET6](docs/roadmap/VAISSEAU-DETAIL.md#det6--pupitre) | M | Interrupteurs, grands écrans, poussée |
+| 2 | Approcher le moyeu et la navette | [DET7](docs/roadmap/VAISSEAU-DETAIL.md#det7--moyeu-bras-et-radiateurs), [DET8](docs/roadmap/VAISSEAU-DETAIL.md#det8--coque-de-la-navette) | M + M | Verrous, projecteurs, tuiles, hublots |
+| 3 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Après DET5, DET7 et DET8 |
+| Option | Voir les Piliers étirés en arcs derrière Gargantua | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
+| Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.

@@ -98,6 +98,10 @@ cargo run --release -q -p gargantua-core --example sound -- visite.wav cabin:24 
   `sound::tests::burn_stages_only_on_threshold_crossings`, `testBoarding` dans
   [`tools/test-navigator.js`](../../tools/test-navigator.js) (éditions Rust et JS).
 
+## Cadres, verre et lumière (DET1 à DET4)
+
+Les cadres des vitres ne se coupent plus aux angles. [Résultats, mesures et suite](../roadmap/VAISSEAU-DETAIL.md#résultats-det1-à-det4).
+
 ## Gros plan du pupitre (QA1)
 
 Sur un téléphone, l’écran des moteurs sortait du cadre et se lisait de biais.

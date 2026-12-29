@@ -307,7 +307,8 @@ ou baisse. **P**, **Échap** ou **Revenir** vous rend exactement votre vue.
 
 **Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
 deux sièges, une console suspendue, des baies d'équipement et le trou noir
-derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du
+derrière la verrière, dont la lumière entre dans la cabine. Un ruban de petites lampes
+borde chaque vitre ; le verre garde des traînées, visibles face à la lumière. Approchez-vous du
 pupitre pour lire les écrans : l'un donne la vraie distance au trou, en rayons
 de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
 heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la

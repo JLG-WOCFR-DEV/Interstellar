@@ -49,14 +49,20 @@ const WALL_NOSE = vec4f(0.94386, -0.33035, 0.0, 2.1284);   // under the windshie
 const WALL_KEEL = vec4f(0.0, -0.70014, 0.71400, 1.4600);
 const CABIN_THICK = 0.050;
 fn beyond(q: vec3f, wall: vec4f) -> f32 { return dot(wall.xyz, q) - wall.w; }
-struct Wall { far: f32, glass: f32 }
+// own: how far beyond the nearest panel that has a window.
+struct Wall { far: f32, glass: f32, own: f32 }
 // Distance to a corner of radius r between two edges, u and v beyond them.
 fn rounded(u: f32, v: f32, r: f32) -> f32 {
   let a = vec2f(u + r, v + r);
   return min(max(a.x, a.y), 0.0) + length(max(a, vec2f(0.0))) - r;
 }
+// The larger of two, their crease rounded over k: for the obtuse corners.
+fn softMax(a: f32, b: f32, k: f32) -> f32 {
+  let h = max(k - abs(a - b), 0.0);
+  return max(a, b) + 0.25*h*h/k;
+}
 // How far beyond the walls (negative inside), and the distance to the edge of
-// the nearest window, negative within it.
+// the window of the nearest panel, negative within it.
 fn wallAt(p: vec3f) -> Wall {
   let q = vec3f(p.xy, abs(p.z));
   let front = beyond(q, WALL_FRONT);
@@ -64,19 +70,30 @@ fn wallAt(p: vec3f) -> Wall {
   let side = beyond(q, WALL_SIDE);
   let roof = beyond(q, WALL_ROOF);
   let corner = beyond(q, WALL_CORNER);
-  let far = max(max(max(front, flank), max(side, roof)), max(max(corner, beyond(q, WALL_NOSE)), max(max(-1.15 - q.y, beyond(q, WALL_KEEL)), -2.30 - q.x)));
-  // Within the cabin no window matters, and each ends close to its panel, or it
-  // would show on the next one.
-  if (far < -0.075) { return Wall(far, 1.0); }
-  // Windshield, its sides, a port on each side, two panes in the roof: each
-  // runs through its own panel only. Distances beyond a neighbouring panel are
-  // divided by the sine of their angle, to be true along the glass.
+  let own = max(max(front, flank), max(side, roof));
+  let far = max(max(own, corner), max(beyond(q, WALL_NOSE), max(max(-1.15 - q.y, beyond(q, WALL_KEEL)), -2.30 - q.x)));
+  // Within the cabin no window matters.
+  if (far < -0.075) { return Wall(far, 1.0, own); }
+  // Windshield, its sides, two panes in the roof, a port on each side: each is
+  // cut in its own panel, as far from every panel it touches. Distances beyond
+  // a neighbour are divided by the sine of their angle, to be true along the
+  // glass.
   let sill = -0.262 - q.y;
-  let a = max(rounded(1.467*flank + 0.090, max(1.280*roof + 0.086, 1.176*sill), 0.075), -0.240 - 4.0*front);
-  let b = max(rounded(max(1.467*front + 0.090, 1.651*side + 0.104), max(1.679*corner + 0.100, 1.070*(sill + 0.25*(q.z - 0.85))), 0.075), -0.240 - 4.0*flank);
-  let c = max(rounded(max(1.651*flank + 0.130, 0.944*(0.10 - q.x + 0.35*q.y)), max(1.664*corner + 0.110, -0.17 - q.y), 0.085), -0.240 - 4.0*side);
-  let e = max(rounded(max(1.280*front + 0.120, 0.52 - q.x), max(1.385*corner + 0.110, 0.958*(0.42 - q.z + 0.30*(q.x - 1.0))), 0.080), -0.240 - 4.0*roof);
-  return Wall(far, min(min(a, b), min(c, e)));
+  var glass: f32;
+  if (own == front) {
+    glass = rounded(1.467*flank + 0.090, max(1.280*roof + 0.096, 1.176*sill), 0.075);
+  } else if (own == flank) {
+    let top = softMax(softMax(1.679*corner + 0.105, 1.651*side + 0.112, 0.07), 1.146*roof + 0.100, 0.07);
+    glass = rounded(softMax(top, 1.467*front + 0.090, 0.12), 1.070*(sill + 0.25*(q.z - 0.85)), 0.075);
+  } else if (own == roof) {
+    let ahead = softMax(1.280*front + 0.096, 1.146*flank + 0.100, 0.08);
+    glass = rounded(softMax(ahead, 1.445*corner + 0.110, 0.07), softMax(0.52 - q.x, 0.958*(0.42 - q.z + 0.30*(q.x - 1.0)), 0.12), 0.080);
+  } else {
+    let ahead = softMax(1.651*flank + 0.112, 1.664*corner + 0.110, 0.10);
+    glass = rounded(ahead, softMax(0.944*(0.10 - q.x + 0.35*q.y), -0.17 - q.y, 0.16), 0.085);
+  }
+  // It ends close to its panel, or it would show on the next one.
+  return Wall(far, max(glass, -0.240 - 4.0*own), own);
 }
 // The panel a point of the walls belongs to: 0 across the cabin, 1 the sides,
 // 2 the back, 3 the floor, 4 the rest.
@@ -87,19 +104,19 @@ fn panelOf(p: vec3f) -> i32 {
   if (beyond(q, WALL_SIDE) > -0.02) { return 1; }
   return select(4, 0, max(beyond(q, WALL_FRONT), beyond(q, WALL_FLANK)) > -0.02);
 }
-// Where a straight way from inside meets the walls.
+// Where a straight way from inside meets the walls, or a sheet beyond them.
 fn reach(room: f32, speed: f32) -> f32 { return select(1e3, room/speed, speed > 1e-4); }
 // A pair of walls, one on each side.
-fn reachPair(wall: vec4f, p: vec3f, l: vec3f) -> f32 {
-  let room = wall.w - dot(wall.xy, p.xy);
+fn reachPair(wall: vec4f, p: vec3f, l: vec3f, thick: f32) -> f32 {
+  let room = wall.w + thick - dot(wall.xy, p.xy);
   let speed = dot(wall.xy, l.xy);
   let z = wall.z*vec2f(p.z, l.z);
   return min(reach(room - z.x, speed + z.y), reach(room + z.x, speed - z.y));
 }
-fn wallExit(p: vec3f, l: vec3f) -> f32 {
-  let ahead = min(min(reach(-beyond(p, WALL_FRONT), dot(WALL_FRONT.xyz, l)), reach(-beyond(p, WALL_ROOF), dot(WALL_ROOF.xyz, l))), reach(-beyond(p, WALL_NOSE), dot(WALL_NOSE.xyz, l)));
+fn wallExit(p: vec3f, l: vec3f, thick: f32) -> f32 {
+  let ahead = min(min(reach(thick - beyond(p, WALL_FRONT), dot(WALL_FRONT.xyz, l)), reach(thick - beyond(p, WALL_ROOF), dot(WALL_ROOF.xyz, l))), reach(thick - beyond(p, WALL_NOSE), dot(WALL_NOSE.xyz, l)));
   let ends = min(reach(1.15 + p.y, -l.y), reach(2.30 + p.x, -l.x));
-  let sides = min(min(reachPair(WALL_FLANK, p, l), reachPair(WALL_SIDE, p, l)), min(reachPair(WALL_CORNER, p, l), reachPair(WALL_KEEL, p, l)));
+  let sides = min(min(reachPair(WALL_FLANK, p, l, thick), reachPair(WALL_SIDE, p, l, thick)), min(reachPair(WALL_CORNER, p, l, thick), reachPair(WALL_KEEL, p, l, thick)));
   return max(min(min(ahead, ends), sides), 0.0);
 }
 fn turned(p: vec2f, a: f32) -> vec2f {
@@ -127,10 +144,13 @@ fn cabinAt(p: vec3f) -> vec3f {
   // walls, what stands out of them is only allowed for.
   var best = vec2f(max(-wall.far, -0.60*wall.glass), 0.0);
   if (wall.far < -0.075) { best.x -= 0.056; } else {
-    // Around each window a machined lip stands out of a bolted flange.
-    let lip = max(-wall.far - 0.034, 0.60*(abs(wall.glass - 0.022) - 0.012));
-    let frame = min(lip, max(-wall.far - 0.010, 0.60*(abs(wall.glass - 0.031) - 0.031)));
-    if (frame < best.x || max(wall.far - 0.008, 0.062 - wall.glass) > 0.0) { best = vec2f(min(best.x, frame), 1.0); }
+    // Around each window a bevelled ring stands out of a bolted flange, with
+    // a ribbon of lamps at its foot; a second rebate holds the glass.
+    let g = wall.glass;
+    let ring = max(max(-wall.own - 0.034, 0.60*(g - 0.036)), 0.55*(0.92*(0.014 - g) - 0.39*(wall.own + 0.006)));
+    let flange = max(-wall.own - 0.008, 0.60*(abs(g - 0.031) - 0.031));
+    let frame = min(min(ring, flange), max(0.020 - wall.own, -0.60*(g + 0.015)));
+    if (frame < best.x || max(wall.own - 0.008, min(0.062 - g, wall.own + 0.045)) > 0.0) { best = vec2f(min(best.x, frame), 1.0); }
     // Ribs across the cabin behind the pilots.
     let rib = max(-wall.far - 0.055, abs(abs(p.x + 0.95) - 0.55) - 0.032);
     if (rib < best.x) { best = vec2f(rib, 10.0); }
@@ -223,8 +243,9 @@ fn bulkAt(p: vec3f) -> f32 {
 // How much of a wide source in that direction gets in by the windows. The cabin
 // is convex: a straight way leaves it at one place, through glass or not.
 fn windowLight(p: vec3f, l: vec3f, soft: f32) -> f32 {
-  let end = wallExit(p, l);
-  var open = clamp(0.5 - wallAt(p + (end + 0.01)*l).glass/(soft*max(end, 0.05)), 0.0, 1.0);
+  // It leaves by the outside of the hull: the reveals of the windows catch it.
+  let end = wallExit(p, l, 0.040);
+  var open = clamp(0.5 - (wallAt(p + end*l).glass + 0.015)/(soft*max(end, 0.05)), 0.0, 1.0);
   if (open <= 0.0) { return 0.0; }
   var s = 0.05;
   for (var i = 0; i < 9; i++) {
@@ -548,6 +569,16 @@ fn keysAt(at: vec2f, k: f32, solid: bool, t: f32, foot: vec2f) -> Keys {
   let cap = mix(0.80, 1.0 - 0.6*smoothstep(0.42 - px.y, 0.46, rim), show);
   return Keys(cap, tint*lit*(0.35 + 0.65*fract(h*13.0)));
 }
+// Light of the ribbon of small lamps around each window.
+const RIBBON = vec3f(0.62, 0.82, 1.0);
+// Away from the window, along the face at p.
+fn edgeOf(p: vec3f, n: vec3f) -> vec3f {
+  let e = 0.002;
+  let g = wallAt(p).glass;
+  let to = vec3f(wallAt(p + vec3f(e, 0.0, 0.0)).glass, wallAt(p + vec3f(0.0, e, 0.0)).glass, wallAt(p + vec3f(0.0, 0.0, e)).glass) - g;
+  let flat = to - n*dot(to, n);
+  return flat*inverseSqrt(max(dot(flat, flat), 1e-12));
+}
 struct Stuff { albedo: vec3f, rough: f32, metal: f32, bump: vec3f, lamp: vec3f }
 // Quilted cloth: rows of pads sewn to the walls.
 fn quilt(at: vec2f, foot: f32) -> vec3f {
@@ -619,7 +650,7 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
       // Painted panels between the windows, joints and a few screws.
       out.albedo = vec3f(0.085, 0.090, 0.098)*(0.80 + 0.4*wear);
       out.rough = 0.52;
-      out.albedo *= 1.0 - 0.6*stroke(wall.glass - 0.105, 0.006, foot);
+      out.albedo *= 1.0 - 0.6*stroke(wall.glass - 0.076, 0.004, foot);
     } else {
       // Pads on the walls, along the cabin and around it.
       let round = select(p.z, p.y, upright);
@@ -628,15 +659,33 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
       out.bump += 0.55*(pad.x*select(vec3f(1.0, 0.0, 0.0), vec3f(0.0, 0.0, 1.0), back) + pad.y*select(vec3f(0.0, 0.0, 1.0), vec3f(0.0, 1.0, 0.0), upright));
     }
   } else if (kind == 1.0) {
-    // A black seal by the glass, the bare metal of the lip, a painted flange.
-    let lip = smoothstep(0.004, 0.006 + 0.5*foot, wall.glass)*(1.0 - smoothstep(0.037, 0.039 + foot, wall.glass));
-    let flange = smoothstep(0.037, 0.039 + foot, wall.glass);
-    out.albedo = vec3f(0.012)*(1.0 - lip - flange) + lip*vec3f(0.68, 0.66, 0.62)*(0.72 + 0.45*wear) + flange*vec3f(0.115, 0.120, 0.128)*(0.8 + 0.4*wear);
-    out.rough = mix(0.60, 0.34 + 0.20*blot.x, lip);
-    out.metal = 0.30*lip;
-    let along = select(p.y, p.z, abs(n.z) < 0.35 && abs(p.y + 0.27) < 0.10);
-    let bolt = length(vec2f((fract(along/0.090) - 0.5)*0.090, wall.glass - 0.049));
-    out.albedo *= 1.0 + (1.0 - smoothstep(0.002, 0.006, foot))*(1.3*inside(bolt - 0.0050, foot) - 0.7*stroke(bolt - 0.0072, 0.003, foot));
+    // A black seal by the glass, lamps at the foot of the ring, its brushed
+    // metal, a painted flange.
+    let g = wall.glass;
+    let ring = smoothstep(0.012, 0.014 + 0.5*foot, g)*(1.0 - smoothstep(0.037, 0.039 + foot, g));
+    let flange = smoothstep(0.037, 0.039 + foot, g);
+    out.albedo = vec3f(0.012)*(1.0 - ring - flange) + ring*vec3f(0.66, 0.66, 0.65)*(0.66 + 0.55*wear) + flange*vec3f(0.115, 0.120, 0.128)*(0.8 + 0.4*wear);
+    out.rough = mix(0.60, 0.32 + 0.20*blot.x, ring);
+    out.metal = 0.45*ring;
+    // From the ribbon, around the foot of the ring: a wide pixel sees it from
+    // the bevel and from the reveal as well.
+    let row = length(vec2f(g - 0.006, wall.own + 0.007));
+    if (min(row, abs(g - 0.049) + 0.004) < 0.012 + 1.5*foot) {
+      // Along the edge, and whether it bends here.
+      let across = edgeOf(p, n);
+      let along = cross(n, across);
+      let straight = 1.0 - smoothstep(0.02, 0.10, length(edgeOf(p + 0.012*along, n) - across));
+      let s = dot(p, along);
+      // Lamps every 15 mm under a clear strip: a plain line in the corners, and
+      // from too far to tell them apart.
+      let away = (fract(s/0.015) - 0.5)*0.015;
+      let blur = 0.50*foot*foot;
+      let dots = 2.9*exp(-(away*away + row*row)/(0.0026*0.0026 + blur));
+      let line = 0.72*exp(-row*row/(0.0030*0.0030 + blur));
+      out.lamp = RIBBON*mix(line, dots, straight*(1.0 - smoothstep(0.003, 0.0075, foot)))*0.0030/sqrt(0.0030*0.0030 + blur)*(1.0 - 0.60*smoothstep(0.003, 0.009, foot));
+      let bolt = length(vec2f((fract(s/0.090) - 0.5)*0.090, g - 0.049));
+      out.albedo *= 1.0 + straight*(1.0 - smoothstep(0.002, 0.006, foot))*(1.3*inside(bolt - 0.0050, foot) - 0.7*stroke(bolt - 0.0072, 0.003, foot));
+    }
   } else if (kind == 2.0) {
     let at = panelAt(p);
     let side = abs(p.z);
@@ -753,6 +802,10 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
   } else if (kind == 7.0) {
     out.albedo = vec3f(0.022, 0.022, 0.024);
     out.rough = 0.72;
+    if (p.x > 1.45) {
+      out.albedo = vec3f(0.046, 0.045, 0.044)*(0.75 + 0.5*wear);
+      out.rough = 0.40 + 0.18*blot.x;
+    }
     if (n.y > 0.7 && p.x > 1.45) {
       // The hood, in padded lengths sewn together.
       let seam = abs(fract(p.z/0.46 + 0.5) - 0.5)*0.46;
@@ -810,7 +863,7 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   for (var i = 0; i < 4; i++) {
     let turn = (f32(i) - 1.0)*0.42;
     var l = normalize(vec3f(inp.sun.x*cos(turn) - inp.sun.z*sin(turn), inp.sun.y - 0.05, inp.sun.z*cos(turn) + inp.sun.x*sin(turn)));
-    var light = inp.bright*select(0.75, 1.10, i == 1);
+    var light = inp.bright*select(0.85, 1.25, i == 1);
     if (i == 3) { l = normalize(vec3f(0.86, -0.50, 0.0)); light = 1.6*inp.below; }
     let nl = dot(flat, l);
     if (nl <= -0.25) { continue; }
@@ -831,16 +884,27 @@ fn cabinColour(p: vec3f, kind: f32, d: vec3f, foot: f32, inp: CabinOut) -> vec3f
   for (var side = -1.0; side < 2.0; side += 2.0) {
     let to = vec3f(clamp(p.x, -1.7, -0.3), 0.60, side*0.98) - p;
     let far = dot(to, to);
-    sum += dull*hollow*vec3f(0.75, 0.86, 1.0)*(CABIN_LAMP*0.016*max(0.25 + 0.75*dot(n, to)*inverseSqrt(far), 0.0)/(0.05 + far));
+    sum += dull*hollow*vec3f(0.75, 0.86, 1.0)*(CABIN_LAMP*0.011*max(0.25 + 0.75*dot(n, to)*inverseSqrt(far), 0.0)/(0.05 + far));
   }
   let desk = vec3f(1.45, -0.52, clamp(p.z, -0.8, 0.8)) - p;
   let gap = dot(desk, desk);
   sum += dull*hollow*vec3f(0.30, 0.95, 0.95)*(CABIN_LAMP*0.026*max(0.2 + 0.8*dot(n, desk)*inverseSqrt(gap), 0.0)/(0.06 + gap));
+  // The ribbon of lamps grazes the ring over it, and the reveal below.
+  let wall = wallAt(p);
+  if (wall.own > -0.045 && wall.glass < 0.10) {
+    let to = vec2f(0.006 - wall.glass, wall.own + 0.012);
+    sum += (0.6*dull + 0.8*F0)*RIBBON*(CABIN_LAMP*0.000085/(0.00010 + dot(to, to)));
+  }
   // The windows in what shines.
   let r = reflect(d, n);
   let k = pow(1.0 - max(dot(n, v), 0.0), 5.0);
   let sees = smoothstep(0.35 + 0.4*stuff.rough, 0.95, dot(r, toGlass*inverseSqrt(r2)));
   sum += (F0 + (1.0 - F0)*k*(1.0 - stuff.rough))*mean*hollow*(0.55*sees + 0.03);
+  // The disk itself, long and low, in what faces the windows at a grazing angle.
+  let band = r - inp.sun.xyz*dot(r, inp.sun.xyz);
+  let spread = 0.10 + 0.5*stuff.rough*stuff.rough;
+  let streak = exp(-band.y*band.y/(spread*spread) - 1.6*(1.0 - dot(r, inp.sun.xyz)));
+  sum += (F0 + (1.0 - F0)*k)*inp.bright*hollow*(1.0 - stuff.rough)*(0.42*streak*step(0.0, dot(r, inp.sun.xyz)));
   // Cloth and worn edges against the light.
   let rim = pow(1.0 - max(dot(n, v), 0.0), 3.0)*smoothstep(0.0, 0.9, dot(d, toGlass*inverseSqrt(r2)));
   sum += (0.25 + dull)*mean*hollow*(0.42*rim);
@@ -944,7 +1008,7 @@ fn worldSeen(l: vec3f, inp: CabinOut) -> vec3f {
 }
 // What the windows spread in the cabin: most of it stays in the dark.
 const FILL_GLASS = 0.55;
-const FILL_ALL = 0.022;
+const FILL_ALL = 0.013;
 const CABIN_SCREEN = 1.15;
 // Level of the lamps and screens aboard, against the light of the disk.
 const CABIN_LAMP = 3.0;
@@ -960,7 +1024,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   let blur = 0.026 + min(0.05, foot/slope);
   let display = plate(vec2f(abs(p.x - 0.430) - 0.127, p.y), vec2f(0.105, 0.135));
   let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
-  return CABIN_LAMP*(0.006*INK*inside(display, blur) + 0.003*INK_AMBER*inside(keys, blur));
+  return CABIN_LAMP*(0.012*INK*inside(display, blur) + 0.007*INK_AMBER*inside(keys, blur));
 }
 @fragment fn fsCabin(inp: CabinOut) -> ShipSeen {
   let d = normalize(inp.d);
@@ -988,7 +1052,7 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   if (out) {
     // Fine scratches of the glass, in circles around the light, and smudges.
     // Anchor the smudges on the pane instead of the last ray-marching step.
-    let glass = wallExit(eye, d);
+    let glass = wallExit(eye, d, 0.0);
     let at = eye + glass*d;
     let to = d - inp.sun.xyz;
     let r = length(to);
@@ -998,7 +1062,6 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
     let radial = length(to.yz);
     let angle = atan2(to.y, select(to.z, 1.0, radial < 1e-6));
     let arc = grain(vec3f(r*34.0, angle*scale, 0.5), 9.0, pix*max(34.0, scale/max(radial, 1e-6))).x;
-    let smudge = grain(at + 2.2, 5.0, pix*glass).x;
     let pane = paneAxes(at);
     let edge = -wallAt(at).glass;
     let foot = pix*glass/max(dot(d, pane[2]), 0.2);
@@ -1021,7 +1084,14 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
       over = inp.sky*(1.5 + 1.1*ice.y) + inp.bright*(0.030 + 0.24*exp(-3.0*away*away))*(0.45 + 1.1*ice.y);
     }
     veil *= 1.0 - cover;
-    light = (1.0 - cover)*inp.bright*(0.0045*exp(-2.6*r)*(0.4 + 1.6*smudge)*(0.5 + 1.6*smoothstep(0.55, 0.80, arc)));
+    // Laminated glass is never clean: smears, dust by the seal. It shows
+    // against the light, and next to the lamps of the frame.
+    let film = grain(at + 2.2, 5.0, pix*glass);
+    let wiped = smoothstep(0.10, 0.45, abs(film.y + 0.6*film.z));
+    let dust = exp(-max(edge, 0.0)/0.050)*(0.5 + film.x);
+    let dirt = 0.25 + 1.5*film.x*film.x + 0.7*wiped*film.x + 1.2*dust;
+    light = (1.0 - cover)*inp.bright*(0.0105*exp(-2.2*r)*dirt*(0.6 + 1.2*smoothstep(0.55, 0.80, arc)));
+    light += (1.0 - cover)*RIBBON*(CABIN_LAMP*0.0045*exp(-max(edge, 0.0)/0.022)*(0.4 + dirt));
     light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
