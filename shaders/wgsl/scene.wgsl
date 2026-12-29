@@ -2895,6 +2895,7 @@ fn stepCrossing(y0: f32, dy: f32, A: f32, lo: f32, hi: f32, chord: f32) -> f32 {
 const VOLUME_NEAR = 4.8;
 const VOLUME_FAR = 7.0;
 const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
+const VOLUME_DECK = 3.3; // no bank ever rises above this: the march starts there
 var<private> nearGas: bool = false; // volumeOn() for this ray
 // Once wound around the hole, a ray draws an image a few pixels thick. The
 // steps of the march, made for the first image, met its gas in some pixels and
@@ -2916,6 +2917,10 @@ fn marchShare(p: vec3f) -> f32 {
 var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
 var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
 var<private> volumePace: f32 = 0.0; // path since then
+var<private> volumeBank: vec4f = vec4f(-2.0, -2.0, 0.0, 0.0); // gasBank there
+var<private> volumeHeat: vec2f = vec2f(0.0); // gasHeat
+var<private> volumeGlow: vec3f = vec3f(0.0); // and glowOf
+const VOLUME_CUTS = 2; // slices of the gas between two samples
 // Share of the gas drawn as a volume at this distance from the camera.
 fn volumeShare(far: f32) -> f32 {
   return 1.0 - smoothstep(VOLUME_NEAR, VOLUME_FAR, far);
@@ -3151,6 +3156,9 @@ fn glowOf(p: vec3f, R: f32, time: f32, far: f32, own: vec3f) -> vec3f {
 }
 // How far inside a bank the last sample was, negative in the clear.
 var<private> gasLeft: f32 = 0.0;
+var<private> gasBank: vec4f = vec4f(-2.0, -2.0, 0.0, 0.0); // the same for its two layers, then their weights
+var<private> gasHeat: vec2f = vec2f(0.0); // and their heat
+const GAS_RIM = -0.8; // gasLeft from which it is known
 // How much the ray heads for the hole, from -1 to 1: gas between the eye and
 // the light glows at its rims, and turns its dark side to us.
 var<private> gasFacing: f32 = 0.0;
@@ -3158,12 +3166,14 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let track = gasTrack(p.xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
   let y = p.y/H;
-  let side = select(-1.0, 1.0, y >= 0.0);
-  // Light comes from the hole's side and from the arch of the disk above it.
+  // Light comes from the hole's side and from the arch of the disk above it, or
+  // its image below: one takes over from the other across the deck.
+  let side = clamp(y, -1.0, 1.0);
   let toLight = vec3f(-0.75, 0.0, 0.66*side);
   let keep = 1.0 - smoothstep(0.18, 0.52, foot*70.0/R);
   let ahead = max(gasFacing, 0.0);
   gasLeft = 0.0;
+  gasBank = vec4f(-2.0, -2.0, 0.0, 0.0);
   if (glowScene) { gasNear = 0.0; gasShone = 0.0; gasHeart = 0.0; gasRelief = 0.0; }
   var out = vec3f(0.0);
   for (var k = 0; k < 2; k++) {
@@ -3176,14 +3186,16 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let n0 = bank.n0; let n1 = bank.n1; let n2 = bank.n2;
     let puff = bank.puff; let left = bank.left;
     gasLeft += weight*left;
+    let first = k == 0;
+    gasBank = select(vec4f(gasBank.x, left, gasBank.z, weight), vec4f(left, gasBank.y, weight, gasBank.w), first);
     let body = smoothstep(0.0, 0.80, left);
-    if (body <= 0.0) { continue; }
+    if (left <= GAS_RIM) { continue; }
     let slope = dot(n0.yzw, toLight) + 0.55*dot(n1.yzw, toLight) + 0.26*dot(n2.yzw, toLight);
     // Lit from the hole, darker behind each dome and in the folds between.
     let lit = smoothstep(-0.9, 1.1, -slope);
     let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
     let shades = gasLightAt(lr, turn, y);
-    let shade = mix(shades[k], shades[k + 2], clamp(2.0*phase - 0.5, 0.0, 1.0));
+    let shade = mix(select(shades.y, shades.x, first), select(shades.w, shades.z, first), clamp(2.0*phase - 0.5, 0.0, 1.0));
     if (glowScene) {
       if (gasApart > 0.0) {
         let glows = gasGlowAt(lr, turn, y);
@@ -3196,10 +3208,13 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let against = 1.0 + ahead*ahead*(1.6*shade*(1.0 - body) - 0.45*(1.0 - shade));
     let reached = mix(0.08, 1.5, shade)*against;
     let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left)*reached, 0.0, 1.0)*(1.0 - 0.93*ash);
+    gasHeat = select(vec2f(gasHeat.x, heat), vec2f(heat, gasHeat.y), first);
     out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
   if (burstScene && burstOn) {
-    out.y += out.x*burstGlow(track, R);
+    let glow = burstGlow(track, R);
+    gasHeat += glow;
+    out.y += out.x*glow;
     if (glowScene) { gasNear += burstSpill; }
   }
   return out;
@@ -3269,7 +3284,7 @@ fn still() -> bool { return any(u.jitter_pad.xy != vec2f(0.0)); }
 // Marches the step's curve through the gas; replaces the slab sample.
 fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
   let b = a + da + bend;
-  let top = VOLUME_TOP*max(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
+  let top = VOLUME_DECK*max(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
   let sag = 0.25*abs(bend.y);
   let span = slabInterval(a.y, b.y, top + sag);
   let len = length(b - a);
@@ -3297,17 +3312,25 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   toneKept = span.y == 1.0;
   var out = vec4f(col, T);
   if (volumeLeft < 0.0) {
-    // The first sample of a ray falls on one of a set of spheres around the
-    // camera. A random one per pixel drew a weave over the finest strands, and
-    // the end of the integration step, seams.
-    let far = max(distance(a + span.x*da + span.x*span.x*bend, cam), 1e-3);
-    // A ray that dives through the layer steps by its height instead, and
-    // samples at even heights: whole spheres would miss it.
-    let level = clamp(0.45*cinemaHeightAt(a.xz + span.x*da.xz)/rise, 0.026, pace*far);
+    // Counted from where the ray enters the deck, the samples glide from pixel
+    // to pixel with it. A random start drew a weave over the finest strands,
+    // the end of the integration step seams, and a set of spheres beads.
+    var e = span.x;
+    for (var i = 0; i < 3; i++) {
+      let p = a + e*da + (e*e)*bend;
+      let over = abs(p.y) - VOLUME_DECK*cinemaHeightAt(p.xz);
+      if (over <= 0.0) { break; }
+      e += over/max(-sign(p.y)*(da.y + 2.0*e*bend.y), 1e-3*len);
+    }
+    if (e >= span.y) { toneKept = false; return vec4f(col, T); }
     volumeWas = vec4f(0.0);
+    volumeBank = vec4f(-2.0, -2.0, 0.0, 0.0);
     volumePace = 0.0;
-    let phase = select(0.0, gDither, still());
-    volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace + phase))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
+    volumeLeft = (e - span.x)*len;
+    if (still()) {
+      let p = a + e*da + (e*e)*bend;
+      volumeLeft += gDither*min(pace*max(distance(p, cam), 0.2), 0.45*cinemaHeightAt(p.xz)/rise);
+    }
   }
   var s = span.x + volumeLeft/len;
   for (var i = 0; i < 96; i++) {
@@ -3317,44 +3340,74 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let H = cinemaHeightAt(p.xz);
     let R = diskR(p);
     let env = select(0.0, diskEnvelope(R, din), R > fallEnd && R < DISK_OUT);
-    var here = vec4f(0.0); // light and extinction at this sample
+    var here = vec4f(0.0); // tone and extinction at this sample
+    var hereGlow = vec3f(0.0);
     gasLeft = -2.0;
-    if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
+    gasBank = vec4f(-2.0, -2.0, 0.0, 0.0);
+    if (env > 0.001 && abs(p.y) < VOLUME_DECK*H) {
       hitDelay = segmentStart + s*segmentDuration;
       gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
       let stepFoot = 0.45*min(pace*far, 0.45*H/rise);
       let gas = gasAt(p, R, H, time - hitDelay, max(far*ang, stepFoot));
-      if (gas.x > 0.001) {
+      let scale = env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
+      here.w = scale;
+      if (max(gasBank.x, gasBank.y) > GAS_RIM) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
         if (R < din) { tone *= fallGlow(R, din); }
-        let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
-        var light = magma(gas.y/gas.x);
-        if (glowScene) { light += glowOf(p, R, time - hitDelay, far, light); }
-        here = vec4f(tone*light, sigma);
+        here = vec4f(tone, scale);
+        if (glowScene && gas.x > 0.001) { hereGlow = tone*glowOf(p, R, time - hitDelay, far, magma(gas.y/gas.x)); }
       }
     }
-    // Between two samples the gas varies evenly: single ones drew contours.
-    let tau = 0.5*(volumeWas.w + here.w)*volumePace;
-    if (tau > 1e-5) {
-      let seen = exp(-tau);
-      let glow = (volumeWas.xyz*volumeWas.w + here.xyz*here.w)/(volumeWas.w + here.w);
-      // The gas stops a ray at VOLUME_STOP, and light counts from there: what
-      // shines behind it fades out before, or that limit would draw a line.
-      let left = max(out.w*seen, VOLUME_STOP);
-      out = vec4f(out.xyz + ((out.w - left)/(1.0 - VOLUME_STOP))*glow*fade, left);
-      if (left == VOLUME_STOP) { out.w = 0.0; break; }
+    // Between two samples a bank fills evenly, and its rim lies where the line
+    // says: the gas read as a bare mean drew contours as the samples crossed it.
+    var hereSigma = 0.0;
+    if (max(max(volumeBank.x, volumeBank.y), max(gasBank.x, gasBank.y)) > 0.0) {
+      // Out of the banks nothing is known of their heat.
+      let was = select(gasHeat, volumeHeat, volumeBank.xy > vec2f(GAS_RIM));
+      let now = select(volumeHeat, gasHeat, gasBank.xy > vec2f(GAS_RIM));
+      let fromLight = select(volumeWas.xyz, here.xyz, max(volumeBank.x, volumeBank.y) <= GAS_RIM);
+      let toLight = select(here.xyz, volumeWas.xyz, max(gasBank.x, gasBank.y) <= GAS_RIM);
+      var fromGlow = volumeGlow;
+      var toGlow = hereGlow;
+      if (glowScene) {
+        if (max(volumeBank.x, volumeBank.y) <= 0.0) { fromGlow = hereGlow; }
+        if (max(gasBank.x, gasBank.y) <= 0.0) { toGlow = volumeGlow; }
+      }
+      for (var j = 0; j < VOLUME_CUTS; j++) {
+        let k = (f32(j) + 0.5)/f32(VOLUME_CUTS);
+        let bank = mix(volumeBank, gasBank, k);
+        let fill = smoothstep(vec2f(0.0), vec2f(0.80), bank.xy)*bank.zw;
+        let body = fill.x + fill.y;
+        let tau = body*body*mix(volumeWas.w, here.w, k)*volumePace/f32(VOLUME_CUTS);
+        if (tau <= 1e-6) { continue; }
+        // The gas stops a ray at VOLUME_STOP, and light counts from there: what
+        // shines behind it fades out before, or that limit would draw a line.
+        let left = max(out.w*exp(-tau), VOLUME_STOP);
+        var light = mix(fromLight, toLight, k)*magma(dot(fill, mix(was, now, k))/body);
+        if (glowScene) { light += mix(fromGlow, toGlow, k); }
+        out = vec4f(out.xyz + ((out.w - left)/(1.0 - VOLUME_STOP)*fade)*light, left);
+      }
+      if (out.w == VOLUME_STOP) { out.w = 0.0; break; }
+      let body = dot(smoothstep(vec2f(0.0), vec2f(0.80), gasBank.xy), gasBank.zw);
+      hereSigma = body*body*here.w;
     }
     // Steps grow with distance: the eye resolves less and less of the gas.
     // A ray across the layer still gets its dozen samples there.
     // Behind gas that already hides most of the light, longer ones do. They
     // close up towards the edge of a bank, which even steps found or missed
     // from one ray to the next, and inside keep to the depth of view.
-    let stride = select(mix(0.20, 0.45, smoothstep(0.0, 0.6, gasLeft)), mix(0.20, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
-    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R));
-    volumePace = longer*max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), min(0.016, 0.45*H));
+    // The rim of the disk blazes, seen edge on over the shadow: longer steps
+    // there drew a string of beads.
+    let rimmed = max(mix(0.06, 1.0, smoothstep(din, 1.25*din, R)), 0.35*(1.0 - smoothstep(0.90*din, din, R)));
+    let stride = select(mix(0.25, 0.60, smoothstep(0.0, 0.6, gasLeft)), mix(0.25, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
+    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R*rimmed));
+    volumePace = longer*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
     volumeWas = here;
+    volumeBank = gasBank;
+    volumeHeat = gasHeat;
+    if (glowScene) { volumeGlow = hereGlow; }
     s += volumePace/len;
   }
   volumeLeft = max((s - span.y)*len, 0.0);
@@ -3991,12 +4044,12 @@ fn arcStep(acc: vec4f, a: vec3f, da: vec3f, bend: vec3f) {
   }
   if (arcState == 0) {
     arcState = 1;
-    // A ray that comes down on the disk meets the rope first, then its gas; one
-    // that rises, the gas first.
-    arcLate = chord.y*b.side > 0.0;
     arcA = vec4f(a + span.x*da + span.x*span.x*bend, segmentStart + span.x*segmentDuration);
     arcDirA = normalize(da + 2.0*span.x*bend);
-    arcRun = runCount;
+    // A ray that enters on the side of the rope meets it before any gas still to
+    // come; one from the other side crosses the disk first.
+    arcLate = arcA.y*b.side < 0.0;
+    arcRun = runCount + select(0, 1, runCell > 0);
     arcAcc = acc;
   }
   arcB = vec4f(a + span.y*da + span.y*span.y*bend, segmentStart + span.y*segmentDuration);
@@ -4015,7 +4068,7 @@ fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
   var out = vec4f(0.0, 0.0, 0.0, 1.0);
   // The light of the gas where the rope stands, brighter towards the hole.
   let tone = BURST_LIGHT*gasTone(vec3f(b.R, 0.0, 0.0), E, Lz, doppler).light;
-  for (var i = 0; i < 160; i++) {
+  for (var i = 0; i < 480; i++) {
     if (s >= arcLen || out.w < 0.02) { break; }
     let x = s/arcLen;
     // Hermite, through both ends along the ray.
@@ -4038,7 +4091,8 @@ fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
       let seen = exp(-tau);
       out = vec4f(out.xyz + out.w*(1.0 - seen)*(was.xyz*was.w + here.xyz*here.w)/(was.w + here.w), out.w*seen);
     }
-    pace = max(select(burstFine, clamp(0.8*gap, 0.04, 0.60), gap > 0.0 || burstFine == 0.0), 0.004*far);
+    // Longer steps wove a screen of dots through the strands.
+    pace = max(select(0.33*burstFine, clamp(0.8*gap, 0.013, 0.60), gap > 0.0 || burstFine == 0.0), 0.0014*far);
     was = here;
     s += pace;
   }
@@ -4229,7 +4283,11 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       let ropes = burstScene && burstOn && arcState < 2 && (arcState == 1 || burstNear(r, x.y, end.y, 1.2*h*speed));
       if (ropes) { arcStep(acc, x, hDisk*da, end - x - hDisk*da); }
       acc = hitKerrDisk(acc.xyz, acc.w, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
-      if (ropes && arcLate) { arcAcc = acc; arcRun = runCount + select(0, 1, runCell > 0); }
+      if (ropes && arcLate) {
+        arcAcc = acc;
+        arcRun = runCount + select(0, 1, runCell > 0);
+        arcLate = end.y*burst.side < 0.0;
+      }
       // The body hides what follows: read the gas in front of it first.
       if (hDisk < h) { acc = slabFlush(acc, fade); }
       lastFade = fade;
@@ -4999,8 +5057,10 @@ const RING_LOG = 0.4;
 const RING_NEAR = 1.25;
 const RING_STEP = 0.5;
 const RING_FIRST = -6; // stands for all that is closer to the curve
-const RING_LAST = 7;
-const RING_REACH = 4.0; // pixels outside the curve
+const RING_LAST = 13;
+// Pixels drawn outside the curve. Further from a hole small in the picture stands
+// the disk itself, which the rows, all along the curve, would smear.
+fn ringReach() -> f32 { return clamp(0.093/(length(u.camPos_focal.xyz)*pixAng()), 4.0, 7.0); }
 // The row before them holds the light in front of the shadow, and what comes
 // through there.
 const RING_ROWS = RING_LAST - RING_FIRST + 2;
@@ -5103,7 +5163,8 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   if (abs(curveGap(uv)) > 30.0*length(start.pos)*pixAng()) { return vec4f(0.0); }
   let spot = ringSpot(uv);
   let at = spot.x;
-  if (!(at > -1.0 && at < RING_REACH)) { return vec4f(0.0); }
+  let reach = ringReach();
+  if (!(at > -1.0 && at < reach)) { return vec4f(0.0); }
   let wide = ringColumns();
   let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(wide) - 0.5;
   let left = (i32(floor(x)) + wide) % wide;
@@ -5128,7 +5189,7 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   if (at >= 0.0) { light = vec4f(mix(light.rgb, front.rgb, shadow), light.a); }
   // Behind thick gas there is no edge to see: the unrolled light, coarser than
   // the gas, would draw a line over it. An untraced column has no alpha.
-  let over = smoothstep(0.05, 0.35, front.a)*smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(RING_REACH - 1.5, RING_REACH, at))*select(1.0, 1.0 - shadow, at < 0.0);
+  let over = smoothstep(0.05, 0.35, front.a)*smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(reach - 1.5, reach, at))*select(1.0, 1.0 - shadow, at < 0.0);
   return light*over;
 }
 
@@ -5213,10 +5274,10 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
   let limit = (1.0 + 1.5*thrift())*select(gas, ground, byPlanet);
-  if (!(high - low <= limit)) { discard; }
+  if (!(high - low <= select(3.0*limit, limit, byPlanet))) { discard; }
   if (!byPlanet) {
     let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
-    let curveLimit = (1.0 + 1.5*thrift())*select(0.40*gas, 0.52*gas, planetOn());
+    let curveLimit = (1.0 + 1.5*thrift())*select(0.38*gas, 0.52*gas, planetOn());
     if (!(curve <= curveLimit)) { discard; }
   }
   gSkyW = 0.0;

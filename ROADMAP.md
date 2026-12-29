@@ -2,7 +2,8 @@
 
 **29 décembre 2026 · Prochaine étape — DET8, la coque de la navette.** Le moyeu a sa
 couronne de verrous et ses projecteurs, et la coque se calcule plus vite
-([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le pupitre a pris
+([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le gaz a perdu ses ridules et
+ses pointillés ([MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23)). Le pupitre a pris
 ses trois zones : interrupteurs, grands écrans, radio et poussée
 ([DET6](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det6)). Le cockpit se calcule
 presque deux fois plus vite, sans un pixel de différence au repos
@@ -102,7 +103,9 @@ pour une limite de 0,70. Ces tests de fidélité restent distincts de la mesure 
 les douze jets et les bruitages. À 768 × 432, le [test du cockpit](tools/test-cockpit-aa.js)
 compte 148 pixels à fort écart dans la vue normale et 69 au pupitre (seuils : 160 et
 80 pixels). À 1280 × 720, le cockpit prend 12,0 ms devant Gargantua et au ras des vagues,
-11,5 ms sur la glace ; le vaisseau vu de l’extérieur, 21,8 ms.
+11,5 ms sur la glace. Depuis [MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23), le
+cockpit prend 11,9 ms et le vaisseau vu de l’extérieur 21,6 ms, contre 11,7 et 20,5 juste
+avant, mesurés le même jour. Ce plan dépasse toujours le budget de 16,7 ms.
 
 ## Décisions à venir
 

@@ -350,7 +350,7 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
   let cam = camWorld();
   let way = at - cam;
   let len = length(way);
-  let top = VOLUME_TOP*max(cinemaHeightAt(cam.xz), cinemaHeightAt(at.xz));
+  let top = VOLUME_DECK*max(cinemaHeightAt(cam.xz), cinemaHeightAt(at.xz));
   let span = slabInterval(cam.y, at.y, top);
   if (span.y <= span.x) { return out; }
   let tone = gasTone(cam + 0.7*way, photon.x, photon.y, u.rot2_physy.w);
@@ -362,7 +362,7 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
     let p = cam + s*way;
     let R = diskR(p);
     let H = cinemaHeightAt(p.xz);
-    if (R <= gasIn(diskIn()) || R >= DISK_OUT || abs(p.y) > VOLUME_TOP*H) { continue; }
+    if (R <= gasIn(diskIn()) || R >= DISK_OUT || abs(p.y) > VOLUME_DECK*H) { continue; }
     let far = s*len;
     let gas = gasAt(p, R, H, u.res_time_steps.z - far, far*pixAng());
     if (gas.x < 0.001) { continue; }

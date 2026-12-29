@@ -25,7 +25,8 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
 DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
-le décor derrière lui en prend 15,7 à lui seul.
+le décor derrière lui en prend 15,7 à lui seul. [MA23](../validation/MATIERE.md#gaz-sans-ridules-ma23)
+en a corrigé l’image, pour environ 1 ms de plus ; l’alléger reste à faire.
 
 ## Règles communes
 

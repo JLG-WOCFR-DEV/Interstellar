@@ -1358,3 +1358,61 @@ le gain est de −26,4 % (−33,1 % à l'arrivée, −37,5 % sans cache `hold=0`
 réduction de période de rafraîchissement dépassant le budget PL15 de 20 ms pourrait effacer.
 Sur `edge` à `scale=1.0` (`2scale`), `d_p95` descend à `0,860` (−29,1 %, `d_p99` −50,0 %), au
 plancher de quantification 8 bits.
+
+## Gaz sans ridules (MA23)
+
+Près du disque, le gaz montrait de fines rayures parallèles, un chapelet de points sous
+l’ombre et des coupures nettes dans les parties sombres. Rien de tout cela n’existe dans
+un calcul très fin de la même scène : c’étaient des défauts de lecture.
+
+| Ce que l’on voyait | Cause | Correction (`shaders/wgsl/scene.wgsl`) |
+| --- | --- | --- |
+| Rayures parallèles dans le gaz proche | Le bord d’un banc tombait entre deux points de lecture | Le gaz est interpolé entre deux points, en deux tranches (`volumeStep`) |
+| Marches dans le gaz sombre | La lumière changeait de côté d’un coup au milieu de la couche | Elle passe d’un côté à l’autre progressivement (`gasAt`) |
+| Points sous l’ombre | Des pas trop longs au bord intérieur du disque | Pas resserrés à cet endroit (`rimmed`) |
+| Ligne de lumière en escalier | La bande dessinée autour de l’ombre était trop étroite | De 4 à 7 pixels selon la taille du trou à l’image (`ringReach`) |
+| Éruption coupée net et pointillée | Ordre des couches tiré de la direction du rayon, pas trop longs | Ordre tiré du côté d’entrée, pas trois fois plus courts |
+
+La lecture commence aussi plus bas : aucun banc ne monte au-dessus de 3,3 hauteurs
+d’échelle, et l’ancien départ à 4,6 gaspillait des points dans le vide.
+
+**Écart avec le calcul très fin**, à 1280 × 720, sur les petits détails (99,9ᵉ centile, sur 255) :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 18 | 10 |
+| Bord du gaz | 19 | 9 |
+| Survol | 11 | 9 |
+| Nappe | 11 | 11 |
+
+Sur la nappe, le maximum ne bouge pas mais l’écart moyen des petits détails passe de 1,08 à 0,76.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 20,5 ms | 21,6 ms |
+| Cockpit | 11,7 ms | 11,9 ms |
+| Océan, terminateur | 14,6 ms | 15,5 ms |
+| Glace, falaises | 11,0 ms | 11,2 ms |
+
+Planètes en rotation (parcours PL15, 900 images, 339 mesurées) :
+
+| Arrivée | Médiane | 95ᵉ centile | Plafond |
+| --- | ---: | ---: | ---: |
+| Océan | 13,3 → 13,8 ms | 18,0 → 18,5 ms | 16,7 / 20,0 ms |
+| Glace | 10,1 → 11,1 ms | 14,9 → 15,5 ms | 16,7 / 20,0 ms |
+
+**En mouvement**, avec le harnais de MA22 (8 images par séquence, référence à 4 points par
+pixel), à pleine définition : l’écart moyen au bord du gaz passe de 1,02 à 0,58 et celui de
+l’arche de 0,39 à 0,31. L’horizon rasant scintille un peu plus : `d_p95` de 0,93 à 1,00.
+
+L’image est plus juste, mais elle coûte un peu plus cher. La compilation des shaders
+prend environ 5 % de calcul en plus (deux essais de chaque version).
+
+**Bord de l’ombre.** Une bande de 7 pixels partout brouillait le disque quand le trou est
+petit : `edge_of_the_shadow_without_dots` l’a refusée. Avec la largeur variable, ce test
+retrouve ses écarts d’avant (12,8, 9,0 et 9,6), sans changement de limite.
+
+**Reste visible.** De fines stries le long de l’arche, vues depuis les planètes, et
+quelques lignes pâles au premier plan, au ras du bord du gaz.

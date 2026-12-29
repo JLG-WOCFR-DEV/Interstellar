@@ -44,6 +44,7 @@ Mesures et preuves : [MATIERE](../validation/MATIERE.md).
 | MA18 | Lumière volumétrique, en option : nuages qui s'éclairent entre eux, cœurs brûlants, vagues d'énergie qui traversent l'anneau |
 | MA19 | Cockpit : le trou derrière la verrière, une cabine en relief éclairée par le disque, la tête tourne |
 | MA20 | Cockpit d'après le film : pénombre, vitres arrondies cerclées de métal, écrans cyan lisibles, console suspendue, baies d'équipement |
+| MA23 | Gaz sans ridules ni pointillés : bancs lus en continu, ligne de lumière lisse autour de l'ombre, éruption sans coupure ([mesures](../validation/MATIERE.md#gaz-sans-ridules-ma23)) |
 
 ## Ce qui n'est pas prévu
 

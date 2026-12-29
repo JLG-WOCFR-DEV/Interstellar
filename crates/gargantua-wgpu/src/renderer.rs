@@ -826,7 +826,7 @@ const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
 
 /// The unrolled edge of the shadow: directions around the hole, then the rows of
 /// `RING_ROWS` in scene.wgsl.
-const RING_SIZE: [u32; 2] = [512, 15];
+const RING_SIZE: [u32; 2] = [512, 21];
 
 /// What unrolls the ring of each scene, then what lays it over all of them.
 fn ring_pipelines(
