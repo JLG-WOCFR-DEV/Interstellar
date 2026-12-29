@@ -12937,8 +12937,12 @@ function readStoredSettings(){
 }
 const storedSettings = readStoredSettings();
 // A link that only turns on a look keeps the default view.
-const firstLaunch = storedSettings === null &&
-  [...new URLSearchParams(location.search).keys()].every(k => k === 'film' || k === 'glow');
+const linkKeys = [...new URLSearchParams(location.search).keys()];
+const firstLaunch = storedSettings === null && linkKeys.every(k => k === 'film' || k === 'glow');
+// One that names a place, and nothing of the hole, shows it as its button would:
+// older links say what they change.
+const PLACE_KEYS = /^(film|glow|cam|nointro|console|aboard|ice|[chnpsw](yaw|pitch|dist)|wl|n[xyz]|nfield)$/;
+const placeLink = storedSettings === null && linkKeys.includes('cam') && linkKeys.every(k => PLACE_KEYS.test(k));
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
@@ -12950,7 +12954,7 @@ const settings = Object.assign({
   style: 'cinema', hdrMode: 0, rayCache: true,
   probe: false, probeR: 12, probeInc: 0, planet: false, ice: false, worm: false,
   sunActivity: 1, sunLoops: true, sunCorona: true, filmBurn: false, gasGlow: false, sound: false, volume: 0.6, organ: false
-}, firstLaunch ? INTERSTELLAR_SETTINGS : storedSettings);
+}, firstLaunch || placeLink ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
   return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : fallback;
