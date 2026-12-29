@@ -9468,8 +9468,29 @@ fn landerAt(p: vec3f) -> f32 {
   e = max(e, 0.7071*(abs(bent.x) + bent.y) - 0.108);
   return min(d, e);
 }
+// The crown of the port on each side of the hub, where a shuttle docks: a collar
+// and its twelve latches. Then the pair of floodlights over it, on the spoke.
+const CROWN_X = 0.104;
+const FLOOD = vec3f(0.084, 0.146, 0.0);
+fn crownAt(p: vec3f, r: f32) -> f32 {
+  let x = abs(p.x);
+  var d = rodAt(vec3f(x, p.yz), CROWN_X, 0.124, 0.100);
+  if (shipMid > 0.0 && d < 0.03) {
+    let turn = atan2(p.z, p.y)/SHIP_STEP;
+    let near = (turn - round(turn))*SHIP_STEP;
+    let latch = vec3f(x - 0.126, r*cos(near) - 0.078, r*sin(near));
+    d = min(d, boxAt(latch, vec3f(0.010, 0.017, 0.0065), 0.002));
+    // A groove between the collar and the plate that carries them.
+    d = max(d, 0.003*shipMid - length(vec2f(x - 0.124, r - 0.056)));
+  }
+  return d;
+}
+fn floodAt(p: vec3f) -> f32 {
+  let q = vec3f(abs(p.x), p.yz) - FLOOD;
+  return boxAt(vec3f(0.94*q.x - 0.34*q.y, 0.34*q.x + 0.94*q.y, q.z), vec3f(0.030, 0.014, 0.030), 0.004);
+}
 // Distance to the hull, and what it is made of: 0 white hull, 1 tunnels and
-// hub, 2 long panels, 3 bells, 4 dark carbon, 5 shuttles, 6 landers.
+// hub, 2 long panels, 3 bells, 4 dark carbon, 5 shuttles, 6 landers, 7 floodlights.
 fn hullAt(p: vec3f) -> vec2f {
   let r = length(p.yz);
   var best = vec2f(1e3, 0.0);
@@ -9504,9 +9525,12 @@ fn hullAt(p: vec3f) -> vec2f {
   if (core > shipBound) { return vec2f(min(best.x, core), best.y); }
   d = min(rodAt(p, -0.090, 0.090, 0.088), rodAt(p, -0.175, 0.175, 0.046));
   d = min(d, boxAt(p, vec3f(0.040, 0.030, 0.170), 0.004));
+  d = min(d, crownAt(p, r));
   if (d < best.x) { best = vec2f(d, 1.0); }
   d = landerAt(p);
   if (d < best.x) { best = vec2f(d, 6.0); }
+  d = floodAt(p);
+  if (d < best.x) { best = vec2f(d, 7.0); }
   let shuttle = shuttleAt(p);
   if (shuttle.x < best.x) { best = shuttle; }
   return best;
@@ -9626,6 +9650,27 @@ fn blanket(at: vec2f, r: f32, k: f32, foot: f32) -> vec2f {
   let tone = 1.0 + 0.16*(h - 0.5) - 0.28*groove(g, vec2f(0.07, 0.07)) - 0.75*slot;
   return vec2f(mix(0.90, tone, show), 0.4*(h - 0.5)*show);
 }
+// A small lamp set in the hull, this far from its middle: finer than a pixel, it
+// spreads over it and gives the same light.
+fn lampDot(off: vec2f, size: f32, foot: f32) -> f32 {
+  let wide = max(size, 0.7*foot);
+  return size*size/(wide*wide)*exp(-dot(off, off)/(wide*wide));
+}
+// The face of an engine module: a round hatch and its bolts between two vents.
+// Around: how dark it is, and how much it is bare metal.
+fn hatchAt(at: vec2f, half: vec2f, foot: f32) -> vec2f {
+  let r = length(at);
+  let soft = 0.0008 + 0.7*foot;
+  let line = 1.0 - smoothstep(0.0012, 0.0012 + soft, abs(r - 0.058));
+  let inner = 1.0 - smoothstep(0.0010, 0.0010 + soft, abs(r - 0.044));
+  let a = atan2(at.y, at.x)*(8.0/(2.0*PI));
+  let bolt = 1.0 - smoothstep(0.0020, 0.0020 + soft, length(vec2f(r - 0.051, (a - round(a))*(2.0*PI/8.0)*0.051)));
+  let v = vec2f(abs(at.x) - 0.110, at.y);
+  let slat = smoothstep(0.20, 0.34, abs(fract(v.x*120.0) - 0.5));
+  let vent = (1.0 - smoothstep(0.0, soft, max(abs(v.x) - 0.017, abs(v.y) - 0.058)))*mix(0.55, slat, 1.0 - smoothstep(0.002, 0.005, foot));
+  let bar = (1.0 - smoothstep(0.0010, 0.0010 + soft, abs(abs(at.y) - half.y + 0.022)));
+  return vec2f(max(max(0.55*line, 0.40*inner), max(max(0.75*bolt, 0.72*vent), 0.40*bar)), 1.0 - smoothstep(0.056, 0.056 + soft, r));
+}
 // The materials of the ship: chalky white paint gone dirty, sewn blankets, bare
 // galvanised plate, brushed steel, ceramic, glass. What is finer than a pixel
 // fades to its mean.
@@ -9664,6 +9709,15 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     out.albedo *= 1.0 - 0.30*some*(1.0 - smoothstep(0.0012, 0.0035, foot))*groove(small, vec2f(0.030, 0.022));
     out.albedo *= mix(vec3f(1.0), vec3f(0.60, 0.585, 0.56), 0.75*dirt);
     out.albedo *= 1.0 - 0.15*smoothstep(0.52, 0.85, run);
+    // Small lamps that never blink, at the corners.
+    let corner = vec2f(abs(select(q.z, q.x, flank)) - select(half.z, half.x, flank) + 0.020, abs(q.y) - half.y + 0.026);
+    out.lamp = vec3f(0.86, 0.94, 1.0)*(9.0*lampDot(corner, 0.0032, foot)*select(step(q.y, 0.0), step(0.0, q.y), flank));
+    if (make == 2 && (flank || q.x > 0.0)) {
+      let hatch = hatchAt(vec2f(q.y, select(q.z, q.x, flank)), vec2f(half.y, select(half.z, half.x, flank)), foot);
+      out.albedo = mix(out.albedo, vec3f(0.47, 0.475, 0.47)*(0.8 + 0.4*stain.x), 0.8*hatch.y)*(1.0 - hatch.x);
+      out.metal = 0.5*hatch.y;
+      out.rough = mix(out.rough, 0.45, hatch.y);
+    }
     if (make < 2) {
       out.albedo = mix(out.albedo, vec3f(0.095, 0.125, 0.185)*(0.7 + 0.6*blot.x), smoothstep(-0.020, -0.014, q.y - half.y + 0.004));
       if (flank) {
@@ -9676,7 +9730,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
       } else {
         // From afar the long panels are only painted on.
         let lane = max(abs(q.y - 0.060) - 0.084, abs(abs(q.z) - 0.039) - 0.032);
-        out.albedo = mix(out.albedo, vec3f(0.36, 0.39, 0.44), 1.0 - smoothstep(-0.5*foot, 0.5*foot + 1e-4, lane));
+        out.albedo = mix(out.albedo, vec3f(0.085, 0.098, 0.125), 1.0 - smoothstep(-0.5*foot, 0.5*foot + 1e-4, lane));
         // Hatches and vents here and there on the bare part of the face.
         let cell = at*vec2f(42.0, 30.0);
         let w = vec2f(q.y + 0.105, abs(q.z) - 0.052);
@@ -9688,7 +9742,7 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
         let glass = 1.0 - smoothstep(0.007, 0.008 + foot, pane);
         out.albedo *= 1.0 - 0.95*glass;
         out.rough = mix(out.rough, 0.10, glass);
-        out.lamp = vec3f(1.0, 0.78, 0.48)*(0.55*glass*step(0.55, shipHash(vec2f(sign(q.z), sign(w.x)), k)));
+        out.lamp += vec3f(1.0, 0.78, 0.48)*(0.55*glass*step(0.55, shipHash(vec2f(sign(q.z), sign(w.x)), k)));
       }
     }
   } else if (kind == 1.0) {
@@ -9715,11 +9769,37 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
       let sewn = blanket(vec2f(p.y + 1.0, atan2(p.x, p.z)/(2.0*PI)), 0.055, 3.0, foot);
       out.albedo *= sewn.x;
       out.rough += 0.3*sewn.y;
+      // Dark hoops around each drum, and between them a dark panel fore and aft.
+      let along = abs(fract(p.y*6.4 + 0.2) - 0.5);
+      let soft = 0.006 + 4.5*foot;
+      let hoop = 1.0 - smoothstep(0.018, 0.018 + soft, abs(along - 0.345));
+      let side = abs(p.z)/0.050;
+      let slab = (1.0 - smoothstep(0.0, soft, along - 0.275))*(1.0 - smoothstep(0.0, 0.05 + 14.0*foot, side - 0.44));
+      let slats = 1.0 - smoothstep(0.05, 0.12, abs(fract(side*3.2 + 0.5) - 0.5));
+      out.albedo = mix(out.albedo, vec3f(0.060, 0.072, 0.092)*(1.0 + 1.6*near*slats), slab);
+      out.rough = mix(out.rough, 0.42, slab);
+      out.albedo = mix(out.albedo, vec3f(0.075, 0.076, 0.080), 0.9*hoop);
       // The necks between the drums are bare metal.
       let neck = smoothstep(0.40, 0.44, abs(fract(p.y*6.4 + 0.2) - 0.5));
       out.albedo = mix(out.albedo, vec3f(0.42, 0.42, 0.41), neck);
       out.metal = 0.8*neck;
       out.rough = mix(out.rough, 0.36, neck);
+    } else if (abs(p.x) > CROWN_X - 0.002 && r > 0.050) {
+      // The crown: a cream collar, a dark plate, steel latches and small lamps
+      // between them, one white for two red.
+      let turn = atan2(p.z, p.y)/SHIP_STEP;
+      let soft = 0.0008 + 0.7*foot;
+      let plate = smoothstep(0.060 - soft, 0.060, r)*(1.0 - smoothstep(0.089, 0.089 + soft, r))*step(0.1225, abs(p.x));
+      let steel = step(0.1255, abs(p.x));
+      let half = turn - 0.5 - round(turn - 0.5);
+      let k12 = (i32(round(turn - 0.5)) + 24)%3;
+      let tick = (1.0 - smoothstep(0.0012, 0.0012 + soft, abs(half)*SHIP_STEP*r))*step(0.089, r);
+      out.albedo = mix(out.albedo*(1.0 - 0.7*tick), vec3f(0.050, 0.053, 0.060), plate);
+      out.albedo = mix(out.albedo, vec3f(0.56, 0.55, 0.52), steel);
+      out.metal = 0.85*steel;
+      out.rough = mix(0.55, 0.30, steel);
+      let dot = lampDot(vec2f(half*SHIP_STEP*r, r - 0.076), 0.0030, foot)*plate*(1.0 - steel);
+      out.lamp = select(vec3f(1.0, 0.10, 0.05)*3.0, vec3f(0.9, 0.96, 1.0)*9.0, k12 == 0)*dot;
     } else {
       // The hub is machined metal, turned around its axis.
       let turned = grain(vec3f(p.x*9.0, 3.0*r, 0.5), 12.0, 9.0*foot);
@@ -9728,15 +9808,15 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
       out.rough = 0.34 + 0.20*blot.x;
     }
   } else if (kind == 2.0) {
-    // The long panels: four pale slabs a side, one of them open and dark, and a
-    // blue band down the middle.
+    // The radiators: four slabs a side, nearly black to shed their heat, in a
+    // frame of bare metal.
     let g = vec2f(q.y - 0.060 + 0.084, q.z)*vec2f(23.8, 1.0);
     let h = shipHash(vec2f(floor(g.x), sign(q.z)), k + 11.0);
     let gap = 1.0 - smoothstep(0.02, 0.05, 0.5 - abs(fract(g.x) - 0.5));
     let band = 1.0 - smoothstep(0.022, 0.022 + 0.002 + foot, abs(q.z));
-    let slab = select(vec3f(0.56, 0.585, 0.62)*(0.86 + 0.28*h), vec3f(0.10, 0.12, 0.155), h > 0.86);
-    out.albedo = mix(slab, vec3f(0.17, 0.225, 0.33), band)*(1.0 - 0.70*near*gap)*(1.0 - 0.35*dirt);
-    out.rough = 0.46 + 0.20*(blot.x - 0.5);
+    let slab = vec3f(0.058, 0.070, 0.094)*(0.80 + 0.45*h);
+    out.albedo = mix(slab, vec3f(0.34, 0.35, 0.36), max(band*0.55, near*gap))*(1.0 - 0.25*dirt);
+    out.rough = 0.34 + 0.20*(blot.x - 0.5);
   } else if (kind == 3.0) {
     // A dark bell with turned rings; its bowl is beaten metal, white hot.
     let off = bellOff(q);
@@ -9793,6 +9873,15 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     out.albedo = mix(out.albedo, vec3f(0.012, 0.016, 0.020), glass);
     out.rough = mix(out.rough, 0.06, glass);
     out.bump *= 1.0 - glass;
+  } else if (kind == 7.0) {
+    // The floodlights: a dark housing, two lamps on its slanted face.
+    out.albedo = vec3f(0.075, 0.078, 0.085)*(0.8 + 0.4*stain.x);
+    out.rough = 0.48;
+    let a = vec3f(abs(p.x), p.yz) - FLOOD;
+    let face = 0.94*a.x - 0.34*a.y;
+    let spot = length(vec2f(0.34*a.x + 0.94*a.y, abs(a.z) - 0.0145));
+    let lit = step(0.0275, face)*(1.0 - smoothstep(0.0100, 0.0104 + foot, spot));
+    out.lamp = vec3f(0.90, 0.96, 1.0)*(lit*(3.0 + 9.0*exp(-spot*spot*2.5e4)));
   } else {
     // The landers: bare galvanised plate, blotched, in large facets.
     let g = vec2f(p.x, abs(p.y))*vec2f(9.0, 8.0) + 0.5;
@@ -9805,6 +9894,15 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
   }
   out.rough = clamp(out.rough, 0.05, 1.0);
   return out;
+}
+// What the floodlights throw on the crown and on the back of the shuttle.
+fn floodLight(p: vec3f, n: vec3f) -> vec3f {
+  let side = select(-1.0, 1.0, p.x > 0.0);
+  let to = vec3f(side*(FLOOD.x + 0.034), FLOOD.y - 0.004, 0.0) - p;
+  let d2 = dot(to, to);
+  let l = to*inverseSqrt(max(d2, 1e-8));
+  let cone = smoothstep(0.15, 0.85, dot(l, vec3f(-0.94*side, 0.34, 0.0)));
+  return vec3f(0.90, 0.96, 1.0)*(0.024*cone*max(dot(n, l), 0.0)/(d2 + 0.0012)*(1.0 - smoothstep(0.02, 0.09, d2)));
 }
 var<private> lastCurv: f32 = 0.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
@@ -9880,7 +9978,9 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   // Against the light the disk, far wider than its middle, wraps the edges.
   let wrap = pow(1.0 - nv, 6.0)*smoothstep(0.25, 0.95, dot(d, L.sun))*hollow*(1.0 - 0.8*thin);
   let rim = L.bright*(0.30 + paint.albedo)*(0.55*wrap);
-  return dull + glint + rim + mirror*gloss + ship.light.xyz*paint.lamp;
+  var lamp = paint.lamp;
+  if (length(p.yz) < 0.30 && paint.lamp.x < 1.0 && abs(p.x) > 0.080 && kind != 7.0) { lamp += paint.albedo*(1.0 - 0.6*paint.metal)*floodLight(p, n); }
+  return dull + glint + rim + mirror*gloss + ship.light.xyz*lamp;
 }
 // The flames behind the twelve bells: thin cones of blue light, summed along
 // the ray where it passes closest to each axis, smoothly occluded by the hull.

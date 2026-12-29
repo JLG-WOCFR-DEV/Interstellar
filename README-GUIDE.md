@@ -288,7 +288,8 @@ peut mettre quelques secondes à arriver.
 0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
 blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
-glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
+glisser tourne autour de lui, la molette s'en approche. De près, on distingue les
+verrous du port d'amarrage, ses projecteurs et les feux des modules. Il traverse aussi le
 survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière

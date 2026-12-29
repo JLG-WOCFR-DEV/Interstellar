@@ -1,6 +1,8 @@
 # Gargantua — feuille de route
 
-**29 décembre 2026 · Prochaine étape — DET7, le moyeu et les bras.** Le pupitre a pris
+**29 décembre 2026 · Prochaine étape — DET8, la coque de la navette.** Le moyeu a sa
+couronne de verrous et ses projecteurs, et la coque se calcule plus vite
+([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le pupitre a pris
 ses trois zones : interrupteurs, grands écrans, radio et poussée
 ([DET6](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det6)). Le cockpit se calcule
 presque deux fois plus vite, sans un pixel de différence au repos
@@ -23,8 +25,8 @@ options indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Approcher le moyeu et la navette | [DET7](docs/roadmap/VAISSEAU-DETAIL.md#det7--moyeu-bras-et-radiateurs), [DET8](docs/roadmap/VAISSEAU-DETAIL.md#det8--coque-de-la-navette) | M + M | Alléger la coque d’abord, puis verrous, projecteurs, tuiles, hublots |
-| 2 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Après DET7 et DET8 |
+| 1 | Approcher la navette | [DET8](docs/roadmap/VAISSEAU-DETAIL.md#det8--coque-de-la-navette) | M | Tuiles, feutre côtelé, hublots rivetés |
+| 2 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Après DET8 |
 | Option | Voir les Piliers étirés en arcs derrière Gargantua | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
 | Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
@@ -100,7 +102,7 @@ pour une limite de 0,70. Ces tests de fidélité restent distincts de la mesure 
 les douze jets et les bruitages. À 768 × 432, le [test du cockpit](tools/test-cockpit-aa.js)
 compte 148 pixels à fort écart dans la vue normale et 69 au pupitre (seuils : 160 et
 80 pixels). À 1280 × 720, le cockpit prend 12,0 ms devant Gargantua et au ras des vagues,
-11,5 ms sur la glace ; le vaisseau vu de l’extérieur, 25 ms.
+11,5 ms sur la glace ; le vaisseau vu de l’extérieur, 21,8 ms.
 
 ## Décisions à venir
 

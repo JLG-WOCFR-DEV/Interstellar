@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 29 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5) et [DET6](#résultats-det6) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 29 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6) et [DET7](#résultats-det7) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -18,13 +18,14 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 1 | Des tuyères chauffées à blanc et des arêtes dorées à contre-jour | DET4 | S | Validé |
 | 2 | La même image du cockpit, calculée plus vite | [DET5](#résultats-det5) | M | Validé |
 | 3 | Un pupitre en trois zones, avec interrupteurs et grands écrans | [DET6](#résultats-det6) | M | Validé |
-| 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#det7--moyeu-bras-et-radiateurs) | M | À faire |
+| 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#résultats-det7) | M | Validé |
 | 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#det8--coque-de-la-navette) | M | À faire |
-| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire, après DET7 et DET8 |
+| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire, après DET8 |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
-Le plan Vaisseau, lui, dépasse encore le budget de 16,7 ms à 720p : DET7 commence par l’alléger.
+DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
+le décor derrière lui en prend 15,7 à lui seul.
 
 ## Règles communes
 
@@ -131,14 +132,40 @@ Au pupitre, le scintillement passe de 63 à 69 pixels. Les limites n’ont pas �
 modifiées. Les temps sont le meilleur de plusieurs séries alternées, car la carte servait
 aussi à d’autres programmes.
 
-## DET7 — Moyeu, bras et radiateurs
+## Résultats DET7
 
-D’abord alléger la coque, qui prend 10 ms à elle seule à 720p, sans changer son
-image. Ensuite seulement, ajouter les détails.
+**La coque d’abord allégée.** En mouvement, chaque arête du vaisseau est calculée par
+quatre rayons, pour ne pas scintiller. Deux défauts rendaient ce lissage très cher :
 
-Une couronne de verrous autour du port d’amarrage, deux projecteurs, des bras
-segmentés par des cerclages sombres, de petits feux fixes sur les modules. Comparer
-des radiateurs noirs et clairs sur la même vue avant de choisir.
+- des faces plates entières, vues de biais, passaient pour des arêtes ;
+- les pixels voisins attendaient ceux des arêtes, car la carte les calcule par groupes.
+
+Un premier dessin marque maintenant les vraies arêtes dans le tampon de profondeur, un
+second les remplit. Les flammes et les balises sont calculées une fois par pixel.
+
+**Puis les détails.**
+
+- **Moyeu** : de chaque côté, un collier, douze verrous d’acier et de petites lampes
+  rouges et blanches entourent le port où s’amarre la navette.
+- **Projecteurs** : deux paires de lampes, qui éclairent la navette et le collier.
+- **Bras** : des cerclages sombres, et des panneaux presque noirs devant et derrière.
+- **Modules** : de petits feux fixes aux angles ; une trappe ronde, ses boulons et des
+  grilles sur les modules des moteurs, jusque-là nus.
+- **Radiateurs** : presque noirs dans un cadre de métal. Comparés aux clairs sur la même
+  vue, ils détachent mieux les modules.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Plan Vaisseau, GTX 1070, 1280 × 720 | 25,1 → 21,8 ms, dont 15,7 pour le décor |
+| Près de la coque | 25,5 → 17,2 ms |
+| Au plus près | 49,7 → 32,7 ms |
+| Allègement seul, vaisseau au repos (64 images) | 611 pixels sur 921 600 changent, d’un niveau au plus |
+| Autres vues | 47 sur 60 identiques au bit près ; seules celles où l’on voit le vaisseau changent |
+| Scintillement `d_p95` au ralenti, à pleine poussée | 4,43 → 4,79 et 5,28 → 5,64 |
+| Démarrage de l’édition JS | Inchangé : 5,2 s pour les deux versions |
+
+Le scintillement est mesuré avec le harnais de MA22, sur dix images et une référence à seize
+points au lieu de quatre. Il monte un peu ; sans lissage du tout, il atteint 6,7 au ralenti.
 
 ## DET8 — Coque de la navette
 
