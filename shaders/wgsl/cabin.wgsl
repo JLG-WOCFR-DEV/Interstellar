@@ -130,6 +130,15 @@ fn panelAt(p: vec3f) -> vec2f {
   let q = p.xy - vec2f(1.66, -0.36);
   return vec2f(dot(q, vec2f(0.399, 0.917)), dot(q, vec2f(0.917, -0.399)));
 }
+// The switches of the left board, four to a row: from the axis of the nearest,
+// its row and how it is set.
+const ROW = 0.136;
+fn switchAt(at: vec2f) -> vec4f {
+  let k = clamp(floor(vec2f(at.x/0.100 + 2.0, (-0.040 - at.y)/ROW)), vec2f(0.0), vec2f(3.0));
+  return vec4f(at.x - (k.x - 1.5)*0.100, at.y + 0.120 + k.y*ROW, k.y, shipHash(k, 61.0));
+}
+// Height of the slide that shows the thrust.
+fn slideAt() -> f32 { return mix(-0.545, -0.365, clamp(engineLoad(), 0.0, 1.0)); }
 // Where the seats, the pilots' screens and the hanging console are.
 const SEAT = vec3f(0.36, -0.63, 0.68);
 fn seatAt(p: vec3f) -> vec3f { return vec3f(turned(p.xy - SEAT.xy, 0.16), abs(p.z) - SEAT.z); }
@@ -137,7 +146,7 @@ const CONSOLE = vec3f(0.115, 0.155, 0.345);
 fn consoleAt(p: vec3f) -> vec3f { return vec3f(turned(p.xy - vec2f(1.06, 0.665), 0.37), p.z); }
 // Distance to what is aboard, what it is made of, and how far beyond the walls:
 // 0 walls, 1 frames of the windows, 2 instrument panel, 3 dark metal, 4 seats,
-// 5 pedestal, 6 hanging console, 7 rubber, 8 pipes, 9 hatch, 10 ribs.
+// 5 pedestal, 6 hanging console, 7 rubber, 8 pipes, 9 hatch, 10 ribs, 11 switches.
 fn cabinAt(p: vec3f) -> vec3f {
   let wall = wallAt(p);
   let q = vec3f(p.xy, abs(p.z));
@@ -162,10 +171,27 @@ fn cabinAt(p: vec3f) -> vec3f {
     let at = panelAt(p);
     d = max(max(-at.y, p.y + 0.335), max(q.z - 1.32, at.x - 0.02));
     // The screens of each pilot are a little sunk.
-    let bay = max(max(abs(q.z - 0.43) - 0.247, abs(at.x + 0.18) - 0.147), at.y - 0.018);
+    let bay = max(max(abs(q.z - 0.43) - 0.247, abs(at.x + 0.290) - 0.257), at.y - 0.018);
     d = max(d, -bay);
     if (d < best.x) { best = vec2f(d, 2.0); }
+    // Before the left pilot four rows of switches, before the right one a slide.
+    let board = vec3f(q.z - 0.955, at.x + 0.312, -at.y);
+    let close = boxAt(board, vec3f(0.225, 0.280, 0.045), 0.0);
+    if (close > 0.02) { best.x = min(best.x, close); } else {
+      if (p.z < 0.0) {
+        let g = switchAt(vec2f(p.z + 0.955, at.x));
+        let tilt = select(-0.55, 0.55, g.w > 0.35);
+        let along = clamp(dot(vec2f(g.y, board.z), vec2f(tilt, 0.835)), 0.0, 0.040);
+        d = length(vec3f(g.x, g.y - tilt*along, board.z - 0.835*along)) - 0.0044 - 0.085*along;
+        d = min(d, max(length(g.xy) - 0.0115, board.z - 0.007));
+      } else {
+        d = boxAt(vec3f(board.x + 0.030, at.x - slideAt(), board.z - 0.016), vec3f(0.026, 0.009, 0.015), 0.004);
+      }
+      if (d < best.x) { best = vec2f(d, 11.0); }
+    }
     d = boxAt(p - vec3f(1.78, -0.318 + 0.03*q.z*q.z, 0.0), vec3f(0.24 - 0.05*q.z*q.z, 0.020, 1.34), 0.014);
+    // Its rolled lip, over the panel.
+    d = min(d, max(length(p.xy - vec2f(1.548 + 0.05*q.z*q.z, -0.345 + 0.03*q.z*q.z)) - 0.017, q.z - 1.30));
     if (d < best.x) { best = vec2f(d, 7.0); }
     let top = dot(p.xy - vec2f(0.95, -0.66), vec2f(-0.15, 0.989));
     d = max(max(top, q.z - 0.165), max(abs(p.x - 0.96) - 0.54, -1.2 - p.y));
@@ -382,7 +408,7 @@ fn engineTrend() -> f32 {
 fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
   let edge = plate(a, vec2f(wide, 1.0));
   // The black of such a screen is never black.
-  var c = INK*(0.045 + 0.020*a.y);
+  var c = vec3f(0.006, 0.047, 0.056)*(1.0 + 0.30*a.y);
   var ink = 0.0;
   var pale = 0.0;
   let dot = 0.024;
@@ -540,6 +566,175 @@ fn screen(kind: i32, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
   c += INK*ink + INK_PALE*pale;
   return max(c, vec3f(0.0))*(1.0 - smoothstep(-0.05, 0.0, edge));
 }
+// The lower page of a tall display: gauges tied by their pipes, or the shuttle seen
+// from above between two lists.
+fn page(ship: bool, a: vec2f, wide: f32, t: f32, foot: f32) -> vec3f {
+  let edge = plate(a, vec2f(wide, 1.0));
+  var c = vec3f(0.012, 0.080, 0.102)*(1.0 + 0.25*a.y);
+  var ink = 0.0;
+  var pale = 0.0;
+  let dot = 0.028;
+  let fine = foot/dot;
+  ink += 0.8*stroke(plate(a, vec2f(wide - 0.04, 0.95)), 0.014, foot);
+  if (ship) {
+    // Half of it is enough: nose, body, wings, the two bells.
+    let b = vec2f(abs(a.x), a.y + 0.02);
+    let nose = max(b.x - 0.115 + 0.30*max(b.y - 0.05, 0.0) , max(b.y - 0.62, -b.y - 0.42));
+    let wing = max(max(b.x - 0.30 + 0.30*max(b.y + 0.35, 0.0), 0.80*b.x + 0.60*b.y - 0.10), -b.y - 0.46);
+    let hull = min(nose, wing);
+    c += INK*0.30*inside(hull, foot);
+    pale += 0.9*stroke(hull, 0.018, foot);
+    ink += stroke(plate(b - vec2f(0.0, 0.34), vec2f(0.045, 0.085)), 0.012, foot) + 0.8*stroke(b.x - 0.045, 0.010, foot)*step(b.y, 0.10)*step(-0.40, b.y);
+    c += INK_AMBER*(0.25 + 0.8*engineLoad())*inside(plate(b - vec2f(0.17, -0.52), vec2f(0.050, 0.045)), foot);
+    // The lists, a line from each to its place.
+    let row = floor((0.70 - a.y)/0.150);
+    if (row >= 0.0 && row < 8.0) {
+      let y = 0.70 - (row + 0.5)*0.150 - a.y;
+      let h = shipHash(vec2f(row, sign(a.x)), 71.0);
+      let cell = plate(vec2f(b.x - wide + 0.235, y), vec2f(0.170, 0.052));
+      ink += 0.7*stroke(cell, 0.010, foot);
+      c += mix(INK, INK_PALE, 0.4)*select(0.12, 0.62, h > 0.72)*inside(cell, foot);
+      pale += select(1.0, -0.5, h > 0.72)*number(vec2f(a.x - sign(a.x)*(wide - 0.235) + 0.100, 0.0455 - y)/(0.65*dot), 100.0 + 899.0*fract(7.0*h) + 3.0*sin(t*(0.2 + h) + 9.0*h), 3, 0, fine/0.65);
+      let to = vec2f(0.10 + 0.018*row, 0.45 - 0.12*row);
+      let start = vec2f(wide - 0.415, 0.625 - 0.150*row);
+      let k = clamp((b.x - to.x)/max(start.x - to.x, 0.05), 0.0, 1.0);
+      if (fract(0.5*row) < 0.25 && b.x > to.x && b.x < start.x) { ink += 0.6*stroke(a.y - mix(to.y, start.y, smoothstep(0.35, 0.65, k)), 0.010, foot); }
+    }
+    pale += word((a - vec2f(-wide + 0.10, 0.80))/dot, 1396978200u, fine);
+    let bar = plate(a - vec2f(0.0, -0.80), vec2f(wide - 0.09, 0.075));
+    c += INK_PALE*0.62*inside(bar, foot)*(1.0 - 0.9*word((a - vec2f(-wide + 0.16, -0.845))/(0.8*dot), 1186029935u, fine/0.8));
+  } else {
+    // Two rows of five gauges; a pair of them feeds from the same pipe.
+    let low = a.y < 0.0;
+    let y = a.y - select(0.40, -0.44, low);
+    let slot = clamp(floor((a.x/(wide - 0.08) + 1.0)*2.5), 0.0, 4.0);
+    let step5 = 0.4*(wide - 0.08);
+    let x = a.x - (slot - 2.0)*step5;
+    let key = vec2f(slot, select(0.0, 1.0, low));
+    let h = shipHash(key, 83.0);
+    let tube = plate(vec2f(x, y), vec2f(0.036, 0.200));
+    ink += stroke(tube, 0.012, foot);
+    let level = 0.30 + 0.60*h + 0.03*sin(0.3*t + 9.0*h);
+    c += mix(INK, INK_PALE, 0.45)*0.85*inside(max(plate(vec2f(x, y), vec2f(0.022, 0.186)), y + 0.186 - 0.372*level), foot);
+    let tick = abs(fract(y/0.080) - 0.5)*0.080;
+    ink += 0.6*stroke(tick, 0.008, foot)*step(abs(x + 0.062), 0.014)*step(abs(y), 0.19);
+    // Each its plate; one of them, solid, stands out.
+    let lit = h > 0.80;
+    let tag = plate(vec2f(x, y - 0.285), vec2f(0.082, 0.042));
+    ink += 0.7*stroke(tag, 0.010, foot);
+    c += mix(INK, INK_PALE, 0.5)*select(0.14, 0.80, lit)*inside(tag, foot);
+    pale += select(1.0, -0.6, lit)*number(vec2f(x + 0.083, y - 0.2465)/(0.55*dot), 100.0*level + 100.0*slot, 3, 0, fine/0.55);
+    let tied = select(slot != 2.0, slot != 0.0, low);
+    // From the middle of one to the middle of the next: 0-1 and 3-4, or 1-2 and 3-4.
+    let first = select(slot == 0.0 || slot == 3.0, slot == 1.0 || slot == 3.0, low);
+    let ends = select(step(x, 0.0), step(0.0, x), first);
+    ink += select(0.0, 0.8, tied)*stroke(y + 0.245, 0.014, foot)*ends;
+    ink += 0.6*stroke(a.y + 0.045, 0.010, foot)*step(abs(a.x), wide - 0.06);
+    pale += word((a - vec2f(-wide + 0.10, 0.80))/dot, 1412633160u, fine);
+    ink += word((a - vec2f(wide - 0.45, 0.805))/(0.7*dot), 2570204920u, fine/0.7);
+  }
+  c += INK*ink + INK_PALE*pale;
+  return max(c, vec3f(0.0))*(1.0 - smoothstep(-0.05, 0.0, edge));
+}
+// What the two boards say, painted and lit from behind: how pale, and its light.
+struct Board { paint: f32, dark: f32, lamp: vec3f }
+fn rowName(row: f32) -> u32 {
+  return select(select(select(1176832000u, 2735087597u, row < 2.5), 3317023389u, row < 1.5), 2712489215u, row < 0.5);
+}
+fn switchName(k: i32) -> u32 {
+  switch (k) {
+    case 0: { return 1205120000u; }
+    case 1: { return 1361024000u; }
+    case 2: { return 1184640000u; }
+    case 3: { return 1207720000u; }
+    case 4: { return 1208320000u; }
+    case 5: { return 1198080000u; }
+    case 6: { return 1740800000u; }
+    case 7: { return 1433600000u; }
+    case 8: { return 1360128000u; }
+    case 9: { return 2999619200u; }
+    case 10: { return 2999620800u; }
+    case 11: { return 2999622400u; }
+    case 12: { return 2567680000u; }
+    case 13: { return 1395392000u; }
+    case 14: { return 3111913600u; }
+    default: { return 3316784000u; }
+  }
+}
+// Four rows of switches, each in its frame: at to the right of its middle, and up.
+fn switchBoard(at: vec2f, foot: f32) -> Board {
+  let g = switchAt(at);
+  let y = at.y + 0.108 + g.z*ROW;
+  let frame = plate(vec2f(at.x, y), vec2f(0.213, 0.0625));
+  var out = Board(0.75*stroke(frame, 0.0022, foot), 0.45*inside(frame, foot), vec3f(0.0));
+  let name = rowName(g.z);
+  out.paint += word(vec2f(at.x + select(11.0, 5.0, g.z > 2.5)*0.0026, y - 0.0440)/0.0026, name, foot/0.0026);
+  // A ring around each, its name over it, and its lamp.
+  let r = length(g.xy);
+  out.paint += 0.80*stroke(r - 0.0215, 0.0034, foot);
+  let small = 0.0015;
+  let k = i32(round(at.x/0.100 + 1.5) + 4.0*g.z);
+  out.paint += word(vec2f(g.x + 0.0120, g.y - 0.0265)/small, switchName(k), foot/small);
+  let on = g.w > 0.35;
+  let away = length(g.xy - vec2f(0.0310, 0.0150));
+  out.lamp = select(0.10*INK_KEY, 1.5*INK_AMBER, on)*(inside(away - 0.0048, foot)*min(1.0, 0.0096/foot) + 0.10*exp(-away*away/0.00012));
+  return out;
+}
+// The radio, a slide for the thrust and a keypad.
+fn radioBoard(at: vec2f, t: f32, foot: f32) -> Board {
+  var out = Board(0.0, 0.50*inside(plate(at + vec2f(0.0, 0.312), vec2f(0.215, 0.275)), foot), vec3f(0.0));
+  let dot = 0.0021;
+  let fine = foot/dot;
+  var lit = 0.0;
+  if (at.y > -0.300) {
+    // Two sets: five lamps, a name, a figure in its frame.
+    let second = step(at.y, -0.170);
+    let y = at.y + 0.055 + 0.128*second;
+    let slot = clamp(round((at.x + 0.175)/0.052), 0.0, 4.0);
+    let bulb = length(vec2f(at.x + 0.175 - 0.052*slot, y));
+    let h = shipHash(vec2f(slot, second), 91.0);
+    out.lamp += vec3f(1.0, 0.72, 0.36)*select(0.25, 1.5, h > 0.3)*(inside(bulb - 0.0052, foot)*min(1.0, 0.0104/foot) + 0.10*exp(-bulb*bulb/0.00014));
+    lit += word(vec2f(at.x + 0.185, y + 0.034)/dot, select(1396672080u, 1396672120u, second > 0.5), fine);
+    let glass = vec2f(at.x + 0.098, y + 0.065);
+    lit += 1.3*stroke(plate(glass, vec2f(0.088, 0.020)), 0.0042, foot);
+    lit += 1.1*number((glass + vec2f(0.066, 0.0090))/(1.7*dot), select(12835.0, 24310.0, second > 0.5), 5, 2, fine/1.7);
+    // Its keys on the right.
+    let pad = vec2f(at.x - 0.120, y + 0.042);
+    let c = clamp(round(pad/vec2f(0.048, 0.034)), vec2f(-1.0), vec2f(1.0));
+    let key = plate(pad - c*vec2f(0.048, 0.034), vec2f(0.0175, 0.0125));
+    lit += 0.8*stroke(key, 0.0020, foot) + select(0.0, 0.55, shipHash(c, 95.0 + second) > 0.80)*inside(key, foot);
+  } else {
+    lit += 0.7*stroke(at.y + 0.303, 0.0018, foot)*step(abs(at.x), 0.200);
+    // Left: small levers of the thrusters. Middle: the slide in its frame.
+    let nubs = clamp(round(vec2f((at.x + 0.170)/0.044, (at.y + 0.450)/0.045)), vec2f(0.0, -2.0), vec2f(1.0, 2.0));
+    let nub = plate(at - vec2f(-0.170 + 0.044*nubs.x, -0.450 + 0.045*nubs.y), vec2f(0.0125, 0.0035));
+    lit += 0.9*inside(nub, foot)*min(1.0, 0.007/foot);
+    lit += word((at - vec2f(-0.190, -0.332))/dot, 3317023389u, fine) + word((at - vec2f(-0.058, -0.332))/dot, 2728431597u, fine);
+    let run = at - vec2f(-0.030, -0.455);
+    let slot = plate(run, vec2f(0.0165, 0.108));
+    lit += 1.3*stroke(slot, 0.0042, foot);
+    let tick = abs(fract(run.y/0.020) - 0.5)*0.020;
+    lit += 0.8*stroke(tick, 0.0018, foot)*step(-0.034, run.x)*step(run.x, -0.0225)*step(abs(run.y), 0.10);
+    out.lamp += mix(INK, INK_AMBER, smoothstep(0.56, 0.82, engineLoad()))*0.9*inside(max(plate(run, vec2f(0.0050, 0.098)), at.y - slideAt()), foot);
+    // Right: figures from 1 to 9, then a point, 0 and a dash.
+    let pad = at - vec2f(0.120, -0.440);
+    let k = clamp(round(vec2f(pad.x/0.048, pad.y/0.050 + 0.5)), vec2f(-1.0), vec2f(1.0, 2.0)) - vec2f(0.0, 0.5);
+    let f = pad - k*vec2f(0.048, 0.050);
+    lit += 0.8*stroke(plate(f, vec2f(0.0185, 0.0185)), 0.0022, foot);
+    let n = i32(round(3.0*(1.5 - k.y) + k.x + 2.0));
+    let c = select(u32(n) + 1u, select(select(38u, 1u, n < 12), 37u, n < 11), n > 9);
+    lit += inked(c, f/(1.8*dot) + vec2f(1.5, 2.5), fine/1.8)*step(max(abs(f.x), abs(f.y)), 0.0185);
+  }
+  out.lamp += vec3f(0.80, 0.92, 1.0)*0.55*lit;
+  return out;
+}
+// Square caps along the border of the tall displays: up is how far along it.
+fn bezel(at: vec2f, foot: f32) -> f32 {
+  let f = vec2f(at.x, (fract(at.y/0.030) - 0.5)*0.030);
+  let cap = plate(f, vec2f(0.0085, 0.0115));
+  let show = 1.0 - smoothstep(0.006, 0.016, foot);
+  return mix(0.85, 0.35 + 1.05*inside(cap, foot) + 0.9*stroke(cap + 0.0016, 0.0016, foot)*step(0.0, f.y) - 0.5*stroke(cap, 0.0024, foot), show);
+}
 // Keys on a flat panel: their relief, and their legends lit from behind: pale
 // dashes in columns, or solid squares of amber.
 struct Keys { shade: f32, lamp: vec3f }
@@ -693,7 +888,7 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
     out.albedo = vec3f(0.070, 0.073, 0.078)*(0.85 + 0.3*wear);
     out.rough = 0.55;
     out.metal = 0.15;
-    // Two screens up in front of each pilot.
+    // Two tall displays in front of each pilot, a page over another.
     let half = 0.135;
     let inner = side < 0.43;
     let a = vec2f(p.z - sign(p.z)*select(0.557, 0.303, inner), at.x + 0.18)/half;
@@ -705,14 +900,36 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
         out.albedo = vec3f(0.010);
         out.rough = 0.12;
         out.bump = vec3f(0.0);
+      } else {
+        let low = vec2f(a.x*half, at.x + 0.4285)/0.1065;
+        let side = 0.105/0.1065;
+        if (plate(low, vec2f(side, 1.0)) < 0.0) {
+          out.lamp = 0.85*CABIN_SCREEN*page(inner, low, side, t + select(0.0, 31.0, p.z > 0.0), foot/0.1065);
+          out.albedo = vec3f(0.010);
+          out.rough = 0.12;
+          out.bump = vec3f(0.0);
+        } else {
+          let gap = abs(abs(p.z) - 0.430);
+          out.albedo = vec3f(0.070, 0.072, 0.076)*bezel(vec2f(gap - 0.0105, at.x), foot)*step(max(gap - 0.022, abs(at.x + 0.300) - 0.240), 0.0);
+        }
       }
+    } else if (abs(side - 0.955) < 0.225 && at.x > -0.60) {
+      let spot = vec2f(p.z - sign(p.z)*0.955, at.x);
+      var board: Board;
+      if (p.z < 0.0) { board = switchBoard(spot, foot); } else { board = radioBoard(spot, t, foot); }
+      out.albedo = mix(out.albedo*(1.0 - board.dark), vec3f(0.62, 0.58, 0.48), clamp(0.8*board.paint, 0.0, 1.0));
+      out.lamp = board.lamp + 0.085*vec3f(1.0, 0.86, 0.62)*board.paint;
+      out.metal = 0.0;
     } else {
-      // Keys beside them, amber lamps in the middle, and a row over it all.
+      // Keys around them, amber lamps in the middle, and a row over it all.
       let up = at.x + 0.18;
       let cell = select(vec2f(0.0185, 0.0135), vec2f(0.0205, 0.0195), side < 0.17);
       let keys = keysAt(vec2f(p.z, up)/cell + vec2f(0.5, 0.0), 2.0, side < 0.17 && up < 0.03, t, foot/cell);
-      let block = min(min(plate(vec2f(side, up), vec2f(0.133, 0.135)), plate(vec2f(side - 0.815, up), vec2f(0.105, 0.140))), plate(vec2f(side - 1.095, up + 0.02), vec2f(0.095, 0.110)));
+      let block = plate(vec2f(side, up), vec2f(0.133, 0.135));
       let on = inside(block, foot);
+      let rim = abs(side - 0.430) - 0.2605;
+      if (abs(rim) < 0.0125 && abs(at.x + 0.300) < 0.240) { out.albedo = vec3f(0.070, 0.072, 0.076)*bezel(vec2f(rim, at.x), foot); }
+      if (abs(at.x + 0.5605) < 0.0125 && abs(side - 0.435) < 0.225) { out.albedo = vec3f(0.070, 0.072, 0.076)*bezel(vec2f(at.x + 0.5605, side), foot); }
       out.albedo *= mix(1.0, 0.8*keys.shade, on)*(1.0 - 0.6*stroke(block - 0.010, 0.004, foot));
       out.lamp = 1.15*on*keys.lamp;
     }
@@ -830,6 +1047,11 @@ fn cabinStuff(p: vec3f, kind: f32, n: vec3f, foot: f32, t: f32) -> Stuff {
       out.albedo *= 1.0 - 0.7*inside(length(vec2f(turn, r - 0.528)) - 0.007, foot);
       out.albedo = mix(out.albedo, vec3f(0.50, 0.40, 0.16), 0.85*word((at - vec2f(-0.150, 0.325))/0.0150, 2999616120u, foot/0.0150));
     }
+  } else if (kind == 11.0) {
+    // Levers of the switches, and the slide.
+    out.albedo = vec3f(0.62, 0.61, 0.58)*(0.8 + 0.3*wear);
+    out.rough = 0.38;
+    out.metal = 0.30;
   } else {
     // Pale ribs with holes to spare weight, and a bolt between two of them.
     out.albedo = vec3f(0.36, 0.36, 0.345)*(0.70 + 0.5*wear);

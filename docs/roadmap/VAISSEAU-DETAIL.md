@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 29 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4) et [DET5](#résultats-det5) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 29 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5) et [DET6](#résultats-det6) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -17,14 +17,14 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 1 | Une cabine plus sombre, rasée par la lumière chaude du disque | DET3 | S | Validé |
 | 1 | Des tuyères chauffées à blanc et des arêtes dorées à contre-jour | DET4 | S | Validé |
 | 2 | La même image du cockpit, calculée plus vite | [DET5](#résultats-det5) | M | Validé |
-| 3 | Un pupitre en trois zones, avec interrupteurs et grands écrans | [DET6](#det6--pupitre) | M | À faire |
+| 3 | Un pupitre en trois zones, avec interrupteurs et grands écrans | [DET6](#résultats-det6) | M | Validé |
 | 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#det7--moyeu-bras-et-radiateurs) | M | À faire |
 | 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#det8--coque-de-la-navette) | M | À faire |
 | 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire, après DET7 et DET8 |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
-Le cockpit a retrouvé de la marge avec DET5 : DET6 peut l’enrichir. Le plan Vaisseau,
-lui, dépasse encore le budget de 16,7 ms à 720p : DET7 commence par l’alléger.
+Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
+Le plan Vaisseau, lui, dépasse encore le budget de 16,7 ms à 720p : DET7 commence par l’alléger.
 
 ## Règles communes
 
@@ -98,12 +98,38 @@ Dans l’édition JavaScript, le même plan à 1088 × 612 passe de 17,2 à 9,2 
 **Limite.** Vu de l’extérieur, le vaisseau reste à 25 ms : 15 ms de scène et 10 ms de
 coque. Mesures faites sur la GTX 1070 seulement.
 
-## DET6 — Pupitre
+## Résultats DET6
 
-À gauche, quatre blocs encadrés d’interrupteurs à témoin ambre. Au centre, deux
-grands écrans denses, bordés de touches. À droite, la radio, une glissière de
-poussée et un clavier. L’écran des moteurs garde sa place, son mot et sa lecture en
-[gros plan](../validation/VAISSEAU.md#gros-plan-du-pupitre-qa1).
+Le pupitre se lit en trois zones, dessinées à partir de la reconstitution sans en
+reprendre d’image ni de modèle.
+
+- **À gauche**, quatre blocs encadrés : pilote, vérins, pression, air. Chacun porte
+  quatre interrupteurs en relief, avec une bague peinte, un nom et un témoin ambre.
+- **Au centre**, chaque pilote a deux grands écrans bordés de touches. La page du haut
+  ne change pas de place ; dessous, dix cuves et leurs tuyaux, puis la navette vue de
+  dessus entre deux listes.
+- **À droite**, deux postes de radio, un pavé et une glissière qui suit la vraie poussée
+  des moteurs.
+- **Au-dessus**, le capot gagne une lèvre arrondie, qui prend la lumière du disque.
+
+L’écran des moteurs garde sa place, son mot et sa lecture en
+[gros plan](../validation/VAISSEAU.md#gros-plan-du-pupitre-qa1). Les réglages des
+interrupteurs et les chiffres des pages du bas sont un décor ; seuls la poussée, la
+distance au trou, le ralentissement du temps et le roulis sont calculés.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Autres vues | 57 sur 60 identiques au bit près ; seuls les trois cockpits changent |
+| Vue normale, GTX 1070, 1280 × 720 | 11,7 → 12,0 ms |
+| Cockpit sur l’océan, sur la glace | 11,8 → 12,0 ms et 11,4 → 11,5 ms |
+| Contre la vitre, dos tourné | 13,7 ms sans changement, 6,2 → 6,3 ms |
+| Gros plan du pupitre | 5,1 → 5,9 ms |
+| Pixels qui scintillent, vue normale et pupitre | 148 (limite 160) et 69 (limite 80) |
+| Première ouverture, sans cache de shaders | Inchangée : l’écart est plus petit que celui entre deux essais |
+
+Au pupitre, le scintillement passe de 63 à 69 pixels. Les limites n’ont pas été
+modifiées. Les temps sont le meilleur de plusieurs séries alternées, car la carte servait
+aussi à d’autres programmes.
 
 ## DET7 — Moyeu, bras et radiateurs
 
