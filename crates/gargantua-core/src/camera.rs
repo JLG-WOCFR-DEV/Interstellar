@@ -800,6 +800,11 @@ impl CameraController {
         }
     }
 
+    /// Stays where it is: a pose given from outside wins over a move under way.
+    pub fn stop_glide(&mut self) {
+        self.glide = None;
+    }
+
     pub fn clamp_orbit_dist(&mut self, settings: &Settings) {
         self.dist = self.dist.clamp(Self::orbit_min_dist(settings), 40.0);
     }
@@ -1987,9 +1992,9 @@ impl CameraController {
             CameraMode::Ship => {
                 self.step_inertia(settings);
                 let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
-                let pos = ship::chase(pose, self.ship_yaw, self.ship_pitch, self.ship_dist);
+                let [pos, at] = ship::chase(pose, self.ship_yaw, self.ship_pitch, self.ship_dist);
                 self.ship_pos = pos;
-                let to: [f64; 3] = std::array::from_fn(|j| pose[0][j] - pos[j]);
+                let to: [f64; 3] = std::array::from_fn(|j| at[j] - pos[j]);
                 // It flies a little low in the frame, the hole's light above.
                 let lift = 0.10 * self.ship_dist;
                 CameraFrame {

@@ -1954,6 +1954,50 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         }
     }
 
+    /// Zoomed in past its ring, the shuttle docked on the camera's side fills the
+    /// middle of the picture; and nothing jumps where the plain perspective of
+    /// the close view takes over from the bent rays.
+    #[test]
+    fn the_shuttle_is_seen_from_close_by() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        let mut settings = Settings::interstellar();
+        settings.bloom_on = false;
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, gargantua_core::Shot::find("ship").unwrap(), 0.0, false);
+        let mut shoot = |dist: f64, on: bool| {
+            cam.ship_dist = dist;
+            let state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+            let ship = state.ship.unwrap();
+            let far = (0..3).map(|j| (ship.pos[j] - state.cam_pos[j]).powi(2)).sum::<f32>().sqrt() / ship.size;
+            gpu.renderer.set_ship(on);
+            gpu.renderer.reset_history();
+            (gpu.render_and_read_rgba(&state).expect("close view"), far)
+        };
+        let ((with, _), (without, _)) = (shoot(gargantua_core::ship::SHIP_DIST_MIN, true), shoot(gargantua_core::ship::SHIP_DIST_MIN, false));
+        let (mut inside, mut all) = (0, 0);
+        for y in h / 3..2 * h / 3 {
+            for x in w / 3..2 * w / 3 {
+                let i = ((y * w + x) * 4) as usize;
+                inside += u32::from((0..3).any(|c| with[i + c].abs_diff(without[i + c]) > 8));
+                all += 1;
+            }
+        }
+        eprintln!("{inside} of {all} pixels in the middle");
+        assert!(inside * 10 > all * 7, "{inside} of {all}");
+        // The two sides of the change, 1.5 radii from the centre.
+        let (mut low, mut high) = (gargantua_core::ship::SHIP_DIST_MIN, gargantua_core::ship::SHIP_CLOSE);
+        for _ in 0..16 {
+            let mid = 0.5 * (low + high);
+            if shoot(mid, false).1 < 1.5 { low = mid } else { high = mid }
+        }
+        let ((near, _), (far, _)) = (shoot(low, true), shoot(high, true));
+        let apart = near.iter().zip(&far).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / near.len() as f64;
+        eprintln!("{apart:.3} apart at {low:.5}");
+        assert!(apart < 1.0, "{apart}");
+    }
+
     /// Keep the camera and the ship fixed. Subtract the same sky without the
     /// ship at each instant so a moving filament cannot stand in for a jet.
     #[test]

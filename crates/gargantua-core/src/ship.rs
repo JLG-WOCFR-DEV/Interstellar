@@ -10,7 +10,11 @@ use std::f64::consts::TAU;
 pub const SHIP_SIZE: f64 = 0.030;
 const SHIP_SIZE_SEA: f64 = 0.0006;
 /// Its own view: circles of the camera around it, from behind, outside and above.
-pub const SHIP_DIST_MIN: f64 = 0.055;
+pub const SHIP_DIST_MIN: f64 = 0.0165;
+/// Closer than this the camera leaves the ring for the shuttle docked on its side:
+/// its middle, along the axis of the ship.
+pub const SHIP_CLOSE: f64 = 0.055;
+const SHUTTLE_X: f64 = 0.37 * SHIP_SIZE;
 pub const SHIP_DIST_MAX: f64 = 2.4;
 pub const SHIP_YAW: f64 = -0.55;
 pub const SHIP_PITCH: f64 = 0.14;
@@ -163,16 +167,22 @@ pub fn head([_, ahead, above]: Pose, yaw: f64, pitch: f64) -> [[f64; 3]; 2] {
 }
 
 /// Camera around it: yaw from behind, towards its right, the side of the hole.
-pub fn chase([pos, ahead, _]: Pose, yaw: f64, pitch: f64, dist: f64) -> [f64; 3] {
+/// Where it stands, and what it looks at.
+pub fn chase([pos, ahead, _]: Pose, yaw: f64, pitch: f64, dist: f64) -> [[f64; 3]; 2] {
     let flat = norm3([ahead[0], 0.0, ahead[2]]);
     let right = [flat[2], 0.0, -flat[0]];
     let (sp, cp) = pitch.sin_cos();
     let (sy, cy) = yaw.sin_cos();
-    [
-        pos[0] + dist * cp * (right[0] * sy - flat[0] * cy),
-        pos[1] + dist * sp,
-        pos[2] + dist * cp * (right[2] * sy - flat[2] * cy),
-    ]
+    let way = [cp * (right[0] * sy - flat[0] * cy), sp, cp * (right[2] * sy - flat[2] * cy)];
+    // Beside the ring its modules sweep by: the camera swings out around them.
+    let along: f64 = (0..3).map(|j| way[j] * ahead[j]).sum();
+    let clear = ((along.abs() - 0.25) / 0.30).clamp(0.0, 1.0);
+    let clear = clear * clear * (3.0 - 2.0 * clear);
+    let short = (SHIP_CLOSE - dist).max(0.0) * clear;
+    let dist = if dist < SHIP_CLOSE { SHIP_CLOSE - short } else { dist };
+    let aim = SHUTTLE_X * along.signum() * short / (SHIP_CLOSE - SHIP_DIST_MIN);
+    let at = std::array::from_fn(|j| pos[j] + aim * ahead[j]);
+    [std::array::from_fn(|j| at[j] + dist * way[j]), at]
 }
 
 /// In the flyby: it crosses the frame ahead of the camera, whose orbit is given,
@@ -297,7 +307,7 @@ mod tests {
     /// In its own view it stays centred, whatever the time and the way around it.
     #[test]
     fn its_view_follows_it() {
-        for (yaw, pitch, dist) in [(SHIP_YAW, SHIP_PITCH, SHIP_DIST), (-2.0, 1.2, SHIP_DIST_MIN), (4.0, -1.2, SHIP_DIST_MAX)] {
+        for (yaw, pitch, dist) in [(SHIP_YAW, SHIP_PITCH, SHIP_DIST), (-2.0, 1.2, SHIP_CLOSE), (4.0, -1.2, SHIP_DIST_MAX)] {
             for t in [0.0, 37.0, 9_000.0] {
                 let (mut cam, settings) = shown("ship", t);
                 [cam.ship_yaw, cam.ship_pitch, cam.ship_dist] = [yaw, pitch, dist];
@@ -308,6 +318,35 @@ mod tests {
                 assert!((gap as f64 / dist - 1.0).abs() < 1e-3, "{gap}");
             }
         }
+    }
+
+    /// Closer, it goes to the shuttle on its side without a jump, and never
+    /// through the ring, the spoke or the hub.
+    #[test]
+    fn its_view_comes_close_to_a_shuttle() {
+        let pose = over_gas(0.6, 37.0);
+        let place = |yaw: f64, pitch: f64, dist: f64| {
+            let [pos, at] = chase(pose, yaw, pitch, dist);
+            let from: [f64; 3] = std::array::from_fn(|j| (pos[j] - pose[0][j]) / SHIP_SIZE);
+            let x: f64 = (0..3).map(|j| from[j] * pose[1][j]).sum();
+            let r = (from.iter().map(|v| v * v).sum::<f64>() - x * x).max(0.0).sqrt();
+            (x, r, std::array::from_fn(|j| (at[j] - pose[0][j]) / SHIP_SIZE))
+        };
+        for i in 0..360 {
+            for pitch in [-1.35, -0.7, 0.0, 0.14, 0.7, 1.35] {
+                for k in 0..=40 {
+                    let yaw = f64::from(i) * TAU / 360.0;
+                    let dist = SHIP_DIST_MIN + (SHIP_CLOSE - SHIP_DIST_MIN) * f64::from(k) / 40.0;
+                    let (x, r, _) = place(yaw, pitch, dist);
+                    assert!(x.abs() > 0.30 || r > 1.15, "{yaw} {pitch} {dist}: {x} {r}");
+                    let (x1, r1, _) = place(yaw + 1e-4, pitch, dist);
+                    assert!((x1 - x).abs() + (r1 - r).abs() < 2e-3, "{yaw} {pitch} {dist}");
+                }
+            }
+        }
+        let (x, r, at) = place(SHIP_YAW, SHIP_PITCH, SHIP_DIST_MIN);
+        assert!(x < -0.7 && r < 0.6, "{x} {r}");
+        assert!((length(at.map(|v: f64| v as f32)) - 0.37).abs() < 1e-3);
     }
 
     /// Aboard, the hole stays behind the glass, the eye outside the ring's thick

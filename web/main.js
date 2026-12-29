@@ -272,7 +272,7 @@ async function boot() {
       if (s.cam === 'ship') {
         u.searchParams.set('hyaw', v.hyaw.toFixed(3));
         u.searchParams.set('hpitch', v.hpitch.toFixed(3));
-        u.searchParams.set('hdist', v.hdist.toFixed(3));
+        u.searchParams.set('hdist', v.hdist.toFixed(4));
         if (v.aboard) {
           u.searchParams.set('aboard', '1');
           u.searchParams.set('cyaw', v.cyaw.toFixed(3));

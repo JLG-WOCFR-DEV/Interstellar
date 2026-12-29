@@ -9309,18 +9309,22 @@ struct Ship {
 @group(1) @binding(8) var<uniform> ship: Ship;
 struct ShipOut {
   @builtin(position) pos: vec4f,
-  @location(0) eye: vec3f,  // where the ray near the ship would come from in a
-  @location(1) d: vec3f,    // flat space, and its direction, one unit deep: both
-                            // along the ship's axes, exact between the corners
-  @location(2) @interpolate(flat) photon: vec2f, // E, Lz
+  // Its rays, along the ship's axes and in radii of the ring (shipEye).
+  @location(0) @interpolate(flat) seat: vec3f,
+  @location(1) @interpolate(flat) drift: vec3f,
+  @location(2) @interpolate(flat) turnX: vec3f,
+  @location(3) @interpolate(flat) turnY: vec3f,
+  @location(4) @interpolate(flat) turnZ: vec3f,
+  @location(5) @interpolate(flat) energy: vec4f,
+  @location(6) @interpolate(flat) spin: vec4f,
+  @location(7) bendSeat: vec3f,
+  @location(8) bend: vec3f,
   // What lights it (shipLight), the same all over.
-  @location(3) @interpolate(flat) sun: vec4f,
-  @location(4) @interpolate(flat) bright: vec3f,
-  @location(5) @interpolate(flat) below: vec3f,
-  @location(6) @interpolate(flat) sky: vec3f,
-  @location(7) @interpolate(flat) down: vec3f,
-  @location(8) @interpolate(flat) ddx: vec3f, // one pixel ray step along x and y
-  @location(9) @interpolate(flat) ddy: vec3f,
+  @location(9) @interpolate(flat) sun: vec4f,
+  @location(10) @interpolate(flat) bright: vec3f,
+  @location(11) @interpolate(flat) below: vec3f,
+  @location(12) @interpolate(flat) sky: vec3f,
+  @location(13) @interpolate(flat) down: vec3f,
 }
 // Axes of the turning ship: forward, then the two that carry the modules.
 fn shipAxes() -> mat3x3f {
@@ -9337,6 +9341,15 @@ fn engineLoad() -> f32 {
 }
 const SHIP_FIRE = 3.0;
 fn engineLight() -> f32 { return SHIP_FIRE*mix(0.22, 1.35, engineLoad()); }
+// The way a ray leaves the camera; over the ocean, as seen from the ship.
+fn shipLeaves(at: vec3f, photon: vec4f) -> vec3f {
+  let a = 0.5*spinOn();
+  if (!overSea()) { return kerrVel(at, photon.xyz, photon.w, a); }
+  let flow = kerrFlow(at, photon.xyz, photon.w, a);
+  let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a);
+  return flow.dx + cross(probeNormal(), ship.place.xyz)*(Omega*flow.delayRate);
+}
+fn shipBent() -> bool { return !overSea() && u.rot1_physx.w > 0.5; }
 // The bent ray of a pixel where it passes closest to the ship. Over the ocean
 // both move with the planet, and light takes its time: the ray is followed in
 // the planet's frame (planetLocate), straight over so short a way.
@@ -9345,12 +9358,8 @@ fn shipRay(uv: vec2f) -> ShipRay {
   let a = 0.5*spinOn();
   var s = KerrS(start.pos, start.photon.xyz);
   let E = start.photon.w;
-  var v = start.dir;
-  if (overSea()) {
-    let flow = kerrFlow(s.x, s.p, E, a);
-    let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a);
-    v = flow.dx + cross(probeNormal(), ship.place.xyz)*(Omega*flow.delayRate);
-  } else if (u.rot1_physx.w > 0.5) {
+  var v = shipLeaves(start.pos, start.photon);
+  if (shipBent()) {
     let h = distance(ship.place.xyz, start.pos)/(4.0*max(length(v), 1e-6));
     for (var i = 0; i < 4; i++) { s = kerrRK4(s.x, s.p, E, a, h); }
     v = kerrVel(s.x, s.p, E, a);
@@ -9364,6 +9373,9 @@ fn shipMiss(uv: vec2f, camRot: mat3x3f) -> vec2f {
 }
 // Hull and flames fit in a sphere of this radius.
 const SHIP_REACH = 1.30;
+// Closer than its own ring, the camera has it all around: a plain perspective,
+// as light has no room to bend, over the whole picture.
+fn besideShip() -> bool { return distance(ship.place.xyz, u.camPos_focal.xyz) < 1.5*ship.place.w; }
 // Where the picture shows it, from the straight line to the bent ray that meets
 // it, and how far it is; nothing (0) behind the camera, or finer than a pixel.
 fn shipSpot() -> vec3f {
@@ -9372,6 +9384,7 @@ fn shipSpot() -> vec3f {
   let far = length(to);
   let seen = transpose(camRot)*to;
   let zoom = u.camPos_focal.w;
+  if (besideShip()) { return vec3f(0.0, 0.0, far); }
   if (-seen.z < 0.2*far || far < 1.2*ship.place.w || ship.place.w*zoom*u.res_time_steps.y < 1.2*far) { return vec3f(0.0); }
   var uv = seen.xy*(zoom/-seen.z);
   for (var k = 0; k < 4; k++) {
@@ -9391,6 +9404,33 @@ fn shipPlace(uv: vec2f) -> vec4f {
   let wide = u.res_time_steps.x/u.res_time_steps.y;
   return vec4f((uv - vec2f(u.jitter_pad.x*wide, u.jitter_pad.y))/vec2f(wide, 1.0), 0.0, 1.0);
 }
+// The ray of a place of the screen, in pixels. Each has its own: the speed of the
+// camera curves the picture, and rays drawn between the corners of the quad would
+// miss by some pixels once the ship fills it. For n, its unit direction for the
+// camera, a photon leaves along drift + turn n, and its E and Lz follow n in the
+// same way: vsShip finds them once. What the hole adds on the way is slight, and
+// is taken between the corners.
+struct ShipEye { eye: vec3f, d: vec3f, photon: vec2f }
+fn shipEyeOf(uv: vec2f, inp: ShipOut) -> ShipEye {
+  let n = normalize(vec3f(uv, -u.camPos_focal.w));
+  let d = normalize(inp.drift + n.x*inp.turnX + n.y*inp.turnY + n.z*inp.turnZ);
+  return ShipEye(inp.seat, d, vec2f(dot(inp.energy, vec4f(n, 1.0)), dot(inp.spin, vec4f(n, 1.0))));
+}
+fn shipEye(pixel: vec2f, inp: ShipOut) -> ShipEye {
+  let size = u.res_time_steps.xy;
+  let uv = pixel/size*vec2f(2.0, -2.0) + vec2f(-1.0, 1.0) + u.jitter_pad.xy;
+  var ray = shipEyeOf(uv*vec2f(size.x/size.y, 1.0), inp);
+  ray.eye += inp.bendSeat;
+  ray.d = normalize(ray.d + inp.bend);
+  return ray;
+}
+struct ShipLeft { v: vec3f, photon: vec2f }
+fn shipLaunch(n: vec3f) -> ShipLeft {
+  let eye = u.camPos_focal.xyz;
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let photon = launchPhoton(n, camRot, eye, u.beta_pad.xyz);
+  return ShipLeft(shipLeaves(eye, photon)*shipAxes(), vec2f(photon.w, -cross(eye, photon.xyz).y));
+}
 @vertex fn vsShip(@builtin(vertex_index) i: u32) -> ShipOut {
   var out: ShipOut;
   out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
@@ -9402,19 +9442,28 @@ fn shipPlace(uv: vec2f) -> vec4f {
   let corner = vec2f(f32(i & 1u), f32(i >> 1u))*2.0 - 1.0;
   let sine = min(SHIP_REACH*ship.place.w/far, 0.95);
   let reach = sine/sqrt(1.0 - sine*sine)*zoom*(1.0 + dot(uv, uv)/(zoom*zoom)) + 4.0/u.res_time_steps.y;
-  let straight = shipRay(uv).d;
+  let beside = besideShip();
   let axes = shipAxes();
-  let px = 2.0/u.res_time_steps.y;
-  let rx = shipRay(spot.xy + vec2f(px, 0.0)).d;
-  let ry = shipRay(spot.xy + vec2f(0.0, px)).d;
-  out.ddx = (rx/dot(rx, straight) - straight)*axes;
-  out.ddy = (ry/dot(ry, straight) - straight)*axes;
-  uv += corner*reach;
-  let ray = shipRay(uv);
-  let d = ray.d/dot(ray.d, straight);
-  out.eye = (ray.p - ship.place.xyz - far*d)*axes/ship.place.w;
-  out.d = d*axes;
-  out.photon = ray.photon;
+  let middle = shipRay(uv).d;
+  uv += corner*select(vec2f(reach), 1.02*vec2f(u.res_time_steps.x/u.res_time_steps.y, 1.0), beside);
+  out.seat = (u.camPos_focal.xyz - ship.place.xyz)*axes/ship.place.w;
+  let x = shipLaunch(vec3f(1.0, 0.0, 0.0));
+  let y = shipLaunch(vec3f(0.0, 1.0, 0.0));
+  let z = shipLaunch(vec3f(0.0, 0.0, 1.0));
+  let back = shipLaunch(vec3f(0.0, 0.0, -1.0));
+  out.drift = 0.5*(z.v + back.v);
+  out.turnX = x.v - out.drift;
+  out.turnY = y.v - out.drift;
+  out.turnZ = z.v - out.drift;
+  let rest = 0.5*(z.photon + back.photon);
+  out.energy = vec4f(x.photon.x, y.photon.x, z.photon.x, 0.0) + rest.x*vec4f(-1.0, -1.0, -1.0, 1.0);
+  out.spin = vec4f(x.photon.y, y.photon.y, z.photon.y, 0.0) + rest.y*vec4f(-1.0, -1.0, -1.0, 1.0);
+  if (shipBent() && !beside) {
+    let ray = shipRay(uv);
+    let off = ray.p - ship.place.xyz;
+    out.bendSeat = (off - ray.d*dot(off + far*middle, ray.d))*axes/ship.place.w - out.seat;
+    out.bend = ray.d*axes - shipEyeOf(uv, out).d;
+  }
   let L = shipLight();
   out.sun = vec4f(L.sun, L.size);
   out.bright = L.bright;
@@ -9440,6 +9489,7 @@ const POD_R = 0.815;
 // The cost follows, for what does not show is not computed.
 var<private> shipFine: f32 = 0.0;
 var<private> shipMid: f32 = 0.0;
+var<private> shipClose: f32 = 0.0; // the relief of the shuttle, from beside it
 // Farther than this from the ring or the hub, hullAt answers with a lower bound.
 // The shadows widen it: their penumbra would take a bound for an obstacle.
 var<private> shipBound: f32 = 0.06;
@@ -9505,12 +9555,51 @@ fn machinery(at: vec2f, k: f32) -> f32 {
   return 0.004*max(h - 0.45, 0.0)*1.8*smoothstep(0.06, 0.14, min(edge.x, edge.y));
 }
 // The winged shuttle docked nose out on each side of the hub: a flat wedge
-// between two dark blades. u along it, from the hub.
+// between two dark blades. q: along it from the hub, to its side, up its back.
+// Its faces: back, belly, side wall, and the slope between back and wall.
+fn shuttleFaces(q: vec3f) -> vec4f {
+  return vec4f(0.98*q.z + 0.20*q.x - 0.082, -0.98*q.z + 0.06*q.x - 0.036,
+    0.95*q.y + 0.20*q.x + 0.18*q.z - 0.132, 0.74*q.z + 0.65*q.y + 0.14*q.x - 0.112);
+}
+// The windows of its back, no two alike, on both sides of a rib: middle, half
+// size. How far from the glass (negative inside), and the way along the frame.
+const PANES = 7;
+fn paneOf(at: vec2f) -> vec2f {
+  var panes = array<vec4f, 7>(vec4f(0.302, 0.0, 0.021, 0.013), vec4f(0.256, 0.0, 0.014, 0.017),
+    vec4f(0.300, 0.036, 0.018, 0.012), vec4f(0.251, 0.045, 0.015, 0.014), vec4f(0.344, 0.014, 0.012, 0.0085),
+    vec4f(0.209, 0.025, 0.013, 0.015), vec4f(0.342, 0.0375, 0.0095, 0.0065));
+  var best = vec2f(1e3, 0.0);
+  for (var i = 0; i < PANES; i++) {
+    let w = panes[i];
+    let p = at - w.xy;
+    if (max(abs(p.x) - w.z, abs(p.y) - w.w) > min(best.x, 0.020)) { continue; }
+    // Narrower towards the nose; those of the sides lean with the hull.
+    let lean = select(0.30, 0.0, i < 2);
+    let e = abs(vec2f(p.x + 0.35*lean*p.y, p.y + lean*p.x)) - w.zw + vec2f(0.0, 0.22*p.x) + 0.0045;
+    let d = max(length(max(e, vec2f(0.0))) + min(max(e.x, e.y), 0.0) - 0.0045, 0.75*(e.x + e.y) - 0.0012);
+    if (d < best.x) { best = vec2f(d, select(p.x, p.y, e.x > e.y)); }
+  }
+  return best;
+}
+const FELT = 0.040; // length of a block of felt
 fn shuttleAt(p: vec3f) -> vec2f {
   let q = vec3f(abs(p.x) - 0.165, abs(p.y), p.z);
-  var d = max(0.98*q.z + 0.20*q.x - 0.082, -0.98*q.z + 0.06*q.x - 0.036);
-  d = max(d, 0.95*q.y + 0.20*q.x + 0.18*q.z - 0.132);
-  d = max(d, 0.74*q.z + 0.65*q.y + 0.14*q.x - 0.112);
+  let f = shuttleFaces(q);
+  // The corners of its nose are cut off.
+  let nose = 0.62*q.x + 0.78*q.y - 0.2885;
+  var d = max(max(max(f.x, f.y), max(f.z, f.w)), nose);
+  if (shipClose > 0.0 && shipMid > 0.0 && d < 0.010 && q.x > 0.0) {
+    if (d == f.x) {
+      // The glass lies deep in frames that stand proud.
+      let w = paneOf(q.xy).x;
+      d += shipClose*(0.0038*smoothstep(-0.0030, 0.0, -w)*step(w, 0.0030) - 0.0012*(1.0 - smoothstep(0.0050, 0.0066, w)));
+    } else if (d == f.w) {
+      // Blocks of felt, sewn over the slope.
+      let gap = abs(fract(q.x/FELT) - 0.5);
+      d -= shipClose*0.0016*(1.0 - smoothstep(0.462, 0.490, gap))*smoothstep(0.0, 0.004, f.w - max(f.x, f.z));
+    }
+    d *= 0.80;
+  }
   d = max(d, -q.x);
   var out = vec2f(d, 5.0);
   let blade = max(abs(0.94*q.y + 0.19*q.x + 0.30*q.z - 0.150) - 0.007,
@@ -9711,6 +9800,11 @@ fn blanket(at: vec2f, r: f32, k: f32, foot: f32) -> vec2f {
   let tone = 1.0 + 0.16*(h - 0.5) - 0.28*groove(g, vec2f(0.07, 0.07)) - 0.75*slot;
   return vec2f(mix(0.90, tone, show), 0.4*(h - 0.5)*show);
 }
+// A joint this wide, this far away: finer than a pixel, it pales.
+fn hairline(d: f32, wide: f32, foot: f32) -> f32 {
+  let w = max(wide, 0.75*foot);
+  return wide/w*(1.0 - smoothstep(0.35*w, w, d));
+}
 // A small lamp set in the hull, this far from its middle: finer than a pixel, it
 // spreads over it and gives the same light.
 fn lampDot(off: vec2f, size: f32, foot: f32) -> f32 {
@@ -9901,39 +9995,90 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
       out.lamp = engineLight()*vec3f(0.006, 0.026, 0.065)*exp(-45.0*max(bellOff(q) - 0.05, 0.0));
     }
   } else if (kind == 4.0) {
-    // The blades of the shuttles: blue steel, brushed along them and scratched.
+    // The blades of the shuttles: a band of black ceramic between cream edges,
+    // brushed along it by the heat, their ends in bare steel.
     let brush = grain(vec3f(p.x, 14.0*p.y, 14.0*p.z), 14.0, 14.0*foot);
-    out.albedo = vec3f(0.36, 0.42, 0.50)*(0.70 + 0.45*brush.x + 0.30*(stain.x - 0.5));
-    out.metal = 1.0;
-    out.rough = 0.24 + 0.22*blot.x;
-    out.bump = 0.018*vec3f(0.0, brush.zw);
+    let along = abs(p.x) - 0.165;
+    let high = p.z + 0.010 - 0.05*along;
+    let half = 0.042 - 0.07*along;
+    let tile = along/0.031 + 0.37;
+    let h = shipHash(vec2f(floor(tile), sign(p.y)), 26.0);
+    let black = 1.0 - smoothstep(-0.5*foot, 0.5*foot + 1e-4, abs(high + 0.10*half) - 0.52*half);
+    let joint = hairline(0.031*(0.5 - abs(fract(tile) - 0.5)), 0.0006, foot);
+    out.albedo = mix(vec3f(0.70, 0.655, 0.56)*mix(vec3f(1.0), vec3f(0.74, 0.71, 0.67), dirt), vec3f(0.050, 0.053, 0.060)*(0.7 + 0.5*brush.x + 0.4*fine*h), black);
+    out.albedo *= (1.0 + 0.08*fine*(h - 0.5))*(1.0 - 0.60*joint);
+    out.rough = mix(0.42, 0.50, black) + 0.20*(blot.x - 0.5);
+    let tip = smoothstep(0.336 - foot, 0.336, along);
+    out.albedo = mix(out.albedo, vec3f(0.42, 0.43, 0.44)*(0.75 + 0.45*brush.x), tip);
+    out.metal = 0.9*tip;
+    out.bump = 0.010*vec3f(0.0, brush.zw)*(1.0 - 0.5*black);
   } else if (kind == 5.0) {
     let a = vec3f(abs(p.x) - 0.165, abs(p.y), p.z);
-    // Satin ceramic, few joints.
-    out.albedo = vec3f(0.68, 0.655, 0.59)*mix(vec3f(1.0), vec3f(0.72, 0.70, 0.67), dirt);
-    out.rough = 0.36 + 0.24*(blot.x - 0.5);
-    out.bump = 0.0025*blot.yzw + 0.008*tooth.yzw;
-    let joint = min(abs(a.x + 0.25*a.y - 0.165), abs(a.y - 0.040 - 0.10*a.x));
-    out.albedo *= 1.0 - 0.45*near*(1.0 - smoothstep(0.0006, 0.0016, joint));
-    if (a.z < 0.35*(0.12 - 0.25*a.x) - 0.020) {
-      // Dark belly and flanks.
-      out.albedo = vec3f(0.105, 0.115, 0.130)*(0.8 + 0.4*stain.x);
-      out.rough = 0.50;
-    } else if (abs(a.x - 0.105) < 0.024) {
-      // A band of ribbed felt.
-      let rib = cos(a.x*1500.0)*(1.0 - smoothstep(0.0010, 0.0022, foot));
-      out.albedo = vec3f(0.23, 0.235, 0.23)*(1.0 + 0.45*rib);
-      out.rough = 0.92;
+    let f = shuttleFaces(a);
+    let top = max(max(f.x, f.y), max(f.z, f.w));
+    // Satin cream ceramic, in long tiles that follow the hull.
+    let side = select(1.0, -1.0, p.y < 0.0);
+    out.albedo = vec3f(0.74, 0.69, 0.585)*mix(vec3f(1.0), vec3f(0.74, 0.71, 0.67), 0.8*dirt);
+    out.rough = 0.38 + 0.24*(blot.x - 0.5);
+    out.bump = 0.0025*blot.yzw + 0.006*tooth.yzw;
+    let lane = (select(a.y, a.z + 0.2, f.z == top) + 0.10*a.x)/0.031;
+    let row = floor(lane);
+    let run = a.x*9.0 + 3.7*shipHash(vec2f(row, side), 21.0);
+    let h = shipHash(vec2f(floor(run), row*side), 22.0);
+    out.albedo *= 1.0 + fine*0.10*(h - 0.6);
+    let seam = max(hairline(0.031*(0.5 - abs(fract(lane) - 0.5)), 0.00055, foot), hairline((0.5 - abs(fract(run) - 0.5))/9.0, 0.00055, foot));
+    out.albedo *= 1.0 - 0.72*seam;
+    // Heat has browned it towards the nose.
+    out.albedo *= mix(vec3f(1.0), vec3f(0.80, 0.70, 0.58), smoothstep(0.30, 0.46, a.x)*(0.35 + 0.65*stain.x));
+    // The lip of the nose is of the same felt as the slopes.
+    let lip = a.x + 0.55*max(a.y - 0.022, 0.0) - 0.418;
+    if (f.y == top || (f.z == top && a.z < 0.012 - 0.03*a.x)) {
+      // The belly: small black tiles, no two of the same age.
+      let brick = floor(a.y/0.0115);
+      let g = vec2f(a.x/0.0165 + 0.5*brick, select(a.y, a.z, f.z == top)/0.0115);
+      let old = shipHash(floor(vec2f(g.x, g.y)), 23.0);
+      let e = 0.5 - abs(fract(g) - 0.5);
+      let gap = hairline(min(e.x*0.0165, e.y*0.0115), 0.0006, foot);
+      out.albedo = vec3f(0.085, 0.088, 0.095)*(0.75 + fine*0.55*old + 0.35*stain.x)*(1.0 - 0.55*gap);
+      out.rough = 0.52 + 0.12*fine*(old - 0.5);
+    } else if (f.w == top || lip > 0.0) {
+      // Ribbed felt, dark and dull: it takes the heat of the leading edges.
+      let at = select(a.x, a.y + 0.5*FELT, lip > 0.0);
+      let block = floor(at/FELT);
+      let tone = shipHash(vec2f(block, side), 24.0);
+      let across = select(a.x*0.9 + 0.45*(a.y - a.z), 0.95*a.y + 0.2*a.x, lip > 0.0);
+      let rib = cos(across*2300.0 + 2.2*blot.x)*(1.0 - smoothstep(0.0007, 0.0014, foot));
+      let ends = 0.5 - abs(fract(at/FELT) - 0.5);
+      out.albedo = vec3f(0.215, 0.185, 0.165)*(0.80 + 0.45*tone + 0.40*(stain.x - 0.5))*(1.0 + 0.30*rib);
+      let hem = select(abs(f.w - max(f.x, f.z))*1.5, lip, lip > 0.0);
+      out.albedo *= 1.0 - 0.80*max(hairline(FELT*ends, 0.0030, foot), hairline(hem, 0.0011, foot));
+      out.rough = 0.95;
+      out.bump = 0.020*tooth.yzw;
+    } else if (f.x == top) {
+      let w = paneOf(a.xy);
+      // Placards between the windows: an ochre label, lines of print, red marks.
+      let tag = a.xy*vec2f(1.0, side) - vec2f(0.172, 0.052);
+      let label = 1.0 - smoothstep(-0.5*foot, 0.5*foot + 1e-4, max(abs(tag.x) - 0.0042, abs(tag.y) - 0.0032));
+      out.albedo = mix(out.albedo, vec3f(0.52, 0.36, 0.07), label);
+      let print = vec2f(tag.x - 0.013, tag.y);
+      let line = max(abs(print.x) - 0.0055, abs(print.y) - 0.0042);
+      let ink = step(0.35, shipHash(floor(print/vec2f(0.0011, 0.0021)), 25.0))*step(0.35, fract(print.y/0.0021));
+      out.albedo = mix(out.albedo, select(vec3f(0.10), vec3f(0.45, 0.06, 0.04), print.y > 0.0021), step(line, 0.0)*mix(0.30, 0.85*ink, near));
+      // Black frames, riveted all along, and dark glass deep in them.
+      let frame = 1.0 - smoothstep(0.0058 - 0.5*foot, 0.0058 + 0.5*foot + 1e-4, w.x);
+      let glass = 1.0 - smoothstep(-0.5*foot, 0.5*foot + 1e-4, w.x + 0.0008);
+      out.albedo = mix(out.albedo, vec3f(0.030, 0.031, 0.034)*(0.8 + 0.5*stain.x), frame);
+      out.rough = mix(out.rough, 0.46, frame);
+      let stud = length(vec2f((fract(w.y/0.0044) - 0.5)*0.0044, w.x - 0.0031));
+      let rivet = (1.0 - smoothstep(0.0008, 0.0008 + 0.0002 + 0.7*foot, stud))*(1.0 - smoothstep(0.0011, 0.0022, foot));
+      out.albedo = mix(out.albedo, vec3f(0.34, 0.33, 0.31), 0.8*rivet);
+      out.metal = 0.7*rivet;
+      out.albedo = mix(out.albedo, vec3f(0.010, 0.014, 0.019), glass);
+      out.rough = mix(out.rough, 0.05, glass);
+      out.bump *= 1.0 - max(glass, 0.7*frame);
+      // Soot by the frames.
+      out.albedo *= 1.0 - 0.22*(1.0 - frame)*(1.0 - smoothstep(0.0058, 0.016, w.x))*(0.4 + stain.x);
     }
-    // The windows of the nose lean back in three rows between ribs.
-    let row = floor(a.y/0.036 + 0.5);
-    let g = vec2f((a.x + 0.35*a.y - 0.19)*(15.0 + 5.0*row), a.y/0.036 + 0.5);
-    let pane = max(abs(fract(g.x) - 0.5) - 0.02 + 0.22*(fract(g.y) - 0.5), abs(fract(g.y) - 0.5) + 0.02);
-    let nose = step(0.0, g.x)*step(g.x, 3.0 - 0.5*row)*step(row, 2.0)*step(0.0, a.z + 0.2*a.x - 0.055);
-    let glass = nose*(1.0 - smoothstep(0.36, 0.36 + 0.04 + 12.0*foot, pane));
-    out.albedo = mix(out.albedo, vec3f(0.012, 0.016, 0.020), glass);
-    out.rough = mix(out.rough, 0.06, glass);
-    out.bump *= 1.0 - glass;
   } else if (kind == 7.0) {
     // The floodlights: a dark housing, two lamps on its slanted face.
     out.albedo = vec3f(0.075, 0.078, 0.085)*(0.8 + 0.4*stain.x);
@@ -9944,7 +10089,8 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     let lit = step(0.0275, face)*(1.0 - smoothstep(0.0100, 0.0104 + foot, spot));
     out.lamp = vec3f(0.90, 0.96, 1.0)*(lit*(3.0 + 9.0*exp(-spot*spot*2.5e4)));
   } else {
-    // The landers: bare galvanised plate, blotched, in large facets.
+    // The landers: bare galvanised plate, blotched, in large facets; close by,
+    // smaller plates, their screws, louvres and a few portholes.
     let g = vec2f(p.x, abs(p.y))*vec2f(9.0, 8.0) + 0.5;
     let h = shipHash(floor(g), 9.0);
     out.albedo = vec3f(0.40, 0.43, 0.47)*(0.62 + 0.45*blot.x + 0.40*stain.x + 0.16*fine*(h - 0.5));
@@ -9952,6 +10098,27 @@ fn shipPaint(p: vec3f, kind: f32, foot: f32) -> Paint {
     out.metal = 0.55;
     out.rough = 0.40 + 0.28*stain.x;
     out.bump = 0.004*blot.yzw + 0.020*tooth.yzw;
+    let close = 1.0 - smoothstep(0.0012, 0.0030, foot);
+    if (close > 0.0) {
+      let c = vec2f(p.x, abs(p.y))*vec2f(27.0, 24.0) + 0.5;
+      let cell = floor(c);
+      let k2 = shipHash(cell + 40.0*vec2f(sign(p.z), 0.0), 27.0);
+      let e = vec2f(0.5 - abs(fract(c.x) - 0.5), 0.5 - abs(fract(c.y) - 0.5))/vec2f(27.0, 24.0);
+      let screw = length(e - vec2f(0.0042));
+      var dark = 0.50*hairline(min(e.x, e.y), 0.0007, foot) + 0.45*hairline(screw, 0.0010, foot);
+      let mid = (fract(c) - 0.5)/vec2f(27.0, 24.0);
+      let slat = max(abs(mid.x) - 0.0125, abs(mid.y) - 0.0110);
+      let louvre = step(0.80, k2)*step(slat, 0.0)*smoothstep(0.15, 0.35, abs(fract(mid.y*300.0) - 0.5));
+      let port = length(mid) - 0.0075;
+      let hole = step(k2, 0.10);
+      let glass = hole*(1.0 - smoothstep(-0.5*foot, 0.5*foot, port));
+      let ring = hole*hairline(abs(port - 0.0016), 0.0016, foot);
+      out.albedo *= 1.0 + close*0.22*(k2 - 0.5);
+      out.albedo *= 1.0 - close*clamp(max(dark, max(0.75*louvre, max(0.6*ring, 0.96*glass))), 0.0, 1.0);
+      out.metal *= 1.0 - glass*close;
+      out.rough = mix(out.rough, 0.07, glass*close);
+      out.lamp = vec3f(1.0, 0.78, 0.48)*(0.40*glass*close*step(0.06, k2));
+    }
   }
   out.rough = clamp(out.rough, 0.05, 1.0);
   return out;
@@ -9969,12 +10136,14 @@ var<private> lastCurv: f32 = 0.0;
 fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let savedMid = shipMid;
   let savedFine = shipFine;
-  let nc = hullNormal(p, max(0.0012, 0.8*foot));
+  // Close by, edges are looked for as finely as the pixels are.
+  let tap = max(select(0.0012, 0.0004, besideShip()), 0.8*foot);
+  let nc = hullNormal(p, tap);
   let flat = nc.xyz;
   let curv = clamp(abs(nc.w), 0.0, 4.0);
-  lastCurv = abs(nc.w - 4.0*hullAt(p).x/max(0.0012, 0.8*foot));
+  lastCurv = abs(nc.w - 4.0*hullAt(p).x/tap);
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
-  if (shipFine > 0.0 && kind != 3.0) {
+  if (shipFine > 0.0 && kind != 3.0 && kind != 5.0) {
     // Paint wears off along the edges: a step inwards comes out again.
     let worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -hullAt(p - 0.006*flat).x/0.006));
     paint.albedo = mix(paint.albedo, max(paint.albedo, vec3f(0.62, 0.61, 0.58)), 0.6*worn);
@@ -10045,7 +10214,7 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
 }
 // The flames behind the twelve bells: thin cones of blue light, summed along
 // the ray where it passes closest to each axis, smoothly occluded by the hull.
-fn flames(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
+fn flames(o: vec3f, d: vec3f, begin: f32, stop: f32, cover: f32, foot: f32) -> vec3f {
   let power = engineLoad();
   let LONG = mix(0.26, 0.70, power);
   var sum = vec3f(0.0);
@@ -10067,6 +10236,7 @@ fn flames(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
     var t = dot(at - o.yz, d.yz)/max(sine2, 1e-4);
     let x = clamp(o.x + t*d.x, -0.17 - LONG, -0.17);
     t = dot(vec3f(x, at) - o, d);
+    if (t < begin) { continue; }
     let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, t);
     if (vis < 1e-3) { continue; }
     let along = (-0.17 - x)/LONG;
@@ -10085,7 +10255,7 @@ fn flames(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
   }
   return sum*ship.light.xyz*(5.0*engineLight());
 }
-fn beacons(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
+fn beacons(o: vec3f, d: vec3f, begin: f32, stop: f32, cover: f32, foot: f32) -> vec3f {
   let t = ship.above.w;
   let blink = smoothstep(0.86, 0.94, fract(t*0.55));
   var spots = array<vec4f, 4>(vec4f(0.0, 0.0, 1.01, 1.0), vec4f(0.0, 0.0, -1.01, 1.0),
@@ -10094,6 +10264,7 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
   var sum = vec3f(0.0);
   for (var i = 0; i < 4; i++) {
     let s = dot(spots[i].xyz - o, d);
+    if (s < begin) { continue; }
     let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, s - 0.03);
     if (vis < 1e-3) { continue; }
     let off = distance(o + s*d, spots[i].xyz);
@@ -10106,7 +10277,13 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
 // Where a ray meets the hull: how much of the pixel it covers, how far, what it
 // is made of, and the edge it grazed on the way (distance, place, material).
 struct ShipHit { cover: f32, near: f32, kind: f32, graze: vec3f }
-fn shipHit(o: vec3f, d: vec3f, foot: f32) -> ShipHit {
+// begin: where the camera is on the ray, from the point o where it passes closest
+// to the centre. Beside the ship a pixel grows along the ray.
+fn shipFoot(foot: f32, begin: f32, s: f32) -> f32 {
+  return select(foot, max(s - begin, 0.01)*pixAng(), begin > -1.5);
+}
+fn shipHit(o: vec3f, d: vec3f, whole: f32, begin: f32) -> ShipHit {
+  var foot = shipFoot(whole, begin, begin + 0.3);
   var out = ShipHit(0.0, 1e3, 0.0, vec3f(1e3, 0.0, 0.0));
   let b2 = dot(o, o);
   let R = 1.06;
@@ -10118,14 +10295,20 @@ fn shipHit(o: vec3f, d: vec3f, foot: f32) -> ShipHit {
   if (b2 >= R*R || wide <= 0.0) { return out; }
   shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
   shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
+  shipClose = 1.0 - smoothstep(0.0014, 0.0023, foot);
   let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
-  var s = max(-sqrt(R*R - b2), mid - sqrt(wide/across));
+  var s = max(max(-sqrt(R*R - b2), mid - sqrt(wide/across)), begin);
   var best = 1e3;
   var prevH = 1e3;
   var prevS = s;
   var prevK = 0.0;
-  for (var i = 0; i < 72; i++) {
+  // Beside it, a ray may run along a whole blade.
+  let beside = begin > -1.5;
+  let tries = select(72, 190, beside);
+  let pix = pixAng();
+  for (var i = 0; i < tries; i++) {
     let h = hullAt(o + s*d);
+    if (beside) { foot = max(s - begin, 0.01)*pix; }
     if (h.x > prevH && prevH < 0.95*foot && prevH < out.graze.x) {
       out.graze = vec3f(prevH, prevS, prevK);
     }
@@ -10142,6 +10325,7 @@ fn shipHit(o: vec3f, d: vec3f, foot: f32) -> ShipHit {
     s += max(h.x*0.96, 0.04*foot + 5e-5);
     if (s > half) { break; }
   }
+  if (beside) { foot = shipFoot(whole, begin, out.near); }
   out.cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
   return out;
 }
@@ -10162,9 +10346,9 @@ fn shipSample(o: vec3f, d: vec3f, foot: f32, h: ShipHit, L: ShipLight) -> ShipSa
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
 struct ShipSeen { light: vec4f, hull: vec4f }
-fn shipSeen(inp: ShipOut, at: vec3f, o: vec3f, d: vec3f, foot: f32, s: ShipSample, L: ShipLight) -> ShipSeen {
+fn shipSeen(inp: ShipEye, at: vec3f, o: vec3f, d: vec3f, foot: f32, s: ShipSample, L: ShipLight) -> ShipSeen {
   let none = ShipSeen(vec4f(0.0), vec4f(0.0));
-  let lamps = beacons(o, d, s.near, s.cover, foot) + flames(o, d, s.near, s.cover, foot);
+  let lamps = beacons(o, d, dot(inp.eye, d), s.near, s.cover, foot) + flames(o, d, dot(inp.eye, d), s.near, s.cover, foot);
   var body = s.body;
   if (s.cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
   if (s.cover > 0.0 && overSea()) {
@@ -10184,39 +10368,52 @@ struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(
 @fragment fn fsShip(inp: ShipOut) -> ShipOnce {
   let none = ShipOnce(vec4f(0.0), vec4f(0.0), 0.0);
   let left = ShipOnce(vec4f(0.0), vec4f(0.0), 1.0);
-  let d = normalize(inp.d);
+  let ray = shipEye(inp.pos.xy, inp);
+  let d = ray.d;
   // Where the ray passes closest to the centre, there and in the hole's space.
-  let o = inp.eye - d*dot(inp.eye, d);
+  let begin = dot(ray.eye, d);
+  let o = ray.eye - d*begin;
   if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
-  let at = ship.place.xyz + shipAxes()*o*ship.place.w;
-  let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
+  var at = ship.place.xyz + shipAxes()*o*ship.place.w;
+  var foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
   let L = lightOf(inp);
-  let h = shipHit(o, d, foot);
+  let h = shipHit(o, d, foot, begin);
+  if (begin > -1.5) {
+    foot = shipFoot(foot, begin, min(h.near, 2.0));
+    at += shipAxes()*d*(min(h.near, 2.0)*ship.place.w);
+  }
   if (!still() && (h.graze.x < 1.1*foot || (h.cover > 0.0 && (h.cover < 0.99 || h.kind == 3.0)))) { return left; }
   let s = shipSample(o, d, foot, h, L);
-  if (!still() && lastCurv > 0.16) { return left; }
-  let seen = shipSeen(inp, at, o, d, foot, s, L);
+  if (!still() && lastCurv > select(0.16, 0.35, begin > -1.5)) { return left; }
+  let seen = shipSeen(ray, at, o, d, foot, s, L);
   return ShipOnce(seen.light, seen.hull, 0.0);
 }
 // The pixels left out, by four rays around their middle (RGSS).
 struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
 @fragment fn fsShipEdge(inp: ShipOut) -> ShipEdge {
-  let d = normalize(inp.d);
-  let o = inp.eye - d*dot(inp.eye, d);
-  let at = ship.place.xyz + shipAxes()*o*ship.place.w;
+  let ray = shipEye(inp.pos.xy, inp);
+  let d = ray.d;
+  let begin = dot(ray.eye, d);
+  let o = ray.eye - d*begin;
+  var at = ship.place.xyz + shipAxes()*o*ship.place.w;
   let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
   let L = lightOf(inp);
   let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
   var sum = ShipSample(vec3f(0.0), 0.0, 1e3);
   for (var k = 0; k < 4; k++) {
-    let dk = normalize(inp.d + taps[k].x*inp.ddx + taps[k].y*inp.ddy);
-    let ok = inp.eye - dk*dot(inp.eye, dk);
-    let s = shipSample(ok, dk, foot, shipHit(ok, dk, foot), L);
+    let tap = shipEye(inp.pos.xy + taps[k], inp);
+    let dk = tap.d;
+    let start = dot(tap.eye, dk);
+    let ok = tap.eye - dk*start;
+    let h = shipHit(ok, dk, foot, start);
+    let s = shipSample(ok, dk, shipFoot(foot, start, min(h.near, 2.0)), h, L);
     sum.body += 0.25*s.body;
-      sum.cover += 0.25*s.cover;
+    sum.cover += 0.25*s.cover;
     if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
   }
-  let seen = shipSeen(inp, at, o, d, foot, sum, L);
+  let mine = shipFoot(foot, begin, min(sum.near, 2.0));
+  if (begin > -1.5) { at += shipAxes()*d*(min(sum.near, 2.0)*ship.place.w); }
+  let seen = shipSeen(ray, at, o, d, mine, sum, L);
   return ShipEdge(seen.light, seen.hull);
 }
 
@@ -10242,7 +10439,8 @@ fn airEye() -> AirEye {
   let ray = shipRay(spot.xy);
   let x = shipRay(spot.xy + vec2f(e, 0.0)).d;
   let y = shipRay(spot.xy + vec2f(0.0, e)).d;
-  return AirEye(spot, (ray.p - ship.place.xyz - spot.z*ray.d)*axes/ship.place.w, ray.d*axes,
+  let eye = select(ray.p - ship.place.xyz - spot.z*ray.d, u.camPos_focal.xyz - ship.place.xyz, besideShip());
+  return AirEye(spot, eye*axes/ship.place.w, ray.d*axes,
     (x/dot(x, ray.d) - ray.d)*axes/e, (y/dot(y, ray.d) - ray.d)*axes/e, ray.photon);
 }
 // Where that pinhole shows a point, and its depth.
@@ -10374,6 +10572,8 @@ fn airNoise(p: vec3f, f: f32, foot: f32) -> vec4f {
     }
   }
   bend *= inp.clear;
+  // Among it, there is little of it before the hull.
+  if (dot(inp.eye, inp.eye) < 2.25) { veil *= 0.40; }
   let size = vec2f(textureDimensions(behind));
   var shift = 0.030*vec2f(dot(bend, inp.side), -dot(bend, inp.up));
   // The hull does not spread over what lies behind it.
@@ -11704,6 +11904,69 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
   return CABIN_LAMP*(0.012*INK*inside(display, blur) + 0.007*INK_AMBER*inside(keys, blur));
 }
+// The nose of the ship, out there under the windshield: a flat wedge like that of
+// the shuttles, its corners cut off, 3.3 m long. How far inside its outline (m),
+// and which way that is.
+const BOW = vec4f(2.20, 3.30, 1.30, -0.365); // start, length, half width, height
+const BOW_FALL = 0.022;
+fn bowRim(at: vec2f) -> vec3f {
+  let u = at.x - BOW.x;
+  let v = abs(at.y);
+  let side = 0.972*(BOW.z - 0.24*u - v);
+  let cut = 0.60*(BOW.y - u) + 0.80*(0.16 - v);
+  if (BOW.y - u < min(side, cut)) { return vec3f(BOW.y - u, 1.0, 0.0); }
+  return select(vec3f(cut, 0.60, 0.80), vec3f(side, 0.233, 0.972), side < cut);
+}
+fn bowLight(eye: vec3f, d: vec3f, pix: f32, inp: CabinOut) -> vec4f {
+  let fall = d.y + BOW_FALL*d.x;
+  if (d.x < 0.2 || fall > -1e-3) { return vec4f(0.0); }
+  let near = (eye.y - BOW.w + BOW_FALL*(eye.x - BOW.x))/-fall;
+  let p = eye + near*d;
+  if (p.x < BOW.x - 0.10) { return vec4f(0.0); }
+  let edge = bowRim(p.xz);
+  let rim = edge.x;
+  let nv = max(-fall, 0.02);
+  let span = pix*near*length(vec2f(edge.y/nv, edge.z));
+  let cover = clamp(0.5 + rim/span, 0.0, 1.0);
+  if (cover <= 0.0) { return vec4f(0.0); }
+  // Round from side to side, and rolling over at the rim.
+  let over = 0.25*(1.0 - smoothstep(0.0, 0.17, rim));
+  let n = normalize(vec3f(BOW_FALL + over*edge.y, 1.0, 0.10*p.z + over*edge.z*sign(p.z)));
+  // A pixel is long along the nose, narrow across it.
+  let foot = pix*near;
+  let long = foot/nv;
+  let stain = grain(p, 1.1, 0.5*long);
+  let blot = grain(p + 3.7, 5.0, 0.5*long);
+  let dirt = smoothstep(0.42, 0.95, 0.62*stain.x + 0.50*blot.x);
+  var albedo = vec3f(0.74, 0.69, 0.585)*mix(vec3f(1.0), vec3f(0.70, 0.66, 0.60), dirt);
+  var rough = 0.40 + 0.20*(blot.x - 0.5);
+  // Long tiles that close in on the tip, then a hem of ribbed felt in blocks.
+  let fan = p.z/(BOW.z - 0.24*(p.x - BOW.x))*3.5;
+  let row = floor(fan);
+  let run = p.x*1.35 + 3.7*shipHash(vec2f(row, 1.0), 31.0);
+  let h = shipHash(vec2f(floor(run), row), 32.0);
+  let joint = max(hairline((0.5 - abs(fract(fan) - 0.5))*0.26, 0.0045, foot), hairline((0.5 - abs(fract(run) - 0.5))/1.35, 0.0060, long));
+  albedo *= (1.0 + 0.14*(h - 0.6))*(1.0 - 0.72*joint);
+  let soft = 0.004 + 0.4*mix(foot, long, 0.4);
+  let felt = 1.0 - smoothstep(0.17 - soft, 0.17 + soft, rim);
+  let tip = step(BOW.y - (p.x - BOW.x), rim + 0.02);
+  let turn = mix(p.x*3.1, p.z*3.1 + 0.5, tip);
+  let tone = shipHash(vec2f(floor(turn), sign(p.z)), 33.0);
+  let ends = hairline((0.5 - abs(fract(turn) - 0.5))/3.1, 0.010, mix(long, foot, tip));
+  let rib = cos(mix(p.x, p.z, tip)*260.0)*(1.0 - smoothstep(0.004, 0.010, mix(long, foot, tip)));
+  albedo = mix(albedo, vec3f(0.215, 0.185, 0.165)*(0.75 + 0.55*tone)*(1.0 + 0.30*rib)*(1.0 - 0.7*ends), felt);
+  albedo *= 1.0 - 0.6*hairline(abs(rim - 0.17), 0.008, 0.5*foot + 0.2*long);
+  rough = mix(rough, 0.95, felt);
+  // The disk ahead, the gas below, and both in the satin of the tiles.
+  let key = inp.bright*sphereLight(dot(n, inp.sun.xyz), inp.sun.w);
+  let around = mix(inp.sky, inp.below, 0.35);
+  let k = 0.04 + 0.96*pow(1.0 - nv, 5.0)*(1.0 - 0.9*rough);
+  // In the shade of the cabin close to the glass.
+  let open = mix(0.30, 1.0, smoothstep(-0.1, 1.9, p.x - BOW.x));
+  let look = reflect(d, n);
+  let sheen = inp.bright*0.55*exp(-(2.0 - 2.0*dot(look, inp.sun.xyz))/(0.10 + rough*rough)) + around;
+  return vec4f(cover*open*(albedo*(0.62*key + around) + k*sheen), cover);
+}
 @fragment fn fsCabin(inp: CabinOut) -> @location(0) vec4f {
   let d = normalize(inp.d);
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
@@ -11772,8 +12035,13 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
     light += (1.0 - cover)*RIBBON*(CABIN_LAMP*0.0045*exp(-max(edge, 0.0)/0.022)*(0.4 + dirt));
     light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
+  var nose = vec4f(0.0);
+  if (out) {
+    nose = (1.0 - cover - veil)*bowLight(eye, d, pix, inp);
+    light += nose.xyz;
+  }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil);
+  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil + nose.w);
 }
 `;
 const WGSL_BLIND = `// What the cockpit hides is not worth a ray. It is drawn first, on its own
@@ -13804,7 +14072,9 @@ const nebulaCam = {...NEBULA_VIEW, vyaw: 0, vpitch: 0};
 // the camera around it are those of gargantua-core (ship.rs): the radius of its
 // ring in Rs over the gas and in planet radii over the ocean, its orbit over the
 // deck, how fast it slides past the gas, its turn on itself.
-const SHIP_SIZE = 0.030, SHIP_SIZE_SEA = 0.0006, SHIP_DIST_MIN = 0.055, SHIP_DIST_MAX = 2.4;
+const SHIP_SIZE = 0.030, SHIP_SIZE_SEA = 0.0006, SHIP_DIST_MIN = 0.0165, SHIP_DIST_MAX = 2.4;
+// Closer than this the camera leaves the ring for the shuttle docked on its side.
+const SHIP_CLOSE = 0.055, SHUTTLE_X = 0.37*SHIP_SIZE;
 const SHIP_R = 6.2, SHIP_Y = 0.62, SHIP_START = 0.8, SHIP_DRIFT = 0.035, SHIP_TURN = 0.40;
 const SHIP_VIEW = {yaw: -0.55, pitch: 0.14, dist: 0.14};
 const SHIP_FAR = {yaw: -1.2, pitch: 0.42, dist: 1.9};
@@ -14206,7 +14476,7 @@ function viewUrl(){
   if(settings.cam === 'ship'){
     u.searchParams.set('hyaw', shipCam.yaw.toFixed(3));
     u.searchParams.set('hpitch', shipCam.pitch.toFixed(3));
-    u.searchParams.set('hdist', shipCam.dist.toFixed(3));
+    u.searchParams.set('hdist', shipCam.dist.toFixed(4));
     if(shipAboard){
       u.searchParams.set('aboard', '1');
       u.searchParams.set('cyaw', cabinCam.yaw.toFixed(3));
@@ -17540,9 +17810,16 @@ function stepShipCamera(state, t, {paused, dragging, moving}){
   const {pos: ship, ahead} = shipOverGas(t);
   const flat = vNorm([ahead[0], 0, ahead[2]]), out = [flat[2], 0, -flat[0]];
   const cp = Math.cos(next.pitch), sp = Math.sin(next.pitch), cy = Math.cos(next.yaw), sy = Math.sin(next.yaw);
-  const pos = ship.map((x, j) => x + next.dist*(cp*(out[j]*sy - flat[j]*cy) + (j === 1 ? sp : 0)));
+  const way = [0, 1, 2].map(j => cp*(out[j]*sy - flat[j]*cy) + (j === 1 ? sp : 0));
+  // Beside the ring its modules sweep by: the camera swings out around them.
+  const along = vDot(way, ahead), k = Math.max(0, Math.min(1, (Math.abs(along) - 0.25)/0.30));
+  const short = Math.max(SHIP_CLOSE - next.dist, 0)*k*k*(3 - 2*k);
+  const dist = next.dist < SHIP_CLOSE ? SHIP_CLOSE - short : next.dist;
+  const aim = SHUTTLE_X*(along < 0 ? -1 : 1)*short/(SHIP_CLOSE - SHIP_DIST_MIN);
+  const at = ship.map((x, j) => x + aim*ahead[j]);
+  const pos = at.map((x, j) => x + dist*way[j]);
   // It flies a little low in the frame, the hole's light above.
-  const fwd = vNorm([ship[0] - pos[0], ship[1] - pos[1] + 0.10*next.dist, ship[2] - pos[2]]);
+  const fwd = vNorm([at[0] - pos[0], at[1] - pos[1] + 0.10*next.dist, at[2] - pos[2]]);
   return {...next, pos, camPos: new Float32Array(pos), rot: lookMatrixToward(fwd), camMoved: moving};
 }
 

@@ -289,8 +289,9 @@ peut mettre quelques secondes à arriver.
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
 blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
 glisser tourne autour de lui, la molette s'en approche. De près, on distingue les
-verrous du port d'amarrage, ses projecteurs et les feux des modules. Il traverse aussi le
-survol, et vole devant la vague géante une fois le plan « Ras des vagues »
+verrous du port d'amarrage, ses projecteurs et les feux des modules. Au plus près, la
+caméra quitte le moyeu pour la navette : ses tuiles, son feutre côtelé et ses hublots
+rivetés. Le vaisseau traverse aussi le survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
 ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent

@@ -1249,6 +1249,69 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
   let keys = plate(p - vec2f(0.0, -0.058), vec2f(0.14, 0.043));
   return CABIN_LAMP*(0.012*INK*inside(display, blur) + 0.007*INK_AMBER*inside(keys, blur));
 }
+// The nose of the ship, out there under the windshield: a flat wedge like that of
+// the shuttles, its corners cut off, 3.3 m long. How far inside its outline (m),
+// and which way that is.
+const BOW = vec4f(2.20, 3.30, 1.30, -0.365); // start, length, half width, height
+const BOW_FALL = 0.022;
+fn bowRim(at: vec2f) -> vec3f {
+  let u = at.x - BOW.x;
+  let v = abs(at.y);
+  let side = 0.972*(BOW.z - 0.24*u - v);
+  let cut = 0.60*(BOW.y - u) + 0.80*(0.16 - v);
+  if (BOW.y - u < min(side, cut)) { return vec3f(BOW.y - u, 1.0, 0.0); }
+  return select(vec3f(cut, 0.60, 0.80), vec3f(side, 0.233, 0.972), side < cut);
+}
+fn bowLight(eye: vec3f, d: vec3f, pix: f32, inp: CabinOut) -> vec4f {
+  let fall = d.y + BOW_FALL*d.x;
+  if (d.x < 0.2 || fall > -1e-3) { return vec4f(0.0); }
+  let near = (eye.y - BOW.w + BOW_FALL*(eye.x - BOW.x))/-fall;
+  let p = eye + near*d;
+  if (p.x < BOW.x - 0.10) { return vec4f(0.0); }
+  let edge = bowRim(p.xz);
+  let rim = edge.x;
+  let nv = max(-fall, 0.02);
+  let span = pix*near*length(vec2f(edge.y/nv, edge.z));
+  let cover = clamp(0.5 + rim/span, 0.0, 1.0);
+  if (cover <= 0.0) { return vec4f(0.0); }
+  // Round from side to side, and rolling over at the rim.
+  let over = 0.25*(1.0 - smoothstep(0.0, 0.17, rim));
+  let n = normalize(vec3f(BOW_FALL + over*edge.y, 1.0, 0.10*p.z + over*edge.z*sign(p.z)));
+  // A pixel is long along the nose, narrow across it.
+  let foot = pix*near;
+  let long = foot/nv;
+  let stain = grain(p, 1.1, 0.5*long);
+  let blot = grain(p + 3.7, 5.0, 0.5*long);
+  let dirt = smoothstep(0.42, 0.95, 0.62*stain.x + 0.50*blot.x);
+  var albedo = vec3f(0.74, 0.69, 0.585)*mix(vec3f(1.0), vec3f(0.70, 0.66, 0.60), dirt);
+  var rough = 0.40 + 0.20*(blot.x - 0.5);
+  // Long tiles that close in on the tip, then a hem of ribbed felt in blocks.
+  let fan = p.z/(BOW.z - 0.24*(p.x - BOW.x))*3.5;
+  let row = floor(fan);
+  let run = p.x*1.35 + 3.7*shipHash(vec2f(row, 1.0), 31.0);
+  let h = shipHash(vec2f(floor(run), row), 32.0);
+  let joint = max(hairline((0.5 - abs(fract(fan) - 0.5))*0.26, 0.0045, foot), hairline((0.5 - abs(fract(run) - 0.5))/1.35, 0.0060, long));
+  albedo *= (1.0 + 0.14*(h - 0.6))*(1.0 - 0.72*joint);
+  let soft = 0.004 + 0.4*mix(foot, long, 0.4);
+  let felt = 1.0 - smoothstep(0.17 - soft, 0.17 + soft, rim);
+  let tip = step(BOW.y - (p.x - BOW.x), rim + 0.02);
+  let turn = mix(p.x*3.1, p.z*3.1 + 0.5, tip);
+  let tone = shipHash(vec2f(floor(turn), sign(p.z)), 33.0);
+  let ends = hairline((0.5 - abs(fract(turn) - 0.5))/3.1, 0.010, mix(long, foot, tip));
+  let rib = cos(mix(p.x, p.z, tip)*260.0)*(1.0 - smoothstep(0.004, 0.010, mix(long, foot, tip)));
+  albedo = mix(albedo, vec3f(0.215, 0.185, 0.165)*(0.75 + 0.55*tone)*(1.0 + 0.30*rib)*(1.0 - 0.7*ends), felt);
+  albedo *= 1.0 - 0.6*hairline(abs(rim - 0.17), 0.008, 0.5*foot + 0.2*long);
+  rough = mix(rough, 0.95, felt);
+  // The disk ahead, the gas below, and both in the satin of the tiles.
+  let key = inp.bright*sphereLight(dot(n, inp.sun.xyz), inp.sun.w);
+  let around = mix(inp.sky, inp.below, 0.35);
+  let k = 0.04 + 0.96*pow(1.0 - nv, 5.0)*(1.0 - 0.9*rough);
+  // In the shade of the cabin close to the glass.
+  let open = mix(0.30, 1.0, smoothstep(-0.1, 1.9, p.x - BOW.x));
+  let look = reflect(d, n);
+  let sheen = inp.bright*0.55*exp(-(2.0 - 2.0*dot(look, inp.sun.xyz))/(0.10 + rough*rough)) + around;
+  return vec4f(cover*open*(albedo*(0.62*key + around) + k*sheen), cover);
+}
 @fragment fn fsCabin(inp: CabinOut) -> @location(0) vec4f {
   let d = normalize(inp.d);
   let eye = vec3f(GLASS_X - ship.place.w, 0.0, 0.0) + ship.lean.xyz;
@@ -1317,6 +1380,11 @@ fn panelEcho(at: vec3f, reflected: vec3f, foot: f32) -> vec3f {
     light += (1.0 - cover)*RIBBON*(CABIN_LAMP*0.0045*exp(-max(edge, 0.0)/0.022)*(0.4 + dirt));
     light += (1.0 - cover - veil)*smoothstep(0.0, 0.025, edge)*panelEcho(at, reflect(d, pane[2]), foot);
   }
+  var nose = vec4f(0.0);
+  if (out) {
+    nose = (1.0 - cover - veil)*bowLight(eye, d, pix, inp);
+    light += nose.xyz;
+  }
   if (cover > 0.0) { light += cover*cabinColour(eye + near*d, hit.y, d, pix*near, inp); }
-  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil);
+  return vec4f(min(light + over*veil, vec3f(65504.0)), cover + veil + nose.w);
 }

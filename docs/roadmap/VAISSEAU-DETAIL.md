@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 29 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6) et [DET7](#résultats-det7) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7) et [DET8](#résultats-det8) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -19,14 +19,15 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 2 | La même image du cockpit, calculée plus vite | [DET5](#résultats-det5) | M | Validé |
 | 3 | Un pupitre en trois zones, avec interrupteurs et grands écrans | [DET6](#résultats-det6) | M | Validé |
 | 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#résultats-det7) | M | Validé |
-| 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#det8--coque-de-la-navette) | M | À faire |
-| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire, après DET8 |
+| 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#résultats-det8) | M | Validé |
+| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
 DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
 le décor derrière lui en prend 15,7 à lui seul. [MA23](../validation/MATIERE.md#gaz-sans-ridules-ma23)
-en a corrigé l’image, pour environ 1 ms de plus ; l’alléger reste à faire.
+en a corrigé l’image, pour environ 1 ms de plus ; l’alléger reste à faire. De tout près,
+DET8 n’est pas dans le budget non plus : environ 36 ms.
 
 ## Règles communes
 
@@ -168,10 +169,41 @@ second les remplit. Les flammes et les balises sont calculées une fois par pixe
 Le scintillement est mesuré avec le harnais de MA22, sur dix images et une référence à seize
 points au lieu de quatre. Il monte un peu ; sans lissage du tout, il atteint 6,7 au ralenti.
 
-## DET8 — Coque de la navette
+## Résultats DET8
 
-Tuiles de céramique crème, bande thermique en feutre côtelé par blocs, cadres noirs
-rivetés autour des hublots. Le nez devient visible depuis le poste de pilotage.
+**On peut s’approcher.** La molette s’arrêtait à la hauteur de l’anneau. Elle continue
+maintenant à l’intérieur : la caméra glisse du moyeu vers la navette de son côté, et
+contourne l’anneau quand elle vole à sa hauteur.
+
+**La coque.**
+
+- **Dessus** : des tuiles crème et une petite plaque ocre. Les hublots sont bordés de
+  cadres noirs rivetés, en retrait.
+- **Flancs et nez** : du feutre côtelé, par blocs.
+- **Ventre** : des tuiles noires.
+- **Ailerons** : crème, avec une bande noire et un bout d’acier.
+- **Atterrisseurs** : des plaques, des grilles et un hublot, visibles de près seulement.
+- **Depuis le cockpit** : le nez dépasse au bas de la vitre, et davantage quand on se penche.
+
+**L’image ne saute pas en chemin.** Les rayons du vaisseau étaient déduits des quatre
+coins de son cadre. Or la vitesse de la caméra courbe l’image : l’erreur atteignait
+quelques pixels une fois le vaisseau en grand. Chaque pixel a maintenant son propre rayon,
+exact, sans coût mesurable.
+
+**Un défaut trouvé au passage.** Dans l’édition web Rust, une vue demandée pendant un
+déplacement de la caméra était perdue. Elle arrête maintenant ce déplacement.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Plan Vaisseau, GTX 1070, 1280 × 720 | 22,6 ms, inchangé |
+| Au plus près jusqu’ici (0,055) | 33,2 → 36,3 ms |
+| Au plus près de la navette (0,0165) | 36,4 ms |
+| Cockpit, avec le nez | 12,2 → 12,2 ms |
+| Scintillement `d_p95`, au ralenti et à pleine poussée | 3,86 → 3,21 et 3,93 → 3,50 |
+| Passage à la vue rapprochée | 0,38 niveau d’écart moyen de part et d’autre (limite du test : 1) |
+| Autres vues | 44 sur 60 identiques au bit près ; seules changent celles du vaisseau et du cockpit |
+
+De tout près, l’image tourne donc autour de 27 images par seconde à 720p sur cette carte.
 
 ## DET9 — Le détachement
 

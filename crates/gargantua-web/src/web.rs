@@ -671,6 +671,7 @@ impl App {
         let map: Value = serde_json::from_str(json_str).map_err(js_err)?;
         let Some(obj) = map.as_object() else { return Ok(()); };
         let num = |k: &str| obj.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+        if obj.keys().any(|k| k != "disk_time") { self.camera.stop_glide(); }
         if let Some(v) = num("yaw") { self.camera.yaw = v; }
         if let Some(v) = num("pitch") { self.camera.pitch = v.clamp(-1.35, 1.35); }
         if let Some(v) = num("dist") { self.camera.dist = v; self.camera.clamp_orbit_dist(&self.settings); }

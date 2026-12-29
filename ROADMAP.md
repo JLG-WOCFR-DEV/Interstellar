@@ -1,6 +1,8 @@
 # Gargantua — feuille de route
 
-**29 décembre 2026 · Prochaine étape — DET8, la coque de la navette.** Le moyeu a sa
+**30 décembre 2026 · Prochaine étape — DET9, le détachement.** On peut s’approcher de la
+navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
+([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le moyeu a sa
 couronne de verrous et ses projecteurs, et la coque se calcule plus vite
 ([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le gaz a perdu ses ridules et
 ses pointillés ([MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23)). Le pupitre a pris
@@ -26,8 +28,7 @@ options indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Approcher la navette | [DET8](docs/roadmap/VAISSEAU-DETAIL.md#det8--coque-de-la-navette) | M | Tuiles, feutre côtelé, hublots rivetés |
-| 2 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Après DET8 |
+| 1 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Dessiner la cabine et le vaisseau dans la même image |
 | Option | Voir les Piliers étirés en arcs derrière Gargantua | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
 | Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
