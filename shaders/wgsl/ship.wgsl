@@ -286,8 +286,7 @@ fn hullNormal(p: vec3f, e: f32) -> vec4f {
   let h3 = hullAt(p + e*k.xxx).x;
   let n = normalize(k.xyy*h0 + k.yyx*h1 + k.yxy*h2 + k.xxx*h3);
   // Sum of the four tetrahedron taps estimates sub-pixel curvature (0 on planes).
-  let curv = clamp(abs(h0 + h1 + h2 + h3)/max(e, 1e-4), 0.0, 4.0);
-  return vec4f(n, curv);
+  return vec4f(n, (h0 + h1 + h2 + h3)/e);
 }
 struct ShipLight { sun: vec3f, size: f32, bright: vec3f, below: vec3f, sky: vec3f, down: vec3f }
 // What lights it: the burning rim of the disk around the hole, and the deck of
@@ -580,8 +579,8 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let savedFine = shipFine;
   let nc = hullNormal(p, max(0.0012, 0.8*foot));
   let flat = nc.xyz;
-  let curv = nc.w;
-  lastCurv = curv;
+  let curv = clamp(abs(nc.w), 0.0, 4.0);
+  lastCurv = abs(nc.w - 4.0*hullAt(p).x/max(0.0012, 0.8*foot));
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
   if (shipFine > 0.0 && kind != 3.0) {
     // Paint wears off along the edges: a step inwards comes out again.
@@ -710,10 +709,11 @@ fn beacons(o: vec3f, d: vec3f, stop: f32, cover: f32, foot: f32) -> vec3f {
   }
   return sum*ship.light.xyz*1.6;
 }
-// Traces one ship ray (hull + grazing edge + beacons + flames).
-struct ShipSample { body: vec3f, lamps: vec3f, cover: f32, near: f32, edge: bool }
-fn shipTrace(eye: vec3f, d: vec3f, foot: f32, L: ShipLight) -> ShipSample {
-  let o = eye - d*dot(eye, d);
+// Where a ray meets the hull: how much of the pixel it covers, how far, what it
+// is made of, and the edge it grazed on the way (distance, place, material).
+struct ShipHit { cover: f32, near: f32, kind: f32, graze: vec3f }
+fn shipHit(o: vec3f, d: vec3f, foot: f32) -> ShipHit {
+  var out = ShipHit(0.0, 1e3, 0.0, vec3f(1e3, 0.0, 0.0));
   let b2 = dot(o, o);
   let R = 1.06;
   let tube = 1.02 + 2.0*foot;
@@ -721,104 +721,116 @@ fn shipTrace(eye: vec3f, d: vec3f, foot: f32, L: ShipLight) -> ShipSample {
   let mid = -dot(o.yz, d.yz)/across;
   let off = o.yz + mid*d.yz;
   let wide = tube*tube - dot(off, off);
-  if (b2 > SHIP_REACH*SHIP_REACH) { return ShipSample(vec3f(0.0), vec3f(0.0), 0.0, 1e3, false); }
-  var hit = vec2f(1e3, 0.0);
+  if (b2 >= R*R || wide <= 0.0) { return out; }
+  shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
+  shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
+  let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
+  var s = max(-sqrt(R*R - b2), mid - sqrt(wide/across));
   var best = 1e3;
-  var near = 1e3;
-  var graze = vec3f(1e3, 0.0, 0.0);
-  if (b2 < R*R && wide > 0.0) {
-    shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
-    shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
-    let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
-    var s = max(-sqrt(R*R - b2), mid - sqrt(wide/across));
-    var prevH = 1e3;
-    var prevS = s;
-    var prevK = 0.0;
-    for (var i = 0; i < 72; i++) {
-      let h = hullAt(o + s*d);
-      if (h.x > prevH && prevH < 0.95*foot && prevH < graze.x) {
-        graze = vec3f(prevH, prevS, prevK);
-      }
-      if (h.x < best) { best = h.x; near = s; hit = h; }
-      if (h.x < 0.08*foot + 1e-4) {
-        best = 0.0;
-        near += h.x;
-        near += hullAt(o + near*d).x;
-        break;
-      }
-      prevH = h.x;
-      prevS = s;
-      prevK = h.y;
-      s += max(h.x*0.96, 0.04*foot + 5e-5);
-      if (s > half) { break; }
+  var prevH = 1e3;
+  var prevS = s;
+  var prevK = 0.0;
+  for (var i = 0; i < 72; i++) {
+    let h = hullAt(o + s*d);
+    if (h.x > prevH && prevH < 0.95*foot && prevH < out.graze.x) {
+      out.graze = vec3f(prevH, prevS, prevK);
     }
+    if (h.x < best) { best = h.x; out.near = s; out.kind = h.y; }
+    if (h.x < 0.08*foot + 1e-4) {
+      best = 0.0;
+      out.near += h.x;
+      out.near += hullAt(o + out.near*d).x;
+      break;
+    }
+    prevH = h.x;
+    prevS = s;
+    prevK = h.y;
+    s += max(h.x*0.96, 0.04*foot + 5e-5);
+    if (s > half) { break; }
   }
-  let cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
-  let lamps = beacons(o, d, near, cover, foot) + flames(o, d, near, cover, foot);
+  out.cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
+  return out;
+}
+// The light of the hull there, with the edge it grazed.
+struct ShipSample { body: vec3f, cover: f32, near: f32 }
+fn shipSample(o: vec3f, d: vec3f, foot: f32, h: ShipHit, L: ShipLight) -> ShipSample {
   var body = vec3f(0.0);
   lastCurv = 0.0;
-  if (cover > 0.0) {
-    let p = o + near*d;
-    body = shipColour(p, hit.y, d, foot, L);
-    if (graze.x < 0.95*foot && graze.y < near - 1.5*foot) {
-      let gcov = 1.0 - smoothstep(0.05, 0.95, graze.x/foot);
-      let gbody = shipColour(o + graze.y*d, graze.z, d, foot, L);
-      body = mix(body, gbody, gcov);
+  if (h.cover > 0.0) {
+    body = shipColour(o + h.near*d, h.kind, d, foot, L);
+    if (h.graze.x < 0.95*foot && h.graze.y < h.near - 1.5*foot) {
+      let part = 1.0 - smoothstep(0.05, 0.95, h.graze.x/foot);
+      body = mix(body, shipColour(o + h.graze.y*d, h.graze.z, d, foot, L), part);
     }
   }
-  let edge = (cover > 0.0 && cover < 0.99) || graze.x < 1.1*foot || (cover > 0.0 && (lastCurv > 0.16 || hit.y == 3.0));
-  return ShipSample(body, lamps, cover, near, edge);
+  return ShipSample(h.cover*body, h.cover, h.near);
 }
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
-struct ShipSeen { @location(0) light: vec4f, @location(1) hull: vec4f }
-@fragment fn fsShip(inp: ShipOut) -> ShipSeen {
+struct ShipSeen { light: vec4f, hull: vec4f }
+fn shipSeen(inp: ShipOut, at: vec3f, o: vec3f, d: vec3f, foot: f32, s: ShipSample, L: ShipLight) -> ShipSeen {
   let none = ShipSeen(vec4f(0.0), vec4f(0.0));
-  let d = normalize(inp.d);
-  // Where the ray passes closest to the centre, there and in the hole's space.
-  let o = inp.eye - d*dot(inp.eye, d);
-  let at = ship.place.xyz + shipAxes()*o*ship.place.w;
-  if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
-  let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
-  let L = ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down);
-  let s0 = shipTrace(inp.eye, d, foot, L);
-  var bodyCov = s0.cover*s0.body;
-  var lamps = s0.lamps;
-  var cover = s0.cover;
-  let near = s0.near;
-  // Adaptive 4x RGSS on silhouette edges, sharp bevels, and nozzle bells only
-  // (~8% of ship pixels, <1% of the frame): eliminates sub-pixel shimmer without blur.
-  if (s0.edge && !still()) {
-    let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
-    var sumBody = vec3f(0.0);
-    var sumLamps = vec3f(0.0);
-    var sumCov = 0.0;
-    for (var k = 0; k < 4; k++) {
-      let dk = normalize(inp.d + taps[k].x*inp.ddx + taps[k].y*inp.ddy);
-      let sk = shipTrace(inp.eye, dk, foot, L);
-      sumBody += sk.cover*sk.body;
-      sumLamps += sk.lamps;
-      sumCov += sk.cover;
-    }
-    bodyCov = 0.25*sumBody;
-    lamps = 0.25*sumLamps;
-    cover = 0.25*sumCov;
-  }
-  if (cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
-  if (cover > 0.0 && overSea()) {
-    bodyCov = mix(0.30*cover*L.sky, bodyCov, exp(-5.0*distance(at, u.camPos_focal.xyz)/u.probe.w));
+  let lamps = beacons(o, d, s.near, s.cover, foot) + flames(o, d, s.near, s.cover, foot);
+  var body = s.body;
+  if (s.cover <= 0.0 && max(lamps.x, max(lamps.y, lamps.z)) < 1e-3) { return none; }
+  if (s.cover > 0.0 && overSea()) {
+    body = mix(0.30*s.cover*L.sky, body, exp(-5.0*distance(at, u.camPos_focal.xyz)/u.probe.w));
   }
   if (overSea() && waveBefore(shipAxes()*(o - inp.eye)*ship.place.w)) { return none; }
   let gas = gasBefore(at, inp.photon);
-  return ShipSeen(vec4f(min(cover*gas.xyz + gas.w*(bodyCov + lamps), vec3f(65504.0)), cover),
-    vec4f(select(0.0, near - dot(inp.eye, d), cover > 0.5)));
+  return ShipSeen(vec4f(min(s.cover*gas.xyz + gas.w*(body + lamps), vec3f(65504.0)), s.cover),
+    vec4f(select(0.0, s.near - dot(inp.eye, d), s.cover > 0.5)));
+}
+fn lightOf(inp: ShipOut) -> ShipLight { return ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down); }
+// Drawn twice. Here by the ray in the middle of each pixel, but for silhouette
+// edges, sharp bevels and nozzle bells: moving, one ray would make them shimmer.
+// Those are left out and marked in the depth buffer (1), where fsShipEdge finds
+// them. Mixed with the others, they would make all of their neighbours wait.
+struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(frag_depth) edge: f32 }
+@fragment fn fsShip(inp: ShipOut) -> ShipOnce {
+  let none = ShipOnce(vec4f(0.0), vec4f(0.0), 0.0);
+  let left = ShipOnce(vec4f(0.0), vec4f(0.0), 1.0);
+  let d = normalize(inp.d);
+  // Where the ray passes closest to the centre, there and in the hole's space.
+  let o = inp.eye - d*dot(inp.eye, d);
+  if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
+  let at = ship.place.xyz + shipAxes()*o*ship.place.w;
+  let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
+  let L = lightOf(inp);
+  let h = shipHit(o, d, foot);
+  if (!still() && (h.graze.x < 1.1*foot || (h.cover > 0.0 && (h.cover < 0.99 || h.kind == 3.0)))) { return left; }
+  let s = shipSample(o, d, foot, h, L);
+  if (!still() && lastCurv > 0.16) { return left; }
+  let seen = shipSeen(inp, at, o, d, foot, s, L);
+  return ShipOnce(seen.light, seen.hull, 0.0);
+}
+// The pixels left out, by four rays around their middle (RGSS).
+struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
+@fragment fn fsShipEdge(inp: ShipOut) -> ShipEdge {
+  let d = normalize(inp.d);
+  let o = inp.eye - d*dot(inp.eye, d);
+  let at = ship.place.xyz + shipAxes()*o*ship.place.w;
+  let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
+  let L = lightOf(inp);
+  let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
+  var sum = ShipSample(vec3f(0.0), 0.0, 1e3);
+  for (var k = 0; k < 4; k++) {
+    let dk = normalize(inp.d + taps[k].x*inp.ddx + taps[k].y*inp.ddy);
+    let ok = inp.eye - dk*dot(inp.eye, dk);
+    let s = shipSample(ok, dk, foot, shipHit(ok, dk, foot), L);
+    sum.body += 0.25*s.body;
+      sum.cover += 0.25*s.cover;
+    if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
+  }
+  let seen = shipSeen(inp, at, o, d, foot, sum, L);
+  return ShipEdge(seen.light, seen.hull);
 }
 
 // The air around it (Cinema): what shows that it moves, and that the place is
 // hot. A second pass over a copy of the picture: the exhaust and a thin veil of
 // hot gas bend what lies behind them, and the veil glows a little. Dust and
 // sparks are drawn apart, one small quad each.
-@group(1) @binding(9) var hullFar: texture_2d<f32>; // fsShip, location 1
+@group(1) @binding(9) var hullFar: texture_2d<f32>; // fsShip and fsShipEdge, location 1
 @group(1) @binding(10) var behind: texture_2d<f32>;
 // Lengths are in radii of the ring, along axes that do not turn with it:
 // forward, up, right. Speeds are per second.

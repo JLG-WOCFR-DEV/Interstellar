@@ -462,7 +462,7 @@ pub struct GargantuaRenderer {
     ring_drawn: bool,
     ship_missed: bool,
     /// Ship, air, dust.
-    p_ship: [LazyPipeline; 3],
+    p_ship: [LazyPipeline; 4],
     p_cabin: LazyPipeline,
     /// What lays it over the picture, then what closes the scene behind it, at
     /// the whole size and at half of it.
@@ -856,13 +856,13 @@ fn ship_pipelines(
     device: &wgpu::Device,
     ship_layout: &wgpu::PipelineLayout,
     air_layout: &wgpu::PipelineLayout,
-) -> [LazyPipeline; 3] {
+) -> [LazyPipeline; 4] {
     #[allow(clippy::arc_with_non_send_sync)]
     let shared: Arc<OnceLock<wgpu::ShaderModule>> = Arc::default();
     let colour = |blend| wgpu::ColorTargetState { format: HDR_FORMAT, blend, write_mask: wgpu::ColorWrites::COLOR };
     let hull = wgpu::ColorTargetState { format: HULL_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
     let one = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
-    let make = |label: &'static str, [vs, fs]: [&'static str; 2], layout: &wgpu::PipelineLayout, topology, targets: Vec<Option<wgpu::ColorTargetState>>| {
+    let make = |label: &'static str, [vs, fs]: [&'static str; 2], layout: &wgpu::PipelineLayout, topology, targets: Vec<Option<wgpu::ColorTargetState>>, depth_stencil: Option<wgpu::DepthStencilState>| {
         let (device, layout, shared) = (device.clone(), layout.clone(), Arc::clone(&shared));
         LazyPipeline::new(move || {
             let module = shared.get_or_init(|| {
@@ -887,7 +887,7 @@ fn ship_pipelines(
                     compilation_options: wgpu::PipelineCompilationOptions::default(),
                 }),
                 primitive: wgpu::PrimitiveState { topology, ..Default::default() },
-                depth_stencil: None,
+                depth_stencil: depth_stencil.clone(),
                 multisample: wgpu::MultisampleState::default(),
                 multiview_mask: None,
                 cache: None,
@@ -896,10 +896,13 @@ fn ship_pipelines(
     };
     let (strip, list) = (wgpu::PrimitiveTopology::TriangleStrip, wgpu::PrimitiveTopology::TriangleList);
     let over = Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING);
+    // The first draw marks the edges in the depth buffer, the second fills them.
+    let marks = wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..scene_depth(true) };
     [
-        make("ship", ["vsShip", "fsShip"], ship_layout, strip, vec![Some(colour(over)), Some(hull)]),
-        make("air", ["vsAir", "fsAir"], air_layout, list, vec![Some(colour(None))]),
-        make("dust", ["vsDust", "fsDust"], air_layout, strip, vec![Some(colour(Some(wgpu::BlendState { color: one, alpha: one })))]),
+        make("ship", ["vsShip", "fsShip"], ship_layout, strip, vec![Some(colour(over)), Some(hull.clone())], Some(marks)),
+        make("ship_edge", ["vsShip", "fsShipEdge"], ship_layout, strip, vec![Some(colour(over)), Some(hull)], Some(scene_depth(false))),
+        make("air", ["vsAir", "fsAir"], air_layout, list, vec![Some(colour(None))], None),
+        make("dust", ["vsDust", "fsDust"], air_layout, strip, vec![Some(colour(Some(wgpu::BlendState { color: one, alpha: one })))], None),
     ]
 }
 
@@ -1968,6 +1971,7 @@ impl GargantuaRenderer {
             Some(&self.p_ship[0]),
             Some(&self.p_ship[1]),
             Some(&self.p_ship[2]),
+            Some(&self.p_ship[3]),
             Some(&self.p_cabin),
             Some(&self.p_blind[0]),
             Some(&self.p_blind[1]),
@@ -2210,7 +2214,8 @@ impl GargantuaRenderer {
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
         let ship = state.ship.as_ref().filter(|_| self.ship)?;
         if !ship.inside {
-            return self.once_ready(&self.p_ship[0]);
+            let edge = self.once_ready(&self.p_ship[1]).is_some();
+            return self.once_ready(&self.p_ship[0]).filter(|_| edge);
         }
         let blind = self.p_blind.each_ref().map(|p| self.once_ready(p).is_some());
         self.once_ready(&self.p_cabin).filter(|_| blind == [true; 3])
@@ -2276,7 +2281,7 @@ impl GargantuaRenderer {
         if !self.wants_air(state) {
             return None;
         }
-        let [air, dust] = [1, 2].map(|i| self.once_ready(&self.p_ship[i]));
+        let [air, dust] = [2, 3].map(|i| self.once_ready(&self.p_ship[i]));
         Some([air?, dust?])
     }
 
@@ -2335,11 +2340,14 @@ impl GargantuaRenderer {
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
         let [hull, behind] = self.targets.air.as_ref().expect("targets of the ship");
         {
-            let mut pass = over_pass(encoder, "ship_pass", &target.view, Some(&hull.view), self.pass_ts());
-            pass.set_pipeline(pipeline);
+            let edges = self.targets.depth_of(target.width, target.height).expect("depth of the ship");
+            let mut pass = over_pass(encoder, "ship_pass", &target.view, Some([&hull.view, edges]), self.pass_ts());
             pass.set_bind_group(0, scene_bg, &[]);
             pass.set_bind_group(1, &self.ship_bg, &[]);
-            pass.draw(0..4, 0..1);
+            for pipeline in [pipeline, self.p_ship[1].get()] {
+                pass.set_pipeline(pipeline);
+                pass.draw(0..4, 0..1);
+            }
         }
         let Some([air, dust]) = self.air_for(state) else { return };
         encoder.copy_texture_to_texture(target._tex.as_image_copy(), behind._tex.as_image_copy(), target._tex.size());
@@ -2970,7 +2978,10 @@ impl GargantuaRenderer {
 
         match &state.ship {
             Some(ship) if ship.inside => self.targets.ensure_cabin(&self.device, sc_w, sc_h),
-            Some(_) => self.targets.ensure_air(&self.device, sc_w, sc_h),
+            Some(_) => {
+                self.targets.ensure_air(&self.device, sc_w, sc_h);
+                self.targets.ensure_depth(&self.device, sc_w, sc_h);
+            }
             None => {}
         }
         let dst_tex = if use_history {
@@ -3559,23 +3570,28 @@ fn upload_table_tex(
     (tex, view)
 }
 
-/// A pass that draws over what `target` holds.
+/// A pass that draws over what `target` holds; the ship also writes how far its
+/// hull is, and marks its edges in a depth buffer.
 fn over_pass<'a>(
     encoder: &'a mut wgpu::CommandEncoder,
     label: &str,
     target: &wgpu::TextureView,
-    hull: Option<&wgpu::TextureView>,
+    hull: Option<[&wgpu::TextureView; 2]>,
     timestamp_writes: Option<wgpu::RenderPassTimestampWrites<'_>>,
 ) -> wgpu::RenderPass<'a> {
     let attach = |view, load| {
         let ops = wgpu::Operations { load, store: wgpu::StoreOp::Store };
         Some(wgpu::RenderPassColorAttachment { view, depth_slice: None, resolve_target: None, ops })
     };
-    let views = [attach(target, wgpu::LoadOp::Load), hull.and_then(|view| attach(view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))];
+    let views = [attach(target, wgpu::LoadOp::Load), hull.and_then(|[view, _]| attach(view, wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)))];
     encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
         label: Some(label),
         color_attachments: &views[..1 + usize::from(hull.is_some())],
-        depth_stencil_attachment: None,
+        depth_stencil_attachment: hull.map(|[_, view]| wgpu::RenderPassDepthStencilAttachment {
+            view,
+            depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(0.0), store: wgpu::StoreOp::Discard }),
+            stencil_ops: None,
+        }),
         timestamp_writes,
         occlusion_query_set: None,
         multiview_mask: None,
