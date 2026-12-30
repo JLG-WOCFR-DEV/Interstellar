@@ -1516,5 +1516,44 @@ résolution et 1,93 → 1,07 en direct. L’arche ne bouge pas.
 **Essayé sans gain** : bruit du gaz en 8 bits, saut direct jusqu’au gaz, segments de la nappe
 rangés plus serré, moins de lectures au remplissage.
 
-**Reste à faire.** L’horizon rasant dépasse encore le budget d’un demi-milliseconde. La mer
-de Miller au ras des vagues (environ 19 ms) devient la vue la plus lente.
+**Reste à faire.** L’horizon rasant dépassait encore le budget d’un demi-milliseconde
+([MA26](#horizon-rasant-dans-le-budget-ma26)). La mer de Miller au ras des vagues
+(environ 19 ms) devenait la vue la plus lente (PL16).
+
+## Horizon rasant dans le budget (MA26)
+
+La vue restait à 17,2 ms. Le temps n’y dépend presque pas du nombre de pixels calculés :
+la carte graphique attend les rayons les plus lents. Sur la ligne d’horizon, moins d’un pixel
+sur cent suivait la nappe de bout en bout et lisait le gaz de 130 à 320 fois.
+
+**Changement.** Passé soixante lectures, les pas d’un rayon s’allongent peu à peu, jusqu’à
+tripler. Le bord intérieur du disque, éblouissant, garde ses pas fins : les allonger y
+semait des perles.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Horizon rasant | 17,1 ms | 16,3 ms |
+| Nappe | 12,7 ms | 11,7 ms |
+| Approche | 15,6 ms | 15,7 ms |
+| Survol guidé à 7 s | 14,6 ms | 14,8 ms |
+
+Les autres vues du gaz bougent de moins de 0,4 ms, dans un sens ou dans l’autre : c’est le bruit de la mesure.
+
+**L’image.** Sur 60 vues témoins, 57 sont identiques au bit près ; seuls l’horizon rasant, la
+nappe et, d’un niveau, le bord du gaz changent. Écart avec un calcul très fin, en niveaux sur 255 :
+
+| Vue | Moyenne avant | Moyenne après | Valeurs à plus de 8 niveaux |
+| --- | ---: | ---: | ---: |
+| Horizon rasant | 0,162 | 0,163 | 0,035 % → 0,040 % |
+| Nappe | 0,204 | 0,206 | 0,024 % → 0,026 % |
+
+**En mouvement**, la caméra avançant sur huit images, le scintillement moyen de ces deux vues
+monte un peu : 0,217 → 0,231 et 0,370 → 0,378 niveau. Rien ne se voit à l’œil.
+
+**Essayé sans gain**
+- Tracer d’abord un carré de rayons sur quatre et combler les zones sombres et lisses :
+  image juste, mais la zone sombre ne coûtait que 0,1 ms.
+- Reprendre moins de pixels là où le gaz devient opaque : les deux tiers des reprises ne
+  changent rien de visible, mais les supprimer ne rend que 0,1 ms.

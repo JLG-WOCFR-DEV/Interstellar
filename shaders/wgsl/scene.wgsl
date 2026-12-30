@@ -2934,6 +2934,7 @@ var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on ent
 var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
 var<private> volumePace: f32 = 0.0; // path since then
 var<private> volumeBank: vec4f = vec4f(-2.0, -2.0, 0.0, 0.0); // gasBank there
+var<private> volumeReads: f32 = 0.0; // samples of this ray so far
 var<private> volumeHeat: vec2f = vec2f(0.0); // gasHeat
 var<private> volumeGlow: vec3f = vec3f(0.0); // and glowOf
 const VOLUME_CUTS = 2; // slices of the gas between two samples
@@ -3352,6 +3353,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   var s = span.x + volumeLeft/len;
   for (var i = 0; i < 96; i++) {
     if (s >= span.y) { break; }
+    volumeReads += 1.0;
     let p = a + s*da + (s*s)*bend;
     let far = distance(p, cam);
     let H = cinemaHeightAt(p.xz);
@@ -3425,7 +3427,10 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     // Farther off they serve better: under the disk, where little light is left,
     // long ones drew false swirls, contours of where the samples fell.
     volumePace = min(max(pace*far*stride, 0.010*R*rimmed), min(0.30*H/rise, 0.020*R*rimmed/across));
-    volumePace = longer*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
+    // A few rays skim the deck all along, and read it up to three hundred times: the
+    // whole picture waited for them. They take longer steps, but at the blazing rim.
+    let skims = 1.0 + 2.0*smoothstep(60.0, 160.0, volumeReads)*smoothstep(din, 1.25*din, R);
+    volumePace = longer*skims*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
     volumeWas = here;
     volumeBank = gasBank;
     volumeHeat = gasHeat;
@@ -4208,7 +4213,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   var rMin = kerrBLR(x, a);
   var elapsed = traceElapsed0;
   // A pixel may trace several rays (bundles, wormhole legs).
-  runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0; toneKept = false;
+  runCount = 0; runCell = -9; runSum = vec4f(0.0); runAlong = 0.0; volumeLeft = -1.0; volumeReads = 0.0; toneKept = false;
   burstStart(emission);
   let camR = length(pos);
   let thick = select(0.020, clamp(0.0030*camR, 0.018, 0.040), cinemaLook() > 0.5);
