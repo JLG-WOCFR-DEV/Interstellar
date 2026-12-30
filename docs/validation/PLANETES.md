@@ -629,3 +629,63 @@ programmes.
 - Les 60 images fixes de contrôle sont identiques au bit près.
 - Reste visible à la loupe : de petits tirets dans les filets fins du disque quand la vue tourne.
   Ils existaient avant ; c'est l'objet de MA22.
+
+## La mer de Miller au ras des vagues (PL16)
+
+C'était la vue la plus lente du programme : 20 ms par image à 1280 × 720, au-dessus des 16,7 ms
+qu'il faut pour 60 images par seconde.
+
+**Où passait le temps**, chaque passe vidée à son tour : 5,5 ms pour les pixels retracés un à un,
+qui ne sont que 5 % de l'image ; 5,6 ms pour les nuages, où un rayon fait 18 pas dont un seul ou
+deux touchent un nuage ; le reste pour la mer, la pluie, le trou et le tirage final.
+
+**Ce qui est fait** (`scene.wgsl`)
+
+- **Le contour invisible des nuages n'est plus retracé** (`fillFrom`). Là où un nuage devient tout à
+  fait opaque, l'image ne montre rien de particulier, mais ce contour comptait comme un bord et
+  chacun de ses pixels était recalculé. Il est comblé quand la lumière est presque la même des deux
+  côtés et que le ciel derrière est presque éteint. C'est la règle du gaz ([MA25](MATIERE.md)),
+  étendue aux planètes. C'est le plus gros gain.
+- **Les rayons traversent l'air clair à plus grands pas** (`planetShade`), d'autant plus qu'ils
+  rasent la couche. Le pas s'arrête au plus haut nuage possible à cet endroit.
+- **La planète, sa mer et ses nuages ne sont écrits qu'une fois** dans chaque programme
+  (`traceWorld`, `planetAhead`). Ils y étaient deux fois, et la mer trois ou quatre.
+- **L'image de la planète courbée autour du trou** est laissée à la pleine taille quand le trou est
+  gardé (`planetBefore`) : quelques pixels, dont le calcul ralentissait tous les autres.
+
+Mesures sur GTX 1070, 1280 × 720, en marche, passages alternés avant et après :
+
+| Vue (ms par image) | Avant | Après |
+| --- | ---: | ---: |
+| Mer de Miller au ras des vagues | 20,2 | **16,2** |
+| Face à la vague | 14,9 | **13,3** |
+| Sous la vague | 13,4 | **11,2** |
+| Cockpit au ras des vagues | 12,7 | **12,0** |
+| Ras des nuages | 11,9 | **10,9** |
+| Mer de nuages | 9,0 | **8,1** |
+| Arrivée, océan | 14,9 | **13,6** |
+| Océan, côté jour | 7,2 | **5,9** |
+| Ras de la glace | 16,5 | **16,2** |
+| Autres vues de la glace | 11,6 à 12,6 | 11,4 à 12,5 |
+
+Toutes les vues de planète mesurées passent sous 16,7 ms à caméra fixe. En tournant vite au ras de
+la glace, une image prend encore environ 17,7 ms (18,3 avant). Au tout premier passage, cache du
+pilote vide, la planète se compile en 9 s contre 16 dans le programme natif.
+
+**Fidélité**
+
+- L'écart avec des nuages parcourus aux pas les plus fins est le même avant et après, caméra fixe et
+  pour trois rotations.
+- Scintillement en mouvement au-dessus de l'océan et de la glace : inchangé.
+- Vues du trou noir, du gaz et du vaisseau : identiques au bit près. Celles des planètes diffèrent
+  par des pixels isolés et, vues d'orbite, par le grain des nuages.
+- Les tests de calcul de la lumière appellent le tracé du trou sans les planètes : ils déclarent
+  maintenant eux-mêmes la texture que seules les planètes lisent. Aucun seuil n'a changé.
+
+**Essayé et écarté**
+
+- Garder d'un pas à l'autre les larges motifs des nuages : 1 ms de plus, pas de moins.
+- Un pas arrêté au nuage présent sous le rayon, plutôt qu'au plus haut possible : 0,1 ms de mieux,
+  mais des points clairs semés sous un banc de nuages quand la vue tourne.
+- Combler des écarts de lumière plus grands : 0,7 ms de mieux, mais des marches au bord des nuages
+  lointains.

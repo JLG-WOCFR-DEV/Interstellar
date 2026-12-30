@@ -719,7 +719,7 @@ const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 2] = [
         Scene::Planet,
         ["held_half_planet", "held_known_planet", "held_planet"],
         [
-            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("skyApart", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("skyApart", 1.0), ("planetBefore", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("holeGiven", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)],
         ],
@@ -728,7 +728,13 @@ const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 2] = [
         Scene::Ice,
         ["held_half_ice", "held_known_ice", "held_ice"],
         [
-            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("skyApart", 1.0)],
+            &[
+                ("kerrCinemaSingle", 1.0),
+                ("planetScene", 1.0),
+                ("iceScene", 1.0),
+                ("skyApart", 1.0),
+                ("planetBefore", 1.0),
+            ],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("holeGiven", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)],
         ],

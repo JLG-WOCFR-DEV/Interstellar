@@ -29,6 +29,7 @@ async function trace(page,o,api,view,inputs,variant={}){
 @group(0) @binding(6) var<storage,read_write> output:array<vec4f>;
 @group(0) @binding(7) var<storage,read> inputs:array<vec4f>;
 @compute @workgroup_size(32) fn test(@builtin(global_invocation_id) id:vec3u){
+ ${src.includes('cellTex')?'_=cellTex; // only the planets read it, which traceKerrSky does not draw':''}
  let i=id.x;if(i>=${inputs.length}u){return;}
  let rot=mat3x3f(u.rot0_sky.xyz,u.rot1_physx.xyz,u.rot2_physy.xyz);
  let photon=launchPhoton(normalize(inputs[i].xyz),rot,u.camPos_focal.xyz,u.beta_pad.xyz);

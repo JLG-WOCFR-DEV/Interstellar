@@ -1611,6 +1611,9 @@ override skyApart: bool = false;
 // Every ray of this pipeline has its hole known already (fsHoldKnown): without the
 // march it compiles sooner.
 override holeGiven: bool = false;
+// Of two scales near a planet whose hole is kept (fsHoldHalf): the few rays that
+// go around the hole and come back to the planet are left to the whole size.
+override planetBefore: bool = false;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -2895,6 +2898,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     hit = hit || waveMet.hit;
   }
   let mist = waveMet.mist;
+  let wave = waveMet.hit;
+  var edge = 0.0;
+  var crest = vec3f(0.0);
   var solid = select(0.0, 1.0, hit);
 
   // Clouds: a layer of gas whose tops follow the deck, broken up by billows.
@@ -2953,8 +2959,11 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
       let q = p/r;
       let level = clamp((r - 1.0 - PLANET_CLOUD_BASE)/CLOUD_DEEP, 0.0, 1.0);
       let mass = cloudDeck(w, q, sunward, coarse, level);
-      if (mass.z > 0.0) {
-        dt = max(fine, 2.6*mass.z*CLOUD_DEEP);
+      // The decks change slowly along the layer, the more so for a cloud to
+      // reach this level: a ray that skims it, or climbs, goes far in clear air.
+      let down = max(-dot(q, d), 0.0);
+      if (mass.z > 0.0 || mass.x < -0.25) {
+        dt = max(fine, max(mass.z/(0.05 + 0.34*down), 4.0*(-0.25 - mass.x))*CLOUD_DEEP);
         if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
         t += dt;
         continue;
@@ -3010,30 +3019,43 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         T *= seen;
         if (T < 0.015) { T = 0.0; break; }
       }
-      // Long strides in clear air, short ones near the clouds.
-      dt = max(fine, -0.80*body*CLOUD_DEEP);
+      // Long strides in clear air, short ones near the clouds: down to the highest
+      // that the decks could bear here, for the next cluster may stand higher.
+      dt = max(fine, max(-0.80*body, (level - cloudHigh(mass.x, 0.9) - 0.15)/(0.15 + down))*CLOUD_DEEP);
       if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
       t += dt;
     }
     cover = 1.0 - T;
     if (sumW > 1e-4) { tCloud = sumT/sumW; }
     if (cover > 0.5) { planetHigh = length(o + tCloud*d) - 1.0; }
-    if (hit && cover < 0.985) {
-      let qs = normalize(o + to*d);
+    // The sea, then the crest the ray grazed on its way. In one place: the
+    // whole of it is copied at each call.
+    for (var k = 0; k < 2; k++) {
+      let wall = waveWall;
+      var at = to;
+      if (k == 1) {
+        edge = waveRim.share*relief*(1.0 - cover);
+        if (edge <= 0.01) { break; }
+        at = waveRim.at.y;
+        waveTouch(o, d, at, waveRim.at.z, waveRim.wave, waveRim.lane);
+        waveMet.hit = true;
+      } else if (!hit || cover >= 0.985) { continue; }
+      let qs = normalize(o + at*d);
       // Shadow: the clouds between this point and the disk.
       let rise = PLANET_CLOUD*0.65/max(qs.x, 0.10);
       let leanS = vec3f(1.0, 0.0, 0.0) - qs*qs.x;
       let above = planetCloud(w, normalize(qs + leanS*min(rise, 0.05)), vec3f(0.0), min(coarse, 4.0)).x;
-      let shade = (1.0 - 0.78*smoothstep(-0.05, 0.45, above))*(1.0 - 0.7*w.dim);
-      let footSea = ray.foot/sqrt(max(-dot(qs, d), 0.06));
-      ground += (1.0 - cover)*planetSea(w, qs, d, s, footSea, shade, time, relief);
+      let shade = select((1.0 - 0.78*smoothstep(-0.05, 0.45, above))*(1.0 - 0.7*w.dim), 1.0, k == 1);
+      let footSea = ray.foot/select(sqrt(max(-dot(qs, d), 0.06)), 1.0, k == 1);
+      let sea = planetSea(w, qs, d, s, footSea, shade, time, relief);
+      if (k == 0) { ground += (1.0 - cover)*sea; } else { crest = sea; waveWall = wall; }
     }
     solid = max(solid, cover);
   }
   // The air before a wave lies in its shade.
   let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
   // Over the open sea the haze is thin: it would whiten the troughs.
-  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
+  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !wave);
   // The weather under the decks, for an eye that is not far over them.
   let low = 1.0 + PLANET_CLOUD_BASE;
   if (ray.start > -900.0 && b2 < low*low) {
@@ -3089,15 +3111,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
 
   // The crest it grazed, over what lies behind and its spray: a smooth
   // outline.
-  let edge = waveRim.share*relief*(1.0 - cover);
   if (edge > 0.01) {
-    let wall = waveWall;
-    waveTouch(o, d, waveRim.at.y, waveRim.at.z, waveRim.wave, waveRim.lane);
-    waveMet.hit = true;
-    let qr = normalize(o + waveRim.at.y*d);
-    ground = mix(ground, planetSea(planetWeather(qr, time), qr, d, s, ray.foot, 1.0, time, relief), edge);
+    ground = mix(ground, crest, edge);
     solid = max(solid, edge);
-    waveWall = wall;
   }
 
   // Air: single scattering along the line, samples gathered near the ground,
@@ -3856,7 +3872,7 @@ fn planetApply(col: vec3f, time: f32) -> vec3f {
   }
   // A planet met farther on is an image of it around the hole: not the hole's.
   let near = planetRay.shaded;
-  if (!planetRay.shaded) { planetLook = worldLook(planetRay, time); }
+  if (!planetScene && !planetRay.shaded) { planetLook = worldLook(planetRay, time); }
   let look = planetLook;
   let r = u.probe.y;
   let light = look.light*PLANET_SUN*(PLANET_LIGHT*144.0/max(r*r, 1.0));
@@ -5648,6 +5664,60 @@ fn escapeDir(x: vec3f, v: vec3f) -> vec3f {
   let s = dot(x, v);
   return normalize(v - (x - s*v)/max(r*(r + s), 1e-6));
 }
+// Looks for the planet on the way of a ray that starts near it. From inside the
+// air it comes first: the rays that its clouds or its waves stop go no further.
+// When the hole behind is known, from farther too.
+fn planetAhead(pos: vec3f, photon: vec4f, time: f32, doppler: f32) {
+  let keeps = planetScene && holding;
+  var elapsed = traceElapsed0;
+  if (distance(pos, probeCenter(time - elapsed))/u.probe.w >= select(1.0 + PLANET_ATMO, HOLE_NEAR, keeps)) { return; }
+  let a = clamp(spinOn(), 0.0, 0.998)*0.5;
+  let pt = photon.w;
+  let Ln = dot(cross(pos, photon.xyz), probeNormal());
+  let r = kerrBLR(pos, a);
+  var ray = minoRay(pos, photon.xyz, pt, a);
+  var from0 = pos;
+  for (var k = 0; k < select(1, 6, keeps); k++) {
+    let v = minoVel(ray.q, ray.d, ray.slip, pt, a);
+    let speed = max(length(v), 0.15);
+    let reach = planetReach(from0, v/speed, elapsed);
+    if (reach > 1e5) { break; }
+    let h = min(reach, 0.22*r)/speed;
+    let st = minoTrial(&ray, from0, pt, a, h);
+    segmentStart = elapsed; segmentDuration = st.delay;
+    setSegment(from0, st.x, h*v);
+    segEase = h*(pt - ray.slip*r/(r*r + a*a*ray.q.y*ray.q.y)) - st.delay;
+    planetMeet(vec3f(0.0), 1.0, from0, st.x, pt, Ln, doppler);
+    if (planetRay.met) { break; }
+    from0 = st.x;
+    elapsed += st.delay;
+    ray.q = st.q; ray.d = st.d; ray.f = st.f; ray.slip = st.slip;
+  }
+}
+// traceKerrSky with the planet, looked at before the ray goes on, or else once it
+// is done. One place does it: no code here is longer than that of the planet, and
+// a second copy doubled the time it takes to compile. Where the second look is not
+// for this pipeline, it is compiled out: even unused it slowed down the first.
+fn traceWorld(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32) -> vec3f {
+  var col = vec3f(0.0);
+  if (planetOn()) { planetAhead(pos, photon, time, doppler); }
+  for (var part = 0; part < 2; part++) {
+    if (planetRay.met) {
+      planetLook = worldLook(planetRay, time);
+      planetRay.shaded = part == 0;
+    }
+    if (part == 1) { break; }
+    col = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets, true).color;
+    if (!planetScene || !planetRay.met || planetRay.shaded) { break; }
+    if (holeGiven || planetBefore) {
+      // 0: this ray serves for no other pixel, and the whole size traces it.
+      planetRay.met = false;
+      rayMet = 0.0;
+      break;
+    }
+  }
+  return col;
+}
 fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32, steps: f32, jets: f32, emission: bool) -> TraceResult {
   var col = vec3f(0.0);
   var Tr = 1.0;
@@ -5703,36 +5773,9 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   // Nothing is left to meet on the way to the sky.
   let alone = jets < 0.5 && !probeOn();
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
-  // From inside the air the planet comes first: the rays that its clouds or its
-  // waves stop go no further. When the hole behind is known, from farther too.
-  let far = select(1e9, distance(x, probeCenter(time - elapsed))/u.probe.w, planetOn());
+  // Nothing passes the ground, nor the thick of the clouds (traceWorld).
+  if (planetRay.met && (planetRay.hit || dot(planetLook.through, SKY_LUMA) < 0.004)) { Tr = 0.0; }
   let keeps = planetScene && holding;
-  if (emission && planetOn() && far < select(1.0 + PLANET_ATMO, HOLE_NEAR, keeps)) {
-    var ahead = ray;
-    var from0 = x;
-    for (var k = 0; k < select(1, 6, keeps); k++) {
-      let v = minoVel(ahead.q, ahead.d, ahead.slip, pt, a);
-      let speed = max(length(v), 0.15);
-      let reach = planetReach(from0, v/speed, elapsed);
-      if (reach > 1e5) { break; }
-      let h = min(reach, 0.22*rMin)/speed;
-      let st = minoTrial(&ahead, from0, pt, a, h);
-      segmentStart = elapsed; segmentDuration = st.delay;
-      setSegment(from0, st.x, h*v);
-      segEase = h*(pt - ahead.slip*rMin/(rMin*rMin + a*a*ahead.q.y*ahead.q.y)) - st.delay;
-      Tr = planetMeet(col, Tr, from0, st.x, E, Ln, doppler).w;
-      if (planetRay.met) { break; }
-      from0 = st.x;
-      elapsed += st.delay;
-      ahead.q = st.q; ahead.d = st.d; ahead.f = st.f; ahead.slip = st.slip;
-    }
-    elapsed = traceElapsed0;
-    if (planetRay.met) {
-      planetLook = worldLook(planetRay, time);
-      planetRay.shaded = true;
-      if (dot(planetLook.through, SKY_LUMA) < 0.004) { Tr = 0.0; }
-    }
-  }
   if (planetScene && (holeGiven || (keeps && Tr > 0.0 && holeKnown.w < HOLE_UNKNOWN))) {
     // fsHoldHalf and fsHoldKnown have set the direction of its sky.
     let sky = Tr > 0.0 && holeKnown.w < HOLE_END;
@@ -6513,7 +6556,7 @@ fn sceneLight(inp: FSIn) -> vec3f {
       if (Tr>0.008) { c+=background(normalize(vel),skyGain,length(pos),Tr,E); }
     } else if (kerrOn() > 0.5) {
       if (!bundled) {
-        c = traceKerrSky(pos, photon, dither0, time, doppler, steps, jets,true).color;
+        c = traceWorld(pos, photon, dither0, time, doppler, steps, jets);
       }
     } else {
       c = traceSchwarzschildSky(pos,photon,time,doppler,steps,true).color;
@@ -6554,7 +6597,7 @@ fn sceneLight(inp: FSIn) -> vec3f {
         var pk = launchPhoton(normalize(vec3f(uv + vec2f(ox, oy)*px, -focal)), camRot, pos, beta);
         var subScale = 1.0;
         for (var leg = 0; leg < 3; leg++) {
-          var c = traceKerrSky(start, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets,true).color;
+          var c = traceWorld(start, pk, fract(dither0 + f32(k)*0.37), time, doppler, steps, jets);
           if (planetOn()) { c = planetApply(c, time); }
           acc += subScale*c;
           if (!wormNext || leg == 2) { break; }
@@ -6681,7 +6724,7 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   var light = vec3f(0.0);
   if (kerrOn() > 0.5) {
     let jets = select(u.beta_pad.w, 0.0, kerrCinemaSingle);
-    light = traceKerrSky(start.pos, start.photon, 0.5, time, u.rot2_physy.w, steps, jets, true).color;
+    light = traceWorld(start.pos, start.photon, 0.5, time, u.rot2_physy.w, steps, jets);
   } else {
     light = traceSchwarzschildSky(start.pos, start.photon, time, u.rot2_physy.w, steps, true).color;
   }
@@ -6767,6 +6810,8 @@ const SPREAD_ICE = 0.180;
 const SPREAD_LENS = 0.70;
 // Behind gas that lets less than this through, the sky may go: where it does
 // tells nothing from rays that gas stops, and a line of pixels ran along it.
+// Nor where a cloud becomes opaque: its contours took a quarter of the time of
+// a view over the sea.
 const SKY_FAINT = 0.06;
 const SPREAD_FAINT = 0.03;
 fn fillTone(c: vec3f) -> f32 {
@@ -6797,7 +6842,9 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
     let step = vec2i(k%3 - 1, k/3 - 1);
     let c = textureLoad(halfLight, clamp(at + step, vec2i(0), size - 1), 0);
     if (c.w != met) {
-      if (planetOn() || min(c.w, met) != 1.0 || max(c.w, met) != 2.0) { discard; }
+      // The gas alone, or what hides the hole next to the air it shows through.
+      let pair = vec2f(min(c.w, met), max(c.w, met));
+      if (select(any(pair != vec2f(1.0, 2.0)), pair.x < 15.5, planetOn())) { discard; }
       mixed = true;
     }
     let v = fillTone(c.rgb);
@@ -6860,7 +6907,7 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
     if (!mixed && even && max(bendX, bendY) < SPREAD_LENS*step) {
       gSkyDir = normalize(dir);
       gSkyW = look.x; gSkyShift = look.y; gSkyLod = look.z; gSkyBlur = look.w;
-    } else if (planetOn() || !(seen.y < SKY_FAINT*u.rot0_sky.w && high - low < SPREAD_FAINT)) { discard; }
+    } else if (!(seen.y < SKY_FAINT*u.rot0_sky.w && high - low < SPREAD_FAINT)) { discard; }
   }
   var sky = skyQuadStars(1.0);
   if (!pointStarsOn() && gSkyW > 0.0) {
@@ -16438,7 +16485,7 @@ async function createGPURenderer(canvas, first){
     const holePipeline = lazyPipeline('hole', {kerrCinemaSingle: 1, plungeRace: 0, skyApart: 1}, heldLayout,
       {entryPoint: 'fsHole', formats: [hdr, 'rgba32uint']});
     const heldScenes = new Map([[planetScene, {planetScene: 1}], [iceScene, {planetScene: 1, iceScene: 1}]].map(([scene, constants], i) => [scene, {
-      half: lazyPipeline('held half ' + i, {kerrCinemaSingle: 1, skyApart: 1, ...constants}, heldHalfLayout,
+      half: lazyPipeline('held half ' + i, {kerrCinemaSingle: 1, skyApart: 1, planetBefore: 1, ...constants}, heldHalfLayout,
         {entryPoint: 'fsHoldHalf', formats: [hdr, 'rgba32uint', hdr], depthStencil: sceneDepth(false)}),
       known: lazyPipeline('held known ' + i, {kerrCinemaSingle: 1, holeGiven: 1, ...constants}, heldWholeLayout,
         {entryPoint: 'fsHoldKnown', formats: [hdr, hdr], depthStencil: {...sceneDepth(false), depthCompare: 'equal'}}),
