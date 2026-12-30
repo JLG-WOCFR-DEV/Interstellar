@@ -12664,10 +12664,13 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
       over += share*textureLoad(tex, vec2i(i32(pos.x), max(row - k, 0)), 0).rgb;
       under += share*textureLoad(tex, vec2i(i32(pos.x), min(row + k, i32(size.y) - 1)), 0).rgb;
     }
-    // Slight ridges draw nothing, and the strongest do not blind.
-    let ridge = max(here - 1.15*max(over, under)/whole, vec3f(0.0));
+    // Slight ridges draw nothing, and the strongest do not blind. Nor do those that
+    // barely rise above rows as bright: it is all one glare then, not a source.
+    let around = max(over, under)/whole;
+    let ridge = max(here - 1.15*around, vec3f(0.0));
     let lum = max(ridge.r, max(ridge.g, ridge.b));
-    return vec4f(ridge*(lum/((lum + FAINT)*(1.0 + lum/FULL))), 1.0);
+    let alone = smoothstep(0.10, 0.45, lum/max(max(around.r, max(around.g, around.b)), 1e-4));
+    return vec4f(ridge*(alone*lum/((lum + FAINT)*(1.0 + lum/FULL))), 1.0);
   }
   var sum = vec3f(0.0);
   var whole = 0.0;
@@ -13004,7 +13007,7 @@ fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
     }
     if (fx.x != 0.0) {
       // Over the dark sky only: blue light on the orange gas would stain it purple.
-      let lit = max(col.r, max(col.g, col.b))*u.x/0.02;
+      let lit = max(col.r, max(col.g, col.b))*u.x/0.004;
       col += dot(splined(anaT, uv).rgb, vec3f(0.3333))*vec3f(0.22, 0.50, 1.00)*16.0*u.y*fx.x/(1.0 + lit*lit);
     }
   }
