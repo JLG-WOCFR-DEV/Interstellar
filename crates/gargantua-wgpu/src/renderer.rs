@@ -148,6 +148,8 @@ struct RenderTargets {
     held: Option<HeldTargets>,
     /// Depth of the ship's hull, and the picture under the air around it.
     air: Option<[Tex2D; 2]>,
+    /// How far its rays have nothing to meet, for squares of `SHIP_BLOCK` pixels.
+    cleared: Option<Tex2D>,
     /// The ship or its cockpit, before it is laid over the picture.
     front: Option<Tex2D>,
     /// Depth buffers of the scene pass, by size: fsFill closes in them the
@@ -183,6 +185,7 @@ impl RenderTargets {
             half: None,
             held: None,
             air: None,
+            cleared: None,
             front: None,
             depth: Vec::new(),
             bloom_a: Tex2D::new(device, "bloomA", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
@@ -244,6 +247,7 @@ impl RenderTargets {
     fn ensure_air(&mut self, device: &wgpu::Device, w: u32, h: u32) {
         if self.air.as_ref().is_none_or(|t| t[0].width != w || t[0].height != h) {
             self.air = Some([Tex2D::new(device, "hull", w, h, HULL_FORMAT), Tex2D::new(device, "behind", w, h, HDR_FORMAT)]);
+            self.cleared = Some(Tex2D::new(device, "ship_cleared", w.div_ceil(SHIP_BLOCK), h.div_ceil(SHIP_BLOCK), CLEARED_FORMAT));
         }
     }
 
@@ -466,7 +470,8 @@ pub struct GargantuaRenderer {
     ring_drawn: bool,
     ship_missed: bool,
     /// Ship, air, dust.
-    p_ship: [LazyPipeline; 4],
+    p_ship: [LazyPipeline; 5],
+    ship_bgl: wgpu::BindGroupLayout,
     p_cabin: LazyPipeline,
     /// What lays it over the picture, then what closes the scene behind it, at
     /// the whole size and at half of it.
@@ -616,6 +621,9 @@ fn make_scene_pipeline(
 const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth16Unorm;
 /// How far the hull of the ship is, for the air around it.
 const HULL_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+const CLEARED_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
+/// The same in ship.wgsl.
+const SHIP_BLOCK: u32 = 8;
 /// Vertices of `vsAir` (AIR_MESH squares a side) and instances of `vsDust`.
 const AIR_VERTICES: u32 = 6 * 8 * 8;
 const DUST: u32 = 600;
@@ -871,9 +879,10 @@ fn ring_pipelines(
 /// the air around it and its dust, which read the picture and the depth of the hull.
 fn ship_pipelines(
     device: &wgpu::Device,
+    ship_layout: &wgpu::PipelineLayout,
     hull_layout: &wgpu::PipelineLayout,
     air_layout: &wgpu::PipelineLayout,
-) -> [LazyPipeline; 4] {
+) -> [LazyPipeline; 5] {
     #[allow(clippy::arc_with_non_send_sync)]
     let shared: Arc<OnceLock<wgpu::ShaderModule>> = Arc::default();
     let colour = |blend| wgpu::ColorTargetState { format: HDR_FORMAT, blend, write_mask: wgpu::ColorWrites::COLOR };
@@ -920,6 +929,7 @@ fn ship_pipelines(
         make("ship_edge", ["vsShip", "fsShipEdge"], hull_layout, strip, vec![Some(alone), Some(hull)], Some(scene_depth(false))),
         make("air", ["vsAir", "fsAir"], air_layout, list, vec![Some(colour(None))], None),
         make("dust", ["vsDust", "fsDust"], air_layout, strip, vec![Some(colour(Some(wgpu::BlendState { color: one, alpha: one })))], None),
+        make("ship_clear", ["vsShip", "fsShipClear"], ship_layout, strip, vec![Some(CLEARED_FORMAT.into())], None),
     ]
 }
 
@@ -1241,7 +1251,7 @@ impl GargantuaRenderer {
         // The hull of the ship also reads the cockpit in front of it, if any.
         let hull_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gargantua_hull_bgl"),
-            entries: &[bgl_uniform(8), bgl_tex_2d(11)],
+            entries: &[bgl_uniform(8), bgl_tex_2d(11), bgl_tex_2d_unfilterable_f32(12)],
         });
         let hull_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("gargantua_hull_pl"),
@@ -1258,7 +1268,7 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&air_bgl)],
             immediate_size: 0,
         });
-        let p_ship = ship_pipelines(&device, &hull_pl, &air_pl);
+        let p_ship = ship_pipelines(&device, &ship_pl, &hull_pl, &air_pl);
         let p_cabin = cabin_pipeline(&device, &ship_pl);
         let blind_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gargantua_blind_bgl"),
@@ -1526,6 +1536,7 @@ impl GargantuaRenderer {
             ring_drawn: false,
             ship_missed: false,
             p_ship,
+            ship_bgl,
             p_cabin,
             p_blind,
             blind_bgl,
@@ -2043,6 +2054,7 @@ impl GargantuaRenderer {
             Some(&self.p_hold_fill),
             Some(&self.p_hold_sort),
             half(wanted),
+            Some(&self.p_ship[4]),
             Some(&self.p_ship[0]),
             Some(&self.p_ship[1]),
             Some(&self.p_ship[2]),
@@ -2293,14 +2305,14 @@ impl GargantuaRenderer {
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
         let ship = state.ship.as_ref().filter(|_| self.ship)?;
         let blind = self.p_blind.each_ref().map(|p| self.once_ready(p).is_some());
-        let drawn = if ship.inside { self.once_ready(&self.p_cabin) } else { self.hull_ready().map(|[hull, _]| hull) };
+        let drawn = if ship.inside { self.once_ready(&self.p_cabin) } else { self.hull_ready().map(|[_, hull, _]| hull) };
         drawn.filter(|_| blind == [true; 3])
     }
 
-    /// What draws the hull of the ship, then its edges.
-    fn hull_ready(&self) -> Option<[&wgpu::RenderPipeline; 2]> {
-        let [hull, edge] = [0, 1].map(|i| self.once_ready(&self.p_ship[i]));
-        Some([hull?, edge?])
+    /// What clears the way to the ship, draws its hull, then its edges.
+    fn hull_ready(&self) -> Option<[&wgpu::RenderPipeline; 3]> {
+        let [clear, hull, edge] = [4, 0, 1].map(|i| self.once_ready(&self.p_ship[i]));
+        Some([clear?, hull?, edge?])
     }
 
     /// Draws that hull alone in `target`: the ship of this uniform, but for what
@@ -2308,25 +2320,49 @@ impl GargantuaRenderer {
     fn draw_hull(
         &self,
         encoder: &mut wgpu::CommandEncoder,
-        pipelines: [&wgpu::RenderPipeline; 2],
+        [clear, hull, edge]: [&wgpu::RenderPipeline; 3],
         target: &Tex2D,
         scene_bg: &wgpu::BindGroup,
         (ship, walls): (&wgpu::Buffer, &Tex2D),
     ) -> wgpu::BindGroup {
+        let cleared = self.targets.cleared.as_ref().expect("targets of the ship");
+        let own = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ship_clear_bg"),
+            layout: &self.ship_bgl,
+            entries: &[wgpu::BindGroupEntry { binding: 8, resource: ship.as_entire_binding() }],
+        });
+        {
+            let ops = wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store };
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ship_clear_pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment { view: &cleared.view, depth_slice: None, resolve_target: None, ops })],
+                depth_stencil_attachment: None,
+                timestamp_writes: self.pass_ts(),
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            let [w, h] = [target.width, target.height].map(|n| n as f32 / SHIP_BLOCK as f32);
+            pass.set_viewport(0.0, 0.0, w, h, 0.0, 1.0);
+            pass.set_pipeline(clear);
+            pass.set_bind_group(0, scene_bg, &[]);
+            pass.set_bind_group(1, &own, &[]);
+            pass.draw(0..4, 0..1);
+        }
         let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("hull_bg"),
             layout: &self.hull_bgl,
             entries: &[
                 wgpu::BindGroupEntry { binding: 8, resource: ship.as_entire_binding() },
                 wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&walls.view) },
+                wgpu::BindGroupEntry { binding: 12, resource: wgpu::BindingResource::TextureView(&cleared.view) },
             ],
         });
-        let [hull, _] = self.targets.air.as_ref().expect("targets of the ship");
+        let [far, _] = self.targets.air.as_ref().expect("targets of the ship");
         let edges = self.targets.depth_of(target.width, target.height).expect("depth of the ship");
-        let mut pass = over_pass(encoder, "ship_pass", &target.view, Some([&hull.view, edges]), self.pass_ts());
+        let mut pass = over_pass(encoder, "ship_pass", &target.view, Some([&far.view, edges]), self.pass_ts());
         pass.set_bind_group(0, scene_bg, &[]);
         pass.set_bind_group(1, &bg, &[]);
-        for pipeline in pipelines {
+        for pipeline in [hull, edge] {
             pass.set_pipeline(pipeline);
             pass.draw(0..4, 0..1);
         }

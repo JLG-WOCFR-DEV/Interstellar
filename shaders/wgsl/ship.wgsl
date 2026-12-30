@@ -1016,8 +1016,9 @@ struct ShipSample { body: vec3f, cover: f32, near: f32, left: bool }
 // covers and how far it is, with the edge it grazed on the way. Marching, normal,
 // wear and shadow all ask for hullAt in the same loop: it is long, copied wherever
 // it is called, and rays at different stages need not wait for each other.
+// clear: how far from the eye nothing stands in its way (fsShipClear).
 // once: a pixel that needs more than one ray is left out.
-fn shipSample(o: vec3f, d: vec3f, whole: f32, begin: f32, once: bool, L: ShipLight) -> ShipSample {
+fn shipSample(o: vec3f, d: vec3f, whole: f32, begin: f32, clear: f32, once: bool, L: ShipLight) -> ShipSample {
   var out = ShipSample(vec3f(0.0), 0.0, 1e3, false);
   var foot = shipFoot(whole, begin, begin + 0.3);
   let b2 = dot(o, o);
@@ -1034,7 +1035,8 @@ fn shipSample(o: vec3f, d: vec3f, whole: f32, begin: f32, once: bool, L: ShipLig
   let savedMid = shipMid;
   let savedFine = shipFine;
   let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
-  var s = max(max(-sqrt(R*R - b2), mid - sqrt(wide/across)), begin);
+  var s = max(max(-sqrt(R*R - b2), mid - sqrt(wide/across)), begin + clear);
+  if (s >= half) { return out; }
   // Beside it, a ray may run along a whole blade.
   let beside = begin > -1.5;
   let tries = select(72, 190, beside);
@@ -1151,6 +1153,41 @@ fn shipSample(o: vec3f, d: vec3f, whole: f32, begin: f32, once: bool, L: ShipLig
   out.body *= out.cover;
   return out;
 }
+// Most of a ray goes through empty space, which its neighbours cross too. So one
+// thick ray goes first for each square of SHIP_BLOCK pixels, as wide as they are,
+// until it comes near the hull: theirs start from there. 0 where there is none.
+const SHIP_BLOCK = 8.0;
+@group(1) @binding(12) var cleared: texture_2d<f32>;
+fn shipClear(pixel: vec2f) -> f32 { return textureLoad(cleared, vec2i(pixel/SHIP_BLOCK), 0).x; }
+@fragment fn fsShipClear(inp: ShipOut) -> @location(0) vec4f {
+  let middle = inp.pos.xy*SHIP_BLOCK;
+  let ray = shipEye(middle, inp);
+  // How far apart the rays of the square are, at the eye and along the way.
+  var apart = vec2f(0.0);
+  for (var k = 0; k < 4; k++) {
+    let corner = shipEye(middle + 0.5*SHIP_BLOCK*(vec2f(f32(k & 1), f32(k >> 1))*2.0 - 1.0), inp);
+    apart = max(apart, vec2f(distance(corner.eye, ray.eye), distance(corner.d, ray.d)));
+  }
+  shipFine = 0.0;
+  shipMid = 1e-6; // with the ribs that this alone brings
+  shipClose = 0.0;
+  let begin = dot(ray.eye, ray.d);
+  let o = ray.eye - ray.d*begin;
+  // Out of the sphere that holds the hull there is nothing to look for.
+  let wide = 1.10 + apart.x + apart.y*max(1.10 - begin, 0.0);
+  let half2 = wide*wide - dot(o, o);
+  if (half2 <= 0.0) { return vec4f(1e6); }
+  var t = max(-sqrt(half2) - begin, 0.0);
+  let end = sqrt(half2) - begin;
+  for (var i = 0; i < 64; i++) {
+    // Small relief, left out here, stands less than this above the hull.
+    let free = hullAt(ray.eye + t*ray.d).x - 0.012 - 1.05*(apart.x + apart.y*t);
+    if (free < 0.002) { break; }
+    t += 0.94*free;
+    if (t > end) { return vec4f(1e6); }
+  }
+  return vec4f(t);
+}
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
 struct ShipSeen { light: vec4f, hull: vec4f }
@@ -1184,7 +1221,7 @@ struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(
   let begin = dot(ray.eye, d);
   let o = ray.eye - d*begin;
   if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
-  let s = shipSample(o, d, abs(begin)*pixAng(), begin, true, lightOf(inp));
+  let s = shipSample(o, d, abs(begin)*pixAng(), begin, shipClear(inp.pos.xy), true, lightOf(inp));
   if (s.left) { return left; }
   // The same in the hole's space, or at the hull beside it.
   let deep = select(0.0, min(s.near, 2.0), begin > -1.5);
@@ -1199,11 +1236,12 @@ struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
 @fragment fn fsShipEdge(inp: ShipOut) -> ShipEdge {
   let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
   var sum = ShipSample(vec3f(0.0), 0.0, 1e3, false);
+  let clear = shipClear(inp.pos.xy);
   for (var k = 0; k < 4; k++) {
     let tap = shipEye(inp.pos.xy + taps[k], inp);
     let start = dot(tap.eye, tap.d);
     let ok = tap.eye - tap.d*start;
-    let s = shipSample(ok, tap.d, abs(start)*pixAng(), start, false, lightOf(inp));
+    let s = shipSample(ok, tap.d, abs(start)*pixAng(), start, clear, false, lightOf(inp));
     sum.body += 0.25*s.body;
     sum.cover += 0.25*s.cover;
     if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
