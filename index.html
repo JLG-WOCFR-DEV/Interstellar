@@ -10447,72 +10447,15 @@ fn floodLight(p: vec3f, n: vec3f) -> vec3f {
   let cone = smoothstep(0.15, 0.85, dot(l, vec3f(-0.94*side, 0.34, 0.0)));
   return vec3f(0.90, 0.96, 1.0)*(0.024*cone*max(dot(n, l), 0.0)/(d2 + 0.0012)*(1.0 - smoothstep(0.02, 0.09, d2)));
 }
-var<private> lastCurv: f32 = 0.0;
-fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
-  let savedMid = shipMid;
-  let savedFine = shipFine;
-  // Close by, edges are looked for as finely as the pixels are.
-  let tap = max(select(0.0012, 0.0004, besideShip()), 0.8*foot);
+// What a ray has learnt of the hull around a point p of it, before its colour.
+struct ShipLook { flat: vec3f, curv: f32, worn: f32, hollow: f32, open: f32 }
+fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight, look: ShipLook) -> vec3f {
+  let flat = look.flat;
+  let curv = look.curv;
+  let hollow = look.hollow;
+  let open = clamp(look.open, 0.0, 1.0);
   let wears = shipFine > 0.0 && kind != 3.0 && kind != 5.0;
-  var flat = vec3f(0.0);
-  var bent = 0.0;
-  var curv = 0.0;
-  var worn = 0.0;
-  var hollow = 1.0;
-  var open = 1.0;
-  var s = 0.03 + foot;
-  var end = 0.0;
-  // All that asks for the hull around p, in turn: hullAt is long, and is copied
-  // wherever it is called.
-  for (var i = 0; i < 23; i++) {
-    var at = p;
-    var way = vec3f(0.0);
-    if (i < 4) {
-      // Its normal, by the corners of a tetrahedron.
-      way = array<vec3f, 4>(vec3f(1.0, -1.0, -1.0), vec3f(-1.0, -1.0, 1.0), vec3f(-1.0, 1.0, -1.0), vec3f(1.0))[i];
-      at += tap*way;
-    } else if (i == 5) {
-      if (!wears) { continue; }
-      at -= 0.006*flat;
-    } else if (i == 6) {
-      // The shadows need no small relief.
-      shipFine = 0.0;
-      shipMid = 0.0;
-      shipBound = 0.09;
-      at += 0.09*flat;
-    } else if (i > 6) {
-      if (i == 7) {
-        if (dot(flat, L.sun) <= -L.size) { break; }
-        // Up to where it leaves the ship's sphere.
-        let b = dot(p, L.sun);
-        end = sqrt(max(b*b + 1.12 - dot(p, p), 0.0)) - b;
-      }
-      shipBound = max(0.06, 0.36*L.size*s);
-      at += flat*0.012 + L.sun*s;
-    }
-    let h = hullAt(at).x;
-    if (i < 4) {
-      flat += way*h;
-      bent += h;
-      if (i == 3) { flat = normalize(flat); }
-    } else if (i == 4) {
-      // The sum of the four estimates sub-pixel curvature (0 on planes).
-      curv = clamp(abs(bent/tap), 0.0, 4.0);
-      lastCurv = abs(bent/tap - 4.0*h/tap);
-    } else if (i == 5) {
-      // Paint wears off along the edges: a step inwards comes out again.
-      worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -h/0.006));
-    } else if (i == 6) {
-      hollow = clamp(0.35 + 7.0*h, 0.0, 1.0);
-    } else {
-      // Its own shadow, softer with distance: the source is wide.
-      open = min(open, 0.5 + 0.5*h/(0.35*L.size*s));
-      if (open <= 0.0 || s > end) { break; }
-      s += clamp(h, 0.025, 0.22);
-    }
-  }
-  open = clamp(open, 0.0, 1.0);
-  shipBound = 0.09;
+  let worn = look.worn;
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
   if (wears) {
     paint.albedo = mix(paint.albedo, max(paint.albedo, vec3f(0.62, 0.61, 0.58)), 0.6*worn);
@@ -10551,8 +10494,6 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let fit = min(k.x*k.x, exp2(-9.28*nv))*k.x + k.y;
   let gloss = F0*(-1.04*fit + k.z) + 1.04*fit + k.w;
   let mirror = mix(L.sky, L.below, smoothstep(-0.15 - 0.6*paint.rough, 0.25 + 0.6*paint.rough, dot(r, L.down)))*hollow;
-  shipMid = savedMid;
-  shipFine = savedFine;
   // Against the light the disk, far wider than its middle, wraps the edges.
   let wrap = pow(1.0 - nv, 6.0)*smoothstep(0.25, 0.95, dot(d, L.sun))*hollow*(1.0 - 0.8*thin);
   let rim = L.bright*(0.30 + paint.albedo)*(0.55*wrap);
@@ -10572,39 +10513,44 @@ fn flames(o: vec3f, d: vec3f, begin: f32, stop: f32, cover: f32, foot: f32) -> v
   let LONG = mix(0.26, 0.70, power);
   var sum = vec3f(0.0);
   let sine2 = dot(d.yz, d.yz);
-  for (var i = 0; i < 12; i++) {
+  for (var m = 0; m < 4; m++) {
     // The engine modules stand 60 degrees to each side of the spoke and of its
     // opposite. A ray far from one misses its three flames.
-    let c = select(-0.5, 0.5, i < 6);
-    let s = select(-0.8660254, 0.8660254, (i/3)%2 == 0);
-    if (i%3 == 0) {
-      let axis = POD_R*vec2f(c, s) - o.yz;
-      let miss = axis.x*d.z - axis.y*d.y;
-      if (miss*miss > 0.04*sine2) { i += 2; continue; }
+    let c = select(-0.5, 0.5, m < 2);
+    let s = select(-0.8660254, 0.8660254, m%2 == 0);
+    let axis = POD_R*vec2f(c, s) - o.yz;
+    let miss = axis.x*d.z - axis.y*d.y;
+    if (miss*miss > 0.04*sine2) { continue; }
+    // Nor does it come near them ahead of the bells or past their tips.
+    let mouth = clamp(o.x + dot(axis, d.yz)/max(sine2, 1e-4)*d.x, -0.17 - LONG, -0.17);
+    let aside = vec3f(mouth, POD_R*c, POD_R*s) - o;
+    let gap = aside - dot(aside, d)*d;
+    if (dot(gap, gap) > 0.06 + 1.5*foot*foot) { continue; }
+    for (var j = 0; j < 3; j++) {
+      let bell = array<vec2f, 3>(vec2f(0.070, 0.0), vec2f(-0.040, 0.054), vec2f(-0.040, -0.054))[j];
+      let y = POD_R + bell.x;
+      let at = vec2f(y*c - bell.y*s, y*s + bell.y*c);
+      // Closest approach to the axis, kept along the flame.
+      var t = dot(at - o.yz, d.yz)/max(sine2, 1e-4);
+      let x = clamp(o.x + t*d.x, -0.17 - LONG, -0.17);
+      t = dot(vec3f(x, at) - o, d);
+      if (t < begin) { continue; }
+      let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, t);
+      if (vis < 1e-3) { continue; }
+      let along = (-0.17 - x)/LONG;
+      // A subpixel jet spreads over the pixel, conserving its transverse integral.
+      let width = mix(0.020, 0.029, power) + 0.016*along;
+      let wide = sqrt(width*width + 0.17*foot*foot);
+      let off = o + t*d - vec3f(x, at);
+      let glow = exp(-dot(off, off)/(wide*wide))*(1.0 - along)*(1.0 - along);
+      let deep = width*width/(wide*sqrt(sine2 + 0.012));
+      // White hot at the bell, then deep blue, with faint knots.
+      // Fade the moving cells before Nyquist, including head-on views.
+      let phaseFoot = 38.0*foot/(LONG*sqrt(max(sine2, 1e-6)));
+      let detail = 1.0 - smoothstep(0.5*PI, PI, phaseFoot);
+      let knots = 1.0 + detail*0.30*cos(38.0*along - 4.0*PI*ship.above.w + f32(3*m + j))*exp(-3.0*along);
+      sum += mix(vec3f(0.50, 0.78, 1.0), vec3f(0.05, 0.24, 1.0), smoothstep(0.0, 0.22, along))*(vis*glow*deep*knots*(1.0 + 2.5*exp(-9.0*along)));
     }
-    let bell = array<vec2f, 3>(vec2f(0.070, 0.0), vec2f(-0.040, 0.054), vec2f(-0.040, -0.054))[i%3];
-    let y = POD_R + bell.x;
-    let at = vec2f(y*c - bell.y*s, y*s + bell.y*c);
-    // Closest approach to the axis, kept along the flame.
-    var t = dot(at - o.yz, d.yz)/max(sine2, 1e-4);
-    let x = clamp(o.x + t*d.x, -0.17 - LONG, -0.17);
-    t = dot(vec3f(x, at) - o, d);
-    if (t < begin) { continue; }
-    let vis = 1.0 - cover*smoothstep(stop - 0.6*foot, stop + 0.6*foot, t);
-    if (vis < 1e-3) { continue; }
-    let along = (-0.17 - x)/LONG;
-    // A subpixel jet spreads over the pixel, conserving its transverse integral.
-    let width = mix(0.020, 0.029, power) + 0.016*along;
-    let wide = sqrt(width*width + 0.17*foot*foot);
-    let off = o + t*d - vec3f(x, at);
-    let glow = exp(-dot(off, off)/(wide*wide))*(1.0 - along)*(1.0 - along);
-    let deep = width*width/(wide*sqrt(sine2 + 0.012));
-    // White hot at the bell, then deep blue, with faint knots.
-    // Fade the moving cells before Nyquist, including head-on views.
-    let phaseFoot = 38.0*foot/(LONG*sqrt(max(sine2, 1e-6)));
-    let detail = 1.0 - smoothstep(0.5*PI, PI, phaseFoot);
-    let knots = 1.0 + detail*0.30*cos(38.0*along - 4.0*PI*ship.above.w + f32(i))*exp(-3.0*along);
-    sum += mix(vec3f(0.50, 0.78, 1.0), vec3f(0.05, 0.24, 1.0), smoothstep(0.0, 0.22, along))*(vis*glow*deep*knots*(1.0 + 2.5*exp(-9.0*along)));
   }
   return sum*ship.light.xyz*(5.0*engineLight());
 }
@@ -10627,17 +10573,20 @@ fn beacons(o: vec3f, d: vec3f, begin: f32, stop: f32, cover: f32, foot: f32) -> 
   }
   return sum*ship.light.xyz*1.6;
 }
-// Where a ray meets the hull: how much of the pixel it covers, how far, what it
-// is made of, and the edge it grazed on the way (distance, place, material).
-struct ShipHit { cover: f32, near: f32, kind: f32, graze: vec3f }
 // begin: where the camera is on the ray, from the point o where it passes closest
 // to the centre. Beside the ship a pixel grows along the ray.
 fn shipFoot(foot: f32, begin: f32, s: f32) -> f32 {
   return select(foot, max(s - begin, 0.01)*pixAng(), begin > -1.5);
 }
-fn shipHit(o: vec3f, d: vec3f, whole: f32, begin: f32) -> ShipHit {
+struct ShipSample { body: vec3f, cover: f32, near: f32, left: bool }
+// Follows a ray to the hull and gives its light there: how much of the pixel it
+// covers and how far it is, with the edge it grazed on the way. Marching, normal,
+// wear and shadow all ask for hullAt in the same loop: it is long, copied wherever
+// it is called, and rays at different stages need not wait for each other.
+// once: a pixel that needs more than one ray is left out.
+fn shipSample(o: vec3f, d: vec3f, whole: f32, begin: f32, once: bool, L: ShipLight) -> ShipSample {
+  var out = ShipSample(vec3f(0.0), 0.0, 1e3, false);
   var foot = shipFoot(whole, begin, begin + 0.3);
-  var out = ShipHit(0.0, 1e3, 0.0, vec3f(1e3, 0.0, 0.0));
   let b2 = dot(o, o);
   let R = 1.06;
   let tube = 1.02 + 2.0*foot;
@@ -10649,57 +10598,125 @@ fn shipHit(o: vec3f, d: vec3f, whole: f32, begin: f32) -> ShipHit {
   shipMid = 1.0 - smoothstep(0.012, 0.022, foot);
   shipFine = 1.0 - smoothstep(0.004, 0.009, foot);
   shipClose = 1.0 - smoothstep(0.0014, 0.0023, foot);
+  let savedMid = shipMid;
+  let savedFine = shipFine;
   let half = min(sqrt(R*R - b2), mid + sqrt(wide/across));
   var s = max(max(-sqrt(R*R - b2), mid - sqrt(wide/across)), begin);
-  var best = 1e3;
-  var prevH = 1e3;
-  var prevS = s;
-  var prevK = 0.0;
   // Beside it, a ray may run along a whole blade.
   let beside = begin > -1.5;
   let tries = select(72, 190, beside);
   let pix = pixAng();
-  // Once met, one more look from there sets how far. hullAt is long, and is copied
-  // wherever it is called: a single call for both.
+  // The nearest it came, and the edge it grazed (distance, place, material).
+  var best = 1e3;
+  var kind = 0.0;
+  var graze = vec3f(1e3, 0.0, 0.0);
+  var prev = vec3f(1e3, s, 0.0);
   var met = false;
-  for (var i = 0; i <= tries; i++) {
-    if (i == tries && !met) { break; }
-    let h = hullAt(o + select(s, out.near, met)*d);
-    if (met) { out.near += h.x; break; }
-    if (beside) { foot = max(s - begin, 0.01)*pix; }
-    if (h.x > prevH && prevH < 0.95*foot && prevH < out.graze.x) {
-      out.graze = vec3f(prevH, prevS, prevK);
-    }
-    if (h.x < best) { best = h.x; out.near = s; out.kind = h.y; }
-    if (h.x < 0.08*foot + 1e-4) {
-      best = 0.0;
-      out.near += h.x;
-      met = true;
-      continue;
-    }
-    prevH = h.x;
-    prevS = s;
-    prevK = h.y;
-    s += max(h.x*0.96, 0.04*foot + 5e-5);
-    if (s > half) { break; }
-  }
-  if (beside) { foot = shipFoot(whole, begin, out.near); }
-  out.cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
-  return out;
-}
-// The light of the hull there, with the edge it grazed.
-struct ShipSample { body: vec3f, cover: f32, near: f32 }
-fn shipSample(o: vec3f, d: vec3f, foot: f32, h: ShipHit, L: ShipLight) -> ShipSample {
-  var body = vec3f(0.0);
-  lastCurv = 0.0;
-  // What it met, then the edge in front: one call, for all of it is copied at each.
+  // -1 marching; 0 to 3 the normal, by the corners of a tetrahedron; 4 the point
+  // itself; 5 the wear; 6 the hollows; from 7 the shadow.
+  var stage = -1;
+  var turn = 0;
+  var p = vec3f(0.0);
+  var tap = 0.0;
+  var bent = 0.0;
+  var along = 0.0;
+  var end = 0.0;
   for (var k = 0; k < 2; k++) {
-    let edge = k == 1;
-    if (h.cover <= 0.0 || (edge && !(h.graze.x < 0.95*foot && h.graze.y < h.near - 1.5*foot))) { break; }
-    let colour = shipColour(o + select(h.near, h.graze.y, edge)*d, select(h.kind, h.graze.z, edge), d, foot, L);
-    body = mix(body, colour, select(1.0, 1.0 - smoothstep(0.05, 0.95, h.graze.x/foot), edge));
+    var look = ShipLook(vec3f(0.0), 0.0, 0.0, 1.0, 1.0);
+    if (k == 1) {
+      // The edge in front of what it met.
+      if (once || !(graze.x < 0.95*foot && graze.y < out.near - 1.5*foot)) { break; }
+      p = o + graze.y*d;
+      kind = graze.z;
+      stage = 0;
+      bent = 0.0;
+    }
+    loop {
+      var at = p;
+      let way = array<vec3f, 4>(vec3f(1.0, -1.0, -1.0), vec3f(-1.0, -1.0, 1.0), vec3f(-1.0, 1.0, -1.0), vec3f(1.0))[clamp(stage, 0, 3)];
+      if (stage < 0) { at = o + select(s, out.near, met)*d; }
+      else if (stage < 4) { at += tap*way; }
+      else if (stage == 5) { at -= 0.006*look.flat; }
+      else if (stage == 6) { at += 0.09*look.flat; }
+      else if (stage > 6) { at += look.flat*0.012 + L.sun*along; }
+      let hull = hullAt(at);
+      let h = hull.x;
+      if (stage < 0) {
+        var ends = met;
+        if (met) {
+          out.near += h;
+        } else {
+          if (beside) { foot = max(s - begin, 0.01)*pix; }
+          if (h > prev.x && prev.x < 0.95*foot && prev.x < graze.x) { graze = prev; }
+          if (h < best) { best = h; out.near = s; kind = hull.y; }
+          if (h < 0.08*foot + 1e-4) {
+            best = 0.0;
+            out.near += h;
+            // One more look from there sets how far.
+            met = true;
+          } else {
+            prev = vec3f(h, s, hull.y);
+            s += max(h*0.96, 0.04*foot + 5e-5);
+            turn++;
+            ends = s > half || turn >= tries;
+          }
+        }
+        if (!ends) { continue; }
+        if (beside) { foot = shipFoot(whole, begin, out.near); }
+        out.cover = 1.0 - smoothstep(0.05, 0.95, best/foot);
+        foot = shipFoot(whole, begin, min(out.near, 2.0));
+        out.left = once && (graze.x < 1.1*foot || (out.cover > 0.0 && (out.cover < 0.99 || kind == 3.0)));
+        if (out.left || out.cover <= 0.0) { break; }
+        p = o + out.near*d;
+        // Close by, edges are looked for as finely as the pixels are.
+        tap = max(select(0.0012, 0.0004, besideShip()), 0.8*foot);
+        stage = 0;
+      } else if (stage < 4) {
+        look.flat += way*h;
+        bent += h;
+        if (stage == 3) { look.flat = normalize(look.flat); }
+        stage++;
+      } else if (stage == 4) {
+        // The sum of the four estimates sub-pixel curvature (0 on planes).
+        look.curv = clamp(abs(bent/tap), 0.0, 4.0);
+        out.left = once && abs(bent/tap - 4.0*h/tap) > select(0.40, 0.35, beside);
+        if (out.left) { break; }
+        stage = select(6, 5, shipFine > 0.0 && kind != 3.0 && kind != 5.0);
+      } else if (stage == 5) {
+        // Paint wears off along the edges: a step inwards comes out again.
+        look.worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -h/0.006));
+        stage = 6;
+      } else if (stage == 6) {
+        look.hollow = clamp(0.35 + 7.0*h, 0.0, 1.0);
+        if (dot(look.flat, L.sun) <= -L.size) { break; }
+        // Up to where it leaves the ship's sphere.
+        let b = dot(p, L.sun);
+        end = sqrt(max(b*b + 1.12 - dot(p, p), 0.0)) - b;
+        along = 0.03 + foot;
+        stage = 7;
+      } else {
+        // Its own shadow, softer with distance: the source is wide.
+        look.open = min(look.open, 0.5 + 0.5*h/(0.35*L.size*along));
+        if (look.open <= 0.0 || along > end || stage == 22) { break; }
+        along += clamp(h, 0.025, 0.22);
+        stage++;
+      }
+      if (stage == 6) {
+        // The shadows need no small relief.
+        shipFine = 0.0;
+        shipMid = 0.0;
+        shipBound = 0.09;
+      } else if (stage > 6) { shipBound = max(0.06, 0.36*L.size*along); }
+    }
+    shipFine = savedFine;
+    shipMid = savedMid;
+    shipBound = 0.09;
+    if (out.left || out.cover <= 0.0) { break; }
+    let colour = shipColour(p, kind, d, foot, L, look);
+    out.body = mix(out.body, colour, select(1.0, 1.0 - smoothstep(0.05, 0.95, graze.x/foot), k == 1));
   }
-  return ShipSample(h.cover*body, h.cover, h.near);
+  out.body *= out.cover;
+  return out;
 }
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
@@ -10730,27 +10747,35 @@ struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(
   if (ship.lean.w > 0.0 && textureLoad(walls, vec2i(inp.pos.xy), 0).w >= 1.0) { return none; }
   let ray = shipEye(inp.pos.xy, inp);
   let d = ray.d;
-  // Where the ray passes closest to the centre, there and in the hole's space.
+  // Where the ray passes closest to the centre.
   let begin = dot(ray.eye, d);
   let o = ray.eye - d*begin;
   if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
-  var at = ship.place.xyz + shipAxes()*o*ship.place.w;
-  var foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
+  let s = shipSample(o, d, abs(begin)*pixAng(), begin, true, lightOf(inp));
+  if (s.left) { return left; }
+  // The same in the hole's space, or at the hull beside it.
+  let deep = select(0.0, min(s.near, 2.0), begin > -1.5);
+  let at = ship.place.xyz + shipAxes()*(o + deep*d)*ship.place.w;
+  let foot = shipFoot(abs(begin)*pixAng(), begin, deep);
   let L = lightOf(inp);
-  let h = shipHit(o, d, foot, begin);
-  if (begin > -1.5) {
-    foot = shipFoot(foot, begin, min(h.near, 2.0));
-    at += shipAxes()*d*(min(h.near, 2.0)*ship.place.w);
-  }
-  if (!still() && (h.graze.x < 1.1*foot || (h.cover > 0.0 && (h.cover < 0.99 || h.kind == 3.0)))) { return left; }
-  let s = shipSample(o, d, foot, h, L);
-  if (!still() && lastCurv > select(0.16, 0.35, begin > -1.5)) { return left; }
   let seen = shipSeen(ray, at, o, d, foot, s, L);
   return ShipOnce(seen.light, seen.hull, 0.0);
 }
 // The pixels left out, by four rays around their middle (RGSS).
 struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
 @fragment fn fsShipEdge(inp: ShipOut) -> ShipEdge {
+  let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
+  var sum = ShipSample(vec3f(0.0), 0.0, 1e3, false);
+  for (var k = 0; k < 4; k++) {
+    let tap = shipEye(inp.pos.xy + taps[k], inp);
+    let start = dot(tap.eye, tap.d);
+    let ok = tap.eye - tap.d*start;
+    let s = shipSample(ok, tap.d, abs(start)*pixAng(), start, false, lightOf(inp));
+    sum.body += 0.25*s.body;
+    sum.cover += 0.25*s.cover;
+    if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
+  }
+  // Nothing of the ray in the middle is kept while the others are followed.
   let ray = shipEye(inp.pos.xy, inp);
   let d = ray.d;
   let begin = dot(ray.eye, d);
@@ -10758,19 +10783,6 @@ struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
   var at = ship.place.xyz + shipAxes()*o*ship.place.w;
   let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
   let L = lightOf(inp);
-  let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
-  var sum = ShipSample(vec3f(0.0), 0.0, 1e3);
-  for (var k = 0; k < 4; k++) {
-    let tap = shipEye(inp.pos.xy + taps[k], inp);
-    let dk = tap.d;
-    let start = dot(tap.eye, dk);
-    let ok = tap.eye - dk*start;
-    let h = shipHit(ok, dk, foot, start);
-    let s = shipSample(ok, dk, shipFoot(foot, start, min(h.near, 2.0)), h, L);
-    sum.body += 0.25*s.body;
-    sum.cover += 0.25*s.cover;
-    if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
-  }
   let mine = shipFoot(foot, begin, min(sum.near, 2.0));
   if (begin > -1.5) { at += shipAxes()*d*(min(sum.near, 2.0)*ship.place.w); }
   let seen = shipSeen(ray, at, o, d, mine, sum, L);

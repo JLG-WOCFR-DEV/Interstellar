@@ -10,8 +10,8 @@ L’horizon rasant passe de 22 à 16 ms et tient lui aussi dans le budget, sans 
 ([MA25](docs/validation/MATIERE.md#gaz-rasant-allégé-sans-faux-remous-ma25), [MA26](docs/validation/MATIERE.md#horizon-rasant-dans-le-budget-ma26)). La navette quitte
 l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
 ([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
-budget, et les vues proches ont gagné un tiers de leur temps
-([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11)). On peut s’approcher de la
+budget, et les vues au ras de la coque aussi, avec des arêtes plus calmes en mouvement
+([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11), [DET12](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det12)). On peut s’approcher de la
 navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
 ([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
 plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).
@@ -125,7 +125,8 @@ encore le budget de 16,7 ms, où [DET11](docs/roadmap/VAISSEAU-DETAIL.md#résult
 
 - **Temps de calcul.** À caméra fixe et à 1280 × 720, les vues du trou et des planètes tiennent toutes sous
   16,7 ms ; les plus lentes sont l’horizon rasant (16,3 ms), la mer de Miller et le ras de la glace (16,2 ms).
-  Restent les vues les plus proches de la coque du vaisseau (0,3 à 3,5 ms de trop).
+  Au ras de la coque du vaisseau, l’image prend 14 à 16 ms. Restent les vues à mi-distance (0,04 à 0,10),
+  1,5 à 2,2 ms au-dessus : le décor y prend déjà 14 ms.
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place, et le ciel
   déformé par Gargantua aussi (NEB5), comme la vue infrarouge (NEB6). Aucun lot ne reste ouvert.
 - **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
