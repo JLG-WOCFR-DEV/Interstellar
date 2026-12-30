@@ -58,7 +58,12 @@
     transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease);
   }
   .nav-shots button:hover { background: rgba(30, 32, 42, 0.72); color: var(--fg); }
-  .nav-shots button[aria-current="true"] { border-color: rgba(var(--tint), 0.75); color: rgb(var(--tint)); }
+  .nav-shots button[aria-pressed]::before {
+    content: ""; display: inline-block; width: 5px; height: 5px; margin-right: 6px; vertical-align: 1px;
+    border: 1px solid currentColor; border-radius: 50%;
+  }
+  .nav-shots button[aria-pressed="true"]::before { background: currentColor; }
+  .nav-shots button:is([aria-current="true"], [aria-pressed="true"]) { border-color: rgba(var(--tint), 0.75); color: rgb(var(--tint)); }
   .nav-shots button:focus-visible { outline: 2px solid rgb(var(--tint)); outline-offset: -2px; }
 
   .nav-panel {

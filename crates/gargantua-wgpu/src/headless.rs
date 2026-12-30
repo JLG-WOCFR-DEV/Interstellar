@@ -2987,7 +2987,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
     /// eye, the point it looks at and the field, seven numbers between commas.
     /// `SHOTS=dir NEBULA="0;22;nebula-jet" cargo test -p gargantua-wgpu --release
     /// nebula_views -- --ignored --nocapture`. SIZE, FRAMES and STEPS as above;
-    /// MOVING=1 draws them as in motion.
+    /// MOVING=1 draws them as in motion, INFRARED=1 in infrared (or part of the way).
     #[test]
     #[ignore]
     fn nebula_views() {
@@ -3011,6 +3011,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             };
             let mut state = cam.step(&settings, 0.0, 16.0, w, h, number("STEPS", 120.0), 0.6);
             state.moving = env("MOVING").is_some();
+            state.infrared = number("INFRARED", 0.0);
             (state.sample_count, state.jx, state.jy) = (1, 0.0, 0.0);
             gpu.renderer.reset_history();
             let mut rgba = gpu.render_and_read_rgba(&state).expect("view");

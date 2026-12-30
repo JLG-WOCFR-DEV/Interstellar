@@ -204,6 +204,12 @@ fn illuminate(@builtin(global_invocation_id) id: vec3u) {
 // What scene.wgsl calls U, as far as it is needed here.
 struct View { res: vec4f, eye: vec4f, right: vec4f, up: vec4f, back: vec4f, jitter: vec4f }
 @group(0) @binding(3) var<uniform> camera: View;
+// From visible light (0) to near infrared (1), after the pictures of Webb: a longer
+// wave goes through the dust, which lets the stars behind and inside be seen. An
+// interpretation: the colours stand for what no eye sees.
+fn infrared() -> f32 { return camera.jitter.w; }
+// What the dust still stops: a twentieth of it.
+fn murk() -> f32 { return exp(-3.*infrared()); }
 // Width of a pixel, one unit away.
 fn pixel() -> f32 { return 2./(camera.eye.w*max(camera.res.y,8.)); }
 
@@ -264,6 +270,13 @@ fn stride(left: f32, thick: f32, t: f32, px: f32) -> f32 {
 // reddens as a pillar's edge comes over it, and goes out behind the pillar.
 const CLUSTER = 26u;
 const YOUNG = 5u;
+// Those only infrared shows come after all the others: the ones still inside the
+// pillars, then the rest of the far sky.
+const SEEN = 9000u;
+const BURIED = 90u;
+// Down the middle of each pillar, from its head: two ends.
+const cores = array<vec3f,6>(vec3f(-.61,.42,-.39),vec3f(-.52,-.45,-.38),vec3f(-.04,.18,.09),
+  vec3f(.00,-.50,.14),vec3f(.41,-.06,.45),vec3f(.41,-.50,.41));
 // Set by hand just under the carved surface: heads, shoulders and one low flank.
 const young = array<vec3f,5>(vec3f(-.500,.480,-.350),vec3f(-.057,.118,.188),vec3f(-.704,.150,-.398),
   vec3f(.391,-.242,.466),vec3f(-.076,-.091,.204));
@@ -273,8 +286,9 @@ fn dimmed(ray: vec3f, far: f32) -> vec3f {
   let span = cube(ray);
   var t = span.x;
   let end = min(span.y,far);
+  let murky = murk();
   var od = 0.;
-  for (var i=0; i<220 && t<end && od<8.; i++) {
+  for (var i=0; i<220 && t<end && od*murky<8.; i++) {
     let p = camera.eye.xyz+t*ray;
     let v = matter(p);
     var left = v.x*SPAN+FLOOR;
@@ -284,7 +298,7 @@ fn dimmed(ray: vec3f, far: f32) -> vec3f {
     od += (SOLID*body(left)*opacity(p,v.w)+VEIL*v.w)*min(dt,end-t);
     t += dt;
   }
-  return exp(-od*REDDEN);
+  return exp(-od*murky*REDDEN);
 }
 struct Source { rel: vec3f, far: f32, light: vec3f }
 fn source(i: u32) -> Source {
@@ -293,6 +307,25 @@ fn source(i: u32) -> Source {
   var rel: vec3f;
   var far = 1e9;
   var light: vec3f;
+  if (i>=SEEN) {
+    let ir = infrared();
+    let c = corner(vec3i(i32(i-SEEN),17,23),8192);
+    let e = corner(vec3i(i32(i-SEEN),41,7),8192);
+    if (i<SEEN+BURIED) {
+      // Crowded at the heads, where the light presses the gas together.
+      let k = 2u*(i%3u);
+      let down = c.x*c.x;
+      rel = mix(cores[k],cores[k+1u],down)+(e-.5)*(.13+.15*down)-camera.eye.xyz;
+      far = length(rel);
+      light = ir*mix(vec3f(1.,.36,.13),vec3f(1.,.72,.46),c.y)*(1.2+34.*pow(c.z,5.))*min(1.2/(.2+far*far),4.);
+      return Source(rel,far,light);
+    }
+    let z = 2.*c.x-1.;
+    let turn = 6.2831853*c.y;
+    rel = vec3f(sqrt(1.-z*z)*vec2f(cos(turn),sin(turn)),z).xzy;
+    let tint = mix(vec3f(1.,.52,.30),vec3f(.78,.87,1.),smoothstep(.1,.9,e.x));
+    return Source(rel,far,ir*tint*min(.075/pow(1.-c.z+.0012,.80),9.));
+  }
   if (i<CLUSTER) {
     // Hot blue-white stars, crowded in the middle, a few much brighter.
     let dir = normalize(a-.5);
@@ -392,7 +425,7 @@ fn sky(ray: vec3f, angle: f32) -> vec3f {
   // Oxygen in blue above, hydrogen and sulphur in olive and rust near the bank.
   let low = 1.-smoothstep(-.55,.10,ray.y+.22*f);
   let deep = mix(vec3f(.005,.008,.022),vec3f(.018,.012,.005),low);
-  let bright = mix(vec3f(.018,.145,.215),vec3f(.170,.110,.032),low);
+  let bright = mix(mix(vec3f(.018,.145,.215),vec3f(.040,.075,.190),infrared()),mix(vec3f(.170,.110,.032),vec3f(.150,.060,.030),infrared()),low);
   // The gas shines most around the cluster that lights it.
   let lit = .42+1.15*exp(-1.6*angle*angle);
   return mix(deep,bright*lit,fog*fog)
@@ -411,6 +444,8 @@ const GAIN = 4.;
 // All the light that comes along a ray, but for the stars.
 fn seen(ray: vec3f) -> vec3f {
   let eye = camera.eye.xyz;
+  let ir = infrared();
+  let murky = murk();
   let span = cube(ray);
   let toStar = cluster-eye;
   let starDepth = dot(toStar,ray);
@@ -461,12 +496,12 @@ fn seen(ray: vec3f) -> vec3f {
     let limb = mix(1.55,.22,facing);
     let base = exp(-4.2*(p.y+.80))*(.25+v.z)*(1.-smoothstep(.25,.97,length(p.xz)))
       *smoothstep(-1.,-.8,p.y); // gone before the sides of the cube
-    let shine = reach*(1.-.5*(d+solidBefore))*against*limb*skin*vec3f(7.4,4.6,1.35);
+    let shine = reach*(1.-.5*(d+solidBefore))*against*limb*skin*mix(vec3f(7.4,4.6,1.35),vec3f(7.4,2.7,.85),ir);
     solidBefore = d;
-    let emit = reach*(1.-d)*halo*vec3f(.05,.62,.66)
-      + base*(1.-d*thick)*vec3f(.150,.088,.026);
-    let veil = VEIL*v.w;
-    let solid = SOLID*d*thick;
+    let emit = reach*(1.-d)*halo*mix(vec3f(.05,.62,.66),vec3f(.12,.17,.42),ir)
+      + base*(1.-d*thick)*mix(vec3f(.150,.088,.026),vec3f(.130,.050,.024),ir);
+    let veil = VEIL*v.w*murky;
+    let solid = SOLID*d*thick*murky;
     let sigma = (solid+veil)*REDDEN;
     // A star still wrapped in the dust warms it from inside.
     var warm = 0.;
@@ -478,7 +513,8 @@ fn seen(ray: vec3f) -> vec3f {
       + warm*warm*vec3f(.95,.26,.07);
     // Filaments: dark against the light, a warm edge where it filters through.
     let drift = vec3f(.012,.006,.005)+reach*(.10+.55*smoothstep(.2,1.,toward))*vec3f(.24,.13,.065);
-    let scatter = (dust*solid+drift*veil)/max(solid+veil,1e-4);
+    var scatter = (dust*solid+drift*veil)/max(solid+veil,1e-4);
+    scatter = mix(scatter,scatter*vec3f(2.9,2.2,2.0),ir);
     // Both ends of the step count, or its changing length would draw contours.
     let pass_ = exp(-.5*(sigma+sigmaBefore)*dt);
     color += trans*((shine+.5*(emit+emitBefore))*dt + scatter*(1.-pass_));
@@ -596,8 +632,11 @@ fn veilStars(@builtin(global_invocation_id) id: vec3u) {
     let address = entry.z&0x000fffffu;
     let rest = bitcast<vec4f>(starRecord(address));
     let thermal = bitcast<vec4f>(starRecord(address+1u));
+    // What the Doppler shift starts from (pointStarChroma): as red, and as dim.
+    let luma = vec3f(.2126,.7152,.0722);
+    let dim = dot(rest.rgb*left,luma)/max(dot(rest.rgb,luma),1e-30);
     let at = vec2u(address,address+1u);
     textureStore(starsOut,vec2u(at.x,at.x>>8u)&vec2u(255u),at.x>>16u,bitcast<vec4u>(vec4f(rest.rgb*left,rest.w)));
-    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb,thermal.w*left.y)));
+    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb*left,thermal.w*dim)));
   }
 }

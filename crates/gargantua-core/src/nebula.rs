@@ -19,6 +19,8 @@ const AIM: [[f64; 2]; 3] = [[-0.85, 0.85], [-0.45, 0.90], [-0.85, 0.85]];
 const PACE: [f64; 2] = [0.12, 0.40];
 const GLIDE_MS: f64 = 9000.0;
 const ARRIVAL_MS: f64 = 7000.0;
+/// Seconds the dust takes to clear in infrared, or to close.
+const FADE: f64 = 2.5;
 
 /// The matter of the three pillars, for the eye to stay out of it: along each,
 /// from its head down, a point and a radius (fitted to the carved volume).
@@ -210,12 +212,14 @@ struct Move {
 pub struct Camera {
     pub view: View,
     pub v: [f64; 2],
+    /// From visible light (0) to infrared (1); none before the first image.
+    band: Option<f64>,
     moves: Option<Move>,
 }
 
 impl Default for Camera {
     fn default() -> Self {
-        Self { view: HOME, v: [0.0; 2], moves: None }
+        Self { view: HOME, v: [0.0; 2], band: None, moves: None }
     }
 }
 
@@ -258,6 +262,18 @@ impl Camera {
         if let Some(m) = self.moves.as_mut() {
             m.ms = ARRIVAL_MS;
         }
+    }
+
+    /// Fades towards infrared or back, `dt` seconds later. Whether it changed.
+    pub fn tune(&mut self, infrared: bool, dt: f64) -> bool {
+        let to = f64::from(u8::from(infrared));
+        let was = self.band.unwrap_or(to);
+        self.band = Some(was + (to - was).clamp(-dt / FADE, dt / FADE));
+        self.band != Some(was)
+    }
+
+    pub fn infrared(&self) -> f32 {
+        smootherstep(self.band.unwrap_or(0.0)) as f32
     }
 
     /// The guided flight, or its end.
@@ -349,8 +365,13 @@ impl Camera {
         let eye = self.view.eye();
         let far = (0..3).map(|i| (eye[i] - CLUSTER[i]).powi(2)).sum::<f64>().sqrt() * LIGHT_YEARS;
         let far = format!("{far:.1}").replace('.', ",");
+        let light = if self.band.unwrap_or(0.0) > 0.5 {
+            "Infrarouge, interprété d’après les images de Webb"
+        } else {
+            "Couleurs conventionnelles"
+        };
         format!(
-            "PILIERS DE LA CRÉATION  nébuleuse de l’Aigle (M16)\nAmas à {far} années-lumière\nCouleurs conventionnelles, faces cachées reconstituées\nglisser : tourner, molette : distance, ZQSD : avancer"
+            "PILIERS DE LA CRÉATION  nébuleuse de l’Aigle (M16)\nAmas à {far} années-lumière\n{light}\nFaces cachées reconstituées\nglisser : tourner, molette : zoom, ZQSD : avancer"
         )
     }
 }

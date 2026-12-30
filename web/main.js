@@ -240,6 +240,7 @@ async function boot() {
   if (params.has('film')) patch.film_burn = params.get('film') === '1';
   if (params.has('glow')) patch.gas_glow = params.get('glow') === '1';
   if (params.has('pillars')) patch.pillars = params.get('pillars') === '1';
+  if (params.has('infrared')) patch.infrared = params.get('infrared') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('ice')) patch.ice = params.get('ice') === '1';
@@ -292,6 +293,7 @@ async function boot() {
         u.searchParams.set('pdist', v.pdist.toFixed(4));
       }
       if (s.pillars) u.searchParams.set('pillars', '1'); else u.searchParams.delete('pillars');
+      if (s.infrared && s.cam === 'nebula') u.searchParams.set('infrared', '1'); else u.searchParams.delete('infrared');
       if (v.console) u.searchParams.set('console', '1');
       if (v.undock !== null) u.searchParams.set('undock', v.undock.toFixed(1));
       history.replaceState(null, '', u);
@@ -314,6 +316,7 @@ async function boot() {
     pictures: DESTINATION_PICTURES,
     shots: JSON.parse(app.shots()),
     at: () => app.destination(),
+    on: id => app.shot_on(id),
     shoot: id => {
       toast(app.shoot(id, !still.matches));
       syncControls();
@@ -497,7 +500,10 @@ async function boot() {
   };
   ui.stars.onchange = () => app.set_settings(JSON.stringify({ stars: ui.stars.checked }));
   // They are part of the sky, and bring it back.
-  ui.pillars.onchange = () => app.set_settings(JSON.stringify(ui.pillars.checked ? { pillars: true, stars: true } : { pillars: false }));
+  ui.pillars.onchange = () => {
+    app.set_settings(JSON.stringify(ui.pillars.checked ? { pillars: true, stars: true } : { pillars: false }));
+    syncViewUrl();
+  };
   ui.pointStars.onchange = () => app.set_settings(JSON.stringify({ point_stars: Number(ui.pointStars.value) }));
   ui.skyGain.oninput = () => {
     const sky = Number(ui.skyGain.value);
@@ -711,7 +717,7 @@ async function boot() {
     toast(app.key_down(e.key, e.shiftKey, e.repeat));
     if (key === 'm' && !e.repeat) setSciOpen(atBody());
     syncControls();
-    if (['c', 'p', 'm', 'f', 'g', 'r', 'k', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) {
+    if (['c', 'p', 'm', 'f', 'g', 'r', 'k', 'x', ' ', 'arrowleft', 'arrowright', 'arrowup', 'arrowdown', '+', '=', '-'].includes(key)) {
       syncViewUrl();
     }
   });

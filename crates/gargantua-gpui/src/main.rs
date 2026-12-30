@@ -148,7 +148,9 @@ impl GargantuaApp {
     /// Glides to a shot of the place.
     pub fn shoot(&mut self, shot: &'static Shot, cx: &mut Context<Self>) {
         let now_ms = self.viewport.borrow().now_ms();
-        (self.navigator.shot, self.navigator.last) = (Some(shot), Some(shot));
+        if !shot.is_toggle() {
+            (self.navigator.shot, self.navigator.last) = (Some(shot), Some(shot));
+        }
         self.camera.shoot(&mut self.settings, shot, now_ms, true);
         if shot.id == "burst" && !CameraController::can_burst(&self.settings) {
             self.toast(NO_BURST, cx);
@@ -325,6 +327,9 @@ impl GargantuaApp {
             }
             "v" => self.worm_traverse(cx),
             "e" => self.erupt(cx),
+            "x" if self.settings.cam == CameraMode::Nebula => {
+                self.shoot(Shot::find("nebula-infrared").expect("a shot of the nebula"), cx);
+            }
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();

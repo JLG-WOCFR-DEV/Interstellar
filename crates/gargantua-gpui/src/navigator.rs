@@ -200,7 +200,8 @@ fn shot(
     cx: &mut Context<GargantuaApp>,
 ) -> impl IntoElement + use<> {
     let tint = tint(shot.place);
-    let current = app.navigator.shot == Some(shot);
+    let on = shot.is_on(&app.settings);
+    let current = app.navigator.shot == Some(shot) || on;
     div()
         .id(shot.id)
         .px(px(13.0))
@@ -217,6 +218,11 @@ fn shot(
         .text_color(if current { tint } else { p.fg_soft })
         .hover(|d| d.bg(hsla(0.64, 0.17, 0.14, 0.72)))
         .on_click(cx.listener(move |this, _, _, cx| this.shoot(shot, cx)))
+        // A way of seeing has a light, on or off.
+        .when(shot.is_toggle(), |this| {
+            let color = if on { tint } else { p.fg_soft };
+            this.child(div().mr(px(6.0)).size(px(7.0)).rounded(px(999.0)).border_1().border_color(color).when(on, |d| d.bg(tint)))
+        })
         .child(shot.name)
 }
 

@@ -3,7 +3,8 @@
 // place. Shared by both web editions:
 // `node tools/embed-navigator.js` writes it, with navigator.css and the
 // pictures of assets/destinations, into index.html and web/index.html.
-function createNavigator({ places, pictures, shots, at, travel, shoot }) {
+// `on` tells whether a shot marked `toggle`, a way of seeing, is on.
+function createNavigator({ places, pictures, shots, at, on, travel, shoot }) {
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   const nav = document.createElement('nav');
   nav.className = 'nav';
@@ -46,7 +47,7 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
 
   function sync() {
     const id = at();
-    if (id === current) return;
+    if (id === current) return light();
     current = id;
     const place = places[index()];
     nav.dataset.at = row.dataset.at = place.id;
@@ -61,6 +62,7 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
       button.onclick = event => { take(i); if (event.detail > 0) button.blur(); };
       return button;
     }));
+    light();
     nav.querySelector('.nav-name').textContent = place.name;
     nav.querySelector('.nav-orb').style.backgroundImage = `url(${pictures[place.id]})`;
     for (const [button, step] of [[prev, -1], [next, 1]]) {
@@ -80,8 +82,12 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
       }
     }
   }
+  function light() {
+    for (const [i, s] of placed.entries()) if (s.toggle) row.children[i].setAttribute('aria-pressed', String(on(s.id)));
+  }
   // The shot taken last is marked until the camera leaves the place.
   function take(i) {
+    if (placed[i].toggle) { shoot(placed[i].id); light(); return; }
     shot = i;
     shoot(row.children[i].dataset.shot);
     for (const [j, button] of [...row.children].entries()) {
@@ -135,8 +141,9 @@ function createNavigator({ places, pictures, shots, at, travel, shoot }) {
     if (!panel.hidden && !panel.contains(event.target) && !nav.contains(event.target)) open(false, false);
   }, true);
   sync();
-  // `release`: the user moved the camera; `next`: the following shot.
-  return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % row.children.length) };
+  // `release`: the user moved the camera; `next`: the following shot (the ways of
+  // seeing come last, and are passed over).
+  return { sync, release, toggle: () => open(panel.hidden), next: () => take((shot + 1) % placed.filter(s => !s.toggle).length) };
 }
 
 // The console of the cockpit from close by (QA1): its button for the dock, and

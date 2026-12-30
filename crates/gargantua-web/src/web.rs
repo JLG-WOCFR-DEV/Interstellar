@@ -796,6 +796,7 @@ impl App {
                 None
             }
             "e" => Some(self.erupt()),
+            "x" if self.settings.cam == CameraMode::Nebula => self.shoot("nebula-infrared", !self.camera.reduced_motion),
             "p" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 None
@@ -858,7 +859,7 @@ impl App {
     pub fn shots(&self) -> String {
         let list: Vec<Value> = SHOTS
             .iter()
-            .map(|s| json!({ "id": s.id, "place": s.place, "name": s.name, "hint": s.hint, "home": s.is_home() }))
+            .map(|s| json!({ "id": s.id, "place": s.place, "name": s.name, "hint": s.hint, "home": s.is_home(), "toggle": s.is_toggle() }))
             .collect();
         Value::from(list).to_string()
     }
@@ -869,7 +870,17 @@ impl App {
         let now_ms = self.last_now_ms.unwrap_or(0.0);
         self.camera.shoot(&mut self.settings, shot, now_ms, glide);
         let quiet = shot.id == "burst" && !CameraController::can_burst(&self.settings);
-        Some(if quiet { NO_BURST } else { shot.name }.into())
+        Some(match () {
+            _ if quiet => NO_BURST,
+            _ if shot.is_toggle() && !shot.is_on(&self.settings) => "Lumière visible",
+            _ => shot.name,
+        }
+        .into())
+    }
+
+    /// Whether a shot that is a way of seeing is on.
+    pub fn shot_on(&self, id: &str) -> bool {
+        Shot::find(id).is_some_and(|s| s.is_on(&self.settings))
     }
 
     /// Whether the canvas can show values above white.

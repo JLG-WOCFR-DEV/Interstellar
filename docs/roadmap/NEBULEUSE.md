@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette, [NEB4](#résultats-neb4) et [NEB5](#résultats-neb5) dans l’application
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette, [NEB4](#résultats-neb4), [NEB5](#résultats-neb5) et [NEB6](#résultats-neb6) dans l’application
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -299,6 +299,33 @@ recouvrait le titre, et deux libellés trop longs ne poussent plus leur interrup
 
 Contrôle : `cargo test --release -p gargantua-wgpu pillars`. `PILLARS=1` allume l’option dans `scene_views`.
 
+## Résultats NEB6
+
+**Les Piliers se regardent aussi en infrarouge**, dans les trois éditions. Le bouton
+« Infrarouge », au bout de la rangée des plans, ou la touche `X` : en 2,5 s la poussière
+devient transparente et dévoile les étoiles qu’elle cachait. Un second appui revient à
+la lumière visible.
+
+- **Même place, même forme.** Ni la caméra ni le volume ne bougent. Le survol guidé continue, et
+  le fondu avance même en pause. Avec les animations réduites, le changement est immédiat.
+- **Ce qui change.** La poussière n’arrête plus qu’un vingtième de la lumière. Les parois virent au
+  cuivre, le gaz au bleu. 9 000 étoiles s’ajoutent, dont 90 enfouies dans les colonnes.
+- **Une manière de voir, pas un plan.** Le bouton porte un voyant. La touche `J` ne s’y arrête pas.
+  Un lien le garde avec `infrared=1`.
+- **Dire ce qui est vrai.** Le panneau de la vue précise « Infrarouge, interprété d’après les images de
+  Webb ». Les étoiles enfouies sont tirées au hasard, pas relevées sur les images.
+
+| Contrôle | Relevé |
+| --- | --- |
+| Autres destinations | 60 vues témoins, 640 × 360, identiques au bit près |
+| Piliers en lumière visible | 6 vues, 1280 × 720, identiques au bit près à `21a28d6` |
+| Temps par image, 1280 × 720, GTX 1070 | Infrarouge 9,0 à 13,7 ms ; lumière visible 8 à 12,5 ms |
+| Pendant le fondu, dans les pages | 60 images/s, aucune image de plus de 20 ms |
+| Aller puis retour | Même image, à un niveau sur 255 près |
+
+Contrôle : `node tools/test-navigator.js`, `cargo test --release -p gargantua-core infrared`.
+`INFRARED=0..1` règle le fondu dans `nebula_views`.
+
 ## De la maquette à la visite
 
 | Lot | Dépend de | Effort | Résultat attendu et contrôle |
@@ -315,9 +342,7 @@ tête jusqu’à l’amas. L’utilisateur peut à tout moment prendre la main e
 ## Deux options indépendantes
 
 - **NEB5 · Derrière Gargantua (M, après NEB2 et E2).** Fait ([résultats](#résultats-neb5)).
-- **NEB6 · Infrarouge (S, après NEB3).** Faire varier en fondu la transparence
-  de la poussière pour dévoiler les étoiles cachées. Garder la pose et la
-  géométrie fixes. Préciser qu’il s’agit d’une interprétation inspirée de Webb.
+- **NEB6 · Infrarouge (S, après NEB3).** Fait ([résultats](#résultats-neb6)).
 
 ## Ce que le moteur peut réutiliser
 

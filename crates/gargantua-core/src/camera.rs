@@ -357,7 +357,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 27] = [
+pub const SHOTS: [Shot; 28] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -385,6 +385,7 @@ pub const SHOTS: [Shot; 27] = [
     Shot { id: "nebula-heads", place: "nebula", name: "Entre les têtes", hint: "Au ras des colonnes, dans l’ombre de l’amas" },
     Shot { id: "nebula-jet", place: "nebula", name: "Jet", hint: "Une étoile naissante souffle deux jets hors de sa colonne" },
     Shot { id: "nebula-cluster", place: "nebula", name: "Amas", hint: "Les jeunes étoiles qui sculptent les piliers" },
+    Shot { id: "nebula-infrared", place: "nebula", name: "Infrarouge", hint: "La poussière devient transparente et dévoile les étoiles, d’après les images de Webb (X)" },
 ];
 
 impl Shot {
@@ -393,9 +394,19 @@ impl Shot {
         matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface" | "nebula-face")
     }
 
+    /// Not a view but a way of seeing, turned on and off from any of them.
+    pub fn is_toggle(&self) -> bool {
+        self.id == "nebula-infrared"
+    }
+
+    /// Whether that way of seeing is on.
+    pub fn is_on(&self, settings: &Settings) -> bool {
+        self.is_toggle() && settings.infrared
+    }
+
     /// The one after `last`, or after the view the place opens on.
     pub fn after(settings: &Settings, last: Option<&'static Shot>) -> &'static Shot {
-        let here: Vec<_> = Shot::here(settings).collect();
+        let here: Vec<_> = Shot::here(settings).filter(|s| !s.is_toggle()).collect();
         let at = here
             .iter()
             .position(|s| last == Some(*s))
@@ -481,6 +492,8 @@ pub struct RenderState {
     pub beta: [f32; 3],
     pub stars: bool,
     pub pillars: bool,
+    /// How far the nebula has gone over to infrared, from 0 to 1.
+    pub infrared: f32,
     pub point_stars: u8,
     pub quality: QualityPreset,
     pub sample_count: u32,
@@ -1030,6 +1043,17 @@ impl CameraController {
                 self.sun_flare(settings.sun_activity);
                 return;
             }
+            "nebula-infrared" => {
+                if settings.cam != CameraMode::Nebula {
+                    self.travel(settings, place, now_ms, false);
+                }
+                settings.infrared = !settings.infrared;
+                if !glide {
+                    self.nebula.tune(settings.infrared, f64::INFINITY);
+                }
+                self.reset_accum();
+                return;
+            }
             _ => {}
         }
         let cam = match shot.id {
@@ -1573,6 +1597,10 @@ impl CameraController {
         // The pilot leans while paused too.
         let lean = self.lean;
         self.step_lean(settings, (delta_ms / 1000.0).clamp(0.0, 0.1));
+        // A way of seeing, not the time of the scene: it fades while paused too.
+        if settings.nebula_visible() && self.nebula.tune(settings.infrared, (delta_ms / 1000.0).clamp(0.0, 0.1)) {
+            self.reset_accum();
+        }
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
             || self.lean != lean
@@ -1680,6 +1708,7 @@ impl CameraController {
             beta: cam.beta,
             stars: settings.stars,
             pillars: settings.pillars && settings.stars && !settings.nebula_visible() && !settings.sun_visible() && !settings.worm_visible(),
+            infrared: if settings.nebula_visible() { self.nebula.infrared() } else { 0.0 },
             point_stars: settings.point_stars,
             quality: settings.quality,
             sample_count: self.sample_count,
@@ -3013,6 +3042,42 @@ mod tests {
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
         assert_eq!(next(&settings, Some("gas")), "flare");
+        settings.cam = CameraMode::Nebula;
+        assert_eq!(next(&settings, Some("nebula-cluster")), "nebula-face");
+    }
+
+    /// NEB6: infrared fades in without moving the camera, at once with reduced
+    /// motion or when a page opens on it, and only at the nebula.
+    #[test]
+    fn infrared_fades_in_place() {
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        let toggle = Shot::find("nebula-infrared").unwrap();
+        assert!(toggle.is_toggle() && SHOTS.iter().filter(|s| s.is_toggle()).count() == 1);
+        cam.travel(&mut settings, Destination::find("nebula").unwrap(), 0.0, false);
+        let mut now = 0.0;
+        let mut step = |cam: &mut CameraController, settings: &Settings| {
+            now += 50.0;
+            cam.step(settings, now, 50.0, 320, 180, 120.0, 0.6)
+        };
+        let before = step(&mut cam, &settings);
+        cam.shoot(&mut settings, toggle, 0.0, true);
+        assert!(toggle.is_on(&settings) && before.infrared == 0.0);
+        settings.paused = true; // a way of seeing, not the time of the scene
+        let mut was = 0.0;
+        for _ in 0..60 {
+            let state = step(&mut cam, &settings);
+            assert!(state.infrared >= was && state.infrared - was < 0.06);
+            assert!(state.cam_pos == before.cam_pos && state.cam_rot == before.cam_rot && !state.moving);
+            was = state.infrared;
+        }
+        assert_eq!(was, 1.0);
+        cam.shoot(&mut settings, toggle, 0.0, false);
+        assert_eq!(step(&mut cam, &settings).infrared, 0.0);
+        settings.infrared = true;
+        assert_eq!(step(&mut CameraController::default(), &settings).infrared, 1.0);
+        settings.cam = CameraMode::Orbit;
+        assert_eq!(step(&mut CameraController::default(), &settings).infrared, 0.0);
     }
 
     #[test]

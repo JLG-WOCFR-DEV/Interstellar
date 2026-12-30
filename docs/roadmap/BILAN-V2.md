@@ -169,7 +169,8 @@ piliers dessinés par une érosion simulée et une peau de gaz lumineuse
 rougissent et s’éteignent derrière la poussière ([contrôles](NEBULEUSE.md#résultats-neb3)). NEB4 en fait la
 cinquième destination des trois éditions, avec caméra libre, survol guidé et ambiance
 ([contrôles](NEBULEUSE.md#résultats-neb4)). NEB5 les place, en option, dans le ciel de
-Gargantua ([contrôles](NEBULEUSE.md#résultats-neb5)).
+Gargantua ([contrôles](NEBULEUSE.md#résultats-neb5)). NEB6 les montre en infrarouge, au bouton ou à la touche `X`
+([contrôles](NEBULEUSE.md#résultats-neb6)).
 
 ## Planètes (25 décembre 2026)
 
