@@ -1210,7 +1210,7 @@ fn render_options_panel(
                         this.settings.expo_auto = *v;
                         cx.notify();
                     })))
-                    .child(toggle_row("Flare anamorphique", "sw-ana", s.ana, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                    .child(toggle_row("Reflet étiré (cinéma)", "sw-ana", s.ana, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                         this.settings.ana = *v;
                         cx.notify();
                     })))

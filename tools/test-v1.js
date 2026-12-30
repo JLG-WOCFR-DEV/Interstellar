@@ -222,9 +222,9 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const expectPreset=s=>{
     assert.equal(s.metric,'kerr');assert.equal(s.spin,0.6);assert.equal(s.style,'cinema');
     assert.equal(s.doppler,false);assert.equal(s.fov,46);assert.equal(s.pitch,0.06);assert.equal(s.dist,17.5);
-    assert.equal(s.yaw,0.28);assert.equal(s.expo,0.0625);assert.equal(s.ana,false);assert.equal(s.ghost,false);
+    assert.equal(s.yaw,0.28);assert.equal(s.expo,0.0625);assert.equal(s.ana,true);assert.equal(s.ghost,false);
     assert.equal(s.ca,false);assert.equal(s.vig,true);assert.equal(s.jets,false);assert.equal(s.compare,false);
-    assert.equal(s.cam,'orbit');assert.equal(s.dopplerBox,false);assert.equal(s.anaBox,false);
+    assert.equal(s.cam,'orbit');assert.equal(s.dopplerBox,false);assert.equal(s.anaBox,true);
     assert.equal(s.ghostBox,false);assert.equal(s.caBox,false);assert.equal(s.vigBox,true);
     assert.equal(s.expoLabel,'-4.0 EV');assert.equal(s.barDoppler,'0');assert.equal(s.copied,s.url);
     assert.equal(s.filmBurn,false);assert.equal(s.filmBox,false);assert.equal(s.film,null);

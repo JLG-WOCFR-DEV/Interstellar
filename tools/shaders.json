@@ -11,7 +11,7 @@
   {"name": "WGSL_UPSCALE", "file": "shaders/wgsl/upscale.wgsl", "stage": null},
   {"name": "WGSL_ACCUM", "file": "shaders/wgsl/accum.wgsl", "stage": null},
   {"name": "WGSL_BRIGHT", "file": "shaders/wgsl/bright.wgsl", "stage": null},
-  {"name": "WGSL_BLUR", "file": "shaders/wgsl/blur.wgsl", "stage": null},
+  {"name": "WGSL_STREAK", "file": "shaders/wgsl/streak.wgsl", "stage": null},
   {"name": "WGSL_BLOOM_DOWN", "file": "shaders/wgsl/bloom-down.wgsl", "stage": null},
   {"name": "WGSL_BLOOM_UP", "file": "shaders/wgsl/bloom-up.wgsl", "stage": null},
   {"name": "WGSL_FINAL", "file": "shaders/wgsl/final.wgsl", "stage": null}

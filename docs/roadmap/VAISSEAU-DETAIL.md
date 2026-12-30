@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9), [DET11](#résultats-det11) et [DET12](#résultats-det12) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9), [DET10](#résultats-det10), [DET11](#résultats-det11) et [DET12](#résultats-det12) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -23,7 +23,7 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#résultats-det9) | L | Validé |
 | 5 | Le même vaisseau, calculé plus vite, surtout de près | [DET11](#résultats-det11) | M | Validé |
 | 6 | Des arêtes plus calmes en mouvement, et des vues proches plus rapides | [DET12](#résultats-det12) | M | Validé |
-| – | Un reflet étiré dans l’objectif | DET10 | S | En option |
+| 7 | Un reflet étiré dans l’objectif, face au disque | [DET10](#résultats-det10) | S | Validé |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
 DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
@@ -307,3 +307,29 @@ y prend déjà 14 ms sans le vaisseau.
 **Essais écartés.** Un seuil plus haut de près gagnait 1 ms, mais dessinait des pointillés sur les
 arêtes. Partager la peinture entre les quatre rayons, n’en tirer que deux, allonger les pas, ou
 faire partir les rayons d’un même point : le gain était trop faible, ou l’image changeait trop.
+
+## Résultats DET10
+
+**Une fine traînée bleue traverse l’image quand Gargantua éblouit la caméra**, comme dans un
+objectif de cinéma anamorphique. Elle part de l’arc le plus vif, s’étire à l’horizontale et
+s’éteint vers les bords. Elle est active dans l’ambiance Cinéma et se coupe dans les réglages
+(« Reflet étiré »).
+
+- **Un vrai flux horizontal.** L’ancien réglage « anamorphique » n’était qu’un flou court, presque
+  invisible. Chaque colonne reçoit maintenant la lumière de toutes les autres colonnes de sa ligne.
+  Le calcul se fait dans une petite image de 96 × 360, la même quelle que soit la taille de l’écran.
+- **Une ligne, pas un voile.** Le disque est si large que sa traînée couvrirait tout. Seules restent
+  les lignes nettement plus vives que leurs voisines du dessus et du dessous.
+- **Dans le ciel sombre seulement.** Posé sur le gaz orange, le bleu tournait au violet. La traînée
+  s’efface donc là où l’image est déjà éclairée : la matière et le vaisseau gardent leurs couleurs.
+- **Les étoiles n’en tirent pas.** Un point isolé, même très vif, ne compte presque pas.
+- **Autour du trou seulement.** Sur les planètes, les nuages éclairés et la glace tiraient des traits
+  sans raison. Le Soleil, la nébuleuse et le trou de ver restent aussi sans traînée.
+
+| Contrôle, GTX 1070, 1280 × 720 | Résultat |
+| --- | --- |
+| Coût | Environ 0,15 ms par image |
+| Caméra qui monte et tourne, 24 images | La traînée suit l’arc ; son intensité varie sans à-coup |
+| Effet coupé | 60 vues sur 60 identiques au bit près |
+
+Un réglage enregistré avec l’ancien effet ne coupe pas le nouveau.

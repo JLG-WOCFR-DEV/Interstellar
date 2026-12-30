@@ -11,7 +11,8 @@ L’horizon rasant passe de 22 à 16 ms et tient lui aussi dans le budget, sans 
 l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
 ([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
 budget, et les vues au ras de la coque aussi, avec des arêtes plus calmes en mouvement
-([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11), [DET12](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det12)). On peut s’approcher de la
+([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11), [DET12](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det12)). Une fine traînée bleue
+traverse l’image quand Gargantua éblouit la caméra ([DET10](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det10)). On peut s’approcher de la
 navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
 ([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
 plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).
@@ -41,7 +42,7 @@ indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| Option | Un reflet étiré dans l’objectif, face au disque | [DET10](docs/roadmap/VAISSEAU-DETAIL.md#ordre-des-lots) | S | À décider : effet d’objectif, coupé par défaut ou non |
+| Option | Le vaisseau à mi-distance, aussi fluide que de près | À nommer | M | [DET12](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det12) : le décor prend 14 ms à lui seul, à alléger sans changer l’image |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.

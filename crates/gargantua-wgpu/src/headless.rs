@@ -444,6 +444,45 @@ mod tests {
         }
     }
 
+    /// DET10: a thin blue line crosses the sky, level with the arc or the disk,
+    /// whatever the size of the picture.
+    #[test]
+    fn the_lens_draws_a_thin_streak() {
+        for (w, h) in [(640, 360), (960, 540)] {
+            let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+            let (sky, tables) = baked();
+            gpu.renderer.upload_sky_assets(&sky);
+            gpu.renderer.upload_tables(&tables);
+            let mut draw = |on: bool| {
+                let mut settings = Settings::interstellar();
+                settings.ana = on;
+                let mut cam = CameraController::default();
+                cam.reset_interstellar();
+                cam.disk_time = 37.0;
+                let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                (state.sample_count, state.jx, state.jy, state.history_weight) = (1, 0.0, 0.0, 0.0);
+                (state.reuse_scene, state.moving) = (false, false);
+                gpu.renderer.reset_history();
+                gpu.render_and_read_rgba(&state).expect("view")
+            };
+            let (with, without) = (draw(true), draw(false));
+            // How much bluer each row of the sky is, left of the disk.
+            let rows: Vec<f64> = (0..h).map(|y| {
+                let row = (0..w / 8).map(|x| {
+                    let i = ((y * w + x) * 4 + 2) as usize;
+                    with[i] as f64 - without[i] as f64
+                });
+                row.sum::<f64>() / (w / 8) as f64
+            }).collect();
+            let peak = (0..rows.len()).max_by(|a, b| rows[*a].total_cmp(&rows[*b])).unwrap();
+            let lit = rows.iter().filter(|v| **v > 0.5 * rows[peak]).count();
+            eprintln!("{w}x{h}: row {peak}, {:.1} levels, {lit} rows", rows[peak]);
+            assert!(rows[peak] > 4.0, "the streak shows ({:.1})", rows[peak]);
+            assert!(lit as u32 <= h / 40, "it is thin ({lit} rows)");
+            assert!((0.2..0.5).contains(&(peak as f64 / h as f64)), "level with the arc or the disk (row {peak})");
+        }
+    }
+
     #[test]
     fn gpui_limits_use_the_storage_cache() {
         let mut gpu = HeadlessGpu::new_gpui_limits(320, 180).expect("headless GPU init");

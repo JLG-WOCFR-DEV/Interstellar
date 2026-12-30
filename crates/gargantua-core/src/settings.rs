@@ -296,7 +296,7 @@ impl Settings {
             pillars: false,
             infrared: false,
             point_stars: 1,
-            ana: false,
+            ana: true,
             ghost: false,
             ca: false,
             vig: true,
@@ -353,7 +353,7 @@ impl Settings {
                 self.doppler = false;
                 self.expo = 0.0625;
                 self.speed = 1.0;
-                self.ana = false;
+                self.ana = true;
                 self.ghost = false;
                 self.ca = false;
                 self.vig = true;

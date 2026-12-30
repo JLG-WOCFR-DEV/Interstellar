@@ -228,15 +228,16 @@ function state(extra={}){
       if(resources !== undefined)assert.equal(e.live.size,resources,'stable resource count on resize');
       resources=e.live.size;
       for(const ana of [false,true]){
-        const calls=draw(state({ana})), post=calls.filter(c=>/BRIGHT|BLOOM_|BLUR/.test(c.name));
-        assert.equal(post.length,ana ? 11 : 7,'WebGPU bloom pass count');
+        const calls=draw(state({ana})), post=calls.filter(c=>/BRIGHT|BLOOM_|STREAK/.test(c.name));
+        assert.equal(post.length,ana ? 10 : 7,'WebGPU bloom pass count');
         assert.equal(post.filter(c=>c.name.endsWith('BLOOM_DOWN')).length,3);
         assert.equal(post.filter(c=>c.name.endsWith('BLOOM_UP')).length,3);
-        assert.equal(post.filter(c=>c.name.endsWith('BLUR')).length,ana ? 4 : 0);
+        assert.equal(post.filter(c=>c.name.endsWith('STREAK')).length,ana ? 3 : 0);
+        for(const c of post)if(c.name.endsWith('STREAK'))assert.deepEqual([c.target.width,c.target.height],[96,360],'the same streak at every size');
         const [sw,sh]=renderer.sceneSize;
         const [H,Q,E,S]=[1,2,3,4].map(i=>Math.max(1,sw>>i)*Math.max(1,sh>>i));
         const samples=post.reduce((n,c)=>n+taps[c.name]*c.target.width*c.target.height,0);
-        assert.equal(samples,22*H+14*Q+14*E+5*S+(ana ? 20*Q : 0),'logical texture reads per frame');
+        assert.equal(samples,22*H+14*Q+14*E+5*S,'logical texture reads per frame');
         for(const c of post){
           assert(c.target.width >= 1 && c.target.height >= 1,'nonempty target');
           assert(!c.reads.includes(c.target),'no texture attachment feedback');
@@ -245,15 +246,15 @@ function state(extra={}){
         const final=calls.at(-1), bloom=post.findLast(c=>c.name.endsWith('BLOOM_UP')).target;
         assert.equal(final.name,'WGSL_FINAL');
         assert.equal(final.reads[4],bloom,'ghosts use the filtered half-resolution bloom');
-        if(ana)assert.equal(final.ana,post.at(-1).target,'anamorphic source bound');
+        if(ana)assert.equal(final.ana,post.at(-1).target,'streak bound');
         else assert.equal(final.ana.width*final.ana.height,1,'black fallback bound');
         assert.equal(new Set(post.filter(c=>c.name.includes('BLOOM_')).map(c=>c.buffer)).size,6,'independent uniforms per encoded filter pass');
         assert.equal(draw(state({ana,reuseScene:true})).length,1,'converged frame reuses post-processing');
       }
       // Reactivating/disabling ana while frozen must not reuse an absent/stale
       // streak texture. Also exercise all three cached final bind groups.
-      assert.equal(draw(state({ana:false,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,0);
-      assert.equal(draw(state({ana:true,reuseScene:true})).filter(c=>c.name.endsWith('BLUR')).length,4);
+      assert.equal(draw(state({ana:false,reuseScene:true})).filter(c=>c.name.endsWith('STREAK')).length,0);
+      assert.equal(draw(state({ana:true,reuseScene:true})).filter(c=>c.name.endsWith('STREAK')).length,3);
       const off=draw(state({bloomOn:false,reuseScene:true}));
       assert.equal(off.length,2,'bloom disabled skips all filter passes');
       for(const t of off.at(-1).reads.slice(1))assert.equal(t.width*t.height,1,'black bloom inputs');

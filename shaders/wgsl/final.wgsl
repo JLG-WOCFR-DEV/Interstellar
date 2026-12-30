@@ -215,7 +215,9 @@ fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
       haze = dot(veil.rgb, vec3f(0.30, 0.50, 0.20))*u.y;
     }
     if (fx.x != 0.0) {
-      col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+      // Over the dark sky only: blue light on the orange gas would stain it purple.
+      let lit = max(col.r, max(col.g, col.b))*u.x/0.02;
+      col += dot(splined(anaT, uv).rgb, vec3f(0.3333))*vec3f(0.22, 0.50, 1.00)*16.0*u.y*fx.x/(1.0 + lit*lit);
     }
   }
   var ghosts = vec3f(0.0);
