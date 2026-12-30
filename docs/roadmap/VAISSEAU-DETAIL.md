@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9), [DET10](#résultats-det10), [DET11](#résultats-det11) et [DET12](#résultats-det12) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9), [DET10](#résultats-det10), [DET11](#résultats-det11), [DET12](#résultats-det12) et [DET13](#résultats-det13) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -24,6 +24,7 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 5 | Le même vaisseau, calculé plus vite, surtout de près | [DET11](#résultats-det11) | M | Validé |
 | 6 | Des arêtes plus calmes en mouvement, et des vues proches plus rapides | [DET12](#résultats-det12) | M | Validé |
 | 7 | Un reflet étiré dans l’objectif, face au disque | [DET10](#résultats-det10) | S | Validé |
+| 8 | Le vaisseau à mi-distance, aussi fluide que de près | [DET13](#résultats-det13) | M | Validé |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
 DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
@@ -31,7 +32,8 @@ le décor derrière lui en prend 15,7 à lui seul. [MA23](../validation/MATIERE.
 en a corrigé l’image, pour environ 1 ms de plus. [MA24](../validation/MATIERE.md#décor-allégé-sans-couture-ma24)
 l’a ramené à 12,3 ms. [DET11](#résultats-det11) met le plan entier dans le budget, à 16,3 ms ;
 de tout près, il restait de 17 à 20 ms. Avec [DET12](#résultats-det12), les vues au ras de la
-coque passent sous le budget ; à mi-distance, il reste jusqu’à 19 ms.
+coque passent sous le budget ; à mi-distance, il restait jusqu’à 19 ms, que
+[DET13](#résultats-det13) ramène à 16,5 ms au plus.
 
 ## Règles communes
 
@@ -322,6 +324,8 @@ s’éteint vers les bords. Elle est active dans l’ambiance Cinéma et se coup
   les lignes nettement plus vives que leurs voisines du dessus et du dessous.
 - **Dans le ciel sombre seulement.** Posé sur le gaz orange, le bleu tournait au violet. La traînée
   s’efface donc là où l’image est déjà éclairée : la matière et le vaisseau gardent leurs couleurs.
+  Un premier réglage laissait encore des barres bleues sur la coque vue de près, à l’ombre ; il est
+  devenu plus strict, et la traînée est coupée à bord, où elle barrait les sièges.
 - **Les étoiles n’en tirent pas.** Un point isolé, même très vif, ne compte presque pas.
 - **Autour du trou seulement.** Sur les planètes, les nuages éclairés et la glace tiraient des traits
   sans raison. Le Soleil, la nébuleuse et le trou de ver restent aussi sans traînée.
@@ -333,3 +337,31 @@ s’éteint vers les bords. Elle est active dans l’ambiance Cinéma et se coup
 | Effet coupé | 60 vues sur 60 identiques au bit près |
 
 Un réglage enregistré avec l’ancien effet ne coupe pas le nouveau.
+
+## Résultats DET13
+
+**À mi-distance aussi, le vaisseau tient dans le budget.** Entre 0,04 et 0,10 de distance, ses arêtes
+coûtaient plus que tout le reste de la coque.
+
+- **Un rayon large en éclaireur.** Il part devant chaque carré de 8 × 8 pixels et s’arrête à l’approche
+  de la coque. Les rayons du carré commencent là, au lieu de retraverser le même vide.
+- **Les arêtes calculées en groupe.** Une carte graphique dessine par blocs de quatre pixels : une
+  arête isolée faisait calculer trois voisins pour rien. La première passe marque maintenant ces
+  pixels, puis un calcul à part les traite par paquets.
+- **Des verrous entiers.** Pendant la première seconde du détachement, un rayon pouvait sauter
+  par-dessus les verrous du moyeu et y laisser un triangle brun. La forme leur garde maintenant sa place.
+
+| Contrôle, GTX 1070, 1280 × 720 | Avant | Après |
+| --- | ---: | ---: |
+| Plan Vaisseau (distance 0,14) | 15,6 ms | **14,8 ms** |
+| À mi-distance (0,10) | 16,9 ms | **15,5 ms** |
+| À mi-distance (0,08) | 18,6 ms | **16,5 ms** |
+| Vaisseau en grand (0,055) | 18,7 ms | **15,6 ms** |
+| Plus près encore (0,04) | 19,9 ms | **15,6 ms** |
+
+L’écart d’une image à l’autre avec un calcul très fin ne change pas (0,83, 1,05 et 0,96 niveau aux
+distances 0,05, 0,08 et 0,14). Les vues sans vaisseau sont identiques ; les autres ne diffèrent
+que par ses arêtes, de 0,02 niveau en moyenne dans le plan Vaisseau.
+
+**Essais écartés.** Partager l’ombre entre les quatre rayons était plus lent. Supprimer le fondu entre
+deux arêtes superposées gagnait 0,7 à 1 ms, mais l’image tremblait de 2 à 4 % de plus.
