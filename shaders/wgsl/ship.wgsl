@@ -472,8 +472,8 @@ fn waveBefore(way: vec3f) -> bool {
   let B = dot(eye, d);
   let o = eye - B*d;
   let far = B + len/u.probe.w;
-  if (iceOn()) { return iceMarch(o, d, B, far, 0.0, true).t < far - 1e-5; }
-  if (sandOn()) { return sandMarch(o, d, B, far, 0.0, true).t < far - 1e-5; }
+  if (iceOn()) { return iceMarch(o, d, B, far, 0.0, true, 0.0).t < far - 1e-5; }
+  if (sandOn()) { return sandMarch(o, d, B, far, 0.0, true, 0.0).t < far - 1e-5; }
   return planetWaveHit(o, d, B, far, 0.0, dot(o, o), u.res_time_steps.z, 1e-6) < far - 1e-5;
 }
 // What a point of the hull is made of, as physically based shading wants it.

@@ -126,6 +126,8 @@ encore le budget de 16,7 ms, où [DET11](docs/roadmap/VAISSEAU-DETAIL.md#résult
 
 - **Temps de calcul.** À caméra fixe et à 1280 × 720, les vues du trou et des planètes tiennent toutes sous
   16,7 ms ; les plus lentes sont l’horizon rasant (16,3 ms), la mer de Miller et le ras de la glace (16,2 ms).
+  En tournant vite au ras de la glace, le calcul est passé de 15,9 à 13,3 ms, et de 17,9 à 16,9 ms sous
+  les plaques de nuages ([PL17](docs/validation/PLANETES.md#tourner-vite-au-ras-de-la-glace-pl17)).
   Au ras de la coque du vaisseau, l’image prend 14 à 16 ms, et à mi-distance
   (0,04 à 0,10) 15,5 à 16,5 ms depuis [DET13](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det13).
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place, et le ciel
