@@ -1573,6 +1573,20 @@ function soundBurn(last, load) {
   if (last > 0.45 && load <= 0.45) out.push([SOUND_VENT, 1, 0.44, 0.86]);
   return out;
 }
+// The shuttle leaves the ring (DET9): its latches, the frame that is let go, the
+// last of the air between the two doors, then the pumps. When each starts (s), then
+// [sound, level, side, pace].
+const SOUND_UNDOCK = [
+  [0.10, SOUND_VALVE, 1, -0.20, 0.92], [0.42, SOUND_VALVE, 0.9, 0.25, 0.84], [0.70, SOUND_FRAME, 1, 0, 0.80],
+  [0.95, SOUND_VENT, 1, 0.10, 0.80], [2.40, SOUND_PUMP, 0.8, -0.10, 0.90], [5.20, SOUND_STRAIN, 0.6, 0.30, 0.88],
+];
+// Those of them heard from one image to the next, `was` the time in the last one. It
+// starts with its shot, not in the middle of it.
+function soundUndock(was, t) {
+  if (t === null) return [];
+  const from = was ?? (t < 0.3 ? 0 : t);
+  return SOUND_UNDOCK.filter(([at]) => at > from && at <= t).map(([, ...cue]) => cue);
+}
 // What happens by itself: every so many seconds, how often it does, the first of
 // its sounds and how many there are. Aboard, dust and sand only fly in Cinema, and
 // never over the ocean, where it rains; then on the ice, which cracks and groans; last,
@@ -1680,7 +1694,8 @@ const soundGain = volume => 1.4*volume*volume;
 
 // Plays them. `step` each frame: {playing, aboard, load (0..1), r (null away from the hole),
 // cinema, front: disk time while the fronts show, else null, air (soundWave) over a planet,
-// else null, nebula: how close its matter is (0..1), else null}, and the time in ms.
+// else null, nebula: how close its matter is (0..1), else null, undock:
+// seconds since the shuttle left the ring, else null}, and the time in ms.
 function createSound({ changed }) {
   const icon = d => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="${d}"/></svg>`;
   const button = document.createElement('button');
@@ -1831,11 +1846,13 @@ function createSound({ changed }) {
     const dt = last === null ? 0 : Math.min(0.25, Math.max(0, (now - last)/1000));
     last = now;
     const was = front;
-    if (!on || !out || ctx.state !== 'running') { front = load = null; return; }
+    if (!on || !out || ctx.state !== 'running') { front = load = left = null; return; }
     if (playing !== view.playing) { playing = view.playing; level(); }
     sing(view.playing && organ, view.playing && view.r !== null ? soundNear(view.r) : 0, dt);
     const t = ctx.currentTime, inside = view.playing && view.aboard;
     front = inside ? view.front : null;
+    const before = left;
+    left = inside ? view.undock ?? null : null;
     // Do not carry a burn across a cut to the planet, a pause or the exterior.
     if (!inside || view.air) {
       load = null;
@@ -1859,6 +1876,7 @@ function createSound({ changed }) {
       }
     }
     load = view.air ? null : view.load;
+    cues.push(...soundUndock(before, left));
     if (throttle !== view.load) {
       throttle = view.load;
       reactor.gain.setTargetAtTime(0.18 + 0.88*throttle*throttle, t, 0.32);

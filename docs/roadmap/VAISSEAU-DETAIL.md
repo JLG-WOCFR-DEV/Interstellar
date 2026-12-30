@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7) et [DET8](#résultats-det8) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8) et [DET9](#résultats-det9) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -20,7 +20,7 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 3 | Un pupitre en trois zones, avec interrupteurs et grands écrans | [DET6](#résultats-det6) | M | Validé |
 | 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#résultats-det7) | M | Validé |
 | 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#résultats-det8) | M | Validé |
-| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#det9--le-détachement) | L | À faire |
+| 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#résultats-det9) | L | Validé |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
@@ -206,8 +206,38 @@ déplacement de la caméra était perdue. Elle arrête maintenant ce déplacemen
 
 De tout près, l’image tourne donc autour de 27 images par seconde à 720p sur cette carte.
 
-## DET9 — Le détachement
+## Résultats DET9
 
-Assis dans la navette, on voit l’anneau s’éloigner et tourner derrière le hublot du
-toit, puis le regard descend vers la verrière et le trou noir. Il faut dessiner
-la cabine et le vaisseau dans la même image, ce que le rendu ne sait pas encore faire.
+**Un nouveau plan, « Détachement », juste après « Cockpit ».** On est assis à gauche dans la
+navette, les yeux levés vers le hublot du toit.
+
+| Temps | Ce que l’on voit |
+| --- | --- |
+| 0 à 1 s | La porte d’amarrage de près : joint, boulons, douze lampes, croix de visée. Les verrous claquent, l’air s’échappe |
+| 1 à 12 s | La navette descend ; le moyeu, les atterrisseurs puis les modules entrent dans la vitre |
+| 12 à 18 s | L’anneau glisse dans la vitre de gauche et passe derrière le montant |
+| 18 à 25 s | Le regard descend vers la verrière ; l’anneau reparaît devant l’arche du disque |
+| 25 à 160 s | Il rapetisse jusqu’à un point, et la vue reste celle du cockpit |
+
+La tête et la molette restent libres pendant toute la scène, et la pause l’arrête. Avec les
+animations réduites, elle commence à 25 s, le regard déjà revenu. Dans les deux éditions web,
+le lien garde l’instant (`undock`, en secondes).
+
+**Deux vaisseaux dans la même image.** L’anneau a son propre bloc de données et passe
+entre le décor et la cabine. Il ne calcule pas ce que les murs de la cabine cachent : au
+plus lourd, la scène est descendue de 21 à moins de 15 ms.
+
+**Les sons.** Verrous, structure, air, pompes : ils viennent des bruits déjà présents, joués
+une seule fois.
+
+| Contrôle | Résultat |
+| --- | --- |
+| Scène entière, GTX 1070, 1280 × 720 | 9 à 14,4 ms selon l’instant (budget : 16,7) |
+| Cockpit seul | 11,4 ms, inchangé |
+| Apparition de l’anneau, web | 0,1 à 0,4 s après un clic, avant que la navette bouge ; 2 à 4 s à l’ouverture d’un lien |
+| Trajet, image par image sur 160 s | Aucun saut ; l’anneau finit à moins de deux pixels |
+| Murs de la cabine | Même image au bit près, qu’ils servent ou non à alléger le calcul |
+| Autres vues | 60 sur 60 identiques au bit près |
+
+L’air et la poussière qui entourent le vaisseau dans le plan « Vaisseau » ne sont pas
+dessinés ici.

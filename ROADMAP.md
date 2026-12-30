@@ -1,6 +1,8 @@
 # Gargantua — feuille de route
 
-**30 décembre 2026 · Prochaine étape — DET9, le détachement.** On peut s’approcher de la
+**30 décembre 2026 · Prochaine étape — à choisir parmi les options.** La navette quitte
+l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
+([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). On peut s’approcher de la
 navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
 ([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
 plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).
@@ -25,12 +27,12 @@ sur petit écran (QA1). Les Piliers de la Création sont la
 
 ## Priorités après l’audit
 
-Aucune date de livraison n’est fixée. Les deux suites de la nébuleuse sont des
-options indépendantes.
+Aucune date de livraison n’est fixée. Les lots restants sont des options
+indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| 1 | Voir l’anneau s’éloigner par le hublot du toit | [DET9](docs/roadmap/VAISSEAU-DETAIL.md#det9--le-détachement) | L | Dessiner la cabine et le vaisseau dans la même image |
+| Option | Un reflet étiré dans l’objectif, face au disque | [DET10](docs/roadmap/VAISSEAU-DETAIL.md#ordre-des-lots) | S | À décider : effet d’objectif, coupé par défaut ou non |
 | Option | Voir les Piliers étirés en arcs derrière Gargantua | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
 | Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 

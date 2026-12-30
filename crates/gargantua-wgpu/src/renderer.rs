@@ -472,6 +472,10 @@ pub struct GargantuaRenderer {
     p_snow: LazyPipeline,
     ship_ub: wgpu::Buffer,
     ship_bg: wgpu::BindGroup,
+    /// The ring ship seen from its shuttle, whose own `ship_ub` holds then.
+    ring_ship_ub: wgpu::Buffer,
+    hull_bgl: wgpu::BindGroupLayout,
+    no_walls: Tex2D,
     air_bgl: wgpu::BindGroupLayout,
     ship: bool,
     air: bool,
@@ -854,7 +858,7 @@ fn ring_pipelines(
 /// around it and its dust, which read the picture and the depth of the hull.
 fn ship_pipelines(
     device: &wgpu::Device,
-    ship_layout: &wgpu::PipelineLayout,
+    hull_layout: &wgpu::PipelineLayout,
     air_layout: &wgpu::PipelineLayout,
 ) -> [LazyPipeline; 4] {
     #[allow(clippy::arc_with_non_send_sync)]
@@ -899,8 +903,8 @@ fn ship_pipelines(
     // The first draw marks the edges in the depth buffer, the second fills them.
     let marks = wgpu::DepthStencilState { depth_compare: Some(wgpu::CompareFunction::Always), ..scene_depth(true) };
     [
-        make("ship", ["vsShip", "fsShip"], ship_layout, strip, vec![Some(colour(over)), Some(hull.clone())], Some(marks)),
-        make("ship_edge", ["vsShip", "fsShipEdge"], ship_layout, strip, vec![Some(colour(over)), Some(hull)], Some(scene_depth(false))),
+        make("ship", ["vsShip", "fsShip"], hull_layout, strip, vec![Some(colour(over)), Some(hull.clone())], Some(marks)),
+        make("ship_edge", ["vsShip", "fsShipEdge"], hull_layout, strip, vec![Some(colour(over)), Some(hull)], Some(scene_depth(false))),
         make("air", ["vsAir", "fsAir"], air_layout, list, vec![Some(colour(None))], None),
         make("dust", ["vsDust", "fsDust"], air_layout, strip, vec![Some(colour(Some(wgpu::BlendState { color: one, alpha: one })))], None),
     ]
@@ -1208,17 +1212,30 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&ship_bgl)],
             immediate_size: 0,
         });
-        let ship_ub = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ship_ub"),
-            size: std::mem::size_of::<ShipUniform>() as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
-            mapped_at_creation: false,
+        let [ship_ub, ring_ship_ub] = ["ship_ub", "ring_ship_ub"].map(|label| {
+            device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some(label),
+                size: std::mem::size_of::<ShipUniform>() as u64,
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            })
         });
         let ship_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("ship_bg"),
             layout: &ship_bgl,
             entries: &[wgpu::BindGroupEntry { binding: 8, resource: ship_ub.as_entire_binding() }],
         });
+        // The hull of the ship also reads the cockpit in front of it, if any.
+        let hull_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("gargantua_hull_bgl"),
+            entries: &[bgl_uniform(8), bgl_tex_2d(11)],
+        });
+        let hull_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("gargantua_hull_pl"),
+            bind_group_layouts: &[Some(&scene_bgl), Some(&hull_bgl)],
+            immediate_size: 0,
+        });
+        let no_walls = Tex2D::new(&device, "no_walls", 1, 1, HDR_FORMAT);
         let air_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gargantua_air_bgl"),
             entries: &[bgl_uniform(8), bgl_tex_2d_unfilterable_f32(9), bgl_tex_2d(10)],
@@ -1228,7 +1245,7 @@ impl GargantuaRenderer {
             bind_group_layouts: &[Some(&scene_bgl), Some(&air_bgl)],
             immediate_size: 0,
         });
-        let p_ship = ship_pipelines(&device, &ship_pl, &air_pl);
+        let p_ship = ship_pipelines(&device, &hull_pl, &air_pl);
         let p_cabin = cabin_pipeline(&device, &ship_pl);
         let blind_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("gargantua_blind_bgl"),
@@ -1501,6 +1518,9 @@ impl GargantuaRenderer {
             p_snow,
             ship_ub,
             ship_bg,
+            ring_ship_ub,
+            hull_bgl,
+            no_walls,
             air_bgl,
             ship: true,
             air: true,
@@ -2204,7 +2224,9 @@ impl GargantuaRenderer {
         let wanted = self.ship && state.ship.is_some();
         let snows = self.wants_snow(state);
         let missed = (wanted
-            && (self.ship_for(state).is_none() || (self.wants_air(state) && self.air_for(state).is_none())))
+            && (self.ship_for(state).is_none()
+                || (state.ring_ship.is_some() && self.hull_ready().is_none())
+                || (self.wants_air(state) && self.air_for(state).is_none())))
             || (snows && self.snow_for(state).is_none());
         let wanted = wanted || snows;
         ring | (std::mem::replace(&mut self.ship_missed, missed) && wanted && !missed)
@@ -2214,11 +2236,45 @@ impl GargantuaRenderer {
     fn ship_for(&self, state: &RenderState) -> Option<&wgpu::RenderPipeline> {
         let ship = state.ship.as_ref().filter(|_| self.ship)?;
         if !ship.inside {
-            let edge = self.once_ready(&self.p_ship[1]).is_some();
-            return self.once_ready(&self.p_ship[0]).filter(|_| edge);
+            return self.hull_ready().map(|[hull, _]| hull);
         }
         let blind = self.p_blind.each_ref().map(|p| self.once_ready(p).is_some());
         self.once_ready(&self.p_cabin).filter(|_| blind == [true; 3])
+    }
+
+    /// What draws the hull of the ship, then its edges.
+    fn hull_ready(&self) -> Option<[&wgpu::RenderPipeline; 2]> {
+        let [hull, edge] = [0, 1].map(|i| self.once_ready(&self.p_ship[i]));
+        Some([hull?, edge?])
+    }
+
+    /// Draws that hull over `target`: the ship of this uniform, but for what these
+    /// walls hide.
+    fn draw_hull(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        pipelines: [&wgpu::RenderPipeline; 2],
+        target: &Tex2D,
+        scene_bg: &wgpu::BindGroup,
+        (ship, walls): (&wgpu::Buffer, &Tex2D),
+    ) {
+        let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hull_bg"),
+            layout: &self.hull_bgl,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 8, resource: ship.as_entire_binding() },
+                wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&walls.view) },
+            ],
+        });
+        let [hull, _] = self.targets.air.as_ref().expect("targets of the ship");
+        let edges = self.targets.depth_of(target.width, target.height).expect("depth of the ship");
+        let mut pass = over_pass(encoder, "ship_pass", &target.view, Some([&hull.view, edges]), self.pass_ts());
+        pass.set_bind_group(0, scene_bg, &[]);
+        pass.set_bind_group(1, &bg, &[]);
+        for pipeline in pipelines {
+            pass.set_pipeline(pipeline);
+            pass.draw(0..4, 0..1);
+        }
     }
 
     /// Draws the cockpit on its own, at the size of the picture it goes over.
@@ -2329,6 +2385,11 @@ impl GargantuaRenderer {
             pass.set_bind_group(0, scene_bg, &[]);
             pass.draw(0..4, 0..FLAKES);
         }
+        if let (Some(_), Some(ship), Some(hull)) = (cabin, &state.ring_ship, self.hull_ready()) {
+            self.queue.write_buffer(&self.ring_ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
+            let walls = self.targets.cabin.as_ref().filter(|_| self.blind).unwrap_or(&self.no_walls);
+            self.draw_hull(encoder, hull, target, scene_bg, (&self.ring_ship_ub, walls));
+        }
         if let Some(cabin) = cabin {
             let mut pass = over_pass(encoder, "ship_pass", &target.view, None, self.pass_ts());
             pass.set_pipeline(self.p_blind[0].get());
@@ -2336,19 +2397,10 @@ impl GargantuaRenderer {
             pass.draw(0..3, 0..1);
         }
         let Some(ship) = state.ship.as_ref().filter(|s| !s.inside) else { return };
-        let Some(pipeline) = self.ship_for(state) else { return };
+        let Some(pipelines) = self.hull_ready().filter(|_| self.ship) else { return };
         self.queue.write_buffer(&self.ship_ub, 0, bytemuck::bytes_of(&ShipUniform::from(ship)));
+        self.draw_hull(encoder, pipelines, target, scene_bg, (&self.ship_ub, &self.no_walls));
         let [hull, behind] = self.targets.air.as_ref().expect("targets of the ship");
-        {
-            let edges = self.targets.depth_of(target.width, target.height).expect("depth of the ship");
-            let mut pass = over_pass(encoder, "ship_pass", &target.view, Some([&hull.view, edges]), self.pass_ts());
-            pass.set_bind_group(0, scene_bg, &[]);
-            pass.set_bind_group(1, &self.ship_bg, &[]);
-            for pipeline in [pipeline, self.p_ship[1].get()] {
-                pass.set_pipeline(pipeline);
-                pass.draw(0..4, 0..1);
-            }
-        }
         let Some([air, dust]) = self.air_for(state) else { return };
         encoder.copy_texture_to_texture(target._tex.as_image_copy(), behind._tex.as_image_copy(), target._tex.size());
         let view = |binding, view| wgpu::BindGroupEntry { binding, resource: wgpu::BindingResource::TextureView(view) };
@@ -2654,6 +2706,9 @@ impl GargantuaRenderer {
                 Some(ship) if ship.inside => self.targets.ensure_cabin(&self.device, color_w, color_h),
                 Some(_) => self.targets.ensure_air(&self.device, color_w, color_h),
                 None => {}
+            }
+            if state.ring_ship.is_some() {
+                self.targets.ensure_air(&self.device, color_w, color_h);
             }
             let scene_bg = self.scene_bgs[usize::from(state.stars)]
                 .as_ref()
@@ -2983,6 +3038,10 @@ impl GargantuaRenderer {
                 self.targets.ensure_depth(&self.device, sc_w, sc_h);
             }
             None => {}
+        }
+        if state.ring_ship.is_some() {
+            self.targets.ensure_air(&self.device, sc_w, sc_h);
+            self.targets.ensure_depth(&self.device, sc_w, sc_h);
         }
         let dst_tex = if use_history {
             &self.targets.scene

@@ -13,8 +13,8 @@ const assert = require('assert/strict');
 const root = path.resolve(__dirname, '..');
 const file = path.join(root, 'tools/fixtures/sound.json');
 const clips = JSON.parse(fs.readFileSync(path.join(root, 'index.html'), 'utf8').match(/const SOUND_CLIPS = (\{[^}]+\});/)[1]);
-const { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR } = new Function('SOUND_CLIPS',
-  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR };')(clips);
+const { soundUndock, soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR } = new Function('SOUND_CLIPS',
+  fs.readFileSync(path.join(root, 'web/sound.js'), 'utf8') + '\nreturn { soundUndock, soundBank, soundCues, soundFront, soundNear, soundBurn, soundAir, soundWave, soundCaught, soundNotes, SOUND_ABOARD, SOUND_DUSTY, SOUND_ICE, SOUND_FAR };')(clips);
 
 assert.deepEqual(soundBurn(null, 0.9), [], 'entering at high thrust');
 assert.deepEqual(soundBurn(0.9, 0.2), [[22, 1, 0.44, 0.86]], 'throttling down');
@@ -23,6 +23,12 @@ assert.deepEqual(soundBurn(0.4, 0.56).concat(soundBurn(0.56, 0.82), soundBurn(0.
 
 assert.deepEqual(soundBurn(0.9, 0.95), [[21, 1, -0.32, 0.90]]);
 assert.deepEqual(soundBurn(0.95, 1).concat(soundBurn(0.45, 0.2)), []);
+
+// The latches of the undocking, once, from its start only.
+const latches = [];
+for (let i = 1; i < 480; i++) latches.push(...soundUndock(i > 1 ? (i - 1)/60 : null, i/60));
+assert.deepEqual(latches.map(([sound]) => sound), [18, 18, 21, 22, 20, 19]);
+assert.deepEqual([soundUndock(null, 4), soundUndock(3, null)], [[], []]);
 
 const PARTS = 16;
 const bank = soundBank.make.map(make => {

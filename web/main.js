@@ -245,7 +245,7 @@ async function boot() {
   if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun', 'nebula'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
   const viewPatch = {};
-  for (const k of ['yaw', 'pitch', 'dist', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'pyaw', 'ppitch', 'pdist']) {
+  for (const k of ['yaw', 'pitch', 'dist', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'undock', 'pyaw', 'ppitch', 'pdist']) {
     if (params.has(k) && Number.isFinite(Number(params.get(k)))) viewPatch[k] = Number(params.get(k));
   }
   if (params.has('aboard')) viewPatch.aboard = params.get('aboard') === '1';
@@ -263,7 +263,7 @@ async function boot() {
       u.searchParams.set('spin', String(s.spin));
       u.searchParams.set('paused', s.paused ? '1' : '0');
       u.searchParams.set('cam', s.cam);
-      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
+      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'undock', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
         u.searchParams.delete(k);
       }
       if (s.planet || s.cam === 'planet') u.searchParams.set('planet', '1');
@@ -290,6 +290,7 @@ async function boot() {
         u.searchParams.set('pdist', v.pdist.toFixed(4));
       }
       if (v.console) u.searchParams.set('console', '1');
+      if (v.undock !== null) u.searchParams.set('undock', v.undock.toFixed(1));
       history.replaceState(null, '', u);
     } catch {}
   };
@@ -433,8 +434,8 @@ async function boot() {
   };
   ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
   const hear = now => {
-    const [playing, aboard, r, cinema, front, load, nebula, ice, high, s, crest, breaks] = app.heard();
-    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front, nebula: nebula < 0 ? null : nebula,
+    const [playing, aboard, r, cinema, front, load, nebula, undock, ice, high, s, crest, breaks] = app.heard();
+    sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front, nebula: nebula < 0 ? null : nebula, undock: undock < 0 ? null : undock,
       air: high === undefined ? null : { ice: ice > 0, high, s, crest, breaks } }, now);
   };
   syncControls();

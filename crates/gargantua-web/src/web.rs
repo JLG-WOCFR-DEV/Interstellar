@@ -488,13 +488,13 @@ impl App {
 
     /// What sound.js needs to know of the last image: `[playing, aboard, distance
     /// of the hole, cinema, time of the disk, engine load, how close the matter of
-    /// the nebula is]`, -1 for none, then over
+    /// the nebula is, time since the undocking]`, -1 for none, then over
     /// a planet `[ice, altitude, before the crest, its height, its foam]`.
     pub fn heard(&self) -> Vec<f64> {
-        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0] };
+        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, -1.0] };
         let heard = Heard::of(state, &self.settings);
         let is = |on: bool| f64::from(u8::from(on));
-        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load, heard.nebula.unwrap_or(-1.0)];
+        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load, heard.nebula.unwrap_or(-1.0), heard.undock.unwrap_or(-1.0)];
         if let Some(air) = heard.air {
             out.extend([is(air.ice), air.high, air.s, air.crest, air.breaks]);
         }
@@ -649,6 +649,7 @@ impl App {
             "cam": self.settings.cam,
             "aboard": self.camera.aboard,
             "console": self.camera.console(),
+            "undock": self.camera.undock(),
             "yaw": self.camera.yaw,
             "pitch": self.camera.pitch,
             "dist": self.camera.dist,
@@ -688,6 +689,7 @@ impl App {
         if let Some(on) = obj.get("aboard").and_then(Value::as_bool) {
             self.camera.aboard = on && matches!(self.settings.cam, CameraMode::Ship | CameraMode::Planet);
         }
+        if self.settings.cam == CameraMode::Cabin && let Some(t) = num("undock") { self.camera.set_undock(Some(t)); }
         if let Some(on) = obj.get("console").and_then(Value::as_bool) {
             self.camera.set_console(&self.settings, on);
         }

@@ -46,7 +46,7 @@ const SCREEN: [f64; 3] = [1.588, -0.525, -0.557];
 const SCREEN_HALF: [f64; 2] = [0.135, 0.105];
 const SCREEN_LEAN: [f64; 2] = [0.917, 0.399];
 /// Where the glass is ahead of that level (GLASS_X in cabin.wgsl).
-const GLASS_X: f64 = 1.95;
+pub const GLASS_X: f64 = 1.95;
 /// How long the pilot takes to lean there, or back (s).
 pub const CONSOLE_TIME: f64 = 0.9;
 /// How far the head turns there, and the bounds of its zoom.
@@ -73,6 +73,56 @@ pub fn lean(cabin: [f64; 3], lean: f64, look: [f64; 3], focal: f64, aspect: f64)
     (std::array::from_fn(|i| cabin[i] + k * (to[i] - cabin[i])), std::array::from_fn(|i| k * (close[i] - from[i])))
 }
 
+/// The undocking (DET9), in seconds from its start: the shuttle hangs under the
+/// ring ship, its roof to the port, then sinks away; the ring slides ahead until
+/// it hangs beside the hole. The pilot on the left looks up at it through the
+/// roof, and comes back down to the windshield. The ring ends as a point of light.
+pub const UNDOCK_LENGTH: f64 = 160.0;
+/// When the head is back: where a picture that must not move starts.
+pub const UNDOCK_STILL: f64 = 25.0;
+const UNDOCK_FREE: f64 = 1.0;
+/// A radius of the ring, in metres.
+const RING_METRES: f64 = 32.0;
+/// The head at the start: its pitch, and the eye from the pilots' eye level (m).
+const UNDOCK_PITCH: f64 = 1.36;
+const UNDOCK_EYE: [f64; 3] = [0.72, 0.18, -0.60];
+
+fn ease(from: f64, to: f64, t: f64) -> f64 {
+    let k = ((t - from) / (to - from)).clamp(0.0, 1.0);
+    k * k * k * (k * (6.0 * k - 15.0) + 10.0)
+}
+
+/// What the undocking adds to the head of a pilot `dist` behind the glass:
+/// pitch, and how far the eye is moved (m).
+pub fn undock_seat(t: f64, dist: f64) -> (f64, [f64; 3]) {
+    let up = 1.0 - ease(9.0, UNDOCK_STILL, t);
+    let from = [GLASS_X - dist, 0.0, 0.0];
+    (up * UNDOCK_PITCH, std::array::from_fn(|i| up * (UNDOCK_EYE[i] - from[i])))
+}
+
+/// The ring ship then, from the shuttle flying at `craft` whose pilot's eye has
+/// moved by `eye` (m) from behind the glass.
+pub fn undocked([pos, ahead, above]: Pose, t: f64, eye: [f64; 3]) -> Pose {
+    let right = cross3(ahead, above);
+    let free = (t - UNDOCK_FREE).max(0.0);
+    let gone = (free - 40.0).max(0.0) / 60.0;
+    let far = 0.222 + 0.026 * free * free / (1.0 + free / 25.0) * (1.0 + gone * gone * gone);
+    // From overhead, round the pane on the left, to that side of the windshield.
+    let slide = ease(5.0, 23.0, t);
+    let (s, c) = (slide * 1.385).sin_cos();
+    let (sy, cy) = (slide * (1.4 * slide - 1.555)).sin_cos();
+    let way = [s * cy, c, s * sy];
+    // Its port faces the shuttle; it leans towards the light, then to its side.
+    let port: [f64; 3] = {
+        let (lit, aside) = (0.80 * ease(2.0, 10.0, t) * (1.0 - slide), 0.65 * slide);
+        norm3([lit - way[0] + aside * sy, -way[1], -way[2] - aside * cy])
+    };
+    let world = |v: [f64; 3]| -> [f64; 3] { std::array::from_fn(|j| v[0] * ahead[j] + v[1] * above[j] + v[2] * right[j]) };
+    let from = world(std::array::from_fn(|i| far * way[i] - eye[i] / RING_METRES));
+    let place = std::array::from_fn(|j| pos[j] + SHIP_SIZE * from[j]);
+    upright(place, world(port), ahead, 0.0)
+}
+
 /// Load of the engines over the gas, from 0 to 1, and which way it goes: 1 it
 /// rises, 0 it holds, -1 it falls (engineLoad in ship.wgsl, engineTrend in cabin.wgsl).
 pub fn thrust(t: f64) -> (f64, i32) {
@@ -96,6 +146,8 @@ pub struct ShipView {
     pub inside: bool,
     /// Aboard, how far the eye has moved to the console (m: ahead, up, to the right).
     pub lean: [f32; 3],
+    /// Without the shuttle of its forward port (DET9).
+    pub left: bool,
 }
 
 /// A place with a heading: position, forward, up.
@@ -114,6 +166,7 @@ pub fn view([pos, ahead, above]: Pose, size: f64, clock: f64, ocean: bool) -> Sh
         ocean,
         inside: false,
         lean: [0.0; 3],
+        left: false,
     }
 }
 

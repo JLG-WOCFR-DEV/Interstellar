@@ -2076,7 +2076,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         // An odd size: half a pixel of the small one is outside the picture.
         let (w, h) = (641u32, 363u32);
         let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
-        for shot in ["cabin", "sea-cabin", "ice-cabin"] {
+        for shot in ["cabin", "undock", "sea-cabin", "ice-cabin"] {
             for (head, moving) in [([0.0, 0.0, 2.6], false), ([0.7, 0.2, 1.2], false), ([-0.4, 0.9, 3.4], true)] {
                 let mut settings = Settings::interstellar();
                 let mut cam = CameraController::default();
@@ -2897,6 +2897,17 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             }
             shot("cabine", &mut cam, &settings, None);
         }
+        // The undocking, UNDOCK=t,t,… seconds from its start.
+        for at in env("UNDOCK").iter().flat_map(|v| v.split(',')) {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.shoot(&mut settings, Shot::find("undock").unwrap(), 0.0, true);
+            if let Some(v) = env("HEAD") {
+                cam.cabin = std::array::from_fn(|i| v.split(',').nth(i).unwrap().parse().unwrap());
+            }
+            cam.set_undock(Some(at.parse().unwrap()));
+            shot(&format!("detache-{at:0>5}"), &mut cam, &settings, None);
+        }
         let mut settings = Settings::interstellar();
         settings.film_burn = env("BURN").is_some();
         for (name, at) in [("vol-7", 7.0), ("vol-13", 13.0), ("vol-16", 16.0), ("vol-18", 18.5), ("vol-21", 21.5), ("vol-24", 24.0)] {
@@ -2914,7 +2925,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             cam.reset_interstellar();
             cam.set_mode(&mut settings, CameraMode::Fall, 0.001);
             cam.flyby_t0_ms = Some(-at.parse::<f64>().unwrap() * 1000.0);
-            shot(&format!("chute-{at:0>4}"), &mut cam, &settings, None);
+            shot(&format!("chute-{at:0>5}"), &mut cam, &settings, None);
         }
     }
 

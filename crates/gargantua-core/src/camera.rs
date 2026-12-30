@@ -357,7 +357,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 26] = [
+pub const SHOTS: [Shot; 27] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -366,6 +366,7 @@ pub const SHOTS: [Shot; 26] = [
     Shot { id: "burst", place: "gargantua", name: "Éruption", hint: "Une boucle de gaz arrachée au disque (E)" },
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "cabin", place: "gargantua", name: "Cockpit", hint: "À bord du vaisseau, le trou noir derrière la verrière" },
+    Shot { id: "undock", place: "gargantua", name: "Détachement", hint: "La navette quitte l’anneau, puis le regard descend vers Gargantua" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
     Shot { id: "tour", place: "planet", name: "Survol guidé", hint: "De l’orbite à la vague, puis face au trou : 70 secondes" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
@@ -512,6 +513,10 @@ pub struct RenderState {
     pub sun_options: [f32; 3],
     /// The ship, where the view shows it (ship.wgsl).
     pub ship: Option<ShipView>,
+    /// The ring ship that its shuttle has left, seen from there (DET9).
+    pub ring_ship: Option<ShipView>,
+    /// How long ago that was (s).
+    pub undock: Option<f64>,
     /// Over a planet: yaw, pitch and altitude of the camera, in planet radii.
     pub over: Option<[f64; 3]>,
     /// The centre of that planet from the camera, in its radii, along the axes
@@ -586,6 +591,8 @@ pub struct CameraController {
     console: bool,
     lean: f64,
     console_look: [f64; 3],
+    /// Aboard, over the gas: seconds since the shuttle left the ring (DET9).
+    undock: Option<f64>,
     /// Focal length and shape of the last picture.
     lens: [f64; 2],
     /// Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
@@ -681,6 +688,7 @@ impl Default for CameraController {
             console: false,
             lean: 0.0,
             console_look: [0.0, 0.0, 1.0],
+            undock: None,
             lens: [2.0, 16.0 / 9.0],
             ship_sea: None,
             sea_ride: None,
@@ -906,7 +914,7 @@ impl CameraController {
     }
 
     pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
-        (self.aboard, self.console) = (false, false);
+        (self.aboard, self.console, self.undock) = (false, false, None);
         if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
@@ -1025,7 +1033,7 @@ impl CameraController {
         }
         let cam = match shot.id {
             "ship" => CameraMode::Ship,
-            "cabin" => CameraMode::Cabin,
+            "cabin" | "undock" => CameraMode::Cabin,
             _ => place.cam,
         };
         let other_planet = cam == CameraMode::Planet && settings.ice != place.is_ice();
@@ -1046,6 +1054,12 @@ impl CameraController {
                 self.nebula.go(nebula::shot(shot.id), now_ms, glide);
             }
             self.reset_accum();
+            return;
+        }
+        self.undock = None;
+        if shot.id == "undock" {
+            (self.glide, self.cabin, self.cabin_v, self.intro) = (None, ship::CABIN_VIEW, [0.0; 2], false);
+            self.set_undock(Some(if glide { 0.0 } else { ship::UNDOCK_STILL }));
             return;
         }
         if matches!(shot.id, "tour" | "ice-tour") {
@@ -1225,6 +1239,16 @@ impl CameraController {
         self.set_aboard(settings, !self.aboard)
     }
 
+    /// Seconds since the shuttle left the ring ship, while it can be seen.
+    pub fn undock(&self) -> Option<f64> {
+        self.undock
+    }
+
+    pub fn set_undock(&mut self, t: Option<f64>) {
+        self.undock = t.filter(|t| (0.0..ship::UNDOCK_LENGTH).contains(t));
+        self.reset_accum();
+    }
+
     /// Whether there is a console to read: in the cockpit over the gas.
     pub fn can_read_console(&self, settings: &Settings) -> bool {
         settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard
@@ -1268,7 +1292,11 @@ impl CameraController {
     }
 
     fn leaned(&self) -> ([f64; 2], [f64; 3]) {
-        ship::lean(self.cabin, self.lean, self.console_look, self.lens[0], self.lens[1])
+        let ([yaw, pitch], eye) = ship::lean(self.cabin, self.lean, self.console_look, self.lens[0], self.lens[1]);
+        let Some(t) = self.undock else { return ([yaw, pitch], eye) };
+        let (up, seat) = ship::undock_seat(t, self.cabin[2]);
+        let away = 1.0 - self.lean * self.lean * (3.0 - 2.0 * self.lean);
+        ([yaw, pitch + away * up], std::array::from_fn(|i| eye[i] + away * seat[i]))
     }
 
     /// Leftover speed of the camera in use; the others' never decays.
@@ -1507,6 +1535,7 @@ impl CameraController {
         } else {
             (delta_ms / 1000.0).min(0.1)
         };
+        self.undock = self.undock.map(|t| t + dt_f).filter(|&t| t < ship::UNDOCK_LENGTH && settings.cam == CameraMode::Cabin);
         // Filmed moves hold still while paused, and take up where they were
         // after a gap (hidden tab, sleeping window): hosts cap delta_ms, so
         // the gap is read from the clock.
@@ -1546,6 +1575,7 @@ impl CameraController {
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
             || self.lean != lean
+            || (!settings.paused && self.undock.is_some())
             || gliding
             || self.coasting(settings) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
@@ -1688,6 +1718,8 @@ impl CameraController {
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
             ship: self.ship(settings, now_ms, &cam),
+            ring_ship: self.ring_ship(settings),
+            undock: self.undock,
             over: (settings.cam == CameraMode::Planet).then(|| {
                 let c = planet_center(settings, self.disk_time);
                 let from: f64 = (0..3).map(|i| (self.planet_pos[i] - c[i]).powi(2)).sum();
@@ -1710,6 +1742,18 @@ impl CameraController {
         self.sample_count = self.sample_count.saturating_add(1);
         self.among = if state.planet { 0.0 } else { state.gas_depth() as f64 };
         state
+    }
+
+    /// The ring ship its shuttle has left, from the cockpit of that one.
+    fn ring_ship(&self, settings: &Settings) -> Option<ShipView> {
+        let t = self.undock?;
+        if settings.cam != CameraMode::Cabin || settings.compare || settings.worm_visible() || !settings.lensing {
+            return None;
+        }
+        let eye = self.leaned().1;
+        let from = [ship::GLASS_X - self.cabin[2] + eye[0], eye[1], eye[2]];
+        let pose = ship::undocked(ship::cabin(planet_spin_a(settings), self.disk_time), t, from);
+        Some(ShipView { left: true, ..ship::view(pose, SHIP_SIZE, self.visual_time, false) })
     }
 
     /// The ship, in the views that show it.
@@ -2878,6 +2922,56 @@ mod tests {
         }
     }
 
+    /// The ring slides away without a jump, ends as a point, and holds still while
+    /// paused; leaving the shot, or turning the head, leaves the cockpit as it was.
+    #[test]
+    fn the_shuttle_leaves_the_ring() {
+        let undock = Shot::find("undock").unwrap();
+        let (mut cam, mut settings) = (CameraController::default(), Settings::interstellar());
+        cam.shoot(&mut settings, undock, 0.0, true);
+        let len = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        // The ring in the axes of the eye, in its radii, and the way the eye looks.
+        let seen = |state: &RenderState| {
+            let (ship, ring) = (state.ship.unwrap(), state.ring_ship.unwrap());
+            assert!(ship.inside && ring.left && !ring.inside);
+            let d: [f64; 3] = std::array::from_fn(|j| (ring.pos[j] - ship.pos[j]) as f64 / SHIP_SIZE);
+            let r = state.cam_rot.map(f64::from);
+            std::array::from_fn::<_, 3, _>(|i| (0..3).map(|j| d[j] * r[3 * i + j]).sum::<f64>())
+        };
+        let mut last: Option<[f64; 3]> = None;
+        let mut frames = 0;
+        loop {
+            let state = cam.step(&settings, 0.0, 1000.0 / 60.0, 1280, 720, 120.0, 0.6);
+            if state.ring_ship.is_none() {
+                break;
+            }
+            let at = seen(&state);
+            if let Some(was) = last {
+                let turned = len(std::array::from_fn(|i| at[i] / len(at) - was[i] / len(was)));
+                assert!(turned < 0.012, "{frames}: the ring jumps by {turned}");
+                assert!(len(at) < len(was) * 1.05 + 0.002, "{frames}: {was:?} {at:?}");
+            }
+            assert!(state.moving);
+            last = Some(at);
+            frames += 1;
+        }
+        assert_eq!(frames, (ship::UNDOCK_LENGTH * 60.0) as i32 - 1);
+        // Less than a pixel and a half across the ring, and the head is back.
+        assert!(len(last.unwrap()) > 600.0, "{last:?}");
+        assert!(cam.undock().is_none() && cam.leaned() == ([0.0, 0.0], [0.0; 3]));
+        // Still while paused; at once where the head is back under reduced motion.
+        cam.shoot(&mut settings, undock, 0.0, false);
+        settings.paused = true;
+        let mut still = || cam.step(&settings, 1e6, 1000.0 / 60.0, 1280, 720, 120.0, 0.6).ring_ship;
+        assert!(still().is_some() && still() == still());
+        assert_eq!(cam.undock(), Some(ship::UNDOCK_STILL));
+        for shot in ["cabin", "ship", "wide", "sea"] {
+            cam.shoot(&mut settings, undock, 0.0, true);
+            cam.shoot(&mut settings, Shot::find(shot).unwrap(), 0.0, true);
+            assert!(cam.undock().is_none(), "{shot}");
+        }
+    }
+
     /// Every shot is reached from every other, at once and in a glide.
     #[test]
     fn next_shot_leaves_the_opening_view() {
@@ -2890,7 +2984,8 @@ mod tests {
         assert_eq!(next(&settings, Some("flyby")), "fall");
         assert_eq!(next(&settings, Some("fall")), "burst");
         assert_eq!(next(&settings, Some("ship")), "cabin");
-        assert_eq!(next(&settings, Some("cabin")), "wide");
+        assert_eq!(next(&settings, Some("cabin")), "undock");
+        assert_eq!(next(&settings, Some("undock")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
         assert_eq!(next(&settings, Some("gas")), "flare");

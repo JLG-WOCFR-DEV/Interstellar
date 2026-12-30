@@ -599,6 +599,23 @@ fn notes(from: f64, to: f64) -> Vec<Cue> {
     out
 }
 
+/// The shuttle leaves the ring (DET9): its latches, the frame that is let go, the
+/// last of the air between the two doors, then the pumps. When each starts (s).
+const UNDOCK: [(f64, Cue); 6] = [
+    (0.10, Cue { sound: VALVE, level: 1.0, side: -0.20, pace: 0.92 }),
+    (0.42, Cue { sound: VALVE, level: 0.9, side: 0.25, pace: 0.84 }),
+    (0.70, Cue { sound: FRAME, level: 1.0, side: 0.0, pace: 0.80 }),
+    (0.95, Cue { sound: VENT, level: 1.0, side: 0.10, pace: 0.80 }),
+    (2.40, Cue { sound: PUMP, level: 0.8, side: -0.10, pace: 0.90 }),
+    (5.20, Cue { sound: STRAIN, level: 0.6, side: 0.30, pace: 0.88 }),
+];
+/// Those of them heard from one image to the next, `was` the time in the last one.
+fn undock(was: Option<f64>, t: f64) -> impl Iterator<Item = Cue> {
+    // It starts with its shot, not in the middle of it.
+    let from = was.unwrap_or(if t < 0.3 { 0.0 } else { t });
+    UNDOCK.into_iter().filter(move |&(at, _)| at > from && at <= t).map(|(_, cue)| cue)
+}
+
 /// Whether the front of energy (`flashAt`, scene.wgsl) went by at radius r.
 fn front(from: f64, to: f64, r: f64) -> bool {
     let turn = |t: f64| ((t - (r - 1.2) / 0.47) / 21.0).floor();
@@ -694,6 +711,8 @@ pub struct Heard {
     pub air: Option<Air>,
     /// Among the Pillars of Creation, how close their matter is, from 0 to 1.
     pub nebula: Option<f64>,
+    /// Seconds since the shuttle left the ring.
+    pub undock: Option<f64>,
     pub organ: bool,
 }
 impl Heard {
@@ -704,6 +723,7 @@ impl Heard {
             playing: !settings.paused,
             organ: settings.organ,
             aboard: state.ship.is_some_and(|ship| ship.inside),
+            undock: state.undock,
             nebula: state.nebula.then(|| nebula::close(state.cam_pos.map(f64::from))),
             r: (!away).then(|| state.cam_pos.iter().map(|&x| x as f64 * x as f64).sum::<f64>().sqrt()),
             cinema,
@@ -732,6 +752,7 @@ pub struct Score {
     air: Option<Air>,
     load: Option<f64>,
     front: Option<f64>,
+    undock: Option<f64>,
 }
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Orders {
@@ -754,6 +775,7 @@ impl Score {
         let aboard = heard.playing && heard.aboard;
         let burning = aboard && heard.air.is_none();
         let was = std::mem::replace(&mut self.front, if aboard { heard.front } else { None });
+        let left = std::mem::replace(&mut self.undock, if aboard { heard.undock } else { None });
         let load = std::mem::replace(&mut self.load, burning.then_some(heard.load));
         let mut orders = Orders { paused: !heard.playing, burning, aboard, load: heard.load, near: if heard.playing { heard.r.map_or(0.0, near) } else { 0.0 }, ..Orders::default() };
         if aboard {
@@ -761,6 +783,9 @@ impl Score {
             self.clock += dt.clamp(0.0, 0.25);
             let wet = heard.air.is_some_and(|air| !air.ice);
             orders.cues = cues(from, self.clock, if heard.cinema && !wet { DUSTY } else { ABOARD });
+            if let Some(t) = heard.undock {
+                orders.cues.extend(undock(left, t));
+            }
             if let Some(last) = load.filter(|_| burning) {
                 if last < 0.56 && heard.load >= 0.56 {
                     orders.cues.push(Cue { sound: VALVE, level: 1.0, side: -0.46, pace: 1.0 });
@@ -1008,7 +1033,7 @@ mod tests {
     fn burn_stages_only_on_threshold_crossings() {
         let mut score = Score::default();
         let mut run = |load, aboard| {
-            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, nebula: None, organ: false };
+            let heard = Heard { playing: true, aboard, r: Some(12.6), cinema: true, front: None, load, air: None, nebula: None, undock: None, organ: false };
             score.step(&heard, 0.0).cues.into_iter().map(|cue| cue.sound).collect::<Vec<_>>()
         };
         assert!(run(0.9, true).is_empty());
@@ -1021,16 +1046,35 @@ mod tests {
         assert_eq!(run(0.2, true), [VENT]);
         assert_eq!(run(0.97, true), [VALVE, PUMP, STRAIN, FRAME]);
         assert!(run(0.99, true).is_empty());
-        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), nebula: None, organ: false };
+        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), nebula: None, undock: None, organ: false };
         assert!(score.step(&cut, 0.0).cues.is_empty());
         cut.air = None;
         cut.load = 0.99;
         assert!(score.step(&cut, 0.0).cues.is_empty());
         // Boarding from exterior follow at full thrust (6.2 Rs) never fires a valve cue.
-        let ext = Heard { playing: true, aboard: false, r: Some(6.2), cinema: true, front: None, load: 0.99, air: None, nebula: None, organ: false };
+        let ext = Heard { playing: true, aboard: false, r: Some(6.2), cinema: true, front: None, load: 0.99, air: None, nebula: None, undock: None, organ: false };
         assert!(score.step(&ext, 0.0).cues.is_empty());
         let boarded = Heard { aboard: true, ..ext };
         assert!(score.step(&boarded, 0.0).cues.is_empty());
+    }
+
+    /// The latches of the undocking are heard once, from its start, aboard.
+    #[test]
+    fn latches_let_go_once() {
+        let mut heard = Heard { playing: true, aboard: true, r: Some(12.6), cinema: false, front: None, load: 0.5, air: None, nebula: None, undock: None, organ: false };
+        let mut run = |ts: &[f64], aboard| {
+            let mut score = Score { clock: 1e-3, ..Score::default() };
+            heard.aboard = aboard;
+            ts.iter().flat_map(|&t| {
+                heard.undock = Some(t);
+                score.step(&heard, 0.0).cues
+            }).map(|cue| cue.sound).collect::<Vec<_>>()
+        };
+        let film: Vec<f64> = (1..60 * 8).map(|i| i as f64 / 60.0).collect();
+        assert_eq!(run(&film, true), [VALVE, VALVE, FRAME, VENT, PUMP, STRAIN]);
+        assert!(run(&film, false).is_empty());
+        assert!(run(&[4.0, 4.01], true).is_empty());
+        assert_eq!(run(&[4.0, 5.3], true), [STRAIN]);
     }
 
     /// Each crest that catches the sea view falls once; one jumped over does not.

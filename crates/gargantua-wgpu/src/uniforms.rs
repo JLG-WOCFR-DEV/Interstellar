@@ -43,7 +43,7 @@ impl From<&ShipView> for ShipUniform {
             ahead: with(ship.ahead, ship.turn),
             above: with(ship.above, ship.clock),
             light: [lamps, lamps, lamps, over],
-            lean: with(ship.lean, 0.0),
+            lean: with(ship.lean, if ship.left { 1.0 } else { 0.0 }),
         }
     }
 }

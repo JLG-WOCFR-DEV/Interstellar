@@ -303,6 +303,10 @@ prendre place dans le vaisseau suivi. Regardez autour de vous, puis appuyez
 de nouveau sur **C** pour retrouver votre cadrage extérieur. Le plan **Cockpit**
 du menu garde sa propre orbite, plus éloignée du trou noir.
 
+Le plan **Détachement** commence sous la porte d’amarrage de l’anneau. Les verrous
+s’ouvrent, la navette descend, et l’anneau s’éloigne dans le hublot du toit puis devant
+Gargantua. Vous pouvez tourner la tête à tout moment.
+
 À bord, appuyez sur **P** ou sur **Pupitre** pour lire de près l’écran des moteurs :
 la poussée s’affiche en chiffres, avec un signe et un mot selon qu’elle monte, tient
 ou baisse. **P**, **Échap** ou **Revenir** vous rend exactement votre vue.
