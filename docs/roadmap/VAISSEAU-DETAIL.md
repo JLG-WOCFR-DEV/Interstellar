@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9) et [DET11](#résultats-det11) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9), [DET11](#résultats-det11) et [DET12](#résultats-det12) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -22,6 +22,7 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#résultats-det8) | M | Validé |
 | 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#résultats-det9) | L | Validé |
 | 5 | Le même vaisseau, calculé plus vite, surtout de près | [DET11](#résultats-det11) | M | Validé |
+| 6 | Des arêtes plus calmes en mouvement, et des vues proches plus rapides | [DET12](#résultats-det12) | M | Validé |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
@@ -29,7 +30,8 @@ DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,
 le décor derrière lui en prend 15,7 à lui seul. [MA23](../validation/MATIERE.md#gaz-sans-ridules-ma23)
 en a corrigé l’image, pour environ 1 ms de plus. [MA24](../validation/MATIERE.md#décor-allégé-sans-couture-ma24)
 l’a ramené à 12,3 ms. [DET11](#résultats-det11) met le plan entier dans le budget, à 16,3 ms ;
-de tout près, il reste de 17 à 20 ms.
+de tout près, il restait de 17 à 20 ms. Avec [DET12](#résultats-det12), les vues au ras de la
+coque passent sous le budget ; à mi-distance, il reste jusqu’à 19 ms.
 
 ## Règles communes
 
@@ -271,3 +273,37 @@ ne bougent pas.
 
 De près, l’image dépasse encore le budget de 0,3 à 3,5 ms. Sauter les pièces éloignées
 du moyeu n’y a rien gagné : cet essai n’a pas été gardé.
+
+## Résultats DET12
+
+**Au ras de la coque, l’image tient dans le budget, et ses arêtes tremblent moins.** Le vaisseau
+se dessine en deux fois : un rayon par pixel, puis quatre rayons pour les arêtes. Cette
+seconde passe prenait à elle seule 7 ms, pour environ 4 % de l’image.
+
+- **Une seule boucle par rayon.** Marche, normale, usure et ombre demandent toutes la forme de
+  la coque. Elles la demandent maintenant au même endroit du calcul, qui ne contient plus
+  qu’une copie de la formule au lieu de deux.
+- **Moins de valeurs gardées en mémoire.** Le rayon du milieu se calcule après les quatre
+  autres, et la première passe ne garde plus rien pour une seconde couleur.
+- **Quatre rayons seulement où il le faut.** Un biseau à peine marqué, vu d’assez loin, n’en demande qu’un.
+- **Flammes écartées plus tôt**, sans changer un seul pixel.
+
+| Contrôle, GTX 1070, 1280 × 720 | Avant | Après |
+| --- | ---: | ---: |
+| Plan Vaisseau (distance 0,14) | 16,2 ms | **15,7 ms** |
+| À mi-distance (0,08) | 19,4 ms | **18,7 ms** |
+| Vaisseau en grand (0,055) | 20,5 ms | **18,9 ms** |
+| En chemin vers la navette (0,03) | 18,1 ms | **16,0 ms** |
+| Au ras de la navette (0,0165) | 16,3 ms | **14,3 ms** |
+
+En mouvement, l’écart d’une image à l’autre avec un calcul très fin baisse aux quatre distances
+mesurées : de 1 % en grand, de 3 % dans le plan Vaisseau, de 6 % en chemin et de 11 % au ras
+de la navette. Parmi les 60 vues témoins, 47 sont identiques au bit près ; les 13 autres montrent
+toutes le vaisseau, et n’en diffèrent que par ses arêtes.
+
+**Ce qui reste.** Entre 0,04 et 0,10 de distance, l’image dépasse encore le budget de 1,5 à 2,2 ms. Le décor
+y prend déjà 14 ms sans le vaisseau.
+
+**Essais écartés.** Un seuil plus haut de près gagnait 1 ms, mais dessinait des pointillés sur les
+arêtes. Partager la peinture entre les quatre rayons, n’en tirer que deux, allonger les pas, ou
+faire partir les rayons d’un même point : le gain était trop faible, ou l’image changeait trop.
