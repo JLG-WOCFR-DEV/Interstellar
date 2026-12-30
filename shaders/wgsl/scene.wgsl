@@ -3340,13 +3340,13 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let H = cinemaHeightAt(p.xz);
     let R = diskR(p);
     let env = select(0.0, diskEnvelope(R, din), R > fallEnd && R < DISK_OUT);
+    gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
     var here = vec4f(0.0); // tone and extinction at this sample
     var hereGlow = vec3f(0.0);
     gasLeft = -2.0;
     gasBank = vec4f(-2.0, -2.0, 0.0, 0.0);
     if (env > 0.001 && abs(p.y) < VOLUME_DECK*H) {
       hitDelay = segmentStart + s*segmentDuration;
-      gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
       let stepFoot = 0.45*min(pace*far, 0.45*H/rise);
       let gas = gasAt(p, R, H, time - hitDelay, max(far*ang, stepFoot));
@@ -3402,7 +3402,9 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     // there drew a string of beads.
     let rimmed = max(mix(0.06, 1.0, smoothstep(din, 1.25*din, R)), 0.35*(1.0 - smoothstep(0.90*din, din, R)));
     let stride = select(mix(0.25, 0.60, smoothstep(0.0, 0.6, gasLeft)), mix(0.25, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
-    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R*rimmed));
+    // Its strands follow the orbits: only the way made in radius crosses them.
+    let across = max(abs(gasFacing), 0.12);
+    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R*rimmed/across));
     volumePace = longer*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
     volumeWas = here;
     volumeBank = gasBank;
@@ -3470,7 +3472,10 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var T = 1.0;
   let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
   // Seen from inside, the arch is squeezed as much as a later image is afar.
-  let plain = select(1.0, mix(20.0, 2.2, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
+  // From elsewhere every ray reads alike: one that turns back lies next to one
+  // that the gas stops before, and a seam ran between the two.
+  let turned = rayTurned > 0.0 && rayTurned < 1e29;
+  let plain = mix(select(2.2, 20.0, turned), 2.2, smoothstep(1.2, 3.6, length(camWorld())));
   let roped = burstScene && burstOn && arcState > 0 && arcLen > 0.0;
   for (var k = 0; k < runCount; k++) {
     if (roped && k == arcRun) {
@@ -3564,7 +3569,7 @@ fn rcRunRadius(k: i32, din: f32) -> f32 {
   return clamp(diskR(vec3f(runs[k].x, 0.0, runs[k].y)), gasEdge(din) + 0.01, DISK_OUT);
 }
 // Adds the chord a-b, which spans [t0,t1] of the integration step.
-fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32) -> vec4f {
+fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32, meets: bool) -> vec4f {
   var acc = acc0;
   // Runs start and end on the rim, not where a step happens to come near it.
   let d = b.xz - a.xz;
@@ -3572,8 +3577,9 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   let ad = dot(a.xz, d)/dd;
   let root = ad*ad - (dot(a.xz, a.xz) - DISK_OUT*DISK_OUT)/dd;
   let inside = select(vec2f(2.0), -ad + vec2f(-1.0, 1.0)*sqrt(max(root, 0.0)), root > 0.0);
-  let stop = min(inside.y, 1.0);
-  if (runCell > 0 && (inside.x > 0.0 || inside.y <= 0.0)) { acc = slabFlush(acc, fade); }
+  let stop = select(-1.0, min(inside.y, 1.0), meets);
+  // One place closes the runs, for the whole of it is copied at each call.
+  var due = inside.x > 0.0 || inside.y <= 0.0;
   let H = vec2f(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
   let len = max(length(b - a), 1e-6);
   let along = min(length(b.xz - a.xz)/max(abs(b.y - a.y), 1e-4*len), 1e4);
@@ -3603,14 +3609,16 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   // the next one starts.
   var y0 = mix(a.y, b.y, s)/mix(H.x, H.y, s);
   var g0 = gaussianPair(y0);
-  for (var i = 0; i < 12; i++) {
-    if (s >= stop) { break; }
+  for (var i = 0; i < 13; i++) {
+    let done = s >= stop || i == 12;
     let ahead = select(vec4f(1.0), cuts, cuts > vec4f(s + 1e-5));
     var e = min(stop, min(min(ahead.x, ahead.y), min(ahead.z, ahead.w)));
     let q = mix(a.y, b.y, 0.5*(s + e))/mix(H.x, H.y, 0.5*(s + e));
     let cell = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(q) > levels), vec4f(1.0)));
+    if (runCell > 0 && (due || select(cell != runCell, stop < 1.0, done))) { acc = slabFlush(acc, fade); }
+    if (done) { break; }
+    due = false;
     if (cell != runCell) {
-      if (runCell > 0) { acc = slabFlush(acc, fade); }
       runCell = cell;
       runLeft = clamp(SLAB_RUN*distance(mix(a, b, s), cam), 0.12, 1.6);
     }
@@ -3641,10 +3649,9 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
     runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, centre)*segmentDuration, 1.0);
     runAlong += w*along;
     runLeft -= (e - s)*len;
-    if (cut) { acc = slabFlush(acc, fade); }
+    due = cut;
     s = e;
   }
-  if (runCell > 0 && stop < 1.0) { acc = slabFlush(acc, fade); }
   return acc;
 }
 fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
@@ -3653,7 +3660,7 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,thick); }
   if (!cinemaSlabMayHit(a, b)) {
-    if (runCell > 0) { return slabFlush(vec4f(col, T), fade); }
+    if (runCell > 0) { return slabChord(vec4f(col, T), a, b, 0.0, 1.0, fade, thick, false); }
     return vec4f(col, T);
   }
   allMarched = min(marched, marchedEnd) == 1.0;
@@ -3695,11 +3702,8 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
     if (t1 <= t0) { continue; }
     let to = select(a + t1*(h*da) + (t1*t1)*bend, b, t1 == 1.0);
     let top = 3.0*max(cinemaHeightAt(tail.xz), cinemaHeightAt(to.xz));
-    if (min(tail.y, to.y) < top && max(tail.y, to.y) > -top) {
-      lit = slabChord(lit, tail, to, t0, t1, fade, thick);
-    } else if (runCell > 0) {
-      lit = slabFlush(lit, fade);
-    }
+    let meets = min(tail.y, to.y) < top && max(tail.y, to.y) > -top;
+    if (meets || runCell > 0) { lit = slabChord(lit, tail, to, t0, t1, fade, thick, meets); }
     tail = to;
   }
   return lit;
@@ -5267,6 +5271,20 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
     }
   }
   light = clamp(light, loRGB, hiRGB);
+  if (!(met > 15.5 && met < 31.5)) {
+    // The cubic through the four nearest along x and along y.
+    let f = abs(t);
+    let wide = array<vec2f, 4>(-f*(f - 1.0)*(f - 2.0)/6.0, (f + 1.0)*(f - 1.0)*(f - 2.0)*0.5, -(f + 1.0)*f*(f - 2.0)*0.5, (f + 1.0)*f*(f - 1.0)/6.0);
+    var sum = vec3f(0.0);
+    var same = true;
+    for (var k = 0; k < 16; k++) {
+      let i = vec2i(k%4, k/4);
+      let c = textureLoad(halfLight, clamp(at + near*(i - 1), vec2i(0), size - 1), 0);
+      same = same && c.w == met;
+      sum += c.rgb*(wide[i.x].x*wide[i.y].y);
+    }
+    if (same) { light = clamp(sum, loRGB, hiRGB); }
+  }
   // What shows through the air is judged as it would be without it.
   let byPlanet = met > 15.5 && met < 31.5;
   let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
@@ -5277,7 +5295,7 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   if (!(high - low <= select(3.0*limit, limit, byPlanet))) { discard; }
   if (!byPlanet) {
     let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
-    let curveLimit = (1.0 + 1.5*thrift())*select(0.38*gas, 0.52*gas, planetOn());
+    let curveLimit = (1.0 + 1.5*thrift())*select(0.57*gas, 0.52*gas, planetOn());
     if (!(curve <= curveLimit)) { discard; }
   }
   gSkyW = 0.0;

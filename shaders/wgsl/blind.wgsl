@@ -16,11 +16,11 @@ fn walled(at: vec2i) -> bool {
 @fragment fn fsShut(@builtin(position) pos: vec4f) {
   if (!walled(vec2i(pos.xy) & vec2i(~1))) { discard; }
 }
-// At half the size a ray serves the pixels of the nine quads around it (fsFill,
-// holeAround). By quads of rays too: 8 x 8 pixels.
+// At half the size a ray serves the pixels of the 25 quads around it (fillFrom
+// reads two rays away). By quads of rays too: 12 x 12 pixels.
 @fragment fn fsShutHalf(@builtin(position) pos: vec4f) {
-  let first = 2*(vec2i(pos.xy) & vec2i(~1)) - 2;
-  for (var k = 0; k < 16; k++) {
-    if (!walled(first + 2*vec2i(k%4, k/4))) { discard; }
+  let first = 2*(vec2i(pos.xy) & vec2i(~1)) - 4;
+  for (var k = 0; k < 36; k++) {
+    if (!walled(first + 2*vec2i(k%6, k/6))) { discard; }
   }
 }

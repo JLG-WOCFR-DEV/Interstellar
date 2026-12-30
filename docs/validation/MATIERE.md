@@ -1416,3 +1416,50 @@ retrouve ses écarts d’avant (12,8, 9,0 et 9,6), sans changement de limite.
 
 **Reste visible.** De fines stries le long de l’arche, vues depuis les planètes, et
 quelques lignes pâles au premier plan, au ras du bord du gaz.
+
+## Décor allégé, sans couture (MA24)
+
+Le plan Vaisseau passait 15,9 ms sur le gaz et le trou, avant même de dessiner le
+vaisseau. Quatre changements l’allègent, et une couture verticale du gaz disparaît.
+
+| Changement | Pourquoi l’image ne s’en ressent pas |
+| --- | --- |
+| Près du bord, les pas dans le gaz se comptent en rayon, plus en longueur | Les filaments suivent les orbites : seul le chemin fait vers le trou les croise |
+| La nappe lointaine ferme ses segments à un seul endroit du code | Même calcul, écrit une fois au lieu de quatre |
+| Les pixels lisses sont remplis par une courbe à seize points au lieu de quatre | Elle suit mieux les dégradés : moins de pixels sont à recalculer |
+| Coque et arêtes du vaisseau passent par le même calcul de couleur | Image identique au bit près |
+
+La courbe lit un point plus loin : le cache qui évite de calculer ce que la cabine masque a
+reçu la marge correspondante (`the_scene_leaves_out_what_the_cockpit_hides`, au bit près).
+
+**La couture.** Le gaz se lisait 2,2 fois plus flou pour un rayon qui contourne le trou
+que pour son voisin arrêté avant par le gaz. La limite entre les deux se voyait depuis le
+cockpit, à droite du nez, et sur la planète Miller, à droite du trou. Tous les rayons ont
+maintenant la même lecture.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois ou quatre passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 22,2 ms | 18,1 ms |
+| Vaisseau, sans le dessiner | 16,0 ms | 12,3 ms |
+| Navette à 0,055 | 22,6 ms | 22,2 ms |
+| Cockpit | 12,3 ms | 11,2 ms |
+| Nappe | 17,7 ms | 15,6 ms |
+| Survol | 13,4 ms | 11,7 ms |
+| Horizon rasant | 26,1 ms | 22,7 ms |
+| Bord du gaz | 13,1 ms | 10,5 ms |
+| Survol guidé à 21,5 s | 14,8 ms | 12,1 ms |
+| Glace, falaises | 11,2 ms | 11,0 ms |
+
+Une autre tâche utilisait parfois la carte graphique : les passages gênés ont été écartés
+par le choix du meilleur. Les planètes ne gagnent pas de temps mesurable.
+
+**En mouvement**, avec le harnais de MA22 (30 images par séquence, référence à 16 points par
+pixel), en direct : l’arche vue de Miller scintille moins (`d_p95` 6,79 → 4,65), celle vue de
+Mann aussi (8,01 → 6,15). Le vaisseau (3,28 → 3,29), l’horizon rasant (1,00) et les étoiles
+autour du vaisseau (1,86 → 1,93) ne bougent pas.
+
+**Reste à faire.** Le plan Vaisseau dépasse encore 16,7 ms, l’horizon rasant et la navette de
+près aussi. De fines stries restent le long de l’arche vue des planètes, et des bandes très
+pâles au bout droit du disque à la septième seconde du survol guidé, comme avant.

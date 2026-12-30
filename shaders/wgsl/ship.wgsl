@@ -1040,12 +1040,12 @@ struct ShipSample { body: vec3f, cover: f32, near: f32 }
 fn shipSample(o: vec3f, d: vec3f, foot: f32, h: ShipHit, L: ShipLight) -> ShipSample {
   var body = vec3f(0.0);
   lastCurv = 0.0;
-  if (h.cover > 0.0) {
-    body = shipColour(o + h.near*d, h.kind, d, foot, L);
-    if (h.graze.x < 0.95*foot && h.graze.y < h.near - 1.5*foot) {
-      let part = 1.0 - smoothstep(0.05, 0.95, h.graze.x/foot);
-      body = mix(body, shipColour(o + h.graze.y*d, h.graze.z, d, foot, L), part);
-    }
+  // What it met, then the edge in front: one call, for all of it is copied at each.
+  for (var k = 0; k < 2; k++) {
+    let edge = k == 1;
+    if (h.cover <= 0.0 || (edge && !(h.graze.x < 0.95*foot && h.graze.y < h.near - 1.5*foot))) { break; }
+    let colour = shipColour(o + select(h.near, h.graze.y, edge)*d, select(h.kind, h.graze.z, edge), d, foot, L);
+    body = mix(body, colour, select(1.0, 1.0 - smoothstep(0.05, 0.95, h.graze.x/foot), edge));
   }
   return ShipSample(h.cover*body, h.cover, h.near);
 }

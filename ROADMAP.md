@@ -2,7 +2,9 @@
 
 **30 décembre 2026 · Prochaine étape — DET9, le détachement.** On peut s’approcher de la
 navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
-([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le moyeu a sa
+([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
+plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).
+Le moyeu a sa
 couronne de verrous et ses projecteurs, et la coque se calcule plus vite
 ([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le gaz a perdu ses ridules et
 ses pointillés ([MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23)). Le pupitre a pris
@@ -106,7 +108,9 @@ compte 148 pixels à fort écart dans la vue normale et 69 au pupitre (seuils : 
 80 pixels). À 1280 × 720, le cockpit prend 12,0 ms devant Gargantua et au ras des vagues,
 11,5 ms sur la glace. Depuis [MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23), le
 cockpit prend 11,9 ms et le vaisseau vu de l’extérieur 21,6 ms, contre 11,7 et 20,5 juste
-avant, mesurés le même jour. Ce plan dépasse toujours le budget de 16,7 ms.
+avant, mesurés le même jour. [MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)
+ramène le vaisseau de 22,2 à 18,1 ms et le cockpit de 12,3 à 11,2. Le plan Vaisseau dépasse
+encore le budget de 16,7 ms.
 
 ## Décisions à venir
 
