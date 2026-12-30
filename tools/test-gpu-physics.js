@@ -52,6 +52,7 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
         const shader=device.createShaderModule({code:src.slice(0,src.indexOf('@fragment fn fs'))+`
 @group(0) @binding(6) var<storage, read_write> output: array<vec4f>;
 @compute @workgroup_size(1) fn test(){
+ _=cellTex; // only the planets read it, which traceKerrSky does not draw
  let p=launchPhoton(u.rot0_sky.xyz,mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1)),u.camPos_focal.xyz,u.beta_pad.xyz);
  let d=kerrFlow(u.camPos_focal.xyz,p.xyz,p.w,u.jitter_pad.w*0.5);
  var x=u.camPos_focal.xyz;var q=p.xyz;
