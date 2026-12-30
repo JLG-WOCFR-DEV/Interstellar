@@ -216,7 +216,7 @@ fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
     }
     if (fx.x != 0.0) {
       // Over the dark sky only: blue light on the orange gas would stain it purple.
-      let lit = max(col.r, max(col.g, col.b))*u.x/0.02;
+      let lit = max(col.r, max(col.g, col.b))*u.x/0.004;
       col += dot(splined(anaT, uv).rgb, vec3f(0.3333))*vec3f(0.22, 0.50, 1.00)*16.0*u.y*fx.x/(1.0 + lit*lit);
     }
   }
