@@ -33,9 +33,9 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   // It thins out on the way up to the frozen clouds, drifts between them, and
   // there is none over them.
   var much = mix(1.0, 0.5, smoothstep(0.004, ICE_DECK - ICE_PLATE, high - 1.0))*(1.0 - smoothstep(0.019, 0.025, high - 1.0));
-  // Sand is heavier: there is less and less of it, and none over the rocks.
+  // Sand is heavier: there is less and less of it on the way up.
   let sand = sandOn();
-  if (sand) { much = 0.75*(1.0 - smoothstep(0.003, 1.3*SAND_TOP, high - 1.0)); }
+  if (sand) { much = 1.0 - smoothstep(0.004, 2.4*SAND_TOP, high - 1.0); }
   let id = f32(k);
   if (id >= much*f32(FLAKES)) { return out; }
   // The camera in those axes.
@@ -58,11 +58,11 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let far = length(p);
   let z = dot(p, ahead);
   if (z < 0.06) { return out; }
-  let q = p - ground*(select(0.012, 0.0045, sand)*wind);
+  let q = p - ground*(select(0.012, 0.0060, sand)*wind);
   let head = focal*vec2f(dot(p, right), dot(p, top))/z;
   let tail = focal*vec2f(dot(q, right), dot(q, top))/max(dot(q, ahead), 0.02);
   let pixel = 2.0/u.res_time_steps.y;
-  let size = select(0.00085, 0.00042, sand)*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
+  let size = select(0.00085, 0.00060, sand)*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
   // Close to the lens it is out of focus: wider, and fainter by as much.
   let blur = 0.0032*focal*max(0.12/z - 1.0, 0.0)*0.6;
   let wide = max(size + blur, 0.75*pixel);

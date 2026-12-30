@@ -87,7 +87,8 @@ fn options(args: &[String]) -> Result<Options> {
                     "chute" => "fall",
                     "ocean" => "tour",
                     "glace" => "ice-tour",
-                    v => bail!("plan inconnu : {v} (survol, chute, ocean ou glace)"),
+                    "sable" => "sand-tour",
+                    v => bail!("plan inconnu : {v} (survol, chute, ocean, glace ou sable)"),
                 }
             }
             "--taille" => {

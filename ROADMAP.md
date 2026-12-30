@@ -28,7 +28,7 @@ cadres nets, bordés de lampes, et la lumière du disque rase la cabine
 ([DET1 à DET4](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det1-à-det4)).
 Les instruments se lisent en [gros plan](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
 sur petit écran (QA1). Les Piliers de la Création sont la
-[cinquième destination](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
+[une des six destinations](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
 
 [Priorités](#priorités-après-laudit) · [Dernières mesures](#dernières-mesures) ·
 [Détails du vaisseau](docs/roadmap/VAISSEAU-DETAIL.md) ·
@@ -42,7 +42,7 @@ indépendantes.
 
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| Option | Une troisième planète, le désert d’Edmunds : dunes, roche et poussière | [PL10](docs/roadmap/BILAN-V2.md) | L | Coût des vues au sol déjà connu : 16,2 ms au plus |
+| Option | Mode Physique : la couleur du disque calculée d’après sa température | [R2](docs/roadmap/RADIATIF.md#r2) | L | Méthode et critères déjà écrits ; le mode Cinéma ne change pas |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
@@ -130,8 +130,8 @@ encore le budget de 16,7 ms, où [DET11](docs/roadmap/VAISSEAU-DETAIL.md#résult
   (0,04 à 0,10) 15,5 à 16,5 ms depuis [DET13](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det13).
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place, et le ciel
   déformé par Gargantua aussi (NEB5), comme la vue infrarouge (NEB6). Aucun lot ne reste ouvert.
-- **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
-  terrain, mesurer le coût des vues proches de la mer et des cockpits déjà disponibles.
+- **Planètes.** Le désert d’Edmunds est en place
+  ([PL10](docs/validation/PLANETES.md#le-désert-dedmunds-pl10)). Aucun lot ne reste ouvert.
 - **Science.** Commencer par [R2, couleur thermique](docs/roadmap/RADIATIF.md#r2).
   Les étapes vers J2 et J3, l’[étalonnage PhysStudio](docs/roadmap/SOCLE.md#étalonner-les-solveurs-contre-physstudio)
   et les [estimations du socle](docs/roadmap/SOCLE.md#budget-ia--comment-lire-les-chiffres)

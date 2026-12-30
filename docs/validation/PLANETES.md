@@ -155,7 +155,7 @@ rayon : pas de couture. Écart moyen à l'image pleine, sur 255 : au ras
 du sol 1,7 (1,6 avant), descente 1,0 (1,4 avant), falaises 2,6 (1,2 avant).
 
 Le test `the_core_knows_the_ice` trouve toujours la caméra hors de la glace, avec tous les
-reliefs. `ice_renders_natively` compare désormais glace et océan pixel par pixel : les
+reliefs. `lands_render_natively` compare désormais glace et océan pixel par pixel : les
 deux vues sont devenues presque aussi claires l'une que l'autre.
 
 Reste pour PL7 : vue de loin, la planète ressemble encore à du marbre.
@@ -689,3 +689,61 @@ pilote vide, la planète se compile en 9 s contre 16 dans le programme natif.
   mais des points clairs semés sous un banc de nuages quand la vue tourne.
 - Combler des écarts de lumière plus grands : 0,7 ms de mieux, mais des marches au bord des nuages
   lointains.
+
+## Le désert d'Edmunds (PL10)
+
+Une troisième planète, sur l'orbite de l'océan et à sa place : sixième destination des
+trois éditions, avec cinq plans (arrivée, survol guidé, ras des dunes, tables de roche,
+cockpit).
+
+**Ce qui est fait** (`sandLand`, `sandMarch`, `sandLook` dans `scene.wgsl`)
+
+- **Dunes** : les lignes de niveau d'un bruit, qui courent côte à côte, se courbent et se
+  rejoignent. Le versant au vent est long, l'autre raide ; une dune étroite est basse, une
+  large est haute. Deux tailles, puis des rides au pied de la caméra.
+- **Tables de roche** : de larges bosses taillées en cinq marches, un lit dur sur un lit
+  tendre, avec des strates rouille, brunes et crème, des fissures et du sable contre leur pied.
+- **Couleurs par provinces** : sable blond, rouge ou cendré ; givre aux pôles.
+- **Poussière** en bancs dans l'air, sable qui court au ras du sol, grains devant la caméra,
+  film de poussière sur la verrière. Rien de tout cela n'est un grain par pixel.
+- **Lumière** : ombres douces d'une source large, reflet des faces claires dans l'ombre,
+  crépuscule où seules les crêtes prennent le jour.
+- **Son** : un vent sec, un grondement au ras des crêtes, le chuintement du sable.
+- Le relief est **calculé**, sans texture ni image ajoutée, hormis la vignette du menu (15 Ko).
+- Un seul réglage `world` (`ocean`, `ice`, `sand`) remplace la case « glace » : deux
+  planètes ne peuvent pas être actives à la fois. Les anciens liens `ice=1` restent valables.
+
+**Temps de calcul** (GTX 1070, 1280 × 720, carte libre, médiane, deux passages ; même
+pose sur la planète de glace)
+
+| Pose | Désert | Glace |
+|---|---|---|
+| Arrivée (-1,0 ; 0,35 ; 1,9) | 11,4–11,5 ms | 12,0–12,1 ms |
+| Descente (2,0 ; 0,3 ; 1,12) | 12,3–12,5 ms | 12,6–13,0 ms |
+| Basse altitude (1,9 ; 0,10 ; 1,016) | 10,0–10,2 ms | 13,7–13,8 ms |
+| Ras des dunes (1,62 ; 0,55 ; 1,0075) | 13,8–14,1 ms | 14,1–14,4 ms |
+| Tables de roche (1,52 ; -0,20 ; 1,009) | 12,8–13,1 ms | 12,1–12,2 ms |
+| Au plus bas (1,60 ; -0,2 ; 1,007) | 14,2–14,7 ms | 12,5–13,2 ms |
+| Depuis le cockpit (1,46 ; 0,05 ; 1,012) | 13,3–13,6 ms | 16,2–16,6 ms |
+
+Toutes sous 16,7 ms. Le désert coûte 0,6 à 2 ms de plus que la glace près des tables de roche
+et au plus bas, moins ou autant ailleurs.
+
+**Fidélité**
+
+- Vues de l'océan, de la glace, du trou et des cockpits : huit vues identiques au bit près.
+- Descente de 1,30 à 1,012 rayon, pôle, midi et face nuit : pas de couture.
+- Scintillement en tournant (différence seconde moyenne entre trois images, sur 255) : 1,0 à
+  1,2 sur le sable, contre 1,2 à 6,0 sur la glace aux mêmes places.
+- Au pied de la caméra, les crêtes étaient dentelées : la carte lit une texture par paliers
+  de 1/256 entre deux texels. Là où la lumière tombe sur le sable proche, le bruit est relu
+  exactement (`noiseExact`), une fois par pixel.
+
+**Essayé et écarté** : roche en cellules (elle ressemblait à des galets) ; pentes par
+différences finies (le sable scintillait) ; remplissage aussi large que sur la glace
+(les crêtes se cassaient en escalier) ; poussière très serrée en latitude (traînées verticales).
+
+**Contrôles** : `npm run check`, `npm run lint` et `npm test` passent. Suite wgpu : 47 tests
+réussis, 3 ignorés (ils se lancent à la main). Suites navigateur : menu, météo des planètes,
+sons et édition Rust/WASM. Le désert a été vu dans les trois éditions : page JavaScript,
+page Rust et application native. La cadence de l'application native n'a pas été mesurée.

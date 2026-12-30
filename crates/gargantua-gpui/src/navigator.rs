@@ -19,7 +19,7 @@ use crate::{
 /// Width under which the pill leaves the top bar for a row of its own.
 const NARROW: f32 = 1040.0;
 const CARD: Size<f32> = Size {
-    width: 214.0,
+    width: 196.0,
     height: 150.0,
 };
 
@@ -170,11 +170,14 @@ pub fn render(
                 .enumerate()
                 .map(|(i, place)| card(app, place, i == selected, place.id == here.id, p, cx))
                 .collect();
+            // One row, or two of half the places: cards, gaps of 10, padding and border.
+            let row = |n: usize| px(n as f32 * (CARD.width + 10.0) + 14.0);
+            let whole = row(DESTINATIONS.len());
+            let wide = if window.viewport_size().width >= whole { whole } else { row(DESTINATIONS.len().div_ceil(2)) };
             this.child(block_canvas_input(
                 div()
                     .p(px(10.0))
-                    // One row: cards, gaps of 10, padding and border.
-                    .max_w(px(DESTINATIONS.len() as f32 * (CARD.width + 10.0) + 14.0))
+                    .max_w(wide)
                     .rounded(px(26.0))
                     .bg(p.bg_strong)
                     .border_1()

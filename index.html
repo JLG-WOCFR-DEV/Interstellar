@@ -436,11 +436,11 @@
   .nav-panel {
     position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 58px);
     transform: translateX(-50%); z-index: 26; box-sizing: border-box;
-    width: min(1200px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
+    width: min(1360px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
     padding: 10px; border-radius: 26px; border: 1px solid var(--glass-border);
     background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
-    display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
+    display: grid; grid-template-columns: repeat(6, 1fr); gap: 10px;
     animation: navIn 260ms var(--ease);
   }
   .nav-panel[hidden] { display: none; }
@@ -473,7 +473,7 @@
     position: absolute; top: 11px; left: 11px; padding: 3px 9px; border-radius: 999px;
     background: rgb(var(--tint)); color: #0b0c11; font-size: 11px; font-weight: 600;
   }
-  @media (max-width: 1080px) { .nav-panel { grid-template-columns: repeat(3, 1fr); } }
+  @media (max-width: 1199px) { .nav-panel { width: min(900px, calc(100vw - 24px)); grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 640px) {
     .nav-panel { grid-template-columns: 1fr; gap: 8px; border-radius: 22px; }
     .nav-card { aspect-ratio: auto; min-height: 92px; }
@@ -12910,9 +12910,9 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   // It thins out on the way up to the frozen clouds, drifts between them, and
   // there is none over them.
   var much = mix(1.0, 0.5, smoothstep(0.004, ICE_DECK - ICE_PLATE, high - 1.0))*(1.0 - smoothstep(0.019, 0.025, high - 1.0));
-  // Sand is heavier: there is less and less of it, and none over the rocks.
+  // Sand is heavier: there is less and less of it on the way up.
   let sand = sandOn();
-  if (sand) { much = 0.75*(1.0 - smoothstep(0.003, 1.3*SAND_TOP, high - 1.0)); }
+  if (sand) { much = 1.0 - smoothstep(0.004, 2.4*SAND_TOP, high - 1.0); }
   let id = f32(k);
   if (id >= much*f32(FLAKES)) { return out; }
   // The camera in those axes.
@@ -12935,11 +12935,11 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let far = length(p);
   let z = dot(p, ahead);
   if (z < 0.06) { return out; }
-  let q = p - ground*(select(0.012, 0.0045, sand)*wind);
+  let q = p - ground*(select(0.012, 0.0060, sand)*wind);
   let head = focal*vec2f(dot(p, right), dot(p, top))/z;
   let tail = focal*vec2f(dot(q, right), dot(q, top))/max(dot(q, ahead), 0.02);
   let pixel = 2.0/u.res_time_steps.y;
-  let size = select(0.00085, 0.00042, sand)*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
+  let size = select(0.00085, 0.00060, sand)*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
   // Close to the lens it is out of focus: wider, and fainter by as much.
   let blur = 0.0032*focal*max(0.12/z - 1.0, 0.0)*0.6;
   let wide = max(size + blur, 0.75*pixel);

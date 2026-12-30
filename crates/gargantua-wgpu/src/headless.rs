@@ -817,7 +817,7 @@ mod tests {
         let before = gpu.render_and_read_rgba(&garg).expect("orbit render");
 
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "sun").unwrap(), 0.0, false);
         assert_eq!(settings.cam, CameraMode::Sun);
         // Far enough to frame the whole disc: radius asin(1/4) = 14.5 degrees,
         // 55 pixels at this field.
@@ -1475,7 +1475,35 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         assert!(off < 3e-4 && low > 4e-4 && cloudy > 5000 && inside == 0);
     }
 
-    /// Both guided flights, picture by picture from orbit to the ground and back:
+    const DESERT_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> desertOut: array<vec4f>;
+@compute @workgroup_size(64) fn desertMap(@builtin(global_invocation_id) id: vec3u) {
+  let yaw = 6.2832*f32(id.x % 256u)/255.0;
+  let pitch = -1.5 + 3.0*f32(id.x/256u)/63.0;
+  let q = vec3f(-cos(pitch)*cos(yaw), sin(pitch), cos(pitch)*sin(yaw));
+  desertOut[id.x] = vec4f(sandLand(q, 0.0, false).high, sandLand(q, 0.0, true).high, 0.0, 0.0);
+}
+"#;
+
+    /// sand.rs keeps a camera over the land that the shader draws, whichever way it
+    /// reads its noise.
+    #[test]
+    fn the_core_knows_the_sand() {
+        use gargantua_core::{sand, sea};
+        let data = ask_shader(DESERT_WGSL, "desertMap", 256 * 64, None);
+        let (mut apart, mut low, mut top) = (0.0f64, f64::MAX, 0.0f64);
+        for (i, d) in data.iter().enumerate() {
+            let [land, exact, ..] = d.map(|x| x as f64);
+            let q = sea::place(6.2832 * (i % 256) as f64 / 255.0, -1.5 + 3.0 * (i / 256) as f64 / 63.0);
+            apart = apart.max((land - exact).abs());
+            low = low.min(sand::fly(q, 0.0) - land.max(exact));
+            top = top.max(land);
+        }
+        eprintln!("land up to {top:.6}, read twice {apart:.6} apart, room {low:.6}");
+        assert!(top > 0.007 && top < sand::CLEAR && apart < 3e-4 && low > 4e-4);
+    }
+
+    /// The guided flights, picture by picture from orbit to the ground and back:
     /// none differs from the next far more than its neighbours do. A layer that
     /// covers the sky as the camera crosses it shows here; lightning may flash.
     #[test]
@@ -1486,7 +1514,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         let (sky, tables) = baked();
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
-        for shot in ["tour", "ice-tour"] {
+        for shot in ["tour", "ice-tour", "sand-tour"] {
             let mut film = Film::new(film::settings(), shot, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(90.0);
             let mut last = Vec::new();
             let mut steps = Vec::new();
@@ -1595,7 +1623,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
                 series.push(frame(&mut cam, &settings, &mut now));
             }
             let cut0 = series.len();
-            cam.travel(&mut settings, &DESTINATIONS[3], now, true);
+            cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "sun").unwrap(), now, true);
             for _ in 0..40 {
                 series.push(frame(&mut cam, &settings, &mut now));
             }
@@ -1641,7 +1669,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         let mut settings = Settings::interstellar();
         settings.style = ImageStyle::Cinema;
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "sun").unwrap(), 0.0, false);
         let mut base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         // Region 0 from above (the "region" view of sun_views).
         look_at(&mut base, [0.6394, 0.6563, 0.9859], [0.5175, 0.4186, 0.8441]);
@@ -1699,7 +1727,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         gpu.renderer.upload_tables(&tables);
         let mut settings = Settings::interstellar();
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "sun").unwrap(), 0.0, false);
         // One state, copied: stepping the camera again would move it on.
         let base = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         let mut render = |style: ImageStyle, options: [f32; 3], pos: [f64; 3], at: [f64; 3]| {
@@ -1823,7 +1851,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             settings.sun_corona = o[2] != 0;
         }
         let mut cam = CameraController::default();
-        cam.travel(&mut settings, &DESTINATIONS[3], 0.0, false);
+        cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "sun").unwrap(), 0.0, false);
         let views: [(&str, [f64; 3], [f64; 3]); 11] = [
             ("disque", [0.0, 0.1, 3.4], [0.0, 0.0, 0.0]),
             // The arch between regions 2 and 5 side-on over the limb.
@@ -3056,7 +3084,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         let number = |k: &str, or: f32| env(k).map_or(or, |v| v.parse().unwrap());
         let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
         let (mut settings, mut cam) = (Settings::interstellar(), CameraController::default());
-        cam.travel(&mut settings, &DESTINATIONS[4], 0.0, false);
+        cam.travel(&mut settings, DESTINATIONS.iter().find(|d| d.id == "nebula").unwrap(), 0.0, false);
         let t0 = std::time::Instant::now();
         for (i, what) in env("NEBULA").unwrap_or("0".into()).split(';').enumerate() {
             let numbers: Vec<f64> = what.split(',').filter_map(|x| x.parse().ok()).collect();
