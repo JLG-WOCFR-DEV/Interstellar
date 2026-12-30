@@ -4,10 +4,11 @@ use std::sync::{
 };
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, PointSky, SHOTS, Shot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, KEY_TURN, Metric, NO_BURST, PointSky, SHOTS, Shot,
     QualityPilot, QualityPreset,
     RenderState, SchwarzschildTables, Settings, StarCatalog, bake_sky, build_schwarzschild_tables,
     build_schwarzschild_tables_part, build_star_atlas, merge_schwarzschild_tables_part,
+    ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX, SHIP_DIST_MAX, SHIP_DIST_MIN},
     sound::Heard,
 };
 use gargantua_wgpu::{CacheLayout, CachePreference, GargantuaRenderer, wgpu};
@@ -311,9 +312,7 @@ impl App {
         let (scale, base_steps) = match self.settings.quality {
             QualityPreset::Auto => (self.pilot.scale, self.pilot.steps),
             QualityPreset::Custom => (self.settings.scale, self.settings.steps),
-            preset => preset
-                .params()
-                .map_or((self.settings.scale, self.settings.steps), |(q, s, _)| (q, s)),
+            preset => preset.trace(out_w, out_h).unwrap_or((self.settings.scale, self.settings.steps)),
         };
         let sw = ((out_w as f32 * scale).round() as u32).max(2);
         let sh = ((out_h as f32 * scale).round() as u32).max(2);
@@ -324,9 +323,7 @@ impl App {
         let eff_motion_scale = if self.settings.quality == QualityPreset::Auto {
             self.pilot.motion_scale
         } else {
-            self.pilot
-                .motion_scale
-                .min(self.settings.quality.motion_scale_cap())
+            self.settings.quality.motion_scale_cap()
         };
         let mut state = self.camera.step(
             &self.settings,
@@ -469,6 +466,9 @@ impl App {
         if self.settings.cam == CameraMode::Sun {
             return self.camera.sun_hud(&self.settings);
         }
+        if self.settings.cam == CameraMode::Nebula {
+            return self.camera.nebula.hud();
+        }
         format!(
             "Mission      T+{h:02}:{m:02}:{s:02}   Inc {inc_deg:+.1}°\n{}",
             self.camera.telemetry(&self.settings).format_hud()
@@ -487,13 +487,14 @@ impl App {
     }
 
     /// What sound.js needs to know of the last image: `[playing, aboard, distance
-    /// of the hole, cinema, time of the disk, engine load]`, -1 for none, then over
+    /// of the hole, cinema, time of the disk, engine load, how close the matter of
+    /// the nebula is, time since the undocking]`, -1 for none, then over
     /// a planet `[ice, altitude, before the crest, its height, its foam]`.
     pub fn heard(&self) -> Vec<f64> {
-        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0] };
+        let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, -1.0] };
         let heard = Heard::of(state, &self.settings);
         let is = |on: bool| f64::from(u8::from(on));
-        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load];
+        let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load, heard.nebula.unwrap_or(-1.0), heard.undock.unwrap_or(-1.0)];
         if let Some(air) = heard.air {
             out.extend([is(air.ice), air.high, air.s, air.crest, air.breaks]);
         }
@@ -609,6 +610,94 @@ impl App {
         self.camera.reset_accum();
     }
 
+    /// Whether the camera is aboard the ship (tracked ship at 6.2 Rs, or over a planet).
+    pub fn aboard(&self) -> bool {
+        self.camera.aboard
+    }
+
+    /// Enter or leave the tracked ship's cockpit (VA1), keeping its exact orbit,
+    /// heading, thrust load and the previous exterior chase camera.
+    pub fn set_aboard(&mut self, on: bool) -> bool {
+        self.camera.set_aboard(&self.settings, on)
+    }
+
+    pub fn toggle_aboard(&mut self) -> Option<String> {
+        if self.camera.toggle_aboard(&self.settings) {
+            Some(if self.camera.aboard { "À bord du vaisseau" } else { "Vue extérieure" }.into())
+        } else {
+            None
+        }
+    }
+
+    /// Leans to the console of the cockpit, or back to the same view (QA1).
+    pub fn set_console(&mut self, on: bool) -> bool {
+        self.camera.set_console(&self.settings, on)
+    }
+
+    /// What the page says of it: `[there is one, seen from close by, load of the
+    /// engines (0 to 1), which way it goes (1, 0, -1)]`.
+    pub fn console(&self) -> Vec<f64> {
+        let shown = self.last_state.as_ref().is_some_and(|state| state.ship.is_some_and(|ship| ship.inside));
+        let here = shown && self.camera.can_read_console(&self.settings);
+        let (load, way) = gargantua_core::ship::thrust(self.camera.disk_time);
+        vec![f64::from(u8::from(here)), f64::from(u8::from(self.camera.console())), load, f64::from(way)]
+    }
+
+    /// Current camera pose and flags for URL serialization.
+    pub fn view_state(&self) -> String {
+        json!({
+            "cam": self.settings.cam,
+            "aboard": self.camera.aboard,
+            "console": self.camera.console(),
+            "undock": self.camera.undock(),
+            "yaw": self.camera.yaw,
+            "pitch": self.camera.pitch,
+            "dist": self.camera.dist,
+            "hyaw": self.camera.ship_yaw,
+            "hpitch": self.camera.ship_pitch,
+            "hdist": self.camera.ship_dist,
+            "cyaw": self.camera.cabin[0],
+            "cpitch": self.camera.cabin[1],
+            "cdist": self.camera.cabin[2],
+            "pyaw": self.camera.planet_yaw,
+            "ppitch": self.camera.planet_pitch,
+            "pdist": self.camera.planet_dist,
+            "disk_time": self.camera.disk_time,
+        })
+        .to_string()
+    }
+
+    /// Restores camera poses and `aboard` flag from a JSON object (URL reload).
+    pub fn apply_view(&mut self, json_str: &str) -> Result<(), JsValue> {
+        let map: Value = serde_json::from_str(json_str).map_err(js_err)?;
+        let Some(obj) = map.as_object() else { return Ok(()); };
+        let num = |k: &str| obj.get(k).and_then(Value::as_f64).filter(|v| v.is_finite());
+        if obj.keys().any(|k| k != "disk_time") { self.camera.stop_glide(); }
+        if let Some(v) = num("yaw") { self.camera.yaw = v; }
+        if let Some(v) = num("pitch") { self.camera.pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("dist") { self.camera.dist = v; self.camera.clamp_orbit_dist(&self.settings); }
+        if let Some(v) = num("hyaw") { self.camera.ship_yaw = v; }
+        if let Some(v) = num("hpitch") { self.camera.ship_pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("hdist") { self.camera.ship_dist = v.clamp(SHIP_DIST_MIN, SHIP_DIST_MAX); }
+        if let Some(v) = num("cyaw") { self.camera.cabin[0] = v; }
+        if let Some(v) = num("cpitch") { self.camera.cabin[1] = v.clamp(-CABIN_PITCH_MAX, CABIN_PITCH_MAX); }
+        if let Some(v) = num("cdist") { self.camera.cabin[2] = v.clamp(CABIN_DIST_MIN, CABIN_DIST_MAX); }
+        if let Some(v) = num("pyaw") { self.camera.planet_yaw = v; }
+        if let Some(v) = num("ppitch") { self.camera.planet_pitch = v.clamp(-1.35, 1.35); }
+        if let Some(v) = num("pdist") { self.camera.planet_dist = v.clamp(1.0 + 1e-4, 14.0); }
+        if let Some(v) = num("disk_time") { self.camera.disk_time = v; }
+        if let Some(on) = obj.get("aboard").and_then(Value::as_bool) {
+            self.camera.aboard = on && matches!(self.settings.cam, CameraMode::Ship | CameraMode::Planet);
+        }
+        if self.settings.cam == CameraMode::Cabin && let Some(t) = num("undock") { self.camera.set_undock(Some(t)); }
+        if let Some(on) = obj.get("console").and_then(Value::as_bool) {
+            self.camera.set_console(&self.settings, on);
+        }
+        self.camera.intro = false;
+        self.camera.reset_accum();
+        Ok(())
+    }
+
     pub fn pointer_down(&mut self, x: f64, y: f64) {
         self.camera.dragging = true;
         self.pointer = Some((x, y));
@@ -641,7 +730,9 @@ impl App {
     pub fn key_down(&mut self, key: &str, shift: bool, repeat: bool) -> Option<String> {
         let key = normalize_key(key);
         self.camera.free_keys.fast = shift;
-        if self.settings.cam == CameraMode::Free {
+        // Among the pillars only the letters walk: the arrows turn, Space pauses.
+        let walks = matches!(key.as_str(), "w" | "z" | "s" | "a" | "q" | "d");
+        if self.settings.cam == CameraMode::Free || self.settings.cam == CameraMode::Nebula && walks {
             set_free_key(&mut self.camera, &key, true);
         }
         if repeat {
@@ -716,14 +807,19 @@ impl App {
                 self.camera.reset_accum();
                 None
             }
+            "c" if self.settings.cam == CameraMode::Ship => self.toggle_aboard(),
+            "p" => {
+                self.camera.toggle_console(&self.settings);
+                None
+            }
             "space" if orbiting => {
                 self.settings.paused = !self.settings.paused;
                 Some(if self.settings.paused { "Pause".into() } else { "Lecture".into() })
             }
-            "left" if orbiting => self.nudge(18.0, 0.0),
-            "right" if orbiting => self.nudge(-18.0, 0.0),
-            "up" if orbiting => self.nudge(0.0, 14.0),
-            "down" if orbiting => self.nudge(0.0, -14.0),
+            "left" if orbiting => self.nudge(KEY_TURN[0], 0.0),
+            "right" if orbiting => self.nudge(-KEY_TURN[0], 0.0),
+            "up" if orbiting => self.nudge(0.0, KEY_TURN[1]),
+            "down" if orbiting => self.nudge(0.0, -KEY_TURN[1]),
             "+" | "=" => {
                 self.camera.on_zoom(&mut self.settings, -120.0, now_ms);
                 None

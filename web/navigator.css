@@ -13,6 +13,7 @@
   .nav[data-at="planet"], .nav-shots[data-at="planet"], .nav-card[data-id="planet"] { --tint: 96, 190, 250; }
   .nav[data-at="ice"], .nav-shots[data-at="ice"], .nav-card[data-id="ice"] { --tint: 202, 218, 226; }
   .nav[data-at="sun"], .nav-shots[data-at="sun"], .nav-card[data-id="sun"] { --tint: 255, 196, 90; }
+  .nav[data-at="nebula"], .nav-shots[data-at="nebula"], .nav-card[data-id="nebula"] { --tint: 92, 204, 214; }
   .nav button, .nav-card {
     appearance: none; border: 0; margin: 0; font: inherit; color: inherit;
     background: transparent; cursor: pointer;
@@ -63,11 +64,11 @@
   .nav-panel {
     position: fixed; left: 50%; top: calc(max(14px, env(safe-area-inset-top)) + 58px);
     transform: translateX(-50%); z-index: 26; box-sizing: border-box;
-    width: min(980px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
+    width: min(1200px, calc(100vw - 24px)); max-height: calc(100dvh - 150px); overflow-y: auto;
     padding: 10px; border-radius: 26px; border: 1px solid var(--glass-border);
     background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
     backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
-    display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px;
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px;
     animation: navIn 260ms var(--ease);
   }
   .nav-panel[hidden] { display: none; }
@@ -100,6 +101,7 @@
     position: absolute; top: 11px; left: 11px; padding: 3px 9px; border-radius: 999px;
     background: rgb(var(--tint)); color: #0b0c11; font-size: 11px; font-weight: 600;
   }
+  @media (max-width: 1080px) { .nav-panel { grid-template-columns: repeat(3, 1fr); } }
   @media (max-width: 640px) {
     .nav-panel { grid-template-columns: 1fr; gap: 8px; border-radius: 22px; }
     .nav-card { aspect-ratio: auto; min-height: 92px; }
@@ -110,3 +112,17 @@
     .nav-here { min-height: 44px; }
     .nav-shots button { min-height: 40px; padding: 0 15px; }
   }
+
+  /* The thrust, read from the console of the cockpit (createConsole). */
+  #consoleRead {
+    display: flex; align-items: center; justify-content: center; gap: 9px; width: max-content; box-sizing: border-box;
+    padding: 9px 18px; border-radius: 999px; border: 1px solid var(--glass-border);
+    background: var(--glass-bg-strong); box-shadow: var(--glass-shadow);
+    backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur);
+    color: var(--fg); font-size: 14px; line-height: 1.2; pointer-events: none; user-select: none;
+  }
+  #consoleRead[hidden] { display: none; }
+  #consoleRead span { color: var(--fg-soft); }
+  #consoleRead b { min-width: 3.3em; text-align: right; font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  #consoleRead svg { width: 13px; height: 13px; margin-left: 5px; fill: var(--accent); }
+  #consoleRead em { min-width: 5.2em; font-style: normal; font-weight: 600; }

@@ -83,7 +83,7 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
         const layout=pipe.getBindGroupLayout(0);
         const samp=device.createSampler();
         const noise=device.createTexture({size:[1,1,1],dimension:'3d',format:'rgba8unorm',usage:GPUTextureUsage.TEXTURE_BINDING}).createView();
-        const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:'cube'})},{binding:2,resource:samp},{binding:3,resource:dummy.createView()},{binding:4,resource:dummy.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}},{binding:8,resource:noise},{binding:9,resource:noise},{binding:10,resource:noise}]});
+        const bg=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:'cube'})},{binding:2,resource:samp},{binding:3,resource:dummy.createView()},{binding:4,resource:dummy.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}},{binding:8,resource:noise},{binding:9,resource:noise},{binding:10,resource:noise},{binding:11,resource:noise}]});
         const run=async(c,tableOn,group)=>{
           const data=new Float32Array(44);data[0]=640;data[1]=360;data[3]=c.steps||130;data.set(c.x,4);data[7]=2.35;data.set(c.n,8);data[11]=1;data[22]=1;data[23]=c.spin;data.set(c.beta,24);data[31]=tableOn;
           data.set(c.diskSpin,40);
@@ -95,7 +95,7 @@ cases.push({spin:0.998,x:[0,0.05,1.2],beta:[0,0,0],n:P.norm([0.1,0.05,1]),steps:
         for(const c of cases) all.push(await run(c,0,bg));
         const deflReal=tableTex(tables.defl.width,tables.defl.height,tables.defl.data);
         const apsisReal=tableTex(tables.apsis.width,tables.apsis.height,tables.apsis.data);
-        const bgTable=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:'cube'})},{binding:2,resource:samp},{binding:3,resource:deflReal.createView()},{binding:4,resource:apsisReal.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}},{binding:8,resource:noise},{binding:9,resource:noise},{binding:10,resource:noise}]});
+        const bgTable=device.createBindGroup({layout,entries:[{binding:0,resource:{buffer:ub}},{binding:1,resource:sky.createView({dimension:'cube'})},{binding:2,resource:samp},{binding:3,resource:deflReal.createView()},{binding:4,resource:apsisReal.createView()},{binding:5,resource:dummy.createView()},{binding:6,resource:{buffer:out}},{binding:8,resource:noise},{binding:9,resource:noise},{binding:10,resource:noise},{binding:11,resource:noise}]});
         const table=[];
         for(const c of cases) table.push(c.impact?await run(c,1,bgTable):null);
         device.destroy();return {numerical:all, table};

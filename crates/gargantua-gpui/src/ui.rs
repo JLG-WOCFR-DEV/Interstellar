@@ -371,13 +371,15 @@ pub fn render_overlay(
                                 || s.cam == CameraMode::Free
                                 || s.cam == CameraMode::Wormhole
                                 || s.cam == CameraMode::Planet
-                                || s.cam == CameraMode::Sun,
+                                || s.cam == CameraMode::Sun
+                                || s.cam == CameraMode::Nebula,
                             |this| {
                             let hud_text = match s.cam {
                                 CameraMode::Geodesic => app.camera.geodesic_hud(s),
                                 CameraMode::Wormhole => app.camera.worm_hud(),
                                 CameraMode::Planet => app.camera.planet_hud(s),
                                 CameraMode::Sun => app.camera.sun_hud(s),
+                                CameraMode::Nebula => app.camera.nebula.hud(),
                                 _ => app.camera.free_hud(s),
                             };
                             this.child(
@@ -545,7 +547,33 @@ pub fn render_overlay(
                                             this.camera.reset_interstellar();
                                             this.toast("Caméra réinitialisée", cx);
                                         })),
-                                ),
+                                )
+                                .when(s.cam == CameraMode::Ship, |this| {
+                                    this.child(dock_divider(p.divider)).child(
+                                        Button::new("dock-board")
+                                            .small()
+                                            .when(app.camera.aboard, |b| b.primary())
+                                            .label(if app.camera.aboard {
+                                                "Sortir (C)"
+                                            } else {
+                                                "Monter à bord (C)"
+                                            })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_aboard(cx);
+                                            })),
+                                    )
+                                })
+                                .when(app.camera.can_read_console(s), |this| {
+                                    this.child(dock_divider(p.divider)).child(
+                                        Button::new("dock-console")
+                                            .small()
+                                            .when(app.camera.console(), |b| b.primary())
+                                            .label(if app.camera.console() { "Revenir (P)" } else { "Pupitre (P)" })
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.toggle_console(cx);
+                                            })),
+                                    )
+                                }),
                         )),
                 )
                 // Bottom-right subtle interaction pill; the other cameras have their HUD card
@@ -561,6 +589,36 @@ pub fn render_overlay(
                         .child("Glisser : orbiter · Molette : zoom · N : destinations · ? : aide")
                 })),
         )
+        // The thrust in plain figures, with a shape and a word, over the dock (QA1)
+        .when(app.camera.console() && app.camera.can_read_console(s), |this| {
+            let (load, way) = gargantua_core::ship::thrust(app.camera.disk_time);
+            let (shape, word) = match way {
+                1 => ("▲", "En montée"),
+                0 => ("▬", "Maintien"),
+                _ => ("▼", "Décharge"),
+            };
+            this.child(
+                div().absolute().left_0().right_0().bottom(px(72.0)).flex().justify_center().child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(9.0))
+                        .px(px(18.0))
+                        .py(px(8.0))
+                        .rounded(px(999.0))
+                        .bg(p.bg_strong)
+                        .border_1()
+                        .border_color(p.border)
+                        .shadow_lg()
+                        .text_sm()
+                        .text_color(p.fg)
+                        .child(div().text_color(p.fg_soft).child("Poussée"))
+                        .child(div().w(px(56.0)).text_right().text_lg().font_weight(FontWeight::SEMIBOLD).child(format!("{:.0} %", 100.0 * load)))
+                        .child(div().w(px(16.0)).text_color(p.accent).child(shape))
+                        .child(div().w(px(76.0)).font_weight(FontWeight::SEMIBOLD).child(word)),
+                ),
+            )
+        })
         .child(navigator::render(app, &p, window, cx))
         // Shortcuts modal (Liquid Glass dialog)
         .when(app.show_shortcuts, |this| {
@@ -618,7 +676,8 @@ pub fn render_overlay(
                                          T          Télémétrie relativiste (HUD scientifique)\n\
                                          R          Réinitialiser la caméra\n\
                                          F / G      Caméra libre / géodésique\n\
-                                         P / C      Lecture géodésique / Circulariser\n\
+                                         Z Q S D    Avancer (caméra libre, Piliers de la Création)\n\
+                                         P / C      Lecture / Circulariser (géodésique) · Pupitre / À bord (vaisseau)\n\
                                          N          Destinations (flèches, Entrée)\n\
                                          J          Vue suivante du lieu\n\
                                          U          Son\n\
@@ -841,8 +900,26 @@ fn render_options_panel(
                                 .child(cam_btn("Géodésique", CameraMode::Geodesic, s.cam, cx))
                                 .child(cam_btn("Planète", CameraMode::Planet, s.cam, cx))
                                 .child(cam_btn("Trou de ver", CameraMode::Wormhole, s.cam, cx))
-                                .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx)),
+                                .child(cam_btn("Soleil", CameraMode::Sun, s.cam, cx))
+                                .child(cam_btn("Piliers de la Création", CameraMode::Nebula, s.cam, cx)),
                         ))
+                        .when(s.cam == CameraMode::Ship, |this| {
+                            this.child(
+                                div().flex().gap(px(6.0)).child(
+                                    Button::new("ship-board")
+                                        .xsmall()
+                                        .when(app.camera.aboard, |b| b.primary())
+                                        .label(if app.camera.aboard {
+                                            "Sortir du vaisseau (C)"
+                                        } else {
+                                            "Monter à bord (C)"
+                                        })
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_aboard(cx);
+                                        })),
+                                ),
+                            )
+                        })
                         .when(s.cam == CameraMode::Wormhole, |this| {
                             this.child(
                                 div().flex().gap(px(6.0)).child(
@@ -995,6 +1072,12 @@ fn render_options_panel(
                             cx.notify();
                         })))
                         .child(toggle_row("Son (U)", "sw-sound", s.sound, p.fg_soft, cx.listener(|this, _: &bool, _, cx| this.toggle_sound(cx))))
+                        .child(toggle_row("Orgue", "sw-organ", s.sound && s.organ, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            // Asking for the organ turns the sound on.
+                            this.settings.organ = *v;
+                            this.settings.sound |= *v;
+                            cx.notify();
+                        })))
                         .child(stepper_row(
                             &format!("Volume ({:.0} %)", 100.0 * s.sound_volume),
                             "volume",

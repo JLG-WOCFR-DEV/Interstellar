@@ -77,6 +77,13 @@ async function visit(browser, url, edition) {
   await page.waitForTimeout(1500);
   const ship = await levels(page);
   assert.ok(ship[0] > 0.008 && ship[1] > 0.002, `aboard: ${ship}`);
+  const compare = () => page.evaluate(() => document.querySelector('#compare, #oCompare').click());
+  await compare();
+  if (edition === 'js') await page.click('#comparisonWarning [value="enable"]');
+  const split = await reach(level => level[1] < ship[1]/12);
+  assert.ok(split[1] < ship[1]/12, `hidden cockpit in comparison: ${split}, aboard ${ship}`);
+  await compare();
+  assert.ok((await reach(level => level[1] > ship[1]/3))[1] > ship[1]/3, 'back from comparison');
   await page.click('.nav-shots [data-shot="ship"]');
   const space = await reach(level => level[1] < ship[1]/12);
   assert.ok(space[1] < ship[1]/12, `outside: ${space}, aboard ${ship}`);
@@ -87,11 +94,32 @@ async function visit(browser, url, edition) {
     await page.click(`.nav-card[data-id="${place}"]`);
     const far = await reach(level => level[0] < ship[0]/30);
     assert.ok(far[0] < ship[0]/30, `${place} from space: ${far}`);
+    if (place === 'planet') {
+      // The organ is the one thing heard from space, and only when asked for.
+      const pull = () => page.evaluate(() => document.querySelector('#organ, #oOrgan').click());
+      await pull();
+      const organ = await reach(level => level[1] > ship[1]/8);
+      assert.ok(organ[1] > ship[1]/8, `organ: ${organ}, aboard ${ship}`);
+      await pull();
+      const after = await reach(level => level[0] < ship[0]/30);
+      assert.ok(after[0] < ship[0]/30, `organ off: ${after}`);
+      planets.push(organ, after);
+    }
     await page.click(`.nav-shots [data-shot="${low}"]`);
     const air = await reach(level => level[1] > ship[1]/3);
     assert.ok(air[1] > ship[1]/3, `${low}: ${air}, aboard ${ship}`);
     planets.push(far, air);
   }
+  // Among the Pillars of Creation an ambience, which leaves with them.
+  await page.click('.nav-here');
+  await page.click('.nav-card[data-id="nebula"]');
+  const adrift = await reach(level => level[0] > ship[0]/8);
+  assert.ok(adrift[0] > ship[0]/8, `nebula: ${adrift}, aboard ${ship}`);
+  await page.click('.nav-here');
+  await page.click('.nav-card[data-id="planet"]');
+  const left = await reach(level => level[0] < ship[0]/30);
+  assert.ok(left[0] < ship[0]/30, `past the nebula: ${left}`);
+  planets.push(adrift, left);
   await page.click('.nav-here');
   await page.click('.nav-card[data-id="gargantua"]');
   await page.click('.nav-shots [data-shot="cabin"]');
@@ -99,7 +127,7 @@ async function visit(browser, url, edition) {
   const back = await levels(page);
   assert.ok(back[1] > ship[1]/3, `aboard again: ${back}`);
   await page.click(edition === 'rust' ? '#playback' : '#pause');
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(850);
   const paused = await levels(page);
   assert.ok(paused[0] < ship[0]/30, `in pause: ${paused}`);
   await page.click(edition === 'rust' ? '#playback' : '#pause');
@@ -110,7 +138,7 @@ async function visit(browser, url, edition) {
   assert.equal(await page.evaluate(() => window.gargantuaSound.context.state), 'suspended');
   assert.deepEqual(errors, []);
   await page.close();
-  return [ship, space, ...planets, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
+  return [ship, split, space, ...planets, back, paused].map(x => x.map(y => y.toFixed(4)).join('/')).join('  ');
 }
 
 (async () => {
@@ -118,7 +146,7 @@ async function visit(browser, url, edition) {
   const browser = await chromium.launch({ args: ARGS });
   try {
     // Side by side: most of it is waiting for sounds to fade.
-    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, outside, ocean from space and at sea, ice alike, back, paused ${await visit(browser, base + url, name)}`)));
+    await Promise.all([['rust', '/web/'], ['js', '/?nointro=1']].map(async ([name, url]) => console.log(`ok    sounds ${name}: aboard, split, outside, ocean from space, with the organ, without, at sea, ice alike, nebula, after it, back, paused ${await visit(browser, base + url, name)}`)));
   } finally {
     await browser.close();
     server.close();

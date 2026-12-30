@@ -899,6 +899,47 @@ deux à trois pixels de haut reste visible en mouvement ; l'accumulation le liss
 l'arrêt. Des pas plus fins, un départ sans décalage et une lecture plus large n'y
 changent rien.
 
+## Mode « PC léger » (OPT1)
+
+La qualité « Basse » calculait très peu de pixels (35 % de la largeur, et 12 % dès que
+la caméra bougeait) avec tout le travail par pixel. Le préréglage retirait en plus la
+rotation du trou et le halo. Mesurée de près, cette rotation ne coûte presque rien :
+6,9 ms avec, 7,3 ms sans, en vue rasante. Le mode garde donc maintenant la vue et
+l'image du film, et économise ailleurs :
+
+- **la matière est lue comme si les pixels étaient deux fois plus larges** (`thrift`,
+  `readAng` dans `scene.wgsl`) : la plus fine couche de bruit disparaît, les pas dans
+  le gaz s'allongent de 30 % et le remplissage accepte des écarts plus grands ;
+- **l'anneau autour du trou se calcule selon la taille de l'image** (`ringColumns`) :
+  de 128 à 512 directions. Il coûtait 1,2 à 1,8 ms même pour une vignette ;
+- **le temps gagné paie des pixels** : 45 % de la largeur au repos et 34 % en
+  mouvement, sans jamais dépasser 280 000 pixels, quel que soit l'écran.
+
+Le même allègement agit dans toutes les qualités quand l'image calculée descend sous
+440 lignes, donc en « Auto » sur une carte modeste. Au-dessus, rien ne change : douze
+vues à 1280 × 720 sont identiques au bit près, pour le même temps.
+
+Coût d'une image sur GTX 1070, en ms (le meilleur de 60 passes) :
+
+| Vue | Basse 720p avant (448 × 252) | après (576 × 324) | en mouvement avant (157 × 88) | après (432 × 243) | Auto à 512 × 288 avant | après |
+|---|---|---|---|---|---|---|
+| Large | 1,0 | 0,8 | 1,0 | 0,7 | 1,1 | 0,8 |
+| Approche | 5,0 | 5,0 | 2,5 | 3,7 | 6,6 | 4,8 |
+| Rasante | 6,9 | 6,2 | 3,3 | 4,7 | 8,6 | 5,9 |
+| Survol | 4,9 | 4,0 | 2,6 | 3,8 | 6,2 | 5,1 |
+| Près de la mer | 6,0 | 6,5 | 2,7 | 4,7 | 7,3 | 6,1 |
+| Ras des vagues | 4,6 | 4,9 | 2,5 | 3,7 | 5,7 | 4,4 |
+| Glace | 4,9 | 4,9 | 2,1 | 3,6 | 6,0 | 4,5 |
+| Cockpit | 4,9 | 5,4 | 2,5 | 4,0 | 6,0 | 5,0 |
+
+À 1920 × 1080, la qualité « Basse » passe de 7,7 à 6,5 ms en approche et de 9,8 à
+7,9 ms en vue rasante.
+
+Limites : aucune carte modeste n'a servi aux mesures. En comptant quatre fois plus
+lent que la GTX 1070, les vues proches donneraient 40 à 60 images par seconde en 720p
+et 28 à 50 en 1080p ; c'est une estimation. En mouvement, le mode coûte plus qu'avant,
+le prix d'une image lisible. Une légère trame reste dans le gaz sombre.
+
 ## Pellicule surexposée
 
 Réglage à part, éteint au départ. Il suit les dernières images du film données
@@ -1101,7 +1142,7 @@ bord, dans le plan « Cockpit », et tout s'arrête en 0,1 s quand on en sort. P
 trou reste une note très basse (31 à 82 Hz), une licence artistique. En pause et
 fenêtre cachée, rien.
 
-Le mix associe quatre boucles à treize sons courts. Trois prises créées avec
+Le mix associe quatre boucles à seize sons courts. Trois prises créées avec
 Sound fournissent les quatre fichiers mono de `assets/sound`. La vanne et le
 souffle continu viennent de la même prise de cabine. Le réacteur et les vibrations
 des panneaux proviennent chacun d’une prise distincte. La coque, les contacts,
@@ -1116,7 +1157,12 @@ les instruments, les poussières et le grave du trou restent procéduraux.
   Le gain et la vitesse de lecture du réacteur suivent la charge avec une
   constante de temps de 320 ms. À la montée, la vanne souffle à 56 % et les
   panneaux vibrent à 82 %. Une coupe en pleine poussée ne rejoue pas ces attaques.
-- Les poussières s’entendent seulement en Cinéma. La pulsation grave suit les
+- Du sable crépite sur la verrière toutes les 20 s environ : une pincée de 1,5 s, une
+  rafale de 2,8 s ou un passage de 4,2 s. Chaque grain fait tinter une des cinq
+  résonances du verre, les plus lourds cognent la coque, les plus fins ne font qu'un
+  souffle. Une rafale passe 10 à 16 dB au-dessus du fond de la cabine dans l'aigu, sans
+  changer la crête du mix. Réglé sur des mesures, pas à l'oreille.
+- Les poussières et le sable s’entendent seulement en Cinéma. La pulsation grave suit les
   fronts de `flashAt` quand la lumière volumétrique est active.
 - `web/sound.js` alimente Web Audio et `gargantua-core/src/sound.rs` alimente
   la sortie native `cpal`. Les niveaux par tranche et les événements aléatoires
@@ -1135,7 +1181,8 @@ Tests : `sounds_are_those_of_the_web` et `silence_outside` (cœur), `test-sound.
 pages : à bord, dehors, retour, pause, arrêt). `plays_aboard`, à lancer à la main,
 essaie la sortie native.
 
-Le Soleil et l’outil de film restent muets ; les planètes ont leurs sons (SON2). Sous Linux, compiler
+Le Soleil reste muet. Les planètes ont leurs sons (SON2) et l’export hors ligne
+dispose de l’option [`--son`](VAISSEAU.md#films-sonorisés-son5). Sous Linux, compiler
 l’application native demande les en-têtes ALSA.
 
 ## Sons des planètes (SON2)
@@ -1182,6 +1229,34 @@ Tests : `silence_outside` (six vues, dont le silence vu de l'espace et en pause)
 sort des deux pages. Le rendu sonore a été réglé sur des mesures et des
 spectrogrammes ; il n'a pas été jugé à l'oreille.
 
+## Orgue (SON3)
+
+Une option, éteinte par défaut, qui joue par-dessus les bruitages. Ce n'est pas un son
+de la scène : il s'entend aussi dans l'espace. Il se tait en pause, et l'activer allume
+le son.
+
+- **Composition originale** : huit accords de 8,4 s, une pédale et quatre voix, dans
+  l'esprit d'un orgue d'église. Aucun thème ni accompagnement du film n'est repris.
+  Les accords reviennent toutes les 67 s, mais une voix se repose de temps en temps
+  et une flûte se promène au-dessus, selon un tirage qui ne se répète pas.
+- **Quatre jeux** (pédale, deux principaux, flûte) calculés une fois : des partiels sur
+  deux rangs légèrement désaccordés, un souffle, puis un long écho de pierre. Chaque
+  note lit le jeu le plus proche, à la bonne hauteur, à moins de six demi-tons.
+- **Près du trou**, l'orgue s'amplifie de 70 %, avec la note grave.
+
+Les jeux ne se calculent, dans les pages web, que lorsqu'on demande l'orgue : éteint,
+il ne coûte rien. Dans l'application native ils sont préparés avec les autres sons,
+hors de l'interface.
+
+Seul, au volume par défaut, il se tient entre −36 et −30 dBFS, sous les bruitages du
+cockpit (−27 à −21). Avec le cockpit, la mer et la glace, la crête reste sous 0,45 de
+la pleine échelle.
+
+Tests : notes, niveaux et hauteurs sont comparés à `tools/fixtures/sound.json` dans les
+deux moteurs ; `silence_outside` vérifie qu'il s'entend dans l'espace et se tait en
+pause ; `test-web-sound.js` l'allume et l'éteint dans les deux pages. Comme les autres
+sons, il a été réglé sur des mesures, sans être jugé à l'oreille.
+
 ## Crénelage du cockpit
 
 Les chiffres et les barres changeaient d’état en bloc au passage d’un pixel.
@@ -1200,3 +1275,191 @@ dimensions de sortie, les comptes passent respectivement de 38 à 30 et de 55
 à 12. Cet écart mesure la sensibilité à
 l’échantillonnage spatial. Il reste des écarts sur les silhouettes très contrastées
 et près du disque en vue extérieure.
+
+## Stabilité en mouvement (MA22)
+
+Harnais rejouable : [`crates/gargantua-wgpu/examples/ma22.rs`](../../crates/gargantua-wgpu/examples/ma22.rs)
+(`FRAMES=300 SSAA=4 STARS=1 PL15=1 cargo run --release -p gargantua-wgpu --example ma22`).
+Chaque séquence dure 5 s à 60 images/s (300 images) à 1280 × 720 sur GTX 1070 (Vulkan),
+horloges, pose, exposition et résolution verrouillées. Chaque image en direct est comparée
+à la référence spatiale suréchantillonnée au même instant (4× RGSS sans biais ni flou de
+mouvement) : écart de luminance `e_k(p) = Y(I_k(p)) - Y(R_k(p))`, instabilité temporelle
+`d_k(p) = |e_k(p) - e_{k-1}(p)|`, publiée par son 95ᵉ centile (`d_p95`) et l'écart spatial
+moyen (`mean_err = mean(|e_k|)`).
+
+**Causes isolées et corrigées** (`shaders/wgsl/scene.wgsl`, `shaders/wgsl/ship.wgsl`,
+`crates/gargantua-wgpu/src/renderer.rs`, `index.html`) :
+
+1. **Arcs du disque derrière la planète** (`ocean` à 0,3 rad/s, `ice` à 0,6 rad/s, masque
+   suivant la projection du trou noir hors disque planétaire) :
+   - `fsHoldHalf` lit désormais `heldWhole` (pleine résolution, Catmull-Rom 4×4) au lieu de
+     se contenter de `heldLight` (demi-résolution 3×3) lors de la reprojection des rayons du
+     trou, sans tracer de rayon supplémentaire.
+   - Préfiltrage Nyquist de l'octave `n1` et des octaves hautes de `strands()` sur les arcs
+     lentillés (`plain` et empreinte rasante `0.45 * rayFoot`).
+   - Reconstruction parabolique bornée (`across` clampé aux 4 voisins) à la place du filtre
+     B-spline flou `soft` dans `fillFrom` et `holeAround`, complétée par un critère de
+     courbure (`curveLimit`).
+2. **Gaz rasant et bord du gaz** (`graze`, survol `t = 13 → 18 s` ; `edge`, ras du bord) :
+   - Retrait du tremblement par image et par damier 2×2 (`gDither` et `gEven`) dans le pas
+     `pace` de `volumeStep` (phase réservée à l'accumulation au repos `still()`).
+   - Empreinte le long du rayon (`stepFoot`) dans `gasAt` pour estomper `n2` avant le
+     repliement en vol rasant, plus `curveLimit` (`0.40 * gas`) hors planète dans `fillFrom`.
+3. **Vaisseau en rotation** (`ship-idle` au ralenti, `ship-thrust` à pleine poussée) :
+   - La déformation thermique (`fsAir`) n'est pas à l'origine du scintillement (l'écart est
+     légèrement plus élevé sans `fsAir`, et les étoiles voisines restent stables).
+   - Anticrénelage spéculaire par courbure SDF sans appel supplémentaire (`hullNormal`),
+     couverture continue des silhouettes et rasants internes, occlusion progressive des jets
+     et balises (`flames`, `beacons`), et suréchantillonnage 4× RGSS adaptatif limité aux
+     pixels d'arêtes et de tuyères (`edge && !still()`).
+
+Mesures avant / après sur 300 images (5 s à 60 img/s, 1280 × 720, GTX 1070 Vulkan) :
+
+| Séquence | Variante | Zone | `mean_err` avant → après | `d_p95` avant → après | Gain `d_p95` |
+| --- | --- | --- | ---: | ---: | ---: |
+| `ocean` (0,3 rad/s) | `hold=1` (direct) | `disk-arcs` | 1,440 → 0,910 | 6,294 → 4,285 | **−31,9 %** |
+| `ocean` (0,3 rad/s) | `hold=0` (2scale) | `disk-arcs` | 1,059 → 0,541 | 4,507 → 2,647 | **−41,3 %** |
+| `ice` (0,6 rad/s) | `hold=1` (direct) | `disk-arcs` | 1,635 → 1,103 | 8,630 → 6,353 | **−26,4 %** |
+| `ice` (0,6 rad/s) | `hold=0` (2scale) | `disk-arcs` | 1,127 → 0,615 | 5,493 → 3,434 | **−37,5 %** |
+| `graze` (13 → 18 s) | `scale=1.0` (2scale) | `gas-horizon` | 1,589 → 0,923 | 4,503 → 2,503 | **−44,4 %** |
+| `graze` (13 → 18 s) | `scale=0.7` (mouvement) | `gas-horizon` | 2,160 → 1,260 | 5,085 → 2,647 | **−47,9 %** |
+| `graze` (13 → 18 s) | `scale=1.0` (1pass) | `gas-horizon` | 1,069 → 0,636 | 5,081 → 2,140 | **−57,9 %** |
+| `edge` (bord du gaz) | `scale=0.7` (mouvement) | `gas-limb` | 2,074 → 1,259 | 1,575 → 0,928 | **−41,1 %** |
+| `edge` (bord du gaz) | `scale=1.0` (1pass) | `gas-limb` | 1,126 → 0,702 | 1,647 → 0,787 | **−52,2 %** |
+| `ship-idle` | `air=1` (direct) | `ship-body` | 1,014 → 0,599 | 6,000 → 3,715 | **−38,1 %** |
+| `ship-thrust` | `air=1` (direct) | `ship-body` | 1,054 → 0,629 | 6,571 → 3,856 | **−41,3 %** |
+
+**Temps GPU sur le parcours PL15 (30 s à 0,3 rad/s, 1800 images, 1280 × 720, GTX 1070)** :
+
+| Arrivée | Médiane avant → après | 95ᵉ centile avant → après | Plafond |
+| --- | ---: | ---: | ---: |
+| Océan | 13,45 → **13,70 ms** | 19,37 → **19,71 ms** | 16,7 / 20,0 ms |
+| Glace | 11,51 → **11,44 ms** | 17,41 → **17,03 ms** | 16,7 / 20,0 ms |
+
+**Contrôles de non-régression** :
+
+- Étoiles ponctuelles (coin supérieur gauche du ciel) : `194` pics, aire moyenne à > 25 % du pic
+  `5,39 px²` avant et après (aucun élargissement).
+- Cockpit AA (`node tools/test-cockpit-aa.js`, 768 × 432) : `131` pixels (< 160) en vue normale,
+  `22` pixels (< 80) au pupitre.
+- `npm run verify`, `npm run test:held` (`ocean, turning` rmse 1,569 ; `ice, turning fast` 2,222),
+  `npm run test:render`, `npm run test:weather`, `npm run test:web`, `npm run test:bloom`,
+  `npm run test:cache`, `cargo test --release -p gargantua-core` (50/50),
+  `cargo test --release -p gargantua-wgpu --lib` (41/41), `cargo check -p gargantua-gpui` : tous au vert.
+
+**Essais écartés** : rafraîchissement 1 sur 2 de tuiles 8×8 ou 1×1 dans `fsHoldHalf` (+4 à +6 ms
+au 95ᵉ centile PL15) ; tuiles 8×8 dans `fsHole` (dérive de 3 images sans voisin frais) ; rejet
+par pixel d'âge disque dans `holeAgain` (+3 à +4 ms PL15) ; marge d'overshoot `pad = 0.10` dans
+`holeBefore` / `keptAt` (amplifie le contraste sur 3 reprojections).
+
+**Limites** : sur la glace en rotation rapide (`0,6 rad/s`) avec `hold=1` sur les 5 s complètes,
+le gain est de −26,4 % (−33,1 % à l'arrivée, −37,5 % sans cache `hold=0`, `mean_err` −32,5 %) :
+à 3,5 pixels/image, la reprojection sur 4 images laisse un décalage résiduel que seule une
+réduction de période de rafraîchissement dépassant le budget PL15 de 20 ms pourrait effacer.
+Sur `edge` à `scale=1.0` (`2scale`), `d_p95` descend à `0,860` (−29,1 %, `d_p99` −50,0 %), au
+plancher de quantification 8 bits.
+
+## Gaz sans ridules (MA23)
+
+Près du disque, le gaz montrait de fines rayures parallèles, un chapelet de points sous
+l’ombre et des coupures nettes dans les parties sombres. Rien de tout cela n’existe dans
+un calcul très fin de la même scène : c’étaient des défauts de lecture.
+
+| Ce que l’on voyait | Cause | Correction (`shaders/wgsl/scene.wgsl`) |
+| --- | --- | --- |
+| Rayures parallèles dans le gaz proche | Le bord d’un banc tombait entre deux points de lecture | Le gaz est interpolé entre deux points, en deux tranches (`volumeStep`) |
+| Marches dans le gaz sombre | La lumière changeait de côté d’un coup au milieu de la couche | Elle passe d’un côté à l’autre progressivement (`gasAt`) |
+| Points sous l’ombre | Des pas trop longs au bord intérieur du disque | Pas resserrés à cet endroit (`rimmed`) |
+| Ligne de lumière en escalier | La bande dessinée autour de l’ombre était trop étroite | De 4 à 7 pixels selon la taille du trou à l’image (`ringReach`) |
+| Éruption coupée net et pointillée | Ordre des couches tiré de la direction du rayon, pas trop longs | Ordre tiré du côté d’entrée, pas trois fois plus courts |
+
+La lecture commence aussi plus bas : aucun banc ne monte au-dessus de 3,3 hauteurs
+d’échelle, et l’ancien départ à 4,6 gaspillait des points dans le vide.
+
+**Écart avec le calcul très fin**, à 1280 × 720, sur les petits détails (99,9ᵉ centile, sur 255) :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 18 | 10 |
+| Bord du gaz | 19 | 9 |
+| Survol | 11 | 9 |
+| Nappe | 11 | 11 |
+
+Sur la nappe, le maximum ne bouge pas mais l’écart moyen des petits détails passe de 1,08 à 0,76.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 20,5 ms | 21,6 ms |
+| Cockpit | 11,7 ms | 11,9 ms |
+| Océan, terminateur | 14,6 ms | 15,5 ms |
+| Glace, falaises | 11,0 ms | 11,2 ms |
+
+Planètes en rotation (parcours PL15, 900 images, 339 mesurées) :
+
+| Arrivée | Médiane | 95ᵉ centile | Plafond |
+| --- | ---: | ---: | ---: |
+| Océan | 13,3 → 13,8 ms | 18,0 → 18,5 ms | 16,7 / 20,0 ms |
+| Glace | 10,1 → 11,1 ms | 14,9 → 15,5 ms | 16,7 / 20,0 ms |
+
+**En mouvement**, avec le harnais de MA22 (8 images par séquence, référence à 4 points par
+pixel), à pleine définition : l’écart moyen au bord du gaz passe de 1,02 à 0,58 et celui de
+l’arche de 0,39 à 0,31. L’horizon rasant scintille un peu plus : `d_p95` de 0,93 à 1,00.
+
+L’image est plus juste, mais elle coûte un peu plus cher. La compilation des shaders
+prend environ 5 % de calcul en plus (deux essais de chaque version).
+
+**Bord de l’ombre.** Une bande de 7 pixels partout brouillait le disque quand le trou est
+petit : `edge_of_the_shadow_without_dots` l’a refusée. Avec la largeur variable, ce test
+retrouve ses écarts d’avant (12,8, 9,0 et 9,6), sans changement de limite.
+
+**Reste visible.** De fines stries le long de l’arche, vues depuis les planètes, et
+quelques lignes pâles au premier plan, au ras du bord du gaz.
+
+## Décor allégé, sans couture (MA24)
+
+Le plan Vaisseau passait 15,9 ms sur le gaz et le trou, avant même de dessiner le
+vaisseau. Quatre changements l’allègent, et une couture verticale du gaz disparaît.
+
+| Changement | Pourquoi l’image ne s’en ressent pas |
+| --- | --- |
+| Près du bord, les pas dans le gaz se comptent en rayon, plus en longueur | Les filaments suivent les orbites : seul le chemin fait vers le trou les croise |
+| La nappe lointaine ferme ses segments à un seul endroit du code | Même calcul, écrit une fois au lieu de quatre |
+| Les pixels lisses sont remplis par une courbe à seize points au lieu de quatre | Elle suit mieux les dégradés : moins de pixels sont à recalculer |
+| Coque et arêtes du vaisseau passent par le même calcul de couleur | Image identique au bit près |
+
+La courbe lit un point plus loin : le cache qui évite de calculer ce que la cabine masque a
+reçu la marge correspondante (`the_scene_leaves_out_what_the_cockpit_hides`, au bit près).
+
+**La couture.** Le gaz se lisait 2,2 fois plus flou pour un rayon qui contourne le trou
+que pour son voisin arrêté avant par le gaz. La limite entre les deux se voyait depuis le
+cockpit, à droite du nez, et sur la planète Miller, à droite du trou. Tous les rayons ont
+maintenant la même lecture.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois ou quatre passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Vaisseau | 22,2 ms | 18,1 ms |
+| Vaisseau, sans le dessiner | 16,0 ms | 12,3 ms |
+| Navette à 0,055 | 22,6 ms | 22,2 ms |
+| Cockpit | 12,3 ms | 11,2 ms |
+| Nappe | 17,7 ms | 15,6 ms |
+| Survol | 13,4 ms | 11,7 ms |
+| Horizon rasant | 26,1 ms | 22,7 ms |
+| Bord du gaz | 13,1 ms | 10,5 ms |
+| Survol guidé à 21,5 s | 14,8 ms | 12,1 ms |
+| Glace, falaises | 11,2 ms | 11,0 ms |
+
+Une autre tâche utilisait parfois la carte graphique : les passages gênés ont été écartés
+par le choix du meilleur. Les planètes ne gagnent pas de temps mesurable.
+
+**En mouvement**, avec le harnais de MA22 (30 images par séquence, référence à 16 points par
+pixel), en direct : l’arche vue de Miller scintille moins (`d_p95` 6,79 → 4,65), celle vue de
+Mann aussi (8,01 → 6,15). Le vaisseau (3,28 → 3,29), l’horizon rasant (1,00) et les étoiles
+autour du vaisseau (1,86 → 1,93) ne bougent pas.
+
+**Reste à faire.** Le plan Vaisseau dépasse encore 16,7 ms, l’horizon rasant et la navette de
+près aussi. De fines stries restent le long de l’arche vue des planètes, et des bandes très
+pâles au bout droit du disque à la septième seconde du survol guidé, comme avant.

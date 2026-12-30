@@ -49,7 +49,9 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
         beginComputePass:()=>({setPipeline(){},setBindGroup(){},dispatchWorkgroups(){},end(){}}),
         beginRenderPass:d=>{
         const c={target:d.colorAttachments[0].view.texture};enc.calls.push(c);
-        return {setPipeline:p=>{c.pipeline=p;},setBindGroup:(_i,b)=>{c.bind=b;},draw(){},end(){}};
+        return {setViewport(x,y,w,h){
+          assert(x>=0 && y>=0 && w>0 && h>0 && x+w<=c.target.width && y+h<=c.target.height, 'viewport fits its texture');
+        },setPipeline:p=>{c.pipeline=p;},setBindGroup:(_i,b)=>{c.bind=b;},draw(){},end(){}};
       }};
       return enc;
     },destroy(){}
@@ -57,7 +59,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
   const context = {configure(){},unconfigure(){},getCurrentTexture:()=>({createView:()=>({})})};
   const canvas = {width:640,height:360,getContext:kind=>{assert.equal(kind,'webgpu');return context;}};
   const globals = {
-    console,Float32Array,Uint8Array,devicePixelRatio:1,_dprCap:1,_q:1,RENDER_VER:'test',isSoftwareGPU:false,
+    console,Float32Array,Uint8Array,devicePixelRatio:1,_dprCap:1,_q:1,settings:{quality:'high'},RENDER_VER:'test',isSoftwareGPU:false,
     navigator:{gpu:{requestAdapter:async()=>({
       limits:{maxColorAttachmentBytesPerSample},info:{isFallbackAdapter},requestDevice:async()=>device
     }),getPreferredCanvasFormat:()=> 'rgba8unorm'}},

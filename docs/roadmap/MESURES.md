@@ -1,8 +1,7 @@
 # Mesures reproductibles et environnement
 
 Rôle : éviter d'optimiser une scène différente ou de confondre une erreur
-physique, un artefact d'image et une limitation de la machine. Budgets,
-dépendances et statut : [index](../../ROADMAP.md). Méthode : [exécution IA](EXECUTION-IA.md).
+physique, un artefact d'image et une limitation de la machine. Voir les [budgets et dépendances](SOCLE.md#lots-du-socle). Méthode : [exécution IA](EXECUTION-IA.md).
 
 ## M0
 

@@ -30,6 +30,7 @@ pub struct ShipUniform {
     ahead: [f32; 4],
     above: [f32; 4],
     light: [f32; 4],
+    lean: [f32; 4],
 }
 
 impl From<&ShipView> for ShipUniform {
@@ -42,6 +43,7 @@ impl From<&ShipView> for ShipUniform {
             ahead: with(ship.ahead, ship.turn),
             above: with(ship.above, ship.clock),
             light: [lamps, lamps, lamps, over],
+            lean: with(ship.lean, if ship.left { 1.0 } else { 0.0 }),
         }
     }
 }

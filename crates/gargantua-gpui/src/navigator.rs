@@ -66,6 +66,7 @@ fn picture(id: &str) -> &'static [u8] {
         "planet" => include_bytes!("../../../assets/destinations/planet.webp"),
         "ice" => include_bytes!("../../../assets/destinations/ice.webp"),
         "sun" => include_bytes!("../../../assets/destinations/sun.webp"),
+        "nebula" => include_bytes!("../../../assets/destinations/nebula.webp"),
         _ => include_bytes!("../../../assets/destinations/gargantua.webp"),
     }
 }
@@ -75,6 +76,7 @@ fn tint(id: &str) -> Hsla {
         "planet" => hsla(0.565, 0.94, 0.68, 1.0),
         "ice" => hsla(0.555, 0.30, 0.84, 1.0),
         "sun" => hsla(0.107, 1.0, 0.68, 1.0),
+        "nebula" => hsla(0.514, 0.60, 0.60, 1.0),
         _ => hsla(0.095, 0.88, 0.67, 1.0),
     }
 }

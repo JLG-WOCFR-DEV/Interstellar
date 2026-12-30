@@ -116,11 +116,17 @@ impl HeadlessGpu {
         self.render_and_read_rgba(last)
     }
 
-    /// Four bytes a pixel, as the output format packs them.
+    /// The picture of `state` alone, nothing of the hole held from the ones
+    /// before: four bytes a pixel, as the output format packs them.
     pub fn render_and_read_rgba(&mut self, state: &RenderState) -> Result<Vec<u8>> {
+        let state = &RenderState { hold: false, ..state.clone() };
         self.renderer
             .render_to_view(&self.output_view, self.width, self.height, state);
+        self.read_output()
+    }
 
+    /// The last picture, as RGBA8.
+    pub fn read_output(&self) -> Result<Vec<u8>> {
         let padded_bpr = (self.width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         let buf_size = (padded_bpr * self.height) as u64;
         let readback = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -626,23 +632,66 @@ mod tests {
             change(&mut state);
             let rgba = gpu.render_and_read_rgba(&state).expect("a view of the canyon");
             [(0, w / 4), (3 * w / 4, w)].map(|(x0, x1)| {
-                let sum: f64 = (h / 2..h)
+                (h / 2..h)
                     .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
                     .map(|i| (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0)
-                    .sum();
-                sum / ((x1 - x0) * (h - h / 2)) as f64
+                    .collect::<Vec<f64>>()
             })
         };
+        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+        // Pixel by pixel: two scenes may well be as bright as each other.
+        let gap = |a: &[f64], b: &[f64]| mean(&a.iter().zip(b).map(|(a, b)| (a - b).abs()).collect::<Vec<_>>());
         let ice = sides(&|_| {});
         let general = sides(&|s| s.jets = true);
         let wet = sides(&|s| s.ice = false);
-        eprintln!("ice {ice:.1?}, general pipeline {general:.1?}, ocean {wet:.1?}");
         for i in 0..2 {
-            assert!(ice[i] > 40.0 && (ice[i] - wet[i]).abs() > 8.0 && (ice[i] - general[i]).abs() < 3.0);
+            let (light, other, same) = (mean(&ice[i]), gap(&ice[i], &wet[i]), (mean(&ice[i]) - mean(&general[i])).abs());
+            eprintln!("ice {light:.1}, from the ocean {other:.1}, from the general pipeline {same:.1}");
+            assert!(light > 40.0 && other > 8.0 && same < 3.0);
         }
         let after = gpu.render_and_read_rgba(&sea).expect("ocean again");
         let moved = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
         assert!(moved <= 2, "the ocean changed by {moved}");
+    }
+
+    /// The Pillars of Creation: the same state twice gives the same picture, dark
+    /// pillars in front of blue gas; and the hole is as it was once back.
+    #[test]
+    fn nebula_renders_natively() {
+        use gargantua_core::Destination;
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let mut settings = Settings::interstellar();
+        let hole = CameraController::default().step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        let before = gpu.render_and_read_rgba(&hole).expect("orbit render");
+
+        let mut cam = CameraController::default();
+        cam.travel(&mut settings, Destination::find("nebula").unwrap(), 0.0, false);
+        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+        assert!(state.nebula && !state.probe && !state.use_cache);
+        let picture = gpu.render_and_read_rgba(&state).expect("nebula render");
+        assert!(picture == gpu.render_and_read_rgba(&state).expect("nebula render"), "the same state renders the same image");
+        // Mean colour of a rectangle, in shares of the picture.
+        let mean = |[x0, x1, y0, y1]: [f64; 4]| {
+            let (mut sum, mut n) = ([0.0; 3], 0.0);
+            for y in (y0 * h as f64) as u32..(y1 * h as f64) as u32 {
+                for x in (x0 * w as f64) as u32..(x1 * w as f64) as u32 {
+                    let i = ((y * w + x) * 4) as usize;
+                    (0..3).for_each(|k| sum[k] += picture[i + k] as f64);
+                    n += 1.0;
+                }
+            }
+            sum.map(|x| x / n)
+        };
+        let (pillar, gas) = (mean([0.45, 0.54, 0.6, 0.8]), mean([0.36, 0.60, 0.05, 0.2]));
+        assert!(pillar[0] > 1.3 * pillar[2], "warm dust: {pillar:?}");
+        assert!(gas[2] > 1.5 * gas[0] && gas[2] > 1.5 * pillar[2], "blue gas: {gas:?}, dust {pillar:?}");
+
+        gpu.renderer.reset_history();
+        assert!(before == gpu.render_and_read_rgba(&hole).expect("orbit render"), "the hole changed");
     }
 
     /// The Sun's own pipeline under gpui's limits: a disc darker and redder at
@@ -1100,7 +1149,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let noise = crate::renderer::bake_volume_noise(device, &gpu.queue);
+        let noise = crate::renderer::bake_volume_noise(device, &gpu.queue, "fill");
+        let cells = crate::renderer::bake_volume_noise(device, &gpu.queue, "cells");
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("probe"),
             size: std::mem::size_of::<crate::uniforms::SceneUniform>() as u64,
@@ -1114,6 +1164,10 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         } else {
             entries.push(wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&sampler) });
             entries.push(wgpu::BindGroupEntry { binding: 8, resource: wgpu::BindingResource::TextureView(&noise) });
+            // The automatic layout holds only what the probe reads.
+            if ["iceCloud", "iceLay"].iter().any(|name| wgsl.contains(name)) {
+                entries.push(wgpu::BindGroupEntry { binding: 11, resource: wgpu::BindingResource::TextureView(&cells) });
+            }
         }
         let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("probe"),
@@ -1215,8 +1269,9 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             let time = 40.0 * (i / 4096) as f64;
             let q = sea::place(1.50 + 0.55 * (i % 64) as f64 / 63.0, -0.36 + 0.72 * (i / 64 % 64) as f64 / 63.0);
             let w = sea::swell(q, time);
-            // Between two waves, either may be the nearer; without one, no place.
-            if h > 1e-4 && s.abs() < 0.17 {
+            // Between two waves, closer together towards the poles, either may be the
+            // nearer; without one, no place.
+            if h > 1e-4 && s.abs() < 0.17 * (1.0 - q[1] * q[1]).sqrt() {
                 high = high.max((w.high - h).abs());
                 off = off.max((w.s - s).abs());
                 assert!((w.breaks - b).abs() < 0.03, "{i}: breaks {b} {w:?}");
@@ -1229,6 +1284,69 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         eprintln!("crest off {off:.6}, height off {high:.6}, least room {least:.6} over {waves} places");
         // The texture unit interpolates in steps of 1/256: a twentieth of a crest.
         assert!(waves > 1500 && off < 5e-4 && high < 1e-4 && least > 3e-4);
+    }
+
+    /// For the sea, the drifts and the blown snow (z) at 12 latitudes (y), how
+    /// much the pattern changes a little further east and north, across the far
+    /// meridian and across another one; then the same across the places where a
+    /// belt takes over from the next.
+    const BELTS_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> beltsOut: array<vec4f>;
+fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
+  let q = vec3f(cos(lat)*cos(lon), sin(lat), cos(lat)*sin(lon));
+  if (kind == 0u) { return seaSkin(q, -q, 1e-4, 54.0).high*20.0; }
+  if (kind == 1u) {
+    let lay = iceLay(q, noiseF(q*8.0).x, noiseF(q*33.0).x, 1e-4);
+    return lay.drift + lay.ash;
+  }
+  return iceBlown(q, 54.0, 1e-4);
+}
+@compute @workgroup_size(64) fn beltsMap(@builtin(global_invocation_id) id: vec3u) {
+  let kind = id.x/16384u;
+  let row = id.x/1024u % 16u;
+  let k = f32(id.x % 1024u);
+  let lon = 6.0*fract(k*0.618034) - 3.0;
+  if (row < 12u) {
+    let lat = (0.10 + 0.12*f32(row) + 0.02*fract(k*0.7548777))*select(-1.0, 1.0, (id.x & 1u) == 0u);
+    let here = beltsAt(kind, lon, lat);
+    let by = array<f32, 3>(2e-4, 4e-4, 1e-4)[kind];
+    let east = beltsAt(kind, lon + by/cos(lat), lat) - here;
+    let north = beltsAt(kind, lon, lat + by) - here;
+    beltsOut[id.x] = vec4f(east*east, north*north, abs(beltsAt(kind, 3.14159, lat) - beltsAt(kind, -3.14159, lat)), abs(beltsAt(kind, lon + 3e-6, lat) - here));
+  } else {
+    let lat = acos(exp2(0.5 - f32(row - 11u)));
+    beltsOut[id.x] = vec4f(0.0, 0.0, abs(beltsAt(kind, lon, lat + 2e-6) - beltsAt(kind, lon, lat - 2e-6)), abs(beltsAt(kind, lon, lat + 5.2e-5) - beltsAt(kind, lon, lat + 4.8e-5)));
+  }
+}
+"#;
+
+    /// What lies along the parallels goes around the planets without a seam and
+    /// keeps its shape up to the poles, where meridians meet.
+    #[test]
+    fn patterns_keep_their_shape_up_to_the_poles() {
+        let data = ask_shader(BELTS_WGSL, "beltsMap", 3 * 16 * 1024, None);
+        for (kind, name) in ["sea", "drifts", "blown snow"].iter().enumerate() {
+            let rows: Vec<[f32; 4]> = (0..16)
+                .map(|row| {
+                    let at = (kind * 16 + row) * 1024;
+                    let mut sum = [0.0f32; 4];
+                    for d in &data[at..at + 1024] {
+                        (sum[0], sum[1]) = (sum[0] + d[0], sum[1] + d[1]);
+                        (sum[2], sum[3]) = (sum[2].max(d[2]), sum[3].max(d[3]));
+                    }
+                    sum
+                })
+                .collect();
+            let shape: Vec<f32> = rows[..12].iter().map(|r| (r[0] / r[1]).sqrt()).collect();
+            let (low, high) = shape.iter().fold((f32::MAX, 0.0f32), |(a, b), &x| (a.min(x), b.max(x)));
+            // The widest step across a seam, over the widest where there is none.
+            let step = |rows: &[[f32; 4]], by: usize| rows.iter().map(|r| r[by]).fold(0.0, f32::max);
+            let (meridian, belts) = (step(&rows[..12], 2) / step(&rows[..12], 3), step(&rows[12..], 2) / step(&rows[12..], 3));
+            eprintln!("{name}: shape {low:.2} to {high:.2}, steps at the meridian {meridian:.2}, between belts {belts:.2}");
+            // Meridians draw 11 times closer at the last latitude.
+            assert!(high < 3.0 * low, "{name}: {shape:?}");
+            assert!(meridian < 2.5 && belts < 2.5, "{name}: {meridian} {belts}");
+        }
     }
 
     /// Over each place: the land, then the lowest and the highest cloud.
@@ -1270,6 +1388,89 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         eprintln!("land off {off:.6}, room {low:.6}, {inside} of {} in the clouds, {cloudy} cloudy places", 7 * data.len());
         // The room it keeps (ice::ROOM) covers what the sampler rounds.
         assert!(off < 3e-4 && low > 4e-4 && cloudy > 5000 && inside == 0);
+    }
+
+    /// Both guided flights, picture by picture from orbit to the ground and back:
+    /// none differs from the next far more than its neighbours do. A layer that
+    /// covers the sky as the camera crosses it shows here; lightning may flash.
+    #[test]
+    fn the_guided_flights_have_no_seam() {
+        use crate::film::{self, Film};
+        let (w, h) = (480u32, 270u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        for shot in ["tour", "ice-tour"] {
+            let mut film = Film::new(film::settings(), shot, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(90.0);
+            let mut last = Vec::new();
+            let mut steps = Vec::new();
+            for _ in 0..(24.0 * film::length(shot).unwrap()) as usize {
+                let rgba = gpu.render_and_read_rgba(&film.next_picture()[0]).expect("a picture of the flight");
+                // A blur of four pixels: the stars twinkle.
+                let small: Vec<f32> = (0..h / 4)
+                    .flat_map(|y| (0..w / 4).map(move |x| (x, y)))
+                    .map(|(x, y)| {
+                        (0..16).map(|k| rgba[(((4 * y + k / 4) * w + 4 * x + k % 4) * 4 + 1) as usize] as f32).sum::<f32>() / 16.0
+                    })
+                    .collect();
+                if !last.is_empty() {
+                    let step = small.iter().zip(&last).map(|(a, b): (&f32, &f32)| (a - b).abs()).sum::<f32>() / small.len() as f32;
+                    steps.push(step);
+                }
+                last = small;
+            }
+            let mut worst = (0.0f32, 0);
+            for i in 2..steps.len() - 2 {
+                let mut near = [steps[i - 2], steps[i - 1], steps[i + 1], steps[i + 2]];
+                near.sort_by(f32::total_cmp);
+                let over = steps[i] - 2.5 * 0.5 * (near[1] + near[2]);
+                if over > worst.0 {
+                    worst = (over, i);
+                }
+            }
+            let mean = steps.iter().sum::<f32>() / steps.len() as f32;
+            eprintln!("{shot}: {mean:.2} from one picture to the next, worst leap {:.2} at {:.2} s", worst.0, worst.1 as f64 / 24.0);
+            assert!(mean > 0.5 && worst.0 < 0.7, "{shot}: {worst:?}");
+        }
+    }
+
+    /// Eight rows of looks along the horizon from low over the sea.
+    const RAIN_WGSL: &str = r#"
+@group(0) @binding(10) var<storage, read_write> rainOut: array<vec4f>;
+@compute @workgroup_size(64) fn rainMap(@builtin(global_invocation_id) id: vec3u) {
+  let up = normalize(vec3f(0.45, 0.10, 0.88));
+  let east = normalize(cross(vec3f(0.0, 1.0, 0.0), up));
+  let north = cross(up, east);
+  let yaw = 0.0002*f32(id.x % 4096u) + 0.4*f32(id.x/4096u);
+  let high = -0.02 + 0.03*f32(id.x/4096u);
+  let o = 1.004*up;
+  let d = normalize(cos(yaw)*east + sin(yaw)*north + high*up);
+  let B = dot(o, d);
+  let b2 = dot(o, o) - B*B;
+  var till = -B + sqrt((1.0 + PLANET_CLOUD_BASE)*(1.0 + PLANET_CLOUD_BASE) - b2);
+  if (B < 0.0 && b2 < 1.0) { till = -B - sqrt(1.0 - b2); }
+  rainOut[id.x] = planetRain(o, d, 0.0, till, B, 0.12, 1.0, 54.0);
+}
+"#;
+
+    /// Showers hang here and there on the horizon, none in a box with sides: from
+    /// one look to the next, a sixth of a pixel away, nothing jumps.
+    #[test]
+    fn showers_have_no_edge() {
+        let data = ask_shader(RAIN_WGSL, "rainMap", 8 * 4096, None);
+        let (mut step, mut glow, mut wet) = (0.0f32, 0.0f32, 0);
+        for row in data.chunks(4096) {
+            for pair in row.windows(2) {
+                assert!(pair[0].iter().all(|x| x.is_finite()) && (0.0..=1.0).contains(&pair[0][3]), "{pair:?}");
+                step = step.max((pair[1][3] - pair[0][3]).abs());
+                glow = glow.max((0..3).map(|c| (pair[1][c] - pair[0][c]).abs()).fold(0.0, f32::max));
+                wet += (pair[0][3] < 0.9) as usize;
+            }
+        }
+        let share = wet as f64 / data.len() as f64;
+        eprintln!("rain in {share:.3} of the looks, largest step {step:.4}, of its light {glow:.4}");
+        assert!((0.02..0.7).contains(&share) && step < 0.06 && glow < 0.02);
     }
 
     /// The trip to the Sun and back, frame by frame through the menu's cut and
@@ -1753,6 +1954,80 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// Zoomed in past its ring, the shuttle docked on the camera's side fills the
+    /// middle of the picture; and nothing jumps where the plain perspective of
+    /// the close view takes over from the bent rays.
+    #[test]
+    fn the_shuttle_is_seen_from_close_by() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        let mut settings = Settings::interstellar();
+        settings.bloom_on = false;
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, gargantua_core::Shot::find("ship").unwrap(), 0.0, false);
+        let mut shoot = |dist: f64, on: bool| {
+            cam.ship_dist = dist;
+            let state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+            let ship = state.ship.unwrap();
+            let far = (0..3).map(|j| (ship.pos[j] - state.cam_pos[j]).powi(2)).sum::<f32>().sqrt() / ship.size;
+            gpu.renderer.set_ship(on);
+            gpu.renderer.reset_history();
+            (gpu.render_and_read_rgba(&state).expect("close view"), far)
+        };
+        let ((with, _), (without, _)) = (shoot(gargantua_core::ship::SHIP_DIST_MIN, true), shoot(gargantua_core::ship::SHIP_DIST_MIN, false));
+        let (mut inside, mut all) = (0, 0);
+        for y in h / 3..2 * h / 3 {
+            for x in w / 3..2 * w / 3 {
+                let i = ((y * w + x) * 4) as usize;
+                inside += u32::from((0..3).any(|c| with[i + c].abs_diff(without[i + c]) > 8));
+                all += 1;
+            }
+        }
+        eprintln!("{inside} of {all} pixels in the middle");
+        assert!(inside * 10 > all * 7, "{inside} of {all}");
+        // The two sides of the change, 1.5 radii from the centre.
+        let (mut low, mut high) = (gargantua_core::ship::SHIP_DIST_MIN, gargantua_core::ship::SHIP_CLOSE);
+        for _ in 0..16 {
+            let mid = 0.5 * (low + high);
+            if shoot(mid, false).1 < 1.5 { low = mid } else { high = mid }
+        }
+        let ((near, _), (far, _)) = (shoot(low, true), shoot(high, true));
+        let apart = near.iter().zip(&far).map(|(a, b)| f64::from(a.abs_diff(*b))).sum::<f64>() / near.len() as f64;
+        eprintln!("{apart:.3} apart at {low:.5}");
+        assert!(apart < 1.0, "{apart}");
+    }
+
+    /// Keep the camera and the ship fixed. Subtract the same sky without the
+    /// ship at each instant so a moving filament cannot stand in for a jet.
+    #[test]
+    fn exhaust_follows_the_sound_of_the_engines() {
+        let (w, h) = (640, 360);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        let mut settings = Settings::interstellar();
+        let mut cam = CameraController::default();
+        cam.shoot(&mut settings, gargantua_core::Shot::find("ship").unwrap(), 0.0, false);
+        let mut state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+        state.bloom_on = false;
+        state.gas_glow = false;
+        let [idle, full] = [1.5, 0.5].map(|phase| {
+            state.disk_time = phase * std::f32::consts::PI / 0.29;
+            let load = gargantua_core::sound::Heard::of(&state, &settings).load;
+            let [ship, sky] = [true, false].map(|on| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(&state).expect("exhaust")
+            });
+            let blue = ship.chunks_exact(4).zip(sky.chunks_exact(4)).filter(|(p, q)| {
+                p[2].saturating_sub(p[0]) > 25 && p[2].saturating_sub(q[2]) > 16
+            }).count();
+            eprintln!("load {load:.2}: {blue} blue pixels");
+            (load, blue)
+        });
+        assert!(idle.0 < 0.001 && full.0 > 0.999);
+        assert!(full.1 > idle.1 + 100, "idle {idle:?}, full {full:?}");
+    }
+
     /// The air around the ship, in Cinema: dust crosses the picture from one
     /// instant to the next, the exhaust bends what is behind it without
     /// touching the hull seen from the front, and a still image is the same to
@@ -1791,6 +2066,135 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             eprintln!("yaw {yaw:?}: the air changes {seen} pixels, a tenth of a second {streams}");
             // Around the ship, not all over the picture.
             assert!((1500..(w * h / 3) as usize).contains(&seen) && streams > 800, "{seen} {streams}");
+        }
+    }
+
+    /// No ray is traced behind the walls of the cockpit nor behind the hull of the
+    /// ship, and it does not show: at rest, in motion, over the three places, to the
+    /// bit.
+    #[test]
+    fn the_scene_leaves_out_what_the_cockpit_hides() {
+        // An odd size: half a pixel of the small one is outside the picture.
+        let (w, h) = (641u32, 363u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let aboard = [([0.0, 0.0, 2.6], false), ([0.7, 0.2, 1.2], false), ([-0.4, 0.9, 3.4], true)];
+        let around = [([-0.55, 0.14, 0.14], false), ([-0.55, 0.14, 0.055], true), ([-2.4, 0.35, 0.0165], false)];
+        for shot in ["cabin", "undock", "sea-cabin", "ice-cabin", "ship"] {
+            let outside = shot == "ship";
+            for (head, moving) in if outside { around } else { aboard } {
+                let mut settings = Settings::interstellar();
+                let mut cam = CameraController::default();
+                cam.disk_time = 20.0;
+                cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+                if outside {
+                    [cam.ship_yaw, cam.ship_pitch, cam.ship_dist] = head;
+                } else {
+                    cam.cabin = head;
+                }
+                let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                assert!(state.ship.is_some_and(|s| s.inside != outside), "{shot}: not aboard");
+                (state.moving, state.motion_scale) = (moving, if moving { 0.7 } else { 1.0 });
+                let [with, without] = [true, false].map(|on| {
+                    gpu.renderer.set_blind(on);
+                    gpu.renderer.reset_history();
+                    [1, 2].map(|n| {
+                        (state.sample_count, state.history_weight) = (n, (n - 1) as f32 / n as f32);
+                        (state.jx, state.jy) = if n == 1 { (0.0, 0.0) } else { (0.4 / w as f32, -0.3 / h as f32) };
+                        gpu.render_and_read_rgba(&state).expect("a view from the cockpit")
+                    })
+                });
+                assert!(with == without, "{shot} {head:?}, moving {moving}: something shows");
+            }
+        }
+    }
+
+    /// Snow flies by low over the frozen planet, in Cinema only: not higher up,
+    /// not over the ocean. It moves with time and leaves a still image still.
+    #[test]
+    fn snow_flies_low_over_the_ice() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_ship(false);
+        let state_of = |shot: &str, physics: bool, time: f64| {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = 20.0;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            if physics {
+                settings.style = gargantua_core::ImageStyle::Physics;
+            }
+            cam.disk_time += time;
+            cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6)
+        };
+        let mut draw = |state: &RenderState, on: bool| {
+            gpu.renderer.set_air(on);
+            gpu.render_and_read_rgba(state).expect("a view of the ice")
+        };
+        let changed = |a: &[u8], b: &[u8]| (0..a.len()).step_by(4).filter(|&i| (0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 8)).count();
+        for (shot, physics) in [("ice-ground", true), ("ice-arrival", false), ("sea", false)] {
+            let state = state_of(shot, physics, 0.0);
+            assert_eq!(draw(&state, true), draw(&state, false), "{shot}, physics {physics}");
+        }
+        for shot in ["ice-ground", "ice-cliffs"] {
+            let (state, later) = (state_of(shot, false, 0.0), state_of(shot, false, 0.1));
+            let (with, without) = (draw(&state, true), draw(&state, false));
+            assert_eq!(with, draw(&state, true), "a still image moves");
+            let (then, bare) = (draw(&later, true), draw(&later, false));
+            let flakes = |a: &[u8], b: &[u8]| -> Vec<bool> {
+                (0..a.len()).step_by(4).map(|i| (0..3).any(|c| a[i + c].abs_diff(b[i + c]) > 8)).collect()
+            };
+            let (now, next) = (flakes(&with, &without), flakes(&then, &bare));
+            let (seen, stayed) = (changed(&with, &without), now.iter().zip(&next).filter(|(a, b)| **a && **b).count());
+            eprintln!("{shot}: {seen} pixels of snow, {stayed} still there a tenth of a second later");
+            // Flakes here and there, not a curtain, and gone the next moment.
+            assert!((150..(w * h / 12) as usize).contains(&seen) && stayed < seen / 3, "{shot}: {seen} {stayed}");
+            // Ten minutes later as well, a camera that moves by a hair leaves
+            // the flakes where they are.
+            let state = state_of(shot, false, 600.0);
+            let mut aside = state.clone();
+            for k in 0..3 {
+                aside.cam_pos[k] += 1e-4 * gargantua_core::PLANET_RADIUS * state.cam_rot[k];
+            }
+            let now = flakes(&draw(&state, true), &draw(&state, false));
+            let next = flakes(&draw(&aside, true), &draw(&aside, false));
+            let seen = now.iter().filter(|a| **a).count();
+            let stayed = now.iter().zip(&next).filter(|(a, b)| **a && **b).count();
+            eprintln!("{shot}, ten minutes later: {seen} pixels of snow, {stayed} still there from a hair aside");
+            assert!(seen > 150 && stayed > seen * 3 / 4, "{shot}: {seen} {stayed}");
+        }
+    }
+
+    /// Over the planets the glass of the cockpit is wet, or frozen at its edge:
+    /// the panes change here and there and still let the view through.
+    #[test]
+    fn the_glass_is_wet_over_the_sea_and_frozen_over_the_ice() {
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        gpu.renderer.set_air(false);
+        for shot in ["sea-cabin", "ice-cabin"] {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.disk_time = 54.0;
+            cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
+            let state = cam.step(&settings, 0.0, 0.0, w, h, 120.0, 0.6);
+            let mut draw = |on: bool| {
+                gpu.renderer.set_ship(on);
+                gpu.render_and_read_rgba(&state).expect("cockpit view")
+            };
+            let (with, without) = (draw(true), draw(false));
+            assert_eq!(with, draw(true), "a still image moves");
+            // The middle of the front pane.
+            let (mut marked, mut all) = (0, 0);
+            for y in h * 18 / 100..h * 60 / 100 {
+                for x in w * 34 / 100..w * 66 / 100 {
+                    let i = ((y * w + x) * 4) as usize;
+                    all += 1;
+                    marked += ((0..3).any(|c| with[i + c].abs_diff(without[i + c]) > 14)) as usize;
+                }
+            }
+            let share = marked as f64 / all as f64;
+            eprintln!("{shot}: {share:.3} of the front pane is marked");
+            assert!((0.02..0.5).contains(&share), "{shot}: {share}");
         }
     }
 
@@ -1870,7 +2274,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         // The film curve would bend the sum; stars are smaller than a pixel.
         let mut settings = film::settings();
         (settings.tonemap, settings.bloom_on, settings.stars) = (gargantua_core::ToneMap::Reinhard, false, false);
-        let mut film = Film::new(settings, gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(4.0, 1.0, 4);
+        let mut film = Film::new(settings, "flyby", 37.0, (w, h)).with_shutter(4.0, 1.0, 4);
         (0..52).for_each(|_| drop(film.next_picture()));
         let instants = film.next_picture();
         let blurred = gpu.expose(&instants).expect("picture");
@@ -1898,7 +2302,7 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
         let mut film =
-            Film::new(film::settings(), gargantua_core::CameraMode::Flyby, 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(120.0);
+            Film::new(film::settings(), "flyby", 37.0, (w, h)).with_shutter(24.0, 0.0, 1).with_steps(120.0);
         (0..24 * 13).for_each(|_| drop(film.next_picture()));
         let state = film.next_picture();
         let shots = [true, false].map(|ring| {
@@ -2157,6 +2561,69 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         }
     }
 
+    /// Near a planet, the hole kept from one picture to the next shows what every
+    /// ray traced anew does, while time runs and the camera turns: each pixel is
+    /// that of one of the last four pictures, for a quarter is traced each time.
+    #[test]
+    fn the_hole_kept_behind_a_planet_matches_the_full_trace() {
+        use gargantua_core::{CameraMode, DESTINATIONS};
+        let (w, h) = (640u32, 360u32);
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        let planet = DESTINATIONS.iter().find(|d| d.cam == CameraMode::Planet).unwrap();
+        for (shot, ice, [yaw, pitch, dist], turn) in [
+            ("sea", false, [1.75, 0.15, 1.0112], 0.0),
+            ("towers, turning", false, [1.70, 0.20, 1.035], 0.3),
+            // High and still, the planet is kept too, and its lightning is not.
+            ("ocean, arriving", false, [-1.0, 0.35, 1.9], 0.0),
+            ("ice, arriving", true, [-1.0, 0.35, 1.9], 0.0),
+            ("ocean, turning", false, [-1.0, 0.35, 1.9], 0.3),
+            ("ice, turning fast", true, [-1.0, 0.35, 1.9], 0.6),
+            ("ocean, by night", false, [0.6, 0.25, 1.6], 0.0),
+        ] {
+            let mut run = |hold: bool| {
+                let mut settings = Settings::interstellar();
+                let mut cam = CameraController::default();
+                cam.disk_time = 54.0;
+                cam.travel(&mut settings, planet, 0.0, false);
+                settings.ice = ice;
+                (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
+                gpu.renderer.reset_history();
+                let mut last = Vec::new();
+                for i in 0..14 {
+                    cam.planet_yaw += turn / 60.0;
+                    let mut state = cam.step(&settings, i as f64 * 1000.0 / 60.0, 1000.0 / 60.0, w, h, 120.0, 0.6);
+                    (state.moving, state.use_cache, state.hold) = (false, false, hold);
+                    (state.sample_count, state.history_weight, state.jx, state.jy) = (1, 0.0, 0.0, 0.0);
+                    gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                    if i > 9 {
+                        last.push(gpu.read_output().expect("a view of the planet"));
+                    }
+                }
+                (last, gpu.renderer.held_run())
+            };
+            let ((full, none), (kept, run)) = (run(false), run(true));
+            assert_eq!((none, run), (0, 13), "{shot}: pictures drawn from the one before");
+            let apart = kept[3].as_chunks::<4>().0.iter().enumerate().map(|(i, b)| {
+                let off = full.iter().map(|full| {
+                    let a = &full[4 * i..4 * i + 4];
+                    (0..4).map(|k| a[k].abs_diff(b[k]) as u32).fold((0, 0), |(most, sum), d| (most.max(d), sum + d))
+                });
+                off.min().unwrap()
+            });
+            let (far, mean) = apart.fold((0.0, 0.0), |(far, mean), (most, sum)| {
+                (far + f64::from(u8::from(most > 24)) / (w * h) as f64, mean + sum as f64 / kept[3].len() as f64)
+            });
+            eprintln!("{shot}: {mean:.3} apart, {:.3}% of the pixels far", far * 100.0);
+            // In a fast turn the four pictures no longer lie over each other: gas that
+            // is one of them late counts too.
+            let most = if turn > 0.5 { 0.7 } else { 0.5 };
+            assert!(mean < most && far < 0.003, "{shot}: {mean:.3}, {far:.5}");
+        }
+    }
+
     /// Captures of Gargantua and of the ocean planet from far to very near,
     /// as PPM files in $SHOTS, with the GPU time of each when BENCH=1:
     /// `SHOTS=dir cargo test -p gargantua-wgpu --release scene_views --
@@ -2165,6 +2632,8 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
     /// FRAMES accumulates that many frames, STYLE=physics the other look,
     /// DIRECT=1 traces without the ray cache, ONE=1 in a single pass,
     /// STEPS= of integration, COMPARE=1 with both holes side by side, BURST=age with an eruption asked for that long ago, BURN=1 on an overexposed film, GLOW=1 with the volumetric light, AIR=0 without the air around the ship, RING=0 without the pass along the edge of the shadow.
+    /// LIVE=n runs a view for n frames first, PACE ms apart (0: at rest, they add up), TURN radians a
+    /// second around its planet; HOLD=0 keeps nothing of the hole between them.
     #[test]
     #[ignore]
     fn scene_views() {
@@ -2182,7 +2651,10 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
         gpu.renderer.upload_sky_assets(&sky);
         gpu.renderer.upload_tables(&tables);
         let mut shot = |name: &str, cam: &mut CameraController, settings: &Settings, aim: Option<[[f64; 3]; 2]>| {
-            cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+            // A guided flight is already where it is because of its time.
+            if !name.contains("-tour-") {
+                cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+            }
             let steps = env("STEPS").map_or(120.0, |v| v.parse().unwrap());
             let mut state = cam.step(settings, 0.0, 16.0, w, h, steps, 0.6);
             if let Some([pos, at]) = aim {
@@ -2199,20 +2671,56 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             state.gas_glow = env("GLOW").is_some();
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
+            state.hold = env("HOLD").as_deref() != Some("0");
             gpu.renderer.set_two_scales(env("ONE").is_none());
             gpu.renderer.set_ship(env("SHIP").as_deref() != Some("0"));
             gpu.renderer.set_air(env("AIR").as_deref() != Some("0"));
             gpu.renderer.set_ring(env("RING").as_deref() != Some("0"));
+            if let (Some(n), None) = (env("LIVE").map(|v| v.parse::<u32>().unwrap()), aim) {
+                let spin = env("TURN").map_or(0.0, |v| v.parse::<f64>().unwrap());
+                let pace = env("PACE").map_or(1000.0 / 60.0, |v| v.parse::<f64>().unwrap());
+                // By fours: a GPU left idle between two frames slows down.
+                let mut times = Vec::new();
+                let mut t0 = std::time::Instant::now();
+                for i in 0..=n {
+                    if i > 0 {
+                        cam.planet_yaw += spin / 60.0;
+                    }
+                    let mut live = cam.step(settings, i as f64 * pace, if i > 0 { pace } else { 0.0 }, w, h, steps, 0.6);
+                    (live.moving, live.sample_count, live.history_weight) = (false, 1, 0.0);
+                    (live.jx, live.jy) = (0.0, 0.0);
+                    if pace == 0.0 && i > 0 {
+                        // At rest the pictures add up.
+                        let j = gargantua_core::settings::HALTON[(i as usize - 1) % 8];
+                        (live.sample_count, live.history_weight) = (i + 1, i as f32 / (i + 1) as f32);
+                        (live.jx, live.jy) = ((j[0] - 0.5) * 1.25 / w as f32, (j[1] - 0.5) * 1.25 / h as f32);
+                    }
+                    (live.use_cache, live.hold) = (false, env("HOLD").as_deref() != Some("0"));
+                    gpu.renderer.render_to_view(&gpu.output_view, w, h, &live);
+                    if i % 4 == 0 {
+                        gpu.poll_wait();
+                        times.push(t0.elapsed().as_secs_f64() * 1e3 / 4.0);
+                        t0 = std::time::Instant::now();
+                    }
+                }
+                let mut late = times.split_off(times.len() / 2);
+                late.sort_by(f64::total_cmp);
+                eprintln!("{name}: {:.2} ms live, worst {:.2}", late[late.len() / 4], late[late.len() - 1]);
+                let last = gpu.read_output().expect("live view");
+                write_ppm(&format!("{dir}/{name}.ppm"), w, h, &last);
+                return;
+            }
             if env("BENCH").is_some() {
                 gpu.render_and_read_rgba(&state).expect("warm-up");
-                let ms = (0..8)
+                // Short runs, the best of many: others may be using the GPU.
+                let ms = (0..60)
                     .map(|_| {
                         let t0 = std::time::Instant::now();
-                        for _ in 0..12 {
+                        for _ in 0..2 {
                             gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
                         }
                         gpu.poll_wait();
-                        t0.elapsed().as_secs_f64() * 1e3 / 12.0
+                        t0.elapsed().as_secs_f64() * 1e3 / 2.0
                     })
                     .fold(f64::INFINITY, f64::min);
                 eprintln!("{name}: {ms:.2} ms");
@@ -2334,8 +2842,33 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
             shot(name, &mut cam, &settings, None);
         }
+        // The guided flights, at these seconds.
+        for (name, view) in [("p-tour", "tour"), ("g-tour", "ice-tour")] {
+            if kept(name) {
+                for at in env("AT").unwrap_or("5,15,25,33,40,46,51,60,67,76".into()).split(',') {
+                    let mut cam = CameraController::default();
+                    cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
+                    cam.shoot(&mut settings, gargantua_core::Shot::find(view).unwrap(), 0.0, true);
+                    let mut now = 0.0;
+                    while now < 1000.0 * at.parse::<f64>().unwrap() {
+                        now += 1000.0 / 60.0;
+                        cam.step(&settings, now, 1000.0 / 60.0, 64, 36, 120.0, 0.6);
+                    }
+                    // It stops there.
+                    cam.on_drag(&mut settings, 0.0, 0.0, now);
+                    shot(&format!("{name}-{at}"), &mut cam, &settings, None);
+                }
+            }
+        }
         // The planet's own views, and the closest shots of the flyby.
-        for (name, view) in [("p-vue-nuages", "clouds"), ("p-vue-mer", "sea"), ("g-vue-falaises", "ice-cliffs"), ("g-vue-glace", "ice-ground")] {
+        for (name, view) in [
+            ("p-vue-nuages", "clouds"),
+            ("p-vue-mer", "sea"),
+            ("p-cockpit", "sea-cabin"),
+            ("g-vue-falaises", "ice-cliffs"),
+            ("g-vue-glace", "ice-ground"),
+            ("g-cockpit", "ice-cabin"),
+        ] {
             if kept(name) {
                 let mut cam = CameraController::default();
                 cam.disk_time = env("TIME").map_or(37.0, |v| v.parse().unwrap());
@@ -2363,7 +2896,25 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             if let Some(v) = env("HEAD") {
                 cam.cabin = std::array::from_fn(|i| v.split(',').nth(i).unwrap().parse().unwrap());
             }
+            // CONSOLE=1: the pilot leans to the console (QA1), in LEAN of the way.
+            if env("CONSOLE").is_some() {
+                cam.set_console(&settings, true);
+                for _ in 0..env("LEAN").map_or(11, |v| v.parse().unwrap()) {
+                    cam.step(&settings, 0.0, 100.0, w, h, 120.0, 0.6);
+                }
+            }
             shot("cabine", &mut cam, &settings, None);
+        }
+        // The undocking, UNDOCK=t,t,… seconds from its start.
+        for at in env("UNDOCK").iter().flat_map(|v| v.split(',')) {
+            let mut settings = Settings::interstellar();
+            let mut cam = CameraController::default();
+            cam.shoot(&mut settings, Shot::find("undock").unwrap(), 0.0, true);
+            if let Some(v) = env("HEAD") {
+                cam.cabin = std::array::from_fn(|i| v.split(',').nth(i).unwrap().parse().unwrap());
+            }
+            cam.set_undock(Some(at.parse().unwrap()));
+            shot(&format!("detache-{at:0>5}"), &mut cam, &settings, None);
         }
         let mut settings = Settings::interstellar();
         settings.film_burn = env("BURN").is_some();
@@ -2382,11 +2933,67 @@ const PROFILE_FOOT = array<f32, 3>(0.0001, 0.0013, 0.004);
             cam.reset_interstellar();
             cam.set_mode(&mut settings, CameraMode::Fall, 0.001);
             cam.flyby_t0_ms = Some(-at.parse::<f64>().unwrap() * 1000.0);
-            shot(&format!("chute-{at:0>4}"), &mut cam, &settings, None);
+            shot(&format!("chute-{at:0>5}"), &mut cam, &settings, None);
         }
     }
 
     /// Writes RGBA8 pixels as a binary PPM.
+    /// Writes views of the Pillars of Creation and times them: `NEBULA` holds,
+    /// between semicolons, seconds of the guided flight, ids of `SHOTS`, or an
+    /// eye, the point it looks at and the field, seven numbers between commas.
+    /// `SHOTS=dir NEBULA="0;22;nebula-jet" cargo test -p gargantua-wgpu --release
+    /// nebula_views -- --ignored --nocapture`. SIZE, FRAMES and STEPS as above;
+    /// MOVING=1 draws them as in motion.
+    #[test]
+    #[ignore]
+    fn nebula_views() {
+        use gargantua_core::{DESTINATIONS, nebula};
+        let env = |k: &str| std::env::var(k).ok();
+        let dir = env("SHOTS").expect("SHOTS directory");
+        let (w, h) = env("SIZE")
+            .and_then(|s| s.split_once('x').map(|(a, b)| (a.parse().unwrap(), b.parse().unwrap())))
+            .unwrap_or((1280u32, 720u32));
+        let number = |k: &str, or: f32| env(k).map_or(or, |v| v.parse().unwrap());
+        let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
+        let (mut settings, mut cam) = (Settings::interstellar(), CameraController::default());
+        cam.travel(&mut settings, &DESTINATIONS[4], 0.0, false);
+        let t0 = std::time::Instant::now();
+        for (i, what) in env("NEBULA").unwrap_or("0".into()).split(';').enumerate() {
+            let numbers: Vec<f64> = what.split(',').filter_map(|x| x.parse().ok()).collect();
+            cam.nebula.view = match numbers[..] {
+                [t] => nebula::flight(t),
+                [a, b, c, d, e, f, field] => nebula::View::from_eye([a, b, c], [d, e, f], field),
+                _ => nebula::shot(what),
+            };
+            let mut state = cam.step(&settings, 0.0, 16.0, w, h, number("STEPS", 120.0), 0.6);
+            state.moving = env("MOVING").is_some();
+            (state.sample_count, state.jx, state.jy) = (1, 0.0, 0.0);
+            gpu.renderer.reset_history();
+            let mut rgba = gpu.render_and_read_rgba(&state).expect("view");
+            if i == 0 {
+                eprintln!("first picture {:.0} ms", t0.elapsed().as_secs_f64() * 1e3);
+            }
+            let ms = (0..12)
+                .map(|_| {
+                    let t0 = std::time::Instant::now();
+                    for _ in 0..3 {
+                        gpu.renderer.render_to_view(&gpu.output_view, w, h, &state);
+                    }
+                    gpu.poll_wait();
+                    t0.elapsed().as_secs_f64() * 1e3 / 3.0
+                })
+                .fold(f64::INFINITY, f64::min);
+            for k in 1..number("FRAMES", 1.0) as u32 {
+                let j = gargantua_core::settings::HALTON[k as usize % 8];
+                (state.jx, state.jy) = ((j[0] - 0.5) * 1.25 / w as f32, (j[1] - 0.5) * 1.25 / h as f32);
+                (state.sample_count, state.history_weight) = (k + 1, k as f32 / (k + 1) as f32);
+                rgba = gpu.render_and_read_rgba(&state).expect("view");
+            }
+            eprintln!("{what}: {ms:.2} ms");
+            write_ppm(&format!("{dir}/neb-{i}.ppm"), w, h, &rgba);
+        }
+    }
+
     fn write_ppm(path: &str, w: u32, h: u32, rgba: &[u8]) {
         let mut ppm = format!("P6 {w} {h} 255\n").into_bytes();
         rgba.chunks_exact(4).for_each(|p| ppm.extend_from_slice(&p[..3]));

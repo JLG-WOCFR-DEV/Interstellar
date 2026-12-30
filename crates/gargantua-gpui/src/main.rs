@@ -6,7 +6,7 @@ mod viewport;
 use std::{cell::RefCell, rc::Rc};
 
 use gargantua_core::{
-    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, Metric, NO_BURST, QualityPilot,
+    BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, KEY_TURN, Metric, NO_BURST, QualityPilot,
     Settings, Shot,
 };
 use gpui_kit::{component::Theme, *};
@@ -161,6 +161,28 @@ impl GargantuaApp {
         self.shoot(Shot::after(&self.settings, self.navigator.last), cx);
     }
 
+    /// Enter or leave the tracked ship's cockpit (VA1), keeping its orbit and previous camera.
+    pub fn toggle_aboard(&mut self, cx: &mut Context<Self>) {
+        if self.camera.toggle_aboard(&self.settings) {
+            self.toast(
+                if self.camera.aboard {
+                    "À bord du vaisseau"
+                } else {
+                    "Vue extérieure"
+                },
+                cx,
+            );
+            cx.notify();
+        }
+    }
+
+    /// Lean to the console of the cockpit, or back to the same view (QA1).
+    pub fn toggle_console(&mut self, cx: &mut Context<Self>) {
+        if self.camera.toggle_console(&self.settings) {
+            cx.notify();
+        }
+    }
+
     pub fn toggle_navigator(&mut self, cx: &mut Context<Self>) {
         self.navigator.toggle(Destination::current(&self.settings));
         cx.notify();
@@ -199,7 +221,9 @@ impl GargantuaApp {
         }
         self.camera.free_keys.fast = mods.shift;
 
-        if self.settings.cam == CameraMode::Free {
+        // Among the pillars only the letters walk: the arrows turn, Space pauses.
+        let walks = matches!(key, "w" | "z" | "s" | "a" | "q" | "d");
+        if self.settings.cam == CameraMode::Free || self.settings.cam == CameraMode::Nebula && walks {
             match key {
                 "w" | "z" | "up" => self.camera.free_keys.forward = true,
                 "s" | "down" => self.camera.free_keys.backward = true,
@@ -252,7 +276,7 @@ impl GargantuaApp {
             "3" => self.apply_preset(BlackHolePreset::SgrA, cx),
             "4" => self.apply_preset(BlackHolePreset::KerrExtreme, cx),
             "5" => self.apply_preset(BlackHolePreset::Plunge, cx),
-            "s" if self.settings.cam != CameraMode::Free => self.capture_png(cx),
+            "s" if !matches!(self.settings.cam, CameraMode::Free | CameraMode::Nebula) => self.capture_png(cx),
             "t" => {
                 self.show_sci_hud = !self.show_sci_hud;
                 cx.notify();
@@ -305,6 +329,7 @@ impl GargantuaApp {
                 self.camera.geo.playing = !self.camera.geo.playing;
                 cx.notify();
             }
+            "p" => self.toggle_console(cx),
             "c" if self.settings.cam == CameraMode::Geodesic => {
                 self.camera
                     .geo
@@ -312,6 +337,7 @@ impl GargantuaApp {
                 self.camera.reset_accum();
                 cx.notify();
             }
+            "c" if self.settings.cam == CameraMode::Ship => self.toggle_aboard(cx),
             "o" => {
                 self.menu_open = !self.menu_open;
                 cx.notify();
@@ -328,25 +354,29 @@ impl GargantuaApp {
                 cx.notify();
             }
             "escape" => {
+                // What lies over the view closes first.
+                if !self.menu_open && !self.show_shortcuts && self.navigator.open.is_none() {
+                    self.camera.set_console(&self.settings, false);
+                }
                 self.menu_open = false;
                 self.show_shortcuts = false;
                 self.navigator.open = None;
                 cx.notify();
             }
             "left" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 18.0, 0.0, now_ms);
+                self.camera.on_drag(&mut self.settings, KEY_TURN[0], 0.0, now_ms);
                 cx.notify();
             }
             "right" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, -18.0, 0.0, now_ms);
+                self.camera.on_drag(&mut self.settings, -KEY_TURN[0], 0.0, now_ms);
                 cx.notify();
             }
             "up" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 0.0, 14.0, now_ms);
+                self.camera.on_drag(&mut self.settings, 0.0, KEY_TURN[1], now_ms);
                 cx.notify();
             }
             "down" if self.settings.cam != CameraMode::Free => {
-                self.camera.on_drag(&mut self.settings, 0.0, -14.0, now_ms);
+                self.camera.on_drag(&mut self.settings, 0.0, -KEY_TURN[1], now_ms);
                 cx.notify();
             }
             "+" | "=" => {

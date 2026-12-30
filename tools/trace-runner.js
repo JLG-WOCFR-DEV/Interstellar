@@ -62,7 +62,8 @@ async function trace(page,o,api,view,inputs,variant={}){
         ...(src.includes('noiseTex')?[{binding:8,resource:noise.createView()}]:[]),
         // Full light among it.
         ...(src.includes('gasLight')?[{binding:9,resource:tex3(255).createView()}]:[]),
-        ...(src.includes('gasGlow:')?[{binding:10,resource:tex3(0).createView()}]:[])]});
+        ...(src.includes('gasGlow:')?[{binding:10,resource:tex3(0).createView()}]:[]),
+        ...(src.includes('cellTex')?[{binding:11,resource:tex3(128).createView()}]:[])]});
       const enc=device.createCommandEncoder(),pass=enc.beginComputePass();pass.setPipeline(pipe);pass.setBindGroup(0,bg);pass.dispatchWorkgroups(Math.ceil(inputs.length/32));pass.end();enc.copyBufferToBuffer(out,0,read,0,N*144);device.queue.submit([enc.finish()]);
       await read.mapAsync(GPUMapMode.READ);values=new Float32Array(read.getMappedRange().slice(0));read.unmap();await device.queue.onSubmittedWorkDone();if(errors.length)throw new Error(errors.join('\n'));
     }finally{device.destroy();}

@@ -52,13 +52,21 @@ async function openPage(browser, url, query) {
 }
 
 // Same frame times on every page, so the camera, jitter and accumulation match.
+// The app skips a frame while two are still on the GPU: give it again until it
+// is drawn, or a busy GPU would leave each page with its own number of samples.
 async function runFrames(page, from, count) {
-  await page.evaluate(async ([from, count]) => {
+  const drawn = await page.evaluate(async ([from, count]) => {
+    const frames = () => JSON.parse(window.gargantua.stats()).frames;
+    const start = frames(), end = performance.now() + 30000;
     for (let i = 0; i < count; i++) {
-      window.gargantua.frame(from + i * 16);
-      await new Promise(r => setTimeout(r, 0));
+      while (frames() === start + i && performance.now() < end) {
+        window.gargantua.frame(from + i * 16);
+        await new Promise(r => setTimeout(r, 0));
+      }
     }
+    return frames() - start;
   }, [from, count]);
+  assert.equal(drawn, count, 'frames were lost');
 }
 
 async function snapshot(page) {

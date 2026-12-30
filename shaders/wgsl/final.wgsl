@@ -120,6 +120,11 @@ fn burntFilm(xIn: vec3f, haze: f32) -> vec3f {
   c = fog + (1.0 - fog)*c;
   return pow(c, vec3f(1.0/2.2));
 }
+// The Pillars of Creation: a film with deep shadows and clean colours.
+fn pillarFilm(x: vec3f) -> vec3f {
+  let film = pow(1.0 - exp(-2.0*max(x, vec3f(0.0))), vec3f(1.0/2.2));
+  return mix(film, film*film*(3.0 - 2.0*film), 0.65);
+}
 fn sound(v: vec4f) -> vec4f { return vec4f(sanitizeHdr(v.rgb), sanitizeHdr(v.aaa).r); }
 // A bloom level through a cubic B-spline: a plain bilinear read shows its
 // coarse grid once the glow is pushed this far.
@@ -245,6 +250,8 @@ fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
     // Far views are shot darker than those among the gas: open up.
     let open = u.x*mix(4.6, 1.0, film);
     col = burntFilm(col*open, mix(9.0, 2.2, film)*haze*open);
+  } else if (fx.y < -0.5 && tm < 0.5) {
+    col = pillarFilm(col*u.x);
   } else if (tm < 0.5) {
     col = agx(col*u.x, punchy, film);
   } else if (tm < 1.5) {

@@ -6,10 +6,15 @@ use crate::settings::{
     BlackHolePreset, CameraMode, HALTON, ImageStyle, Metric, QualityPreset, Settings, ToneMap,
     history_weight,
 };
-use crate::{fall, ice, sea};
+use crate::tour::{self, Tour};
+use crate::{fall, ice, nebula, sea};
 use crate::ship::{CABIN_DIST_MAX, CABIN_DIST_MIN, CABIN_PITCH_MAX,
     self, SHIP_DIST, SHIP_DIST_MAX, SHIP_DIST_MIN, SHIP_PITCH, SHIP_SIZE, SHIP_YAW, ShipView,
 };
+
+/// What an arrow key drags, in pixels: about 6° a tap once the glide is over,
+/// and a steady turn while it is held.
+pub const KEY_TURN: [f64; 2] = [3.0, 2.5];
 
 pub const INTERSTELLAR_YAW: f64 = 0.28;
 pub const INTERSTELLAR_PITCH: f64 = 0.060;
@@ -63,6 +68,8 @@ const PLANET_GLIDE_MS: f64 = 7000.0;
 /// Height of the sea view, and the distance at which it stops following its wave.
 const SEA_HEIGHT: f64 = 0.0030;
 const SEA_LEAVE: f64 = 1.03;
+/// The same from the cockpit.
+const SEA_CABIN: f64 = 0.0034;
 /// Where an approach to the ship starts.
 const SHIP_FAR: [f64; 3] = [-1.2, 0.42, 1.9];
 /// Where the shot of the cockpit starts: at the back, turned to the side.
@@ -280,7 +287,7 @@ pub struct Destination {
     pub cam: CameraMode,
 }
 
-pub const DESTINATIONS: [Destination; 4] = [
+pub const DESTINATIONS: [Destination; 5] = [
     Destination {
         id: "gargantua",
         name: "Gargantua",
@@ -304,6 +311,12 @@ pub const DESTINATIONS: [Destination; 4] = [
         name: "Soleil",
         tagline: "Taches, arches et vent de plasma",
         cam: CameraMode::Sun,
+    },
+    Destination {
+        id: "nebula",
+        name: "Piliers de la Création",
+        tagline: "Colonnes de poussière et étoiles naissantes",
+        cam: CameraMode::Nebula,
     },
 ];
 
@@ -344,7 +357,7 @@ pub struct Shot {
     pub hint: &'static str,
 }
 
-pub const SHOTS: [Shot; 17] = [
+pub const SHOTS: [Shot; 27] = [
     Shot { id: "wide", place: "gargantua", name: "Vue large", hint: "Le trou noir et son disque en entier" },
     Shot { id: "gas", place: "gargantua", name: "Dans le gaz", hint: "Au milieu des nappes de gaz du disque" },
     Shot { id: "edge", place: "gargantua", name: "Au bord", hint: "Là où le disque plonge vers l’horizon" },
@@ -353,21 +366,31 @@ pub const SHOTS: [Shot; 17] = [
     Shot { id: "burst", place: "gargantua", name: "Éruption", hint: "Une boucle de gaz arrachée au disque (E)" },
     Shot { id: "ship", place: "gargantua", name: "Vaisseau", hint: "En poursuite d’un vaisseau minuscule au-dessus du gaz" },
     Shot { id: "cabin", place: "gargantua", name: "Cockpit", hint: "À bord du vaisseau, le trou noir derrière la verrière" },
+    Shot { id: "undock", place: "gargantua", name: "Détachement", hint: "La navette quitte l’anneau, puis le regard descend vers Gargantua" },
     Shot { id: "arrival", place: "planet", name: "Arrivée", hint: "La planète sous la lumière du disque" },
+    Shot { id: "tour", place: "planet", name: "Survol guidé", hint: "De l’orbite à la vague, puis face au trou : 70 secondes" },
     Shot { id: "clouds", place: "planet", name: "Mer de nuages", hint: "Au sommet des nuages" },
     Shot { id: "sea", place: "planet", name: "Ras des vagues", hint: "Face à une vague géante, Gargantua à l’horizon" },
+    Shot { id: "sea-cabin", place: "planet", name: "Cockpit", hint: "À bord du vaisseau au ras des vagues, l’eau sur la verrière" },
     Shot { id: "ice-arrival", place: "ice", name: "Arrivée", hint: "La planète gelée sous la lumière du disque" },
+    Shot { id: "ice-tour", place: "ice", name: "Survol guidé", hint: "De l’orbite au canyon, puis face au trou : 70 secondes" },
     Shot { id: "ice-cliffs", place: "ice", name: "Falaises", hint: "Dans un canyon de nuages gelés, Gargantua au bout" },
     Shot { id: "ice-ground", place: "ice", name: "Ras de la glace", hint: "Sur le glacier, sous les nuages gelés" },
+    Shot { id: "ice-cabin", place: "ice", name: "Cockpit", hint: "À bord du vaisseau dans le canyon, le givre sur la verrière" },
     Shot { id: "globe", place: "sun", name: "Globe", hint: "Le Soleil entier et sa couronne" },
     Shot { id: "surface", place: "sun", name: "Surface", hint: "Taches et arches de près" },
     Shot { id: "flare", place: "sun", name: "Éruption", hint: "Une éruption dans la région visible (E)" },
+    Shot { id: "nebula-face", place: "nebula", name: "Face", hint: "Les trois piliers devant le gaz bleu" },
+    Shot { id: "nebula-tour", place: "nebula", name: "Survol guidé", hint: "Autour des piliers, dans la poussière, puis vers l’amas : 55 secondes" },
+    Shot { id: "nebula-heads", place: "nebula", name: "Entre les têtes", hint: "Au ras des colonnes, dans l’ombre de l’amas" },
+    Shot { id: "nebula-jet", place: "nebula", name: "Jet", hint: "Une étoile naissante souffle deux jets hors de sa colonne" },
+    Shot { id: "nebula-cluster", place: "nebula", name: "Amas", hint: "Les jeunes étoiles qui sculptent les piliers" },
 ];
 
 impl Shot {
     /// The view its place opens on.
     pub fn is_home(&self) -> bool {
-        matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface")
+        matches!(self.id, "wide" | "arrival" | "ice-arrival" | "surface" | "nebula-face")
     }
 
     /// The one after `last`, or after the view the place opens on.
@@ -403,6 +426,8 @@ struct Glide {
     ms: f64,
     /// Where distances count from: 0 the centre, 1 the ground.
     ground: f64,
+    /// The guided flight, instead of all that.
+    tour: Option<Tour>,
 }
 
 impl Glide {
@@ -449,6 +474,8 @@ pub struct RenderState {
     pub worm: u8,
     /// The Sun's scene (cam_pos in solar radii) instead of the hole's.
     pub sun: bool,
+    /// The Pillars of Creation (nebula.rs) instead of it.
+    pub nebula: bool,
     pub probe_r: f32,
     pub probe_inc: f32,
     pub beta: [f32; 3],
@@ -457,6 +484,9 @@ pub struct RenderState {
     pub quality: QualityPreset,
     pub sample_count: u32,
     pub use_cache: bool,
+    /// Whether the hole seen from near a planet may be kept from one picture to
+    /// the next. Off, a picture depends on its state alone.
+    pub hold: bool,
     pub reuse_scene: bool,
     pub moving: bool,
     pub motion_scale: f32,
@@ -483,8 +513,15 @@ pub struct RenderState {
     pub sun_options: [f32; 3],
     /// The ship, where the view shows it (ship.wgsl).
     pub ship: Option<ShipView>,
+    /// The ring ship that its shuttle has left, seen from there (DET9).
+    pub ring_ship: Option<ShipView>,
+    /// How long ago that was (s).
+    pub undock: Option<f64>,
     /// Over a planet: yaw, pitch and altitude of the camera, in planet radii.
     pub over: Option<[f64; 3]>,
+    /// The centre of that planet from the camera, in its radii, along the axes
+    /// of the world.
+    pub below: [f64; 3],
 }
 
 impl RenderState {
@@ -502,7 +539,7 @@ impl RenderState {
     }
 
     fn gas_distance(&self) -> f32 {
-        if self.sun || !self.lensing || self.style != ImageStyle::Cinema {
+        if self.sun || self.nebula || !self.lensing || self.style != ImageStyle::Cinema {
             return f32::INFINITY;
         }
         let [x, y, z] = self.cam_pos;
@@ -546,6 +583,18 @@ pub struct CameraController {
     pub ship_vpitch: f64,
     /// Camera position around the ship.
     pub ship_pos: [f64; 3],
+    /// Over a planet, seen from the cockpit of the ship.
+    pub aboard: bool,
+    /// Aboard, over the gas: whether the pilot looks at the console from close by
+    /// (QA1), how far on the way there (0 to 1), and the turn of the head and the
+    /// zoom there. `cabin` stays as it was, to come back to.
+    console: bool,
+    lean: f64,
+    console_look: [f64; 3],
+    /// Aboard, over the gas: seconds since the shuttle left the ring (DET9).
+    undock: Option<f64>,
+    /// Focal length and shape of the last picture.
+    lens: [f64; 2],
     /// Yaw and pitch of the sea view, once shown: the ship circles ahead of it.
     pub ship_sea: Option<[f64; 2]>,
     /// The sea view runs before a giant wave, this many of its heights ahead.
@@ -571,6 +620,8 @@ pub struct CameraController {
     /// Flare asked for at the Sun: its start (disc time) and its region.
     pub sun_flare_t0: f64,
     pub sun_flare_region: u8,
+    /// The camera among the Pillars of Creation.
+    pub nebula: nebula::Camera,
     /// Eruption of the disk asked for: its start (disc time) and its place.
     pub burst_asked: Option<(f64, burst::Place)>,
     /// Time its light took to the camera that asked.
@@ -633,6 +684,12 @@ impl Default for CameraController {
             ship_vyaw: 0.0,
             ship_vpitch: 0.0,
             ship_pos: [0.0, 0.0, 6.0],
+            aboard: false,
+            console: false,
+            lean: 0.0,
+            console_look: [0.0, 0.0, 1.0],
+            undock: None,
+            lens: [2.0, 16.0 / 9.0],
             ship_sea: None,
             sea_ride: None,
             ice_high: None,
@@ -651,6 +708,7 @@ impl Default for CameraController {
             sun_pos: pos_from_orbit(SUN_YAW, SUN_PITCH, SUN_DIST),
             sun_flare_t0: SUN_FLARE_NONE,
             sun_flare_region: 0,
+            nebula: nebula::Camera::default(),
             burst_asked: None,
             burst_way: 0.0,
             last_view: ([4.8, 1.05, 16.8], [0.96, 0.0, -0.27, 0.0, 1.0, 0.0, 0.27, 0.0, 0.96], 2.356),
@@ -711,7 +769,7 @@ impl CameraController {
             && !settings.jets
             && !settings.bundles
             && !settings.probe
-            && !settings.sun_visible()
+            && !settings.apart()
             && !settings.planet_visible()
             && !settings.worm_visible()
     }
@@ -750,6 +808,11 @@ impl CameraController {
         }
     }
 
+    /// Stays where it is: a pose given from outside wins over a move under way.
+    pub fn stop_glide(&mut self) {
+        self.glide = None;
+    }
+
     pub fn clamp_orbit_dist(&mut self, settings: &Settings) {
         self.dist = self.dist.clamp(Self::orbit_min_dist(settings), 40.0);
     }
@@ -771,6 +834,10 @@ impl CameraController {
 
     pub fn apply_preset(&mut self, preset: BlackHolePreset, settings: &mut Settings, now_ms: f64) {
         settings.apply_preset(preset);
+        if preset == BlackHolePreset::LowPower {
+            self.reset_accum();
+            return;
+        }
         self.glide = None;
         self.vyaw = 0.0;
         self.vpitch = 0.0;
@@ -778,7 +845,8 @@ impl CameraController {
         self.look_yaw = 0.0;
         self.look_pitch = 0.0;
         match preset {
-            BlackHolePreset::Interstellar | BlackHolePreset::LowPower => {
+            BlackHolePreset::LowPower => {}
+            BlackHolePreset::Interstellar => {
                 self.yaw = INTERSTELLAR_YAW;
                 self.pitch = INTERSTELLAR_PITCH;
                 self.dist = INTERSTELLAR_DIST;
@@ -823,6 +891,7 @@ impl CameraController {
             CameraMode::Planet => self.planet_pos,
             CameraMode::Wormhole => self.worm_pos,
             CameraMode::Sun => self.sun_pos,
+            CameraMode::Nebula => self.nebula.view.eye(),
             CameraMode::Ship => self.ship_pos,
             CameraMode::Cabin => self.cabin_pos,
             CameraMode::Orbit | CameraMode::Cinematic | CameraMode::Flyby | CameraMode::Fall => {
@@ -845,6 +914,7 @@ impl CameraController {
     }
 
     pub fn set_mode(&mut self, settings: &mut Settings, mode: CameraMode, now_ms: f64) {
+        (self.aboard, self.console, self.undock) = (false, false, None);
         if settings.cam == CameraMode::Geodesic && mode != CameraMode::Geodesic {
             let p = self.geo.world_pos(settings.metric, settings.spin as f64);
             self.set_from_pos(p);
@@ -861,10 +931,11 @@ impl CameraController {
         } else if settings.cam == CameraMode::Cabin && mode != CameraMode::Cabin {
             self.set_from_pos(self.cabin_pos);
         }
-        // Leaving the Sun returns to the last orbit: its positions are in
-        // solar radii, not in the hole's units.
+        // Leaving the Sun or the nebula returns to the last orbit: their
+        // positions are not in the hole's units.
         settings.cam = mode;
         self.glide = None;
+        self.nebula.stop();
         self.sea_ride = None;
         self.ice_high = None;
         self.vyaw = 0.0;
@@ -928,6 +999,10 @@ impl CameraController {
                 self.sun_vyaw = 0.0;
                 self.sun_vpitch = 0.0;
             }
+            CameraMode::Nebula => {
+                (settings.probe, settings.planet, settings.worm, settings.compare) = (false, false, false, false);
+                self.intro = false;
+            }
             CameraMode::Ship | CameraMode::Cabin => {
                 settings.planet = false;
                 settings.worm = false;
@@ -943,6 +1018,7 @@ impl CameraController {
     /// Moves to a shot, at once or in a glide (which films skip).
     pub fn shoot(&mut self, settings: &mut Settings, shot: &Shot, now_ms: f64, glide: bool) {
         let place = Destination::find(shot.place).expect("a shot of a known place");
+        self.console = false;
         match shot.id {
             "flyby" => return self.set_mode(settings, CameraMode::Flyby, now_ms),
             "fall" => return self.set_mode(settings, CameraMode::Fall, now_ms),
@@ -957,7 +1033,7 @@ impl CameraController {
         }
         let cam = match shot.id {
             "ship" => CameraMode::Ship,
-            "cabin" => CameraMode::Cabin,
+            "cabin" | "undock" => CameraMode::Cabin,
             _ => place.cam,
         };
         let other_planet = cam == CameraMode::Planet && settings.ice != place.is_ice();
@@ -971,6 +1047,35 @@ impl CameraController {
                 self.cabin = CABIN_FAR;
             }
         }
+        if cam == CameraMode::Nebula {
+            if shot.id == "nebula-tour" {
+                self.nebula.fly(now_ms, glide);
+            } else {
+                self.nebula.go(nebula::shot(shot.id), now_ms, glide);
+            }
+            self.reset_accum();
+            return;
+        }
+        self.undock = None;
+        if shot.id == "undock" {
+            (self.glide, self.cabin, self.cabin_v, self.intro) = (None, ship::CABIN_VIEW, [0.0; 2], false);
+            self.set_undock(Some(if glide { 0.0 } else { ship::UNDOCK_STILL }));
+            return;
+        }
+        if matches!(shot.id, "tour" | "ice-tour") {
+            let tour = if settings.ice { Tour::ice(ICE_CLIFFS) } else { Tour::ocean(self.disk_time, settings.speed as f64) };
+            (self.sea_ride, self.aboard, self.ship_sea) = (None, false, Some(tour.low()));
+            (self.planet_vyaw, self.planet_vpitch) = (0.0, 0.0);
+            let (start, _) = tour.at(if glide { 0.0 } else { tour::LENGTH }, self.disk_time);
+            [self.planet_yaw, self.planet_pitch, self.planet_dist] = start;
+            (self.glide, self.ice_high) = (None, None);
+            if glide {
+                let ms = 1000.0 * tour::LENGTH;
+                self.glide = Some(Glide { from: start, to: start, t0_ms: now_ms, ms, ground: 1.0, tour: Some(tour) });
+            }
+            self.reset_accum();
+            return;
+        }
         let ms = if glide { SHOT_GLIDE_MS } else { 0.0 };
         let (to, ground) = match shot.id {
             "wide" => ([self.yaw, INTERSTELLAR_PITCH, INTERSTELLAR_DIST], 0.0),
@@ -980,13 +1085,14 @@ impl CameraController {
             "ship" => ([SHIP_YAW, SHIP_PITCH, SHIP_DIST], 0.0),
             "cabin" => (ship::CABIN_VIEW, 0.0),
             "clouds" => (PLANET_CLOUDS, 1.0),
-            "sea" => {
+            "sea" | "sea-cabin" => {
                 let (yaw, pitch) = sea::view(self.disk_time + ms / 1000.0 * settings.speed as f64);
                 self.ship_sea = Some([yaw, pitch]);
-                ([yaw, pitch, 1.0 + SEA_HEIGHT], 1.0)
+                let high = if shot.id == "sea" { SEA_HEIGHT } else { SEA_CABIN };
+                ([yaw, pitch, 1.0 + high], 1.0)
             }
-            "ice-cliffs" | "ice-ground" => {
-                let view = if shot.id == "ice-cliffs" { ICE_CLIFFS } else { ICE_GROUND };
+            "ice-cliffs" | "ice-ground" | "ice-cabin" => {
+                let view = if shot.id == "ice-ground" { ICE_GROUND } else { ICE_CLIFFS };
                 self.ship_sea = Some([view[0], view[1]]);
                 (view, 1.0)
             }
@@ -994,7 +1100,8 @@ impl CameraController {
             "surface" => ([SUN_YAW, SUN_PITCH, SUN_DIST], 1.0),
             _ => ([PLANET_YAW, PLANET_PITCH, PLANET_DIST], 1.0),
         };
-        self.sea_ride = (shot.id == "sea").then_some(sea::AHEAD);
+        self.sea_ride = matches!(shot.id, "sea" | "sea-cabin").then_some(sea::AHEAD);
+        self.aboard = matches!(shot.id, "sea-cabin" | "ice-cabin");
         if shot.id == "burst" && Self::can_burst(settings) {
             let view = orbit_pose(to[0], to[1], to[2], false);
             let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
@@ -1033,7 +1140,7 @@ impl CameraController {
             // The short way round.
             let turn = std::f64::consts::TAU;
             let yaw = to[0] + ((from[0] - to[0]) / turn).round() * turn;
-            self.glide = Some(Glide { from, to: [yaw, to[1], to[2]], t0_ms: now_ms, ms, ground });
+            self.glide = Some(Glide { from, to: [yaw, to[1], to[2]], t0_ms: now_ms, ms, ground, tour: None });
         } else {
             for (v, to) in view.into_iter().zip(to) {
                 *v = to;
@@ -1048,7 +1155,7 @@ impl CameraController {
     /// of Gargantua.
     pub fn travel(&mut self, settings: &mut Settings, to: &Destination, now_ms: f64, glide: bool) {
         settings.ice = to.is_ice();
-        self.ship_sea = None;
+        (self.ship_sea, self.aboard) = (None, false);
         self.set_mode(settings, to.cam, now_ms);
         self.vyaw = 0.0;
         self.vpitch = 0.0;
@@ -1063,10 +1170,12 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: PLANET_GLIDE_MS,
                         ground: 1.0,
+                        tour: None,
                     });
                 }
             }
             CameraMode::Wormhole => {}
+            CameraMode::Nebula => self.nebula.arrive(now_ms, glide),
             CameraMode::Sun => {
                 let view = [SUN_YAW, SUN_PITCH, SUN_DIST];
                 [self.sun_yaw, self.sun_pitch, self.sun_dist] = view;
@@ -1077,6 +1186,7 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: SUN_GLIDE_MS,
                         ground: 0.0,
+                        tour: None,
                     });
                 }
             }
@@ -1093,6 +1203,7 @@ impl CameraController {
                         t0_ms: now_ms,
                         ms: ORBIT_GLIDE_MS,
                         ground: 0.0,
+                        tour: None,
                     });
                 } else {
                     [self.yaw, self.pitch, self.dist] = view;
@@ -1104,7 +1215,88 @@ impl CameraController {
 
     /// The camera moves on its own or under the pointer.
     pub fn moving(&self) -> bool {
-        self.dragging || self.intro || self.glide.is_some()
+        self.dragging || self.intro || self.glide.is_some() || self.nebula.gliding()
+    }
+
+    /// Board the tracked ship (`CameraMode::Ship`), keeping its exact orbit,
+    /// heading, thrust load and the previous exterior chase camera, or return outside.
+    pub fn set_aboard(&mut self, settings: &Settings, on: bool) -> bool {
+        if settings.cam != CameraMode::Ship || self.aboard == on {
+            return false;
+        }
+        self.aboard = on;
+        self.glide = None;
+        (self.ship_vyaw, self.ship_vpitch) = (0.0, 0.0);
+        self.cabin_v = [0.0; 2];
+        if on {
+            self.cabin = ship::CABIN_VIEW;
+        }
+        self.reset_accum();
+        true
+    }
+
+    pub fn toggle_aboard(&mut self, settings: &Settings) -> bool {
+        self.set_aboard(settings, !self.aboard)
+    }
+
+    /// Seconds since the shuttle left the ring ship, while it can be seen.
+    pub fn undock(&self) -> Option<f64> {
+        self.undock
+    }
+
+    pub fn set_undock(&mut self, t: Option<f64>) {
+        self.undock = t.filter(|t| (0.0..ship::UNDOCK_LENGTH).contains(t));
+        self.reset_accum();
+    }
+
+    /// Whether there is a console to read: in the cockpit over the gas.
+    pub fn can_read_console(&self, settings: &Settings) -> bool {
+        settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard
+    }
+
+    /// Whether the console is seen from close by, or about to be.
+    pub fn console(&self) -> bool {
+        self.console
+    }
+
+    /// Leans to the console, or back to where the pilot was looking.
+    pub fn set_console(&mut self, settings: &Settings, on: bool) -> bool {
+        if self.console == on || !self.can_read_console(settings) {
+            return false;
+        }
+        self.console = on;
+        if on {
+            // The head stops there; a glide goes on, to where it comes back.
+            self.cabin_v = [0.0; 2];
+            if self.lean == 0.0 {
+                self.console_look = [0.0, 0.0, 1.0];
+            }
+        }
+        self.reset_accum();
+        true
+    }
+
+    pub fn toggle_console(&mut self, settings: &Settings) -> bool {
+        self.set_console(settings, !self.console)
+    }
+
+    /// Goes on leaning, at once under prefers-reduced-motion. Away from the
+    /// cockpit nothing is left of it.
+    fn step_lean(&mut self, settings: &Settings, dt: f64) {
+        if !self.can_read_console(settings) {
+            (self.console, self.lean) = (false, 0.0);
+            return;
+        }
+        let by = if self.reduced_motion { 1.0 } else { dt / ship::CONSOLE_TIME };
+        self.lean = (self.lean + if self.console { by } else { -by }).clamp(0.0, 1.0);
+    }
+
+    fn leaned(&self) -> ([f64; 2], [f64; 3]) {
+        let ([yaw, pitch], eye) = ship::lean(self.cabin, self.lean, self.console_look, self.lens[0], self.lens[1]);
+        let Some(t) = self.undock else { return ([yaw, pitch], eye) };
+        let (up, seat) = ship::undock_seat(t, self.cabin[2]);
+        let away = 1.0 - self.lean * self.lean * (3.0 - 2.0 * self.lean);
+        ([yaw, pitch + away * up], std::array::from_fn(|i| eye[i] + away * seat[i]))
     }
 
     /// Leftover speed of the camera in use; the others' never decays.
@@ -1113,6 +1305,8 @@ impl CameraController {
             CameraMode::Planet => (self.planet_vyaw, self.planet_vpitch),
             CameraMode::Wormhole => (self.worm_vyaw, self.worm_vpitch),
             CameraMode::Sun => (self.sun_vyaw, self.sun_vpitch),
+            CameraMode::Nebula => self.nebula.v.into(),
+            CameraMode::Ship if self.aboard => self.cabin_v.into(),
             CameraMode::Ship => (self.ship_vyaw, self.ship_vpitch),
             CameraMode::Cabin => self.cabin_v.into(),
             CameraMode::Orbit | CameraMode::Free => (self.vyaw, self.vpitch),
@@ -1123,10 +1317,14 @@ impl CameraController {
 
     fn step_glide(&mut self, settings: &Settings, now_ms: f64) {
         let Some(glide) = self.glide else { return };
-        let (p, done) = glide.at(now_ms);
+        let (p, done) = match glide.tour {
+            Some(tour) => tour.at((now_ms - glide.t0_ms) / 1000.0, self.disk_time),
+            None => glide.at(now_ms),
+        };
         match settings.cam {
             CameraMode::Planet => [self.planet_yaw, self.planet_pitch, self.planet_dist] = p,
             CameraMode::Sun => [self.sun_yaw, self.sun_pitch, self.sun_dist] = p,
+            CameraMode::Ship if self.aboard => self.cabin = p,
             CameraMode::Ship => [self.ship_yaw, self.ship_pitch, self.ship_dist] = p,
             CameraMode::Cabin => self.cabin = p,
             CameraMode::Orbit => [self.yaw, self.pitch, self.dist] = p,
@@ -1191,12 +1389,21 @@ impl CameraController {
             self.sun_vpitch = dy * k;
             self.sun_yaw += self.sun_vyaw;
             self.sun_pitch = (self.sun_pitch + self.sun_vpitch).clamp(-1.35, 1.35);
-        } else if settings.cam == CameraMode::Ship {
+        } else if settings.cam == CameraMode::Nebula {
+            self.nebula.drag(dx, dy);
+        } else if settings.cam == CameraMode::Ship && !self.aboard {
             self.ship_vyaw = -dx * 0.006;
             self.ship_vpitch = dy * 0.006;
             self.ship_yaw += self.ship_vyaw;
             self.ship_pitch = (self.ship_pitch + self.ship_vpitch).clamp(-1.35, 1.35);
-        } else if settings.cam == CameraMode::Cabin {
+        } else if settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard {
+            if self.console {
+                let [yaw, pitch, _] = &mut self.console_look;
+                *yaw = (*yaw - dx * 0.0015).clamp(-ship::CONSOLE_TURN, ship::CONSOLE_TURN);
+                *pitch = (*pitch + dy * 0.0015).clamp(-ship::CONSOLE_TURN, ship::CONSOLE_TURN);
+                self.reset_accum();
+                return;
+            }
             // The head turns: what is seen follows the hand.
             self.cabin_v = [-dx * 0.003, dy * 0.003];
             self.cabin[0] += self.cabin_v[0];
@@ -1235,10 +1442,17 @@ impl CameraController {
             // Altitude scales, so the last stretch to the surface slows down.
             self.sun_dist = 1.0
                 + ((self.sun_dist - 1.0) * factor).clamp(SUN_DIST_MIN - 1.0, SUN_DIST_MAX - 1.0);
-        } else if settings.cam == CameraMode::Ship {
+        } else if settings.cam == CameraMode::Nebula {
+            self.nebula.zoom(factor);
+        } else if settings.cam == CameraMode::Ship && !self.aboard {
             self.ship_dist = (self.ship_dist * factor).clamp(SHIP_DIST_MIN, SHIP_DIST_MAX);
-        } else if settings.cam == CameraMode::Cabin {
-            self.cabin[2] = (self.cabin[2] * factor).clamp(CABIN_DIST_MIN, CABIN_DIST_MAX);
+        } else if settings.cam == CameraMode::Cabin || settings.cam == CameraMode::Ship && self.aboard {
+            if self.console {
+                let [near, far] = ship::CONSOLE_ZOOM;
+                self.console_look[2] = (self.console_look[2] * factor).clamp(near, far);
+            } else {
+                self.cabin[2] = (self.cabin[2] * factor).clamp(CABIN_DIST_MIN, CABIN_DIST_MAX);
+            }
         } else if settings.cam == CameraMode::Wormhole {
             self.worm_move(factor.ln());
         } else if settings.cam == CameraMode::Free {
@@ -1259,7 +1473,7 @@ impl CameraController {
     fn keep_clear(&self, settings: &Settings, pos: &mut [f32; 3]) {
         let planet = settings.planet_visible();
         if !(planet || settings.probe)
-            || matches!(settings.cam, CameraMode::Planet | CameraMode::Wormhole | CameraMode::Sun)
+            || matches!(settings.cam, CameraMode::Planet | CameraMode::Wormhole | CameraMode::Sun | CameraMode::Nebula)
         {
             return;
         }
@@ -1321,6 +1535,7 @@ impl CameraController {
         } else {
             (delta_ms / 1000.0).min(0.1)
         };
+        self.undock = self.undock.map(|t| t + dt_f).filter(|&t| t < ship::UNDOCK_LENGTH && settings.cam == CameraMode::Cabin);
         // Filmed moves hold still while paused, and take up where they were
         // after a gap (hidden tab, sleeping window): hosts cap delta_ms, so
         // the gap is read from the clock.
@@ -1335,10 +1550,11 @@ impl CameraController {
             }
             self.intro_t0_ms += held;
         }
+        if let Some(glide) = self.glide.as_mut() {
+            glide.t0_ms += if glide.tour.is_some() { held } else { lost };
+        }
+        self.nebula.wait(if self.nebula.flies() { held } else { lost });
         if lost > 0.0 {
-            if let Some(glide) = self.glide.as_mut() {
-                glide.t0_ms += lost;
-            }
             if let Some(fly) = self.worm_fly.as_mut() {
                 fly.2 += lost;
             }
@@ -1348,10 +1564,18 @@ impl CameraController {
         // wide view the banks would boil past the camera.
         self.disk_time += dt_f * settings.speed as f64 * (1.0 - GAS_SLOWNESS * self.among);
 
-        let gliding = self.glide.is_some();
+        // A guided flight waits while paused.
+        let gliding = self.glide.is_some_and(|g| !(settings.paused && g.tour.is_some()));
         self.step_glide(settings, now_ms);
+        let mut focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+        self.lens = [focal as f64, scene_w.max(1) as f64 / scene_h.max(1) as f64];
+        // The pilot leans while paused too.
+        let lean = self.lean;
+        self.step_lean(settings, (delta_ms / 1000.0).clamp(0.0, 0.1));
         let cam = self.advance_camera(settings, now_ms, dt_f);
         let moving = self.dragging
+            || self.lean != lean
+            || (!settings.paused && self.undock.is_some())
             || gliding
             || self.coasting(settings) > 1e-5
             || (now_ms - self.last_interact_ms) < 250.0
@@ -1387,8 +1611,8 @@ impl CameraController {
         if settings.worm_visible() && cam.worm == 0 {
             cam = worm_chart_frame(cam);
         }
-        let sun = settings.sun_visible();
-        let cache_mode = !sun
+        let (sun, apart) = (settings.sun_visible(), settings.apart());
+        let cache_mode = !apart
             && !moving
             && !settings.paused
             && settings.speed > 0.0
@@ -1410,17 +1634,20 @@ impl CameraController {
         } else {
             0.0
         };
-        // At the Sun the steps only set its detail (sunDetail in sun.wgsl):
+        // At the Sun and the nebula the steps only set the detail (sunDetail in sun.wgsl):
         // no bonus at rest, or the detail would change whenever the camera
         // stops, and a weak GPU would slow down at rest.
-        let eff_steps = if sun {
+        let eff_steps = if apart {
             eff_steps_base
         } else if settings.kerr_rays() {
             (eff_steps_base + kerr_extra).min(300.0)
         } else {
-            (eff_steps_base + extra).min(220.0)
+            // Little effort stays little at rest (thrift in scene.wgsl).
+            (eff_steps_base + if eff_steps_base <= 58.0 { kerr_extra } else { extra }).min(220.0)
         };
-        let focal = 1.0 / (settings.fov * std::f32::consts::PI / 360.0).tan();
+        if settings.nebula_visible() {
+            focal /= self.nebula.view.field as f32;
+        }
 
         let state = RenderState {
             disk_time: self.disk_time as f32,
@@ -1431,14 +1658,14 @@ impl CameraController {
             cam_rot: cam.cam_rot,
             jx,
             jy,
-            lensing: settings.lensing && !sun,
+            lensing: settings.lensing && !apart,
             doppler: settings.doppler,
             kerr: settings.metric == Metric::Kerr,
             spin: settings.hole_spin(),
             jets: settings.kerr_visual() && settings.jets,
             hdr_mode: settings.hdr_mode,
             tonemap: settings.tonemap,
-            compare: settings.compare && !sun,
+            compare: settings.compare && !apart,
             bundles: settings.kerr_visual() && settings.bundles,
             style: settings.style,
             probe: settings.probe || settings.planet_visible() || settings.worm_visible(),
@@ -1446,6 +1673,7 @@ impl CameraController {
             ice: settings.planet_visible() && settings.ice,
             worm: if settings.worm_visible() { cam.worm } else { 0 },
             sun,
+            nebula: settings.nebula_visible(),
             probe_r: settings.probe_r,
             probe_inc: settings.orbit_inclination(),
             beta: cam.beta,
@@ -1454,6 +1682,7 @@ impl CameraController {
             quality: settings.quality,
             sample_count: self.sample_count,
             use_cache: cache_mode,
+            hold: settings.ray_cache,
             reuse_scene,
             moving,
             motion_scale,
@@ -1467,7 +1696,7 @@ impl CameraController {
             bloom_on: settings.bloom_on,
             film_burn: settings.film_burn
                 && settings.style == ImageStyle::Cinema
-                && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun),
+                && !matches!(settings.cam, CameraMode::Planet | CameraMode::Sun | CameraMode::Nebula),
             gas_glow: settings.gas_glow && settings.style == ImageStyle::Cinema,
             expo,
             bloom: settings.bloom,
@@ -1488,12 +1717,20 @@ impl CameraController {
                 if settings.sun_loops { 1.0 } else { 0.0 },
                 if settings.sun_corona { 1.0 } else { 0.0 },
             ],
-            ship: self.ship(settings, now_ms),
+            ship: self.ship(settings, now_ms, &cam),
+            ring_ship: self.ring_ship(settings),
+            undock: self.undock,
             over: (settings.cam == CameraMode::Planet).then(|| {
                 let c = planet_center(settings, self.disk_time);
                 let from: f64 = (0..3).map(|i| (self.planet_pos[i] - c[i]).powi(2)).sum();
                 [self.planet_yaw, self.planet_pitch, from.sqrt() / PLANET_RADIUS as f64 - 1.0]
             }),
+            below: if settings.cam == CameraMode::Planet {
+                let c = planet_center(settings, self.disk_time);
+                std::array::from_fn(|i| (c[i] - self.planet_pos[i]) / PLANET_RADIUS as f64)
+            } else {
+                [0.0; 3]
+            },
             burst: if Self::can_burst(settings) {
                 let far = cam.cam_pos.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt();
                 burst::events(self.disk_time, self.burst_asked, far, self.reduced_motion)
@@ -1507,25 +1744,49 @@ impl CameraController {
         state
     }
 
+    /// The ring ship its shuttle has left, from the cockpit of that one.
+    fn ring_ship(&self, settings: &Settings) -> Option<ShipView> {
+        let t = self.undock?;
+        if settings.cam != CameraMode::Cabin || settings.compare || settings.worm_visible() || !settings.lensing {
+            return None;
+        }
+        let eye = self.leaned().1;
+        let from = [ship::GLASS_X - self.cabin[2] + eye[0], eye[1], eye[2]];
+        let pose = ship::undocked(ship::cabin(planet_spin_a(settings), self.disk_time), t, from);
+        Some(ShipView { left: true, ..ship::view(pose, SHIP_SIZE, self.visual_time, false) })
+    }
+
     /// The ship, in the views that show it.
-    fn ship(&self, settings: &Settings, now_ms: f64) -> Option<ShipView> {
+    fn ship(&self, settings: &Settings, now_ms: f64, frame: &CameraFrame) -> Option<ShipView> {
         if settings.compare || settings.worm_visible() || !settings.lensing {
             return None;
         }
         let (pose, size, ocean) = match settings.cam {
+            CameraMode::Ship if self.aboard => {
+                let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
+                let view = ship::view(pose, self.cabin[2], self.visual_time, false);
+                return Some(ShipView { turn: 0.0, inside: true, lean: self.leaned().1.map(|x| x as f32), ..view });
+            }
             CameraMode::Ship => {
                 (ship::over_gas(planet_spin_a(settings), self.disk_time), SHIP_SIZE, false)
             }
             CameraMode::Cabin => {
                 let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
                 let view = ship::view(pose, self.cabin[2], self.visual_time, false);
-                return Some(ShipView { turn: 0.0, inside: true, ..view });
+                return Some(ShipView { turn: 0.0, inside: true, lean: self.leaned().1.map(|x| x as f32), ..view });
             }
             CameraMode::Flyby => {
                 let elapsed = now_ms - self.flyby_t0_ms?;
                 // The first turn of the film starts where the camera was.
                 let phase = (elapsed.max(0.0) / 1000.0) % FLYBY_PERIOD;
                 (ship::in_flyby(phase, self.yaw, self.pitch, self.dist)?, SHIP_SIZE, false)
+            }
+            // The camera is the pilot.
+            CameraMode::Planet if self.aboard => {
+                let axis = |i: usize, sign: f32| [0, 1, 2].map(|j| f64::from(sign * frame.cam_rot[3 * i + j]));
+                let pose = [frame.cam_pos.map(f64::from), axis(2, -1.0), axis(1, 1.0)];
+                let view = ship::view(pose, ship::CABIN_VIEW[2], self.visual_time, true);
+                return Some(ShipView { turn: 0.0, inside: true, ..view });
             }
             CameraMode::Planet => {
                 let c = planet_center(settings, self.disk_time);
@@ -1688,6 +1949,10 @@ impl CameraController {
                 &mut self.sun_vpitch,
                 1.35,
             ),
+            CameraMode::Ship if self.aboard => {
+                let ([yaw, pitch, _], [vyaw, vpitch]) = (&mut self.cabin, &mut self.cabin_v);
+                (yaw, pitch, vyaw, vpitch, CABIN_PITCH_MAX)
+            }
             CameraMode::Ship => (
                 &mut self.ship_yaw,
                 &mut self.ship_pitch,
@@ -1744,12 +2009,36 @@ impl CameraController {
                     worm: 0,
                 }
             }
+            CameraMode::Nebula => {
+                let cam_moved = self.nebula.step(now_ms, dt, &self.free_keys, self.dragging, settings.paused);
+                let (cam_pos, cam_rot) = self.nebula.frame();
+                CameraFrame { cam_pos, cam_rot, beta: [0.0; 3], cam_moved, worm: 0 }
+            }
+            CameraMode::Ship if self.aboard => {
+                self.step_inertia(settings);
+                let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
+                self.ship_pos = pose[0];
+                let ([yaw, pitch], _) = self.leaned();
+                let [ahead, above] = ship::head(pose, yaw, pitch);
+                let right = cross3(ahead, above);
+                let mut rot = [0.0; 9];
+                for j in 0..3 {
+                    (rot[j], rot[3 + j], rot[6 + j]) = (right[j] as f32, above[j] as f32, -ahead[j] as f32);
+                }
+                CameraFrame {
+                    cam_pos: pose[0].map(|x| x as f32),
+                    cam_rot: rot,
+                    beta: [0.0; 3],
+                    cam_moved: !settings.paused && settings.speed > 0.0,
+                    worm: 0,
+                }
+            }
             CameraMode::Ship => {
                 self.step_inertia(settings);
                 let pose = ship::over_gas(planet_spin_a(settings), self.disk_time);
-                let pos = ship::chase(pose, self.ship_yaw, self.ship_pitch, self.ship_dist);
+                let [pos, at] = ship::chase(pose, self.ship_yaw, self.ship_pitch, self.ship_dist);
                 self.ship_pos = pos;
-                let to: [f64; 3] = std::array::from_fn(|j| pose[0][j] - pos[j]);
+                let to: [f64; 3] = std::array::from_fn(|j| at[j] - pos[j]);
                 // It flies a little low in the frame, the hole's light above.
                 let lift = 0.10 * self.ship_dist;
                 CameraFrame {
@@ -1764,7 +2053,8 @@ impl CameraController {
                 self.step_inertia(settings);
                 let pose = ship::cabin(planet_spin_a(settings), self.disk_time);
                 self.cabin_pos = pose[0];
-                let [ahead, above] = ship::head(pose, self.cabin[0], self.cabin[1]);
+                let ([yaw, pitch], _) = self.leaned();
+                let [ahead, above] = ship::head(pose, yaw, pitch);
                 let right = cross3(ahead, above);
                 let mut rot = [0.0; 9];
                 for j in 0..3 {
@@ -1804,6 +2094,7 @@ impl CameraController {
                     dist,
                 );
                 self.planet_pos = pos;
+                let [fwd, up] = if self.aboard { ship::sway(fwd, up, self.disk_time) } else { [fwd, up] };
                 CameraFrame {
                     cam_pos: [pos[0] as f32, pos[1] as f32, pos[2] as f32],
                     cam_rot: look_matrix_up(fwd, up),
@@ -1981,6 +2272,9 @@ impl CameraController {
         if settings.sun_visible() {
             let look = if settings.style == ImageStyle::Cinema { SUN_EXPO_CINEMA } else { SUN_EXPO_WHITE };
             return (settings.expo as f64 * look) as f32;
+        }
+        if settings.nebula_visible() {
+            return (settings.expo as f64 * nebula::EXPO) as f32;
         }
         let cam_r = ((cam_pos[0] as f64).powi(2)
             + (cam_pos[1] as f64).powi(2)
@@ -2277,7 +2571,7 @@ fn group_thousands(x: f64) -> String {
     out
 }
 
-fn smootherstep(k: f64) -> f64 {
+pub(crate) fn smootherstep(k: f64) -> f64 {
     k * k * k * (k * (6.0 * k - 15.0) + 10.0)
 }
 
@@ -2628,6 +2922,56 @@ mod tests {
         }
     }
 
+    /// The ring slides away without a jump, ends as a point, and holds still while
+    /// paused; leaving the shot, or turning the head, leaves the cockpit as it was.
+    #[test]
+    fn the_shuttle_leaves_the_ring() {
+        let undock = Shot::find("undock").unwrap();
+        let (mut cam, mut settings) = (CameraController::default(), Settings::interstellar());
+        cam.shoot(&mut settings, undock, 0.0, true);
+        let len = |v: [f64; 3]| v.iter().map(|x| x * x).sum::<f64>().sqrt();
+        // The ring in the axes of the eye, in its radii, and the way the eye looks.
+        let seen = |state: &RenderState| {
+            let (ship, ring) = (state.ship.unwrap(), state.ring_ship.unwrap());
+            assert!(ship.inside && ring.left && !ring.inside);
+            let d: [f64; 3] = std::array::from_fn(|j| (ring.pos[j] - ship.pos[j]) as f64 / SHIP_SIZE);
+            let r = state.cam_rot.map(f64::from);
+            std::array::from_fn::<_, 3, _>(|i| (0..3).map(|j| d[j] * r[3 * i + j]).sum::<f64>())
+        };
+        let mut last: Option<[f64; 3]> = None;
+        let mut frames = 0;
+        loop {
+            let state = cam.step(&settings, 0.0, 1000.0 / 60.0, 1280, 720, 120.0, 0.6);
+            if state.ring_ship.is_none() {
+                break;
+            }
+            let at = seen(&state);
+            if let Some(was) = last {
+                let turned = len(std::array::from_fn(|i| at[i] / len(at) - was[i] / len(was)));
+                assert!(turned < 0.012, "{frames}: the ring jumps by {turned}");
+                assert!(len(at) < len(was) * 1.05 + 0.002, "{frames}: {was:?} {at:?}");
+            }
+            assert!(state.moving);
+            last = Some(at);
+            frames += 1;
+        }
+        assert_eq!(frames, (ship::UNDOCK_LENGTH * 60.0) as i32 - 1);
+        // Less than a pixel and a half across the ring, and the head is back.
+        assert!(len(last.unwrap()) > 600.0, "{last:?}");
+        assert!(cam.undock().is_none() && cam.leaned() == ([0.0, 0.0], [0.0; 3]));
+        // Still while paused; at once where the head is back under reduced motion.
+        cam.shoot(&mut settings, undock, 0.0, false);
+        settings.paused = true;
+        let mut still = || cam.step(&settings, 1e6, 1000.0 / 60.0, 1280, 720, 120.0, 0.6).ring_ship;
+        assert!(still().is_some() && still() == still());
+        assert_eq!(cam.undock(), Some(ship::UNDOCK_STILL));
+        for shot in ["cabin", "ship", "wide", "sea"] {
+            cam.shoot(&mut settings, undock, 0.0, true);
+            cam.shoot(&mut settings, Shot::find(shot).unwrap(), 0.0, true);
+            assert!(cam.undock().is_none(), "{shot}");
+        }
+    }
+
     /// Every shot is reached from every other, at once and in a glide.
     #[test]
     fn next_shot_leaves_the_opening_view() {
@@ -2640,7 +2984,8 @@ mod tests {
         assert_eq!(next(&settings, Some("flyby")), "fall");
         assert_eq!(next(&settings, Some("fall")), "burst");
         assert_eq!(next(&settings, Some("ship")), "cabin");
-        assert_eq!(next(&settings, Some("cabin")), "wide");
+        assert_eq!(next(&settings, Some("cabin")), "undock");
+        assert_eq!(next(&settings, Some("undock")), "wide");
         settings.cam = CameraMode::Sun;
         assert_eq!(next(&settings, None), "flare");
         assert_eq!(next(&settings, Some("gas")), "flare");
@@ -2682,7 +3027,8 @@ mod tests {
                     assert_eq!(Destination::current(&settings).id, b.place);
                     assert!(Shot::here(&settings).any(|s| s == b));
                     assert!(settings.metric == metric, "the shot keeps the hole");
-                    for _ in 0..if glide { 640 } else { 2 } {
+                    let long = if b.id.ends_with("tour") { tour::LENGTH } else { 10.0 };
+                    for _ in 0..if glide { (long / 0.016) as usize + 20 } else { 2 } {
                         now += 16.0;
                         let state = cam.step(&settings, now, 16.0, 64, 36, 120.0, 0.6);
                         assert!(state.cam_pos.iter().all(|x| x.is_finite()));
@@ -2709,6 +3055,7 @@ mod tests {
             assert_eq!(settings.planet_visible(), to.cam == CameraMode::Planet);
             assert!(!settings.worm_visible());
             assert_eq!(settings.sun_visible(), to.id == "sun");
+            assert_eq!(settings.nebula_visible(), to.id == "nebula");
             // The glide starts where it should, moves evenly and stops.
             let mut last = cam.step(&settings, 1000.0, 16.0, 64, 36, 120.0, 0.6);
             for i in 1..500 {
@@ -2720,7 +3067,7 @@ mod tests {
                 assert!(jump < 0.15, "{}: {jump} Rs in one frame", to.id);
                 last = next;
             }
-            assert!(cam.glide.is_none());
+            assert!(!cam.moving());
             if to.cam == CameraMode::Planet {
                 assert_eq!(cam.planet_dist, PLANET_DIST);
             }
@@ -2729,6 +3076,12 @@ mod tests {
                 assert!(last.sun && !last.probe && !last.use_cache && !last.compare);
             } else {
                 assert!(!last.sun);
+            }
+            if to.id == "nebula" {
+                assert_eq!(cam.nebula.view, nebula::HOME);
+                assert!(last.nebula && !last.lensing && !last.probe && !last.use_cache && !last.compare);
+            } else {
+                assert!(!last.nebula);
             }
             here = to;
         }
@@ -2786,7 +3139,7 @@ mod tests {
         }
     }
 
-    const MODES: [CameraMode; 10] = [
+    const MODES: [CameraMode; 11] = [
         CameraMode::Orbit,
         CameraMode::Free,
         CameraMode::Geodesic,
@@ -2796,6 +3149,7 @@ mod tests {
         CameraMode::Planet,
         CameraMode::Wormhole,
         CameraMode::Sun,
+        CameraMode::Nebula,
         CameraMode::Ship,
     ];
 
@@ -2884,7 +3238,7 @@ mod tests {
                     assert!((det(state.cam_rot) - 1.0).abs() < 1e-4, "{}", at());
                     let b = state.beta.iter().map(|x| x * x).sum::<f32>().sqrt();
                     assert!(b < 1.0, "beta {b} {}", at());
-                    if state.sun || state.worm != 0 {
+                    if state.sun || state.nebula || state.worm != 0 {
                         continue;
                     }
                     let kerr = s.metric == Metric::Kerr;
@@ -2991,6 +3345,52 @@ mod tests {
         // Back over the ocean, and the ice is gone with its clouds.
         cam.shoot(&mut s, Shot::find("sea").unwrap(), now, false);
         assert!(!cam.step(&s, now, 16.0, 64, 36, 120.0, 0.6).ice && s.planet_visible());
+    }
+
+    /// The cockpit over each planet: the camera sits in the ship, leans with it
+    /// without a jump, and any other shot or trip leaves it.
+    #[test]
+    fn the_cockpit_flies_over_the_planets() {
+        let dot3 = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+        let axes = |r: [f32; 9]| [2, 1].map(|i| [0, 1, 2].map(|j| r[3 * i + j] as f64));
+        for (id, place) in [("sea-cabin", "planet"), ("ice-cabin", "ice")] {
+            let mut cam = CameraController::default();
+            let mut s = Settings::interstellar();
+            cam.shoot(&mut s, Shot::find(id).unwrap(), 0.0, false);
+            assert_eq!(Destination::current(&s).id, place);
+            let (mut last, mut lean) = (None::<[[f64; 3]; 2]>, 0.0f64);
+            for i in 0..60 * 40 {
+                let state = cam.step(&s, i as f64 * 16.667, 16.667, 64, 36, 120.0, 0.6);
+                let ship = state.ship.expect("the ship");
+                assert!(ship.inside && ship.ocean && ship.pos == state.cam_pos, "{id} {i}");
+                let now = axes(state.cam_rot);
+                for j in 0..3 {
+                    assert!((ship.ahead[j] as f64 + now[0][j]).abs() < 1e-5 && (ship.above[j] as f64 - now[1][j]).abs() < 1e-5);
+                }
+                if let Some(was) = last {
+                    let turn = (0..2).map(|k| dot3(was[k], now[k]).clamp(-1.0, 1.0).acos()).fold(0.0, f64::max);
+                    assert!(turn < 2.5e-3, "{id} {i}: {turn}");
+                }
+                last = Some(now);
+                let c = planet_center(&s, cam.disk_time);
+                let up = norm3(std::array::from_fn(|j| state.cam_pos[j] as f64 - c[j]));
+                let right = cross3(now[1], now[0]);
+                lean = lean.max(dot3(right, up).abs());
+            }
+            assert!((0.02..0.07).contains(&lean), "{id}: {lean}");
+            // Out of the seat, whichever way.
+            for leave in 0..3 {
+                cam.shoot(&mut s, Shot::find(id).unwrap(), 0.0, false);
+                assert!(cam.aboard);
+                match leave {
+                    0 => cam.shoot(&mut s, Shot::find("sea").unwrap(), 0.0, false),
+                    1 => cam.travel(&mut s, Destination::find("ice").unwrap(), 0.0, false),
+                    _ => cam.set_mode(&mut s, CameraMode::Orbit, 0.0),
+                }
+                let state = cam.step(&s, 0.0, 16.0, 64, 36, 120.0, 0.6);
+                assert!(!cam.aboard && !state.ship.is_some_and(|ship| ship.inside), "{id} {leave}");
+            }
+        }
     }
 
     /// Paused and left alone, every camera comes to rest and the picture

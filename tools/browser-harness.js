@@ -119,15 +119,15 @@ async function render(page,count,capture=false,timing=false){
     let gpuReason=timing?'Timestamp capability unavailable': 'Not requested';
     const device=window.testGPU;
     if(timing&&device?.features.has('timestamp-query')&&!window.gpuTimer){
-      const q=device.createQuerySet({type:'timestamp',count:32});
-      const resolve=device.createBuffer({size:256,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
-      const read=device.createBuffer({size:256,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
+      const q=device.createQuerySet({type:'timestamp',count:64});
+      const resolve=device.createBuffer({size:512,usage:GPUBufferUsage.QUERY_RESOLVE|GPUBufferUsage.COPY_SRC});
+      const read=device.createBuffer({size:512,usage:GPUBufferUsage.COPY_DST|GPUBufferUsage.MAP_READ});
       window.gpuTimer={q,resolve,read,count:0};
       const create=device.createCommandEncoder.bind(device);
       device.createCommandEncoder=(...args)=>{
         const encoder=create(...args),begin=encoder.beginRenderPass.bind(encoder),finish=encoder.finish.bind(encoder);
         encoder.beginRenderPass=desc=>{const t=window.gpuTimer;
-          if(t.count+2>32)throw new Error('GPU timer pass capacity');
+          if(t.count+2>64)throw new Error('GPU timer pass capacity');
           const n=t.count;t.count+=2;
           return begin({...desc,timestampWrites:{querySet:t.q,beginningOfPassWriteIndex:n,endOfPassWriteIndex:n+1}});
         };

@@ -1,397 +1,154 @@
-# Gargantua — roadmap détaillée et exécution par IA
+# Gargantua — feuille de route
 
-La V2 utilise WebGPU et les shaders WGSL. Les lots W0–W2 couvrent la migration
-et la validation matérielle. La V1 contemplative (J1) reste disponible dans
-`legacy/` comme secours WebGL2. Le cache géodésique WebGPU, le chargement du
-ciel et des tables en arrière-plan, et le bloom allégé sont livrés (F1, F2, F5).
-L’image Cinéma intègre le disque filamentaire, le tone mapping filmique et le
-preset Interstellar (I1–I3). La [V2.0.0](RELEASE_V2.md) ajoute la qualité
-pilotée au temps GPU, le tracé de mouvement à résolution réduite, la nouvelle
-interface et le cache compact Schwarzschild.
-[Preuve matérielle V2](docs/validation/V2.md).
-La [V2.1.0](RELEASE_V2_1.md) livre le chantier « Ciel physique » (E1–E6) :
-étoiles ponctuelles lentillées, ciel en cubemap, Doppler du ciel, retard de
-propagation sur le disque, catalogue HYG à V ≤ 9 et sonde optionnelle.
+**30 décembre 2026 · Prochaine étape — à choisir parmi les options.** La navette quitte
+l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
+([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
+budget, et les vues proches ont gagné un tiers de leur temps
+([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11)). On peut s’approcher de la
+navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
+([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
+plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).
+Le moyeu a sa
+couronne de verrous et ses projecteurs, et la coque se calcule plus vite
+([DET7](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det7)). Le gaz a perdu ses ridules et
+ses pointillés ([MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23)). Le pupitre a pris
+ses trois zones : interrupteurs, grands écrans, radio et poussée
+([DET6](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det6)). Le cockpit se calcule
+presque deux fois plus vite, sans un pixel de différence au repos
+([DET5](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det5)). Ses vitres ont retrouvé des
+cadres nets, bordés de lampes, et la lumière du disque rase la cabine
+([DET1 à DET4](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det1-à-det4)).
+Les instruments se lisent en [gros plan](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
+sur petit écran (QA1). Les Piliers de la Création sont la
+[cinquième destination](docs/roadmap/NEBULEUSE.md#résultats-neb4) des trois éditions (NEB4).
 
-## Reprise en une minute
+[Priorités](#priorités-après-laudit) · [Dernières mesures](#dernières-mesures) ·
+[Détails du vaisseau](docs/roadmap/VAISSEAU-DETAIL.md) ·
+[Piliers de la Création](docs/roadmap/NEBULEUSE.md) · [Science](docs/roadmap/SOCLE.md) ·
+[Bilan des versions](docs/roadmap/BILAN-V2.md)
 
-- **V2.1.0 : livrée** (tag `v2.1.0`, fusionnée dans `main`) ; [notes](RELEASE_V2_1.md).
-- **V2.0.0 : livrée** (tag `v2.0.0`) ; [notes](RELEASE_V2.md), [preuve](docs/validation/V2.md).
-- **V1 : jalon J1 livré** ; [notes et limites](RELEASE_V1.md), [preuve](docs/validation/V1.md).
-- R4 validé en SDR ; S0/S1/S2 validés pour le parcours contemplatif.
-- Le développement nécessaire à la V1 est terminé. La suite scientifique commence
-  par R2 ; les lots C et les expériences restent des évolutions ultérieures.
-- Source de statut : la table de cet index. Fiches techniques liées par ID.
-- Conventions et carte du code : [CONTEXTE](docs/roadmap/CONTEXTE.md).
-- Travail économe en tokens : [EXECUTION-IA](docs/roadmap/EXECUTION-IA.md).
-- `vgpu` : [avis et protocole X0](docs/roadmap/VGPU.md), optionnel, sans migration décidée.
-- Historique P0–P4 : [archive](docs/roadmap/HISTORIQUE-2026-09-05.md), à ouvrir seulement si nécessaire.
+## Priorités après l’audit
 
-Ne pas charger toutes les fiches dans une session : lire l'ID actif et les
-résultats de ses dépendances. La roadmap entière sert à planifier, pas de prompt
-à recopier à chaque changement.
+Aucune date de livraison n’est fixée. Les lots restants sont des options
+indépendantes.
 
-## Ce qui est déjà fait et ce qui reste
-
-| Ancienne priorité | État à `24d1e5b` | Suite précise |
-| --- | --- | --- |
-| P0 — stabilisation | Livrée, cas Kerr historique classé sans émission | S0 pour robustesse de fonctionnement |
-| P1 — références/mesures | Livrées sur un domaine défini | M0–M3 pour répétabilité, radiance et couverture matérielle |
-| P2 — styles | Réglage livré ; séparation des effets encore partielle | R0/R1 pour les conventions Physique |
-| P3 — tables Schwarzschild | Livrées avec comparaisons | R3 pour leur cohérence avec le disque amélioré |
-| P4 — disque/transfert | Flux et dalle corrigés ; spectre et convergence incomplets | R0–R5, avec dépendances Kerr |
-| P5 — comparaison/pédagogie | Demi-images seulement | C0–C5 |
-| Fluidité Kerr | Limitations reconnues, gain global non établi | K0–K5 |
-| WebGPU matériel | Non validé ; SwiftShader passe les tests actuels | M3 ; ne pas bloquer tous les autres lots |
-
-Les corrections existantes ne sont pas à refaire. Le détail des seuils acquis
-et des preuves est dans CONTEXTE et la passation historique.
-
-## Budget IA : comment lire les chiffres
-
-Les fourchettes sont des **estimations de planification**, pas des consommations
-mesurées ni des garanties. `k = 1 000 tokens`. Elles couvrent lectures ciblées,
-raisonnement, changements, une correction normale et compte rendu ; les coûts
-réels dépendent notamment du contexte retransmis et de l'outil utilisé.
-
-Effort S : correction/diagnostic limité ; M : plusieurs composants avec contrat ;
-L : invariants, convergence ou pipeline ; XL : recherche/architecture.
-Raisonnement courant pour S/M, approfondi pour les décisions physiques et L/XL.
-La colonne rendement est qualitative : bénéfice attendu par rapport à l'effort,
-à réviser sur les mesures ; ce n'est pas un score calculé.
-
-## Lots du socle
-
-M0, M1, M2, K0, K1, R0 et R1 sont **validés** ([preuve](docs/validation/README.md)). R4 (SDR) et S0/S1/S2 (V1) sont également validés ; les autres lots restent ouverts pour la suite. Les dépendances
-indiquent quand commencer l'implémentation ; préparer une fixture ou consulter
-une référence ciblée peut précéder leur fermeture. K2 se ferme par une décision
-étayée, y compris « non retenu », sans faire passer cette décision pour un gain.
-
-| ID | Livrable | Effort | Tokens estimés | Dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- | --- |
-| [M0](docs/roadmap/MESURES.md#m0) | Référence et preuves | S | 3–5k | — | Très élevé | Validé |
-| [M1](docs/roadmap/MESURES.md#m1) | Fixtures et temps déterministes | M | 6–10k | M0 | Très élevé | Validé |
-| [M2](docs/roadmap/MESURES.md#m2) | Mesures radiance, coût et statuts | M | 5–9k | M1 | Très élevé | Validé |
-| [M3](docs/roadmap/MESURES.md#m3) | Validation WebGPU matérielle | S | 3–6k | M0 ; matériel | Conditionnel | Validé par W0 ([preuve](docs/validation/W0.md)) |
-| [K0](docs/roadmap/KERR.md#k0) | Diagnostic Kerr émissif | M | 6–10k | M2 | Très élevé | Validé |
-| [K1](docs/roadmap/KERR.md#k1) | Intégration et événements ciblés | L | 10–18k | K0 | Élevé | Validé |
-| [K2](docs/roadmap/KERR.md#k2) | Étude de terminaison émissive sûre | L | 12–22k | K0, R2 | Conditionnel | À faire |
-| [K3](docs/roadmap/KERR.md#k3) | Profils précision/budget | M | 6–10k | K1 ; décision K2 | Élevé | À faire |
-| [K4](docs/roadmap/KERR.md#k4) | Qualité automatique et mouvement | M | 6–10k | K3 | Élevé | À faire |
-| [K5](docs/roadmap/KERR.md#k5) | Bilan Kerr à qualité comparable | M | 4–7k | K4, R3, R4 | Élevé | À faire |
-| [R0](docs/roadmap/RADIATIF.md#r0) | Contrat radiométrique | M | 4–7k | M0 | Très élevé | Validé |
-| [R1](docs/roadmap/RADIATIF.md#r1) | Transfert Physique commun à spin nul | M | 6–10k | R0, M1 | Élevé | Validé |
-| [R2](docs/roadmap/RADIATIF.md#r2) | Couleur thermique contrôlée | L | 12–20k | R1 | Élevé | À faire |
-| [R3](docs/roadmap/RADIATIF.md#r3) | Convergence du disque texturé | L | 8–14k | R2, M2 | Très élevé | À faire |
-| [R4](docs/roadmap/RADIATIF.md#r4) | Exposition, détails et effets | M | 8–14k | M2 | Élevé | Validé SDR / V1 |
-| [R5](docs/roadmap/RADIATIF.md#r5) | Validation et documentation P4 | M | 6–10k | R3, R4, K5 | Élevé | À faire |
-| [C0](docs/roadmap/COMPARAISON.md#c0) | Contrat de comparaison | M | 4–7k | M1, R0 | Très élevé | À faire |
-| [C1](docs/roadmap/COMPARAISON.md#c1) | Deux images complètes | L | 10–18k | C0, R1 | Élevé | À faire |
-| [C2](docs/roadmap/COMPARAISON.md#c2) | Post-traitement et navigation isolés | M | 6–10k | C1, R4 | Élevé | À faire |
-| [C3](docs/roadmap/COMPARAISON.md#c3) | Repères horizon et ISCO | M | 6–10k | C2 | Moyen | À faire |
-| [C4](docs/roadmap/COMPARAISON.md#c4) | Région photonique et explications | M | 5–9k | C3, R5 | Élevé | À faire |
-| [C5](docs/roadmap/COMPARAISON.md#c5) | Presets, liens et captures | M | 8–12k | C2, C4 | Élevé | À faire |
-| [S0](docs/roadmap/LIVRAISON.md#s0) | Pannes et ressources GPU | M | 6–10k | M1 | Élevé | Validé V1 |
-| [S1](docs/roadmap/LIVRAISON.md#s1) | Contrôles, tactile et accessibilité | M | 6–10k | M1 ; C2 si comparaison | Élevé | Validé mode simple |
-| [S2](docs/roadmap/LIVRAISON.md#s2) | Intégration et livraison | M | 4–7k | S0, S1 ; critères du jalon | Élevé | Validé J1 |
-
-## Fluidité et look Interstellar (octobre 2026)
-
-Bilan, liste priorisée et fiches : [FLUIDITE-LOOK](docs/roadmap/FLUIDITE-LOOK.md).
-Cahier des charges de la suite : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
-Décision du 15 octobre 2026 : **WebGPU seul**, V1 WebGL2 figée en secours ([chantier W](docs/roadmap/FLUIDITE-LOOK.md#4-chantier-w--webgpu-seul-décision-du-15-octobre-2026)).
-Ordre initial (W0 → W2, I1, F5 livrés) ; la suite est planifiée dans **Finalisation V2** ci-dessous.
-
-| ID | Livrable | Effort | Dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- |
-| [F0](docs/roadmap/FLUIDITE-LOOK.md#f0--cache-géodésique--livré-webgl2) | Cache géodésique WebGL2, image figée | L | V1 | Très élevé | Validé WebGL2 ([preuve](docs/validation/F0.md)) |
-| F1 | Port WGSL/WebGPU du cache | M | F0 | Élevé | Validé ([preuve](docs/validation/F1.md)) |
-| F2 | Démarrage sans gel (Worker, IndexedDB) | M | — | Très élevé | Validé ([preuve](docs/validation/F2.md)) |
-| F3 | Pilote de qualité au temps GPU | M | F0 | Très élevé | Validé avec limite SwiftShader ([preuve](docs/validation/F3.md)) |
-| F4 | Résolution de mouvement et mise à l’échelle | M | F3 | Élevé | Validé ([preuve](docs/validation/F4.md)) |
-| F5 | Bloom allégé | S | — | Moyen | Validé ([preuve](docs/validation/F5.md)) |
-| F6 | Cache petite mémoire | S | F0 | Moyen | Validé pour Schwarzschild ([preuve](docs/validation/F6.md)) |
-| F7 | Anticrénelage progressif en mode cache | M | F0 | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
-| I1 | Disque filamentaire cisaillé | M | F1 | Très élevé | Validé ([preuve](docs/validation/I1.md)) |
-| I2 | Tone mapping filmique, exposition recalée | S | — | Très élevé | Validé ([preuve](docs/validation/I2.md)) |
-| I3 | Preset Interstellar | S | I2 | Élevé | Validé ([preuve](docs/validation/I3.md)) |
-| I4 | Épaisseur et bords doux | M | I1 | Moyen | Validé ([preuve](docs/validation/I4.md)) |
-| I5 | Étoiles nettes | M | F2 | Élevé | Validé ([preuve](docs/validation/I5.md)) |
-| I6 | Tour cinématique v2 | S | — | Moyen | Validé ([preuve](docs/validation/I6.md)) |
-| U1 | Menu à deux niveaux, HUD performance | S | F3 | Élevé | Validé ([preuve](docs/validation/U1.md)) |
-| W0 | Tests sur WebGPU matériel (ferme M3) | S | — | Très élevé | Validé ([preuve](docs/validation/W0.md)) |
-| W1 | WebGPU par défaut, secours V1 figée | S | W0 | Très élevé | Validé ([preuve](docs/validation/W.md)) |
-| W2 | Retrait de WebGL2 (moteur, GLSL, outils) | M | W1 | Élevé | Validé ([preuve](docs/validation/W.md)) |
-| F8 | Cache réutilisé en rotation de lacet | M | W2 | Très élevé | Prototype non retenu ([preuve](docs/validation/F8.md)) |
-| Q1–Q3 | Outillage, extraction de `frame()`, CI | S–M | — | Élevé | Q1 validé ; Q2 → N2 ; Q3 remplacé par N3 (pas de CI hébergée) |
-
-## Finalisation V2 (16 octobre 2026)
-
-But : terminer l’application — code nettoyé, défauts visibles corrigés, image
-embellie, fluidité et interface finies, puis livraison V2. Cahier des charges
-détaillé, lot par lot : [HANDOFF_CODEX.md](HANDOFF_CODEX.md).
-Ordre : **N1 → N3 → I5 → I7 → N2 → F8 → F3 → F4 → I4 → I8 → I9 → I6 → U1 → U2 → (F6, F7) → L1**.
-Lots shader et lots JavaScript parallélisables ; I4, I8, I9 l’un après l’autre.
-
-| ID | Livrable | Phase | Effort | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- |
-| N1 | Code mort WGSL/JS/outils, documentation à jour | Nettoyage | S | Élevé | Validé ([preuve](docs/validation/N1.md)) |
-| N3 | Tests indépendants de l’ordre, `npm run verify` / `verify:gpu`, hook local | Nettoyage | S | Élevé | Validé ([preuve](docs/validation/N3.md)) |
-| N2 | Découpage de `createGPURenderer` et `frame()` (ex-Q2), image identique | Nettoyage | M | Moyen | Validé ([preuve](docs/validation/N2.md)) |
-| I5 | Étoiles nettes (traits en arcs visibles partout), ciel 2048 | Image | M | Très élevé | Validé ([preuve](docs/validation/I5.md)) |
-| I7 | Anneau photonique visible à travers le disque avant | Image | S | Élevé | Validé ([preuve](docs/validation/I7.md)) |
-| F8 | Cache réutilisé en rotation de lacet | Fluidité | M–L | Très élevé | Prototype non retenu ([preuve](docs/validation/F8.md)) |
-| F3 | Pilote de qualité au temps GPU | Fluidité | M | Très élevé | Validé avec limite SwiftShader ([preuve](docs/validation/F3.md)) |
-| F4 | Résolution réduite en mouvement | Fluidité | M | Élevé | Validé ([preuve](docs/validation/F4.md)) |
-| I4 | Épaisseur et bords doux du disque | Image | M | Moyen | Validé ([preuve](docs/validation/I4.md)) |
-| I8 | Dégradé de couleur chaud du disque (Cinéma) | Image | S | Élevé | Validé ([preuve](docs/validation/I8.md)) |
-| I9 | Détail du disque en vue rapprochée | Image | S–M | Élevé | Validé ([preuve](docs/validation/I9.md)) |
-| I6 | Tour cinématique v2 | Image | S | Moyen | Validé ([preuve](docs/validation/I6.md)) |
-| U1 | Menu Essentiel / Avancé, HUD performance | Interface | S–M | Élevé | Validé ([preuve](docs/validation/U1.md)) |
-| U2 | Premier lancement sur le preset Interstellar, finitions UI, mobile | Interface | S | Élevé | Validé ([preuve](docs/validation/U2.md)) |
-| F6 | Cache petite mémoire | Fluidité | S | Moyen | Validé pour Schwarzschild ([preuve](docs/validation/F6.md)) |
-| F7 | Anticrénelage des bords | Fluidité | M | Moyen | Prototype non retenu ([preuve](docs/validation/F7.md)) |
-| L1 | Livraison V2 (version, notes, paquet, preuve) — sans fusion ni tag implicites | Livraison | S | Très élevé | Candidat local validé sur GTX 1070 ([preuve](docs/validation/V2.md)) |
-
-## Ciel physique (29 novembre 2026)
-
-But : étoiles ponctuelles amplifiées par la lentille, ciel sans artefact,
-Doppler du ciel et retard de propagation. Fiches : [CIEL](docs/roadmap/CIEL.md).
-Décision : **pas de chemin WebGL2** pour ce chantier.
-Ordre : **E1 → E2 → E3 → E4 → E5**, E6 optionnel ; E7 après la V2.1.0.
-
-| ID | Livrable | Effort | Dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- |
-| [E1](docs/roadmap/CIEL.md#e1) | Étoiles ponctuelles amplifiées par la lentille | M–L | — | Très élevé | Actif par défaut, repli par `?pstars=0` ([mesures](docs/validation/E1.md)) |
-| [E2](docs/roadmap/CIEL.md#e2) | Fond diffus sans artefact polaire, flux corrigé | M | E1 | Élevé | Fait : ciel en cubemap, flux constant à 0,02 % ([preuve](docs/validation/E2.md)) |
-| [E3](docs/roadmap/CIEL.md#e3) | Doppler et intensité du ciel pour l'observateur | S–M | E1 | Élevé | Validé ([mesures](docs/validation/E3.md)) |
-| [E4](docs/roadmap/CIEL.md#e4) | Retard de propagation sur le disque | M | — | Moyen | Validé ([mesures](docs/validation/E4.md)) |
-| [E5](docs/roadmap/CIEL.md#e5) | Catalogue plus dense | M | E1 | Moyen | HYG à V ≤ 9, embarqué ([mesures](docs/validation/E5.md)) |
-| [E6](docs/roadmap/CIEL.md#e6-optionnel) | Sonde en orbite lentillée | M | E1 | Faible | Fait, optionnel (`?probe=1`, [mesures](docs/validation/E6.md)) |
-| [E7](docs/roadmap/CIEL.md#e7) | Étoiles ponctuelles en Kerr 2 × 2 | S | E1 | Moyen | Fait ([mesures](docs/validation/E7.md)) |
-
-## Soleil (16 décembre 2026)
-
-But : une quatrième destination, réaliste de loin comme au ras du limbe, dans
-les trois éditions. Plan détaillé : [SOLEIL](docs/roadmap/SOLEIL.md) ; recettes
-et temps GPU validés par un [prototype](docs/roadmap/soleil/prototype.wgsl).
-Ordre : **SOL0 → SOL8**.
-
-| ID | Livrable | Effort | Dépendances | Statut |
+| Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
-| SOL0 | Destination, caméra, pipeline, trois éditions | L | — | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL1 | Photosphère : granules, taches, centre-bord | M | SOL0 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL2 | Chromosphère : fibrilles, plages, réseau | M | SOL1 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL3 | Boucles coronales analytiques | L | SOL2 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL4 | Protubérances, filaments, spicules | L | SOL3 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL5 | Couronne, exposition, bloom | M | SOL4 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL6 | Éruptions et pluie coronale | M | SOL5 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL7 | Fluidité : 60 i/s dans toutes les vues | M | SOL6 | Fait ([mesures](docs/validation/SOL.md)) |
-| SOL8 | Image du menu, options, tests, documentation | S | SOL7 | Fait ([mesures](docs/validation/SOL.md)) |
+| Option | Un reflet étiré dans l’objectif, face au disque | [DET10](docs/roadmap/VAISSEAU-DETAIL.md#ordre-des-lots) | S | À décider : effet d’objectif, coupé par défaut ou non |
+| Option | Voir les Piliers étirés en arcs derrière Gargantua | [NEB5](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | M | À décider : c’est une fiction assumée |
+| Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
-## Matière (22 décembre 2026) — chantier terminé
+À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
+ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
 
-But : que chaque endroit où la caméra peut aller ait de la matière, comme dans
-les plans rapprochés d'*Interstellar*. Fiches et critères :
-[MATIERE](docs/roadmap/MATIERE.md) ; [mesures](docs/validation/MATIERE.md).
-MA1 à MA16 sont livrés.
+## MA22 · Stabilité en mouvement (validé sur branche)
 
-| ID | Livrable | Effort | Dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- |
-| MA1 | Gaz en volume dans le disque proche | L | — | Très élevé | Fait |
-| MA2 | Filaments continus, mêmes avec et sans cache | M | MA1 | Élevé | Fait |
-| MA3 | Planète océan jusqu'au ras des vagues | L | — | Très élevé | Fait |
-| MA4 | Plans à choisir et survol filmé | M | MA1, MA3 | Élevé | Fait |
-| MA5 | Première image à froid en 3,3 s | M | — | Très élevé | Fait |
-| MA6 | Audit : 16 défauts d'état corrigés, tests au hasard | M | — | Élevé | Fait |
-| MA7 | 60 i/s dans le gaz et au ras de l'eau | L | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ma7--60-is-dans-le-gaz-et-au-ras-de-leau)) |
-| MA8 | Gaz qui s'éclaire et se porte ombre | M | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#ombres-du-gaz-ma8)) |
-| MA9 | Planète de glace | L | MA7 | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#planète-de-glace-ma9)) |
-| MA10 | Vaisseau à l'échelle | M | — | Très élevé | Fait ([mesures](docs/validation/MATIERE.md#vaisseau-à-léchelle-ma10)) |
-| MA11 | Vague qui déferle, embruns | M | MA7 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#vague-qui-déferle-ma11)) |
-| MA12 | Plongée jusqu'à l'horizon, dans la matière | L | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#plongée-jusquà-lhorizon-ma12)) |
-| MA13 | Éruptions du disque | M | MA8 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#éruptions-du-disque-ma13)) |
-| MA14 | Volume en Schwarzschild | S–M | MA7 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#gaz-sans-rotation-ma14)) |
-| MA15 | Anneau photonique sans pointillés | S–M | — | Élevé | Fait ([mesures](docs/validation/MATIERE.md#anneau-photonique-ma15)) |
-| MA16 | Film hors ligne en 4K | M | — | Moyen | Fait ([mesures](docs/validation/MATIERE.md#film-hors-ligne-ma16)) |
-| MA17 | Air et particules autour du vaisseau | S | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#air-autour-du-vaisseau-ma17)) |
-| MA18 | Lumière volumétrique dans l'anneau, en option | M | MA9 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#lumière-volumétrique-ma18)) |
-| MA19 | Vue depuis le cockpit du vaisseau | M | MA10 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#cockpit-ma19)) |
-| MA20 | Cockpit d'après le film : pénombre, écrans, console, baies | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#cockpit-daprès-le-film-ma20)) |
-| SON1 | Sons du vaisseau, silence dehors | M | MA19 | Élevé | Fait ([mesures](docs/validation/MATIERE.md#sons-du-vaisseau-son1)) |
-| SON2 | Sons des planètes : vent, vagues, glace | M | SON1 | Moyen | Fait ([mesures](docs/validation/MATIERE.md#sons-des-planètes-son2)) |
-| SON3 | Nappe d'orgue en option | S | SON1 | Moyen | À faire |
+Validé sur `feat/light-mode-and-organ` ([mesures complètes](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22),
+harnais rejouable [`crates/gargantua-wgpu/examples/ma22.rs`](crates/gargantua-wgpu/examples/ma22.rs)).
+Sur 300 images (5 s à 60 img/s, 1280 × 720, GTX 1070 Vulkan) :
 
-## Étalonner les solveurs contre PhysStudio
+- **Arcs du disque derrière la planète** : `ocean` (`hold=1`) `d_p95` −31,9 % (`mean_err` −36,8 %),
+  `ice` (`hold=1`) −26,4 % sur 5 s à 0,6 rad/s (−37,5 % en `hold=0`, `mean_err` −32,5 %).
+- **Gaz rasant et bord du gaz** : `graze` `gas-horizon` −44,4 % (`scale=1.0`) à −47,9 % (`scale=0.7`),
+  `edge` `gas-limb` −41,1 % (`scale=0.7`) et −52,2 % (`1pass`), `mean_err` réduite de 37 à 42 %.
+- **Vaisseau en rotation** : `ship-idle` −38,1 %, `ship-thrust` −41,3 % (`mean_err` −40 %),
+  étoiles inchangées (`5,39 px²`).
 
-[PhysStudio](https://github.com/zju3dv/PhysStudio) (Apache-2.0, révision `70338d9`) sert d’**étalon hors ligne**, jamais de dépendance : aucun code ni aucune image de PhysStudio n’entre dans ce dépôt.
-Son module `black_holes` intègre les géodésiques de Kerr dans `geodesic.cu`. Il tourne sur le PC Windows (RTX 4080, WSL2, environnement `physstudio-bh`), vérifié le 16 décembre 2026.
-Commande : `python -m black_holes.harness --output outputs/lensing --gpu 0` (corona 9 s, caustic 8 s, binary 12 s, 1920 × 1080 à 24 i/s, 0,03 à 0,06 s par image).
+Le parcours PL15 de 30 s reste sous le plafond (`13,70 / 19,71 ms` océan, `11,44 / 17,03 ms` glace)
+et le cockpit AA passe à `131` (< 160) et `22` (< 80) pixels.
 
-Côté Gargantua, les grandeurs comparées viennent de `shaders/wgsl/scene.wgsl` : intégration Kerr (`kerrFlow`, `kerrRK4`, `kerrTrial`, `launchPhoton`, `kerrCarterQ`), rayons analytiques (`rHorizon`, `rPhoton`, `iscoR`) et décalage spectral du disque (`diskG`). La vue scientifique d’ordre d’image (`scienceView`, `u.fx.x = 2`, `?view=order`) n’existe que sur la branche `perf/ray-cache` (commit `f3fb0c2`) : la porter sur `main` avant PS2. L’oracle double précision `tools/physics-reference.js` tranche quand les deux rendus divergent. Les scènes passent par `tools/fixtures.js` et `tools/browser-harness.js`.
+## VA1 · Passage à bord (validé sur branche)
 
-**Alignement des paramètres.** Gargantua travaille en `Rs = 2M = 1` (`a = a★/2`, voir [CONTEXTE](docs/roadmap/CONTEXTE.md)), avec y pour axe de spin et `DISK_IN = 3`, `DISK_OUT = 9` en Rs. Relever dans la configuration du harness PhysStudio le spin a★, l’inclinaison, les rayons du disque, la distance et le champ de la caméra de la scène `corona`, puis convertir les longueurs (`r[Rs] = r[M] / 2` si PhysStudio travaille en unités de M, à vérifier). Rendre Gargantua en style Physique : le style Cinéma borne g à [0,18 ; 2,15] dans `diskG`. Couper bloom, tone mapping filmique et post-traitements, et fixer l’exposition linéaire, comme pour `tools/compare-table-image.js`.
+Validé sur `feat/light-mode-and-organ` ([détails et tests](docs/validation/VAISSEAU.md#points-ouverts)).
+Depuis le suivi extérieur (`Vaisseau`, 6,2 Rs), le bouton « Monter à bord / Sortir (C) »
+(dock, options Caméra et touche `C` dans les trois éditions) fait entrer dans le cockpit
+du même vaisseau (même orbite `over_gas`, même cap, même poussée) et revient exactement à
+la caméra extérieure précédente, sans déclencher la vanne à la coupe. Rechargement complet
+par URL validé dans les deux éditions web (`tools/test-navigator.js`), tests unitaires
+Rust (`ship::tests`, `sound::tests`) et compilation `gargantua-gpui` au vert. Les plans
+`ship` et `cabin` existants ainsi que les anciens favoris restent inchangés.
 
-| ID | Livrable | Effort | Dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- |
-| PS0 | Fiche d’alignement `corona` : paramètres PhysStudio, conversion d’unités, fixture Gargantua équivalente | S | — | Très élevé | À faire |
-| PS1 | Ombre : diamètre horizontal et vertical, décalage du centre (asymétrie Kerr) | M | PS0 | Très élevé | À faire |
-| PS2 | Anneau de photons secondaire : rayon et épaisseur de l’image d’ordre 1, isolée par la vue ordre d’image, une fois portée sur `main` | M | PS1 | Élevé | À faire |
-| PS3 | Disque : rapport de luminance côtés approchant/fuyant (beaming) et g extrêmes, en style Physique | M | PS0 | Élevé | À faire |
-| PS4 | Lentille du fond : déviation des étoiles repérées sur un anneau de rayons d’impact | M | PS0 | Moyen | À faire |
-| PS5 | Extension à `caustic` et `binary` si `corona` passe | S–M | PS1–PS4 | Moyen | Conditionnel |
+## SON5 · Films sonorisés
 
-**Protocole.**
+L’option `--son` de [l’export hors ligne](README-GUIDE.md#film-hors-ligne)
+ajoute l’ambiance et les bruitages du plan à 48 kHz. Le mixage est continu,
+même après reprise, et indépendant du nombre d’instants par image. L’export
+reste muet par défaut. [Mesures et protocole](docs/validation/VAISSEAU.md#films-sonorisés-son5).
 
-1. PC : lancer le harness à la révision `70338d9`, extraire une image fixe de `corona` (instant noté), relever la somme SHA-256 de la séquence. Les images restent dans `outputs/lensing` sur le PC.
-2. Mac : rendre la fixture alignée en 1920 × 1080 par `tools/browser-harness.js`, au temps et au nombre de pas fixés, style Physique, exposition linéaire.
-3. Mesures, des deux côtés avec le même script : profils radiaux depuis le centre de l’ombre, bord de l’ombre au seuil de 50 % du plateau, rayon de l’anneau d’ordre 1, rapport des flux intégrés dans deux secteurs symétriques du disque, position des étoiles repérées. Différence d’images normalisée en complément visuel, jamais comme seul critère.
-4. Contrôle analytique à a★ = 0 : rayon apparent de l’ombre `3√3 M` (≈ 2,598 Rs) pour un observateur lointain. Un écart des deux rendus à cette valeur désigne le fautif.
+## QA1 · Lisibilité du pupitre (validé sur branche)
 
-**Critère de sortie (tolérances proposées, à calibrer en PS0).** Sur `corona` : diamètre de l’ombre à 1 % ou 2 px près, décalage du centre à 2 px près, rayon de l’anneau secondaire à 2 px près, rapport de beaming à 10 % près, médiane de déviation des étoiles ≤ 2 px. Un écart hors tolérance se ferme par une cause identifiée et documentée, par exemple un modèle d’émission ou une convention de caméra différents. On ne relâche pas un seuil pour faire passer la mesure.
+**Lire la poussée sans dépendre de la couleur ou de l’audio.** Dans le cockpit au
+bord du disque, la touche `P` ou le bouton **Pupitre** penche le pilote vers
+l’écran des moteurs, puis lui rend son cadrage exact. La valeur s’affiche en
+clair avec une forme et un mot : en montée, maintien ou décharge.
+[Mesures et contrôles](docs/validation/VAISSEAU.md#gros-plan-du-pupitre-qa1)
+à 390, 768 et 1 280 px, au clavier et au toucher.
 
-**Résultats.** `docs/validation/PS.md` (une ligne par mesure : valeur PhysStudio, valeur Gargantua, écart, tolérance, verdict) et `docs/validation/ps.json`. Y noter la révision PhysStudio, le commit Gargantua, le matériel des deux côtés et les sommes SHA-256 des images de référence, sans les images elles-mêmes.
+## Dernières mesures
 
-## Expériences optionnelles
+### Planètes en rotation
 
-X0 est **évalué documentairement ; prototype à faire**. X1–X4 sont **différés**.
-Leur budget concerne l’essai décrit, pas une intégration complète en production.
+[PL14](docs/validation/PLANETES.md#le-budget-des-arrivées-pl14) a accéléré les
+arrivées à caméra fixe. [PL15](docs/validation/PLANETES.md#la-fluidité-au-pilotage-pl15)
+a ensuite amélioré la rotation. Les temps ci-dessous ont été relevés après
+[MA22](docs/validation/MATIERE.md#stabilité-en-mouvement-ma22) (`d432ae1`), sur GTX 1070 à 1280 × 720, pendant 30 s à 0,3 rad/s.
 
-| ID | Étude | Effort | Tokens estimés | Déclencheur/dépendances | Rendement | Statut |
-| --- | --- | --- | --- | --- | --- | --- |
-| [X0](docs/roadmap/VGPU.md#x0) | Prototype de tests vgpu/Node | M | 4–8k | M1, M2 | À mesurer | Essai à faire |
-| [X1](docs/roadmap/EXPERIENCES.md#x1) | Autre chemin de calcul Kerr | XL | 25–45k | K5 ; limite démontrée | Incertain | Différé |
-| [X2](docs/roadmap/EXPERIENCES.md#x2) | Échantillonnage/reprojection temporelle | XL | 20–35k | K4, M2 | Incertain | Différé |
-| [X3](docs/roadmap/EXPERIENCES.md#x3) | Validation HDR/PQ | M | 6–12k | R4 ; écran adapté | Conditionnel | Différé |
-| [X4](docs/roadmap/EXPERIENCES.md#x4) | CI minimale | M | 4–7k | M1, M2 | Selon fréquence | Abandonné : pas de CI hébergée (payante) ; vérification locale N3 |
+| Arrivée | Médiane GPU | 95ᵉ centile GPU | Budget de rotation |
+| --- | ---: | ---: | --- |
+| Océan (après MA22) | 13,7 ms | 19,7 ms | Atteint |
+| Glace (après MA22) | 11,4 ms | 17,0 ms | Atteint |
+| Plafond retenu | 16,7 ms | 20,0 ms | À conserver |
 
-## Enveloppes cumulées
+Certaines images dépassent encore 16,7 ms. À 1080p, les médianes de rotation
+restent à 34 et 28 ms. Sur l’océan, l’écart moyen de fidélité publié en rotation
+atteint déjà la limite de 0,50 sur 255. Sur la glace à 0,6 rad/s, il vaut 0,62
+pour une limite de 0,70. Ces tests de fidélité restent distincts de la mesure MA22.
 
-| Périmètre | Budget nominal | Commentaire |
+### Vaisseau et son
+
+[MA21 et SON4](docs/validation/VAISSEAU.md) (`8682b54`) synchronisent le pupitre,
+les douze jets et les bruitages. À 768 × 432, le [test du cockpit](tools/test-cockpit-aa.js)
+compte 148 pixels à fort écart dans la vue normale et 69 au pupitre (seuils : 160 et
+80 pixels). À 1280 × 720, le cockpit prend 12,0 ms devant Gargantua et au ras des vagues,
+11,5 ms sur la glace. Depuis [MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23), le
+cockpit prend 11,9 ms et le vaisseau vu de l’extérieur 21,6 ms, contre 11,7 et 20,5 juste
+avant, mesurés le même jour. [MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)
+ramène le vaisseau de 22,2 à 18,1 ms et le cockpit de 12,3 à 11,2. Le plan Vaisseau dépasse
+encore le budget de 16,7 ms.
+
+## Décisions à venir
+
+- **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place. Le ciel déformé
+  par Gargantua (NEB5) et la vue infrarouge (NEB6) se décident séparément.
+- **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
+  terrain, mesurer le coût des vues proches de la mer et des cockpits déjà disponibles.
+- **Science.** Commencer par [R2, couleur thermique](docs/roadmap/RADIATIF.md#r2).
+  Les étapes vers J2 et J3, l’[étalonnage PhysStudio](docs/roadmap/SOCLE.md#étalonner-les-solveurs-contre-physstudio)
+  et les [estimations du socle](docs/roadmap/SOCLE.md#budget-ia--comment-lire-les-chiffres)
+  sont détaillés à part. La validation [HDR](docs/roadmap/EXPERIENCES.md#x3) reste ouverte
+  jusqu’à un contrôle sur écran adapté.
+
+## Contrôles locaux par lot
+
+| Lot | Contrôles existants à conserver | Preuve à ajouter |
 | --- | --- | --- |
-| Première tranche | 20–34k | Mesurer puis réestimer avant les travaux coûteux |
-| Jalon contemplatif minimal | 44–75k | Consolidation de l’existant, sans promettre P4/P5 achevés |
-| Socle entier | 160–275k | Comprend les études/décisions prévues ; aucune expérience X incluse |
-| Expériences X0–X4 | 59–107k | Somme indicative si toutes sont étudiées ; pas une recommandation |
-
-Avec une réserve de 25–40 %, prévoir **200–385k** pour le socle complet.
-Les périmètres ci-dessus se recouvrent : ne pas additionner première tranche,
-jalon contemplatif et socle. Attente matérielle et nouvelles architectures
-après X1/X2 sont exclues. Recalibrer avec le coût réellement observé sur M0–K0 ;
-aucune estimation actuelle ne justifie un changement sans validation.
-
-## Ordre recommandé et points de décision
-
-1. **M0 → M1 → M2 → K0** : contexte court, état déterministe, coût mesuré,
-   classement des difficultés Kerr. Premier bilan ; pas de réécriture.
-2. **R0 → R1 → R2** : contrat radiométrique, modèle commun, couleur thermique.
-   K1 peut suivre K0 sans attendre toutes les couleurs. K2 attend un modèle
-   d'émission défini ; ne pas prouver une borne sur un modèle qui change ensuite.
-3. **K1 → décision K2 → K3 → K4**, puis **R3/R4 → K5 → R5** : fixer le
-   compromis qualité/coût et fermer P4 avec des preuves utiles.
-4. **C0 → C1 → C2 → C3 → C4 → C5** : deux images entières, isolation des
-   effets, repères et partage. C0 peut être préparé plus tôt après M1/R0.
-5. **S0/S1 → S2** : robustesse, parcours puis livraison du jalon choisi.
-   S0 et la partie mode simple de S1 peuvent être traités dès M1.
-6. **M3** : essai matériel borné dès M0 ; si le matériel manque, conserver
-   le blocage sans suspendre les autres chantiers. **X0** après M1/M2 seulement
-   si les coûts de l'outillage justifient le test.
-
-Cet ordre est une dépendance de travail, pas une demande de lancer plusieurs
-agents. Les expériences X1/X2 attendent une limite démontrée par le socle.
-
-## Trois définitions explicites de « fini »
-
-| Jalon | Travail requis | Ce que l'on peut annoncer | Ce qui reste ouvert |
-| --- | --- | --- | --- |
-| J1 — contemplation consolidée | M0/M1/M2/K0, R4, S0/S1/S2 en mode simple | Version autonome stable sur la plateforme testée, image et contrôles vérifiés | Modèle Physique partiel, deux vues complètes, optimisations Kerr non prouvées |
-| J2 — P4 et Kerr documentés | J1 + R0–R5 et K1–K5 ; décision M3 explicite | Modèle du disque défini et convergent dans son domaine ; compromis Kerr quantifié | P5 ; WebGPU matériel si indisponible ; expériences avancées |
-| J3 — pédagogique complète | J2 + C0–C5, S0/S1/S2 revalidés sur la comparaison | Deux vues comparables, repères corrects, liens/presets reproductibles | Limites scientifiques déclarées et éventuelles plateformes non testées |
-
-Choix utilisateur : livrer J1 comme V1, sans attendre J2/J3. J1 est terminé ;
-J2 et J3 restent des évolutions possibles, sans nouveau lancement implicite.
-« WebGPU matériel validé » exige M3 effectivement réussi, quel que soit le jalon.
-Un résultat « bloqué matériel » permet une livraison WebGL2 annoncée comme telle.
-
-## Critères transversaux de fin de lot
-
-- Contrat du lot satisfait ; un prototype ou un test CPU ne clôt pas une
-  fonctionnalité GPU complète.
-- Source, shader embarqué, état partagé et variantes d'API cohérents.
-- Validation minimale correspondant aux fichiers modifiés, puis pas de répétition
-  sans changement, échec ou incertitude nouvelle.
-- Valeurs avant/après reliées au même environnement et à des commits précis.
-- Résultat visuel inspecté quand la sortie change ; limites explicitement gardées.
-- Mise à jour du statut, preuve courte et prochaine action ; commit/push dans
-  le périmètre autorisé. Tag/déploiement ne sont pas implicites dans cette roadmap.
-
-Les critères numériques existants restent des garde-fous. Les nouvelles cibles
-(15 % de coût, 2 % de radiance, etc.) sont des objectifs proposés à calibrer
-avant implémentation, jamais des résultats déjà obtenus ou des seuils à assouplir
-pour faire passer une variante.
+| MA22 | `npm run test:held`, `npm run test:render` et `npm run test:weather` | Séquences rejouables, mesures par zone et temps GPU sur le parcours PL15 |
+| VA1 et QA1 | `npm run build:web` puis `npm run test:web`, tests de caméra Rust | Aller-retour, restauration par URL et parcours clavier et tactile |
+| SON5 | `cargo test --release -p gargantua-wgpu --example film` et `node tools/test-film-sound.js` | Comparaison du son décodé à 24 et 60 images/s avec `--full` |
+| NEB0 à NEB3 | `node tools/bench-nebula.js --quick` | Rejouer sans `--quick` et comparer les cinq poses, le coût en vol et la mémoire |
+| NEB4 | `node tools/test-physics.js`, `node tools/test-sound.js`, `npm run test:web`, `cargo test --release -p gargantua-wgpu nebula` | Vues des autres destinations identiques au bit près |
 
 ## Passation active
 
-```text
-Lot : chantier Matière terminé (MA1–MA16) ; branche feat/rust-gpui
-Prochaine action : à choisir
-Fiches : docs/roadmap/MATIERE.md ; preuves : docs/validation/MATIERE.md
-Matériel testé : GTX 1070, Vulkan ; Chromium headless-shell, sway headless
-Limites : gaz en volume en Cinéma seulement ; 17 à 26 ms par image à
-  1280 × 720 en vue rasante, à l'arrivée à la planète, près de la mer et des
-  nuages, 23 à 37 près du disque pendant une éruption (le pilote baisse la
-  résolution) ;
-  vitesse de la matière jamais comparée au film ;
-  damier de 2 à 3 pixels de haut là où le gaz passe derrière son propre horizon,
-  en mouvement seulement ([mesures](docs/validation/MATIERE.md#pavés-dans-le-gaz-rasant)) ;
-  HDR du web actif, mais jamais vu sur un écran HDR
-Pièges : le grain par pixel dessine une trame dans le gaz ; un point de lecture
-  attaché au bout d'un pas d'intégration dessine des plumes ou des briques ;
-  du code en plus dans la boucle d'intégration ralentit tous les rayons, même
-  s'il ne sert pas : à mettre dans un pipeline à part ;
-  près de la planète, ce qui bouge avec elle se vise dans son repère
-  (planetLocate), sinon l'aberration le décale d'un quart de radian ;
-  de très près, la carte lit une texture par marches de 1/256 de texel : lire sur
-  une marche et finir avec la pente (noiseF)
-```
+Sur `feat/light-mode-and-organ`, [VA1](docs/validation/VAISSEAU.md#points-ouverts)
+correspond à `03db0b2` et [SON5](#son5--films-sonorisés) à `ba31b0b`. NEB4
+correspond à `9509612`, QA1 le suit ; la [maquette](tools/nebula/index.html) reste une étude figée.
+Pour la reprise, utiliser [les conventions](docs/roadmap/CONTEXTE.md) et
+[la méthode de validation](docs/roadmap/EXECUTION-IA.md). Les décisions et essais
+écartés sont conservés dans le [bilan détaillé](docs/roadmap/BILAN-V2.md).
 
-Passation précédente (V2.1.0) :
-
-```text
-Version : v2.1.0 (tag), fusionnée dans main (PR #3) ; chantier E1–E6 livré
-Avant : V2.0.0 — N1–N3, I4–I9, U1–U2, F3, F4, F6 validés ; F7, F8 non retenus
-Preuves : docs/validation/E1.md … E6.md, V2.md ; paquet : npm run package
-Matériel testé : GTX 1070, Chromium headless-shell, WebGPU Vulkan
-Limites : SwiftShader sous 30 i/s à 640 × 360 ; cache compact réservé à
-  Schwarzschild ; surcoût des étoiles ponctuelles en Schwarzschild au-dessus
-  de 15 % ; sonde hors cache
-Livré sur main (PR #4) : étoiles ponctuelles en Kerr 2 × 2 (E7),
-  recherche sans doublons aux coins du cube (E1)
-E2.3 : LOD du fond diffus par empreinte des rayons, sur feat/diffuse-sky-lod
-Branches de septembre (r2-…, k2-…, k5-…, c0-… à c5-…, s1-compare-revalidate,
-  m3-webgpu-hardware) : non fusionnées, antérieures au passage WebGPU seul ;
-  à porter ou archiver, aucune décision prise
-```
-
-Passation précédente :
-
-```text
-Lot : V1 / J1 terminé
-Périmètre : contemplation WebGL2/SDR ; R4, S0, S1 mode simple et S2
-Candidat applicatif : 2d7f1f7 (code 907ba9b)
-Livraison : main, avance rapide ; branche handoff/grok conservée
-Preuves : docs/validation/V1.md et v1.json ; notes RELEASE_V1.md
-Distribution : npm run package:v1 ; artifacts/gargantua-v1
-Validation : CPU/check/lint, GPU, pannes/reprise, exports, clavier/tactile,
-  effets multi-résolutions, exposition/persistance, tables et navigateur
-Limites : WebGPU logiciel uniquement, HDR expérimental ; couleur Physique
-  approximative, convergence texturée et cas Kerr extrêmes ouverts
-Suite possible : R2 → R3, travaux Kerr ; puis comparaison pédagogique C0–C5
-Aucun lot supplémentaire requis pour déclarer J1 livré
-vgpu : optionnel, aucun package installé
-Consommation IA : non mesurée ; budgets de la suite indicatifs
-```
-
-À chaque reprise, actualiser ce bloc avec les résultats du lot actif.
-Les fiches détaillées servent de spécification ; conserver un seul état courant
-ici évite que trois documents annoncent des statuts contradictoires.
+Pour clôturer un lot, relier la révision aux résultats avant/après, noter le
+matériel, les réglages, les limites et la prochaine action. Tester localement
+les éditions concernées et la cohérence des shaders embarqués. Déplacer le lot
+validé vers le bilan avec sa preuve. Distinguer une validation sur la branche
+d’une [version publiée](RELEASE_V2_1.md).

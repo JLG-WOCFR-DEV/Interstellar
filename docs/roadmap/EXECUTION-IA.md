@@ -6,7 +6,7 @@ La création de cette roadmap ne lance aucun des lots applicatifs.
 
 ## 1. Interpréter les budgets
 
-`k` signifie mille tokens. Les fourchettes de [l'index](../../ROADMAP.md) sont
+`k` signifie mille tokens. Les fourchettes du [socle](SOCLE.md#lots-du-socle) sont
 des **enveloppes de planification**, établies à partir du périmètre et de
 l'incertitude ; elles ne viennent pas d'un benchmark de consommation IA.
 Elles incluent une reprise courte, les lectures ciblées, l'implémentation,

@@ -23,6 +23,8 @@ struct U {
 @group(0) @binding(7) var starGrid: texture_2d_array<u32>;
 // Volume noise (noise.wgsl): 16 cells a side, wraps, value and gradient.
 @group(0) @binding(8) var noiseTex: texture_3d<f32>;
+// Cells of a volume (noise.wgsl): billows, plates and cracks for the planets.
+@group(0) @binding(11) var cellTex: texture_3d<f32>;
 // Light that reaches the gas of the near disk (bakeGasLight).
 @group(0) @binding(9) var gasLight: texture_3d<f32>;
 // Light the clouds of that gas send to each other (bakeGasGlow).
@@ -36,6 +38,28 @@ struct U {
 // The view at half the size, read by fsFill: light, then the sky behind it.
 @group(1) @binding(4) var halfLight: texture_2d<f32>;
 @group(1) @binding(5) var halfSky: texture_2d<u32>;
+// The hole seen from a planet, kept from one picture to the next (fsHold).
+struct Held {
+  back0: vec4f, // rows that lead a direction of this eye to the last one; w: 1 when there is one,
+  back1: vec4f, // whose turn it is among four rays,
+  back2: vec4f,
+  back3: vec4f, // how the camera has gone around the hole since, as a small turn;
+  // w: 1 when it has not moved over its planet, high enough, nor turned
+  // The same three rows for a point of the planet, in its radii from the camera;
+  // w: how far the camera has moved over it along each.
+  land0: vec4f,
+  land1: vec4f,
+  land2: vec4f,
+  land3: vec4f, // the centre of the planet from this eye; w: 1 when its points can be followed
+  drift: vec4f, // the speed the last eye had (beta_pad); w: how much farther from the hole it was
+}
+@group(1) @binding(8) var<uniform> held: Held;
+@group(1) @binding(9) var heldLight: texture_2d<f32>;
+@group(1) @binding(10) var heldSky: texture_2d<u32>;
+@group(1) @binding(11) var freshLight: texture_2d<f32>;
+@group(1) @binding(12) var freshSky: texture_2d<u32>;
+// The same hole at the whole size, in the last picture.
+@group(1) @binding(13) var heldWhole: texture_2d<f32>;
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
@@ -56,6 +80,9 @@ override pairScene: bool = false;
 override plungeRace: bool = true;
 // First of two scales (fsHalf): the sky is recorded, not added.
 override skyApart: bool = false;
+// Every ray of this pipeline has its hole known already (fsHoldKnown): without the
+// march it compiles sooner.
+override holeGiven: bool = false;
 struct CacheOut {
   @location(0) q0: vec4u,
   @location(1) q1: vec4u,
@@ -306,6 +333,14 @@ fn coneWidth() -> f32 {
 fn pixAng() -> f32 {
   return 2.0 / max(u.camPos_focal.w * max(u.res_time_steps.y, 8.0), 1.0);
 }
+// 1 where little work is asked for (quality Low) or the picture is small, in
+// motion or on a weak GPU: matter is then read as if pixels were twice as wide
+// (readAng), marched in longer steps, and filled more freely (fsFill). What is
+// left is spent on more pixels, which show more.
+fn thrift() -> f32 {
+  return max(1.0 - smoothstep(82.0, 98.0, u.res_time_steps.w), 1.0 - smoothstep(300.0, 440.0, u.res_time_steps.y));
+}
+fn readAng() -> f32 { return pixAng()*(1.0 + thrift()); }
 fn skyFoot(D0: vec3f, rMin: f32) -> f32 {
   let pix = pixAng();
   var foot = pix;
@@ -389,6 +424,15 @@ fn hash13(p: vec3f) -> f32 {
 fn noiseD(p: vec3f) -> vec4f {
   return textureSampleLevel(noiseTex, skySamp, p*(1.0/16.0), 0.0);
 }
+// Cells: the distance to the nearest point in x, zero along the edges between
+// two in y, a number for each in z, eaten billows in w (noise.wgsl).
+fn cellsD(p: vec3f) -> vec4f {
+  return textureSampleLevel(cellTex, skySamp, p*(1.0/8.0), 0.0);
+}
+// The same, blurred to size (in the units of p), at one read.
+fn cellsAtSize(p: vec3f, size: f32) -> vec4f {
+  return textureSampleLevel(cellTex, skySamp, p*(1.0/8.0), clamp(log2(max(size*8.0, 1e-3)), 0.0, 3.0));
+}
 // Each octave is turned, which hides the lattice of the value noise.
 const PLANET_OCTAVE = mat3x3f(
   vec3f(0.00, 1.64, 1.23), vec3f(-1.64, 0.738, -0.984), vec3f(-1.23, -0.984, 1.312));
@@ -433,13 +477,16 @@ fn planetSunlight(x: f32, h: f32, s: f32) -> vec3f {
   let tau = PLANET_TAU_R*exp(-h/PLANET_HR) + PLANET_TAU_O + vec3f(PLANET_TAU_M*exp(-h/PLANET_HM));
   return exp(-tau*mass)*(t*t*(3.0 - 2.0*t));
 }
+// What it paints on clouds and water: gold, then copper as the disk goes down.
+fn planetDawn(x: f32, h: f32, s: f32) -> vec3f {
+  let low = 1.0 - smoothstep(-0.05, 0.50, x);
+  return planetSunlight(x, h, s)*mix(vec3f(1.0), vec3f(1.30, 1.00, 0.74), low);
+}
 const CLOUD_DEEP = PLANET_CLOUD - PLANET_CLOUD_BASE;
 struct PlanetRay { o: vec3f, hit: bool, d: vec3f, start: f32, col: vec3f, T: f32, g: f32, met: bool, size: f32, foot: f32, shaded: bool }
 var<private> planetRay: PlanetRay;
 var<private> planetLook: PlanetLook;
-var<private> gDither: f32 = 0.5; // per pixel and frame, for the marches
-// Its share in fsHalf: four even levels over 2x2 rays, which fsFill averages out.
-var<private> gEven: f32 = 0.0;
+var<private> gDither: f32 = 0.5; // per pixel and frame, for static accumulation marches
 // Parabola of the current step: a + t*segVel + t*t*segBend.
 var<private> segVel: vec3f;
 var<private> segBend: vec3f;
@@ -455,7 +502,7 @@ fn setSegment(a: vec3f, b: vec3f, vel: vec3f) {
 // The state of the clouds around a point q0: the map from q to noise space is
 // linearized there (base + turn*(q - q0)), so that marching through the cloud
 // layer does not evaluate the winds and storms again.
-struct PlanetWeather { q0: vec3f, base: vec3f, turn: mat3x3f, drift: mat3x3f, cover: f32, storm: f32 }
+struct PlanetWeather { q0: vec3f, base: vec3f, turn: mat3x3f, drift: mat3x3f, cover: f32, storm: f32, eye: f32, dim: f32 }
 fn planetStorm(i: i32) -> vec4f {
   // Centre (drifting frame) and radius.
   switch (i) {
@@ -468,6 +515,9 @@ fn planetStorm(i: i32) -> vec4f {
   }
 }
 const PLANET_CLOUD_SCALE = 3.1;
+// The share of billows in each octave of the decks: the third and the fourth
+// crack them into banks with dark water between. In y, their weight.
+fn cloudPuff(i: i32) -> vec2f { return select(vec2f(0.30, 1.0), vec2f(0.85, 1.5), i == 2 || i == 3); }
 fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   var w: PlanetWeather;
   w.q0 = q;
@@ -479,7 +529,9 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   var p = drift*q;
   var m = drift;
   w.storm = 0.0;
-  var eye = 0.0;
+  w.eye = 0.0;
+  w.dim = 0.0;
+  var wall = 0.0;
   for (var i = 0; i < PLANET_STORMS; i++) {
     let c = planetStorm(i);
     let e = p - c.xyz;
@@ -505,7 +557,14 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
       let grad = e*drift;
       m += mat3x3f(sweep*grad.x, sweep*grad.y, sweep*grad.z);
       w.storm = (1.0 - smoothstep(0.25, 1.0, r));
-      eye = (1.0 - smoothstep(0.020, 0.075, r + 0.05*(noiseD(p*23.0).x - 0.5)));
+      // The eye: a funnel with a ragged rim, ringed by the highest towers. Its
+      // wall keeps the low disk from the side it stands on.
+      let rim = r + 0.050*(noiseD(p*26.0).x - 0.5) + 0.022*(noiseD(p*83.0).x - 0.5);
+      w.eye = 1.0 - smoothstep(0.022, 0.085, rim);
+      wall = exp(-pow((rim - 0.110)/0.045, 2.0));
+      let sunny = drift*(vec3f(1.0, 0.0, 0.0) - q*q.x);
+      let long = CLOUD_DEEP*0.8/(c.w*max(q.x, 0.08));
+      w.dim = w.eye*smoothstep(0.035, 0.075, dot(e, sunny)*inverseSqrt(max(dot(sunny, sunny), 1e-5))/c.w + long);
       break;
     }
   }
@@ -518,20 +577,70 @@ fn planetWeather(q: vec3f, time: f32) -> PlanetWeather {
   // Wet belts at the equator and mid latitudes, dry ones between them.
   let lat = q.y*q.y;
   let belts = 0.045*cos(8.5*lat - 0.4) - 0.015;
-  w.cover = belts + 0.150*w.storm - 0.34*eye;
+  w.cover = belts + 0.130*w.storm + 0.11*wall - 0.27*w.eye;
   return w;
 }
 // Cloud mass at q (clear below 0, a full tower at 1) and its slope along dir.
 fn planetCloud(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32) -> vec2f {
-  // Winds and storms shape the decks; the puffs on them stay round.
-  let deck = planetFbm(w.base + w.turn*(q - w.q0), w.turn*dir, min(octaves, 4.0), 0.25, 0.5);
-  var n = deck;
-  if (octaves > 2.5) {
-    let puffs = planetFbm(w.drift*q*15.0 + w.base*1.5, w.drift*dir*12.0, octaves - 2.0, 0.80, 0.57);
-    n += puffs*(0.190*smoothstep(-0.16, 0.12, deck.x + w.cover));
-  }
-  return vec2f((n.x + w.cover - 0.015)*3.4, n.y*3.4);
+  // Winds and storms shape the decks and comb their edges.
+  let deck = cloudDeck(w, q, dir, octaves, -9.0);
+  return deck.xy;
 }
+// The same for the march, given up as soon as the octaves left cannot raise a
+// cloud to this level of the layer: z is then how far over it the point is.
+fn cloudDeck(w: PlanetWeather, q: vec3f, dir: vec3f, octaves: f32, level: f32) -> vec3f {
+  var p = w.base + w.turn*(q - w.q0);
+  var e = w.turn*dir;
+  var sum = vec2f(w.cover + 0.030, 0.0);
+  var amp = 0.5;
+  // The mass that reaches this level, less what a cluster and its heads add.
+  let need = (select(0.10*level, 0.10 + 1.15*(level - 0.30), level > 0.30) - 0.42)/3.4;
+  for (var i = 0; i < 6; i++) {
+    if (f32(i) >= octaves) { break; }
+    // Half of an octave and of all the finer ones.
+    let short = need - sum.x - 1.50*amp;
+    if (i > 1 && short > 0.02) { return vec3f(sum*3.4, short); }
+    let n = noiseD(p);
+    var v = vec2f(n.x - 0.5, dot(n.yzw, e));
+    if (i > 1) {
+      let s = select(-1.0, 1.0, v.x >= 0.0);
+      let puff = cloudPuff(i);
+      v = puff.y*mix(v, vec2f(2.0*s*v.x - 0.36, 2.0*s*v.y), puff.x);
+    }
+    sum += amp*clamp(octaves - f32(i), 0.0, 1.0)*v;
+    p = PLANET_OCTAVE*p + vec3f(1.7, 9.2, 4.1);
+    e = PLANET_OCTAVE*e*0.80;
+    amp *= 0.56;
+  }
+  return vec3f(sum*3.4, 0.0);
+}
+// How high the clouds of this mass stand in their layer, herd being the
+// cluster of towers there: a low deck, and towers that grow out of it.
+fn cloudHigh(mass: f32, herd: f32) -> f32 {
+  // The clusters swell the decks; they do not break them into balls.
+  let m = mass + 0.75*(herd - 0.36)*smoothstep(-0.25, 0.55, mass);
+  return 0.30*smoothstep(0.0, 0.34, m) + 0.70*smoothstep(0.32, 1.45, m);
+}
+// Threads of ice far over the decks, which the storms shed and the winds comb:
+// how much of the sky they veil at q.
+const VEIL_HIGH = 0.0262;
+fn cloudVeil(w: PlanetWeather, q: vec3f, foot: f32) -> f32 {
+  let P = w.base + w.turn*(q - w.q0);
+  let far = noiseD(P*0.9 + vec3f(5.3, 2.2, 8.1));
+  let some = far.x + 0.16*w.storm - 0.25*w.eye;
+  if (some < 0.46) { return 0.0; }
+  // Combed along the winds, frayed across them.
+  let C = P + 0.22*far.yzw + 0.035*noiseD(P*5.0).yzw;
+  let size = foot*PLANET_CLOUD_SCALE;
+  let a = noiseD(C*vec3f(3.0, 13.0, 3.0)).x;
+  let b = noiseD(C*vec3f(8.0, 57.0, 8.0) + vec3f(2.0) + 0.9*a).x;
+  let c = noiseD(C*vec3f(27.0, 230.0, 27.0) + vec3f(7.0) + 1.6*b).x;
+  let comb = 0.6*a + 0.20 + 0.60*(b - 0.5)*(1.0 - smoothstep(0.2, 0.9, 57.0*size)) + 0.42*(c - 0.5)*(1.0 - smoothstep(0.2, 0.9, 230.0*size));
+  return 0.75*smoothstep(0.46, 0.80, some)*smoothstep(0.34, 0.86, comb);
+}
+const CLOUD_HERD = 41.0; // cells per radius: clusters, heads, curls
+const CLOUD_HEAD = 131.0;
+const CLOUD_CURL = 390.0;
 // Highest octave a feature of base frequency scale may use at pixel size foot.
 fn planetDetail(scale: f32, foot: f32, top: f32) -> f32 {
   return clamp(log2(0.62/max(scale*foot, 1e-6)), 1.0, top);
@@ -551,6 +660,32 @@ fn planetGlitter(r: vec3f, rough: f32) -> f32 {
   let b = 0.0035 + k;
   let c = 0.160 + k;
   return 0.060*exp(-0.5*(v2.x + v2.y)/a)/a + 0.030*exp(-0.5*(v2.x/b + v2.y/c))/sqrt(b*c);
+}
+// The same on waves seen one by one, each a small mirror: the ring itself.
+fn seaGlitter(r: vec3f, rough: f32) -> f32 {
+  if (r.x <= 0.0) { return 0.0; }
+  let k = 0.0022 + rough*rough;
+  let off = length(r.yz) - 0.17;
+  let arm = r.y*r.y/(0.0012 + rough*rough) + r.z*r.z/(0.11 + rough*rough);
+  return 0.160*exp(-0.5*off*off/k)/(sqrt(k)*0.45) + 0.030*exp(-0.5*arm)/sqrt((0.0012 + rough*rough)*0.12);
+}
+// Patterns laid along the parallels are drawn over longitude and latitude, in
+// whole tiles of noise around the planet. Meridians draw closer towards the
+// poles: there the patterns come in belts, each with half the tiles of the one
+// before. x: the share of the tiles that are left, y: that of the belt before,
+// with twice as many, where the two meet.
+const RING_TILE = 2.546479; // 16 cells over a turn
+fn beltOf(q: vec3f) -> vec2f {
+  let a = 0.5 - 0.5*log2(clamp(1.0 - q.y*q.y, 1e-4, 1.0));
+  let k = floor(a);
+  return vec2f(exp2(-k), select(0.0, 1.0 - smoothstep(0.0, 0.3, a - k), k > 0.0));
+}
+fn ringTiles(count: f32, belt: f32) -> f32 { return max(round(count*belt), 1.0)*RING_TILE; }
+// Latitude for them: q.y itself, until it falls behind.
+fn evenY(q: vec3f) -> f32 {
+  let half = q.y/(1.0 + sqrt(max(1.0 - q.y*q.y, 0.0)));
+  // Twice the arc whose tangent it is, to 0.008.
+  return mix(q.y, half*(2.1168 - 0.546*abs(half)), smoothstep(0.35, 0.60, abs(q.y)));
 }
 // The tidal waves of the shallow ocean: ridges as tall as mountains that run
 // around the planet one behind the other. Returns the height at q (planet
@@ -580,7 +715,7 @@ fn swellAt(q: vec3f, time: f32) -> Swell {
   let along = atan2(q.z, q.x) - 0.55*q.y*q.y + 0.20*noiseD(q*2.6).x + 0.035*noiseD(q*8.0).x + 0.008*noiseD(q*27.0).x;
   let turns = along/WAVE_GAP - time*0.004 - 0.488;
   let k = floor(turns);
-  w.s = (turns - k - 0.5)*WAVE_GAP;
+  w.s = (turns - k - 0.5)*WAVE_GAP*sqrt(1.0 - q.y*q.y);
   w.lane = k - 18.0*floor(k/18.0);
   w.high = PLANET_WAVE*w.train*(0.60 + 0.62*noiseD(vec3f(w.lane*5.3 + 0.5, q.y*9.0, 3.7)).x + 0.20*(noiseD(vec3f(w.lane*3.1, q.y*41.0, 8.2)).x - 0.5));
   w.breaks = smoothstep(0.36, 0.64, noiseD(vec3f(w.lane*7.7, q.y*26.0 + time*0.02, time*0.01)).x);
@@ -588,7 +723,7 @@ fn swellAt(q: vec3f, time: f32) -> Swell {
 }
 // How far the lip reaches over the hollow, frayed along the crest.
 fn waveTip(w: Swell, q: vec3f, time: f32) -> f32 {
-  let z = q.y/PLANET_WAVE;
+  let z = evenY(q)/PLANET_WAVE;
   let fray = 0.6*noiseD(vec3f(z*1.7, w.lane, time*0.05)).x + 0.4*noiseD(vec3f(z*6.0, w.lane + 4.0, time*0.11)).x - 0.5;
   return mix(0.16, 1.08, w.breaks) + (0.05 + 0.40*w.breaks)*fray;
 }
@@ -619,28 +754,36 @@ fn waveBody(x: f32, y: f32, tip: f32) -> f32 {
   if (y < HOLLOW.y && x > HOLLOW.x) { return max(hollow, 0.8*(x - HOLLOW.x) + y); }
   return max(0.75*(y - top), hollow);
 }
-// Spray: torn off the crest by the wind the wave runs into, hung under the
-// lip, thrown up where it lands. Density per height of the crest.
-fn waveSpray(x: f32, y: f32, tip: f32, breaks: f32, lane: f32, z: f32, time: f32) -> f32 {
-  let u = 0.25 + tip*0.4 - x;
-  let wide = 0.10 + 0.17*max(u, 0.0);
-  let v = (y - 1.02 - 0.16*max(u, 0.0))/wide;
-  let plume = exp(-v*v - 0.80*max(u, 0.0))*smoothstep(-0.45, 0.10, u)*(0.30 + 0.70*breaks);
-  let c = (x - tip)/0.16;
-  let veil = 0.09*breaks*exp(-c*c)*(1.0 - smoothstep(0.70, 0.95, y));
-  let l = vec2f((x - tip - 0.15)/0.40, (y - 0.05)/0.26);
-  let splash = 0.30*breaks*exp(-dot(l, l));
-  let all = plume + veil + splash;
-  if (all < 0.01) { return 0.0; }
+// Spray per height of the crest: x what is torn off the crest by the wind the
+// wave runs into, thrown up where the lip lands and hung over the foot; y the
+// share of it the disk reaches over the crest, sun being its height as a slope.
+fn waveSpray(x: f32, y: f32, tip: f32, breaks: f32, lane: f32, z: f32, time: f32, sun: f32) -> vec2f {
+  let u = 0.10 + tip*0.5 - x;
+  // Gusts: some stretches of the crest smoke high, others hardly.
+  let gust = smoothstep(0.30, 0.72, noiseD(vec3f(z*1.3, lane, time*0.05)).x);
+  let wide = 0.030 + (0.07 + 0.13*gust)*max(u, 0.0);
+  let v = (y - 0.995 - (0.06 + 0.16*gust)*max(u, 0.0))/wide;
+  // Gone where the march stops looking for it, or a camera that comes down
+  // through that height would get it all at once.
+  let plume = exp(-v*v - 0.95*max(u, 0.0))*smoothstep(-0.35, 0.10, u)*(0.15 + 0.35*gust + 0.50*breaks)*(1.0 - smoothstep(1.35, 1.88, y));
+  let l = vec2f((x - tip - 0.10)/0.55, (y - 0.02)/(0.10 + 0.16*breaks));
+  let splash = 0.42*breaks*exp(-dot(l, l));
+  let f = (x - 0.9)/1.9;
+  let bank = 0.10*exp(-f*f - max(y, 0.0)/0.13);
+  let all = plume + splash + bank;
+  if (all < 0.006) { return vec2f(0.0); }
   let run = time*0.16;
-  let n0 = noiseD(vec3f(z*4.3, x*1.1 + run*1.7, y*3.0 - run*0.5 + lane)).x;
-  let n1 = noiseD(vec3f(z*14.0 + 2.0*n0, x*3.3 + run*3.0, y*9.0 - run)).x;
-  let n2 = noiseD(vec3f(z*45.0 + 2.0*n1, x*9.0 + run*5.0, y*27.0 - run*2.0)).x;
-  return all*smoothstep(0.44, 0.80, 0.42*n0 + 0.34*n1 + 0.24*n2 + 0.10*all)*1.7;
+  let n0 = noiseD(vec3f(z*2.9, x*1.3 + run*1.7, y*3.0 - run*0.4 + lane));
+  let warp = 0.35*n0.yzw;
+  let n1 = cellsD(vec3f(z*5.1, x*2.4 + run*2.6, y*6.0 - run*0.8) + warp).w;
+  let n2 = noiseD(vec3f(z*31.0, x*7.0 + run*5.0, y*22.0 - run*2.0) + 2.0*warp).x;
+  let puff = 0.45*n0.x + 0.75*n1 + 0.22*n2;
+  let dens = plume*smoothstep(0.42, 0.86, puff + 0.22*plume)*2.6 + splash*smoothstep(0.34, 0.90, puff + 0.3*splash)*1.7 + bank*(0.35 + 1.1*puff);
+  return vec2f(dens, dens*smoothstep(-0.12, 0.10, y - 1.0 + max(x, 0.0)*sun));
 }
 // What the march below met: the wave and the place on it, and the optical
 // depth of the spray before it.
-struct WaveMet { hit: bool, mist: f32, pix: f32, x: f32, y: f32, tip: f32, w: Swell, n: vec3f }
+struct WaveMet { hit: bool, mist: vec2f, pix: f32, x: f32, y: f32, tip: f32, w: Swell, n: vec3f }
 var<private> waveMet: WaveMet;
 // Height of the wave over the horizon where the ray ends, as a slope: what lies
 // before it is in its shade.
@@ -654,12 +797,34 @@ fn waveReach(p: vec3f, time: f32) -> Reach {
   if (w.high < 1e-5) { return Reach(vec4f(1.0, 0.0, 0.0, 1.0), 0.0); }
   return Reach(vec4f(w.s, w.high, w.breaks, waveTip(w, q, time)), w.lane);
 }
+// The crest the ray grazed before it went on, and how much of the pixel it fills.
+struct WaveRim { share: f32, at: vec3f, wave: vec4f, lane: f32 }
+var<private> waveRim: WaveRim;
+// Notes the place o + at*d on the wave v (s, high, breaks, reach of the lip).
+fn waveTouch(o: vec3f, d: vec3f, at: f32, pix: f32, v: vec4f, lane: f32) {
+  let ph = o + at*d;
+  let rh = length(ph);
+  let q = ph/rh;
+  waveMet.pix = pix;
+  waveMet.w = Swell(v.x, v.y, v.z, smoothstep(0.0, 0.35, v.y/PLANET_WAVE), lane);
+  waveMet.x = v.x/v.y;
+  waveMet.y = (rh - 1.0)/v.y;
+  waveMet.tip = v.w;
+  // Slope of the profile, carried by the directions it is measured along.
+  let e = clamp(1.2*pix/v.y, 0.012, 0.15);
+  let gx = waveBody(waveMet.x + e, waveMet.y, v.w) - waveBody(waveMet.x - e, waveMet.y, v.w);
+  let gy = waveBody(waveMet.x, waveMet.y + e, v.w) - waveBody(waveMet.x, waveMet.y - e, v.w);
+  let run = vec3f(-q.z, 0.0, q.x)/max(dot(q.xz, q.xz), 0.05) - vec3f(0.0, 1.1*q.y, 0.0)
+    + 0.52*noiseD(q*2.6).yzw + 0.28*noiseD(q*8.0).yzw + 0.216*noiseD(q*27.0).yzw;
+  waveMet.n = normalize(gx*(run - q*dot(run, q)) + (gy + 1e-5)*q);
+}
 // Where the line o + t*d first meets the waves before the sphere at tSea.
 fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, time: f32, foot: f32) -> f32 {
   waveMet.hit = false;
-  waveMet.mist = 0.0;
+  waveMet.mist = vec2f(0.0);
   let near = start > -900.0; // else the camera is far, its distance unknown here
-  waveMet.pix = select(foot, max(tSea - start, 0.0)*pixAng(), near);
+  let ang = readAng();
+  waveMet.pix = select(foot, max(tSea - start, 0.0)*ang, near);
   const TOP = 1.0 + 2.4*PLANET_WAVE;
   let disc = TOP*TOP - b2;
   if (disc <= 0.0) { return tSea; }
@@ -667,6 +832,9 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
   let end = min(tSea, -B + sqrt(disc));
   if (t >= end) { return tSea; }
   var here = waveReach(o + t*d, time);
+  var rim = vec3f(1.0, 0.0, 0.0);
+  var rimAt = vec4f(0.0);
+  var rimLane = 0.0;
   for (var i = 0; i < 18; i++) {
     if (t >= end) { break; }
     let up = length(o + t*d) - 1.0;
@@ -682,7 +850,7 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
     next = min(next, end);
     var there = waveReach(o + next*d, time);
     // Past the middle between two waves, the next one takes over.
-    if (close && there.at.y > 1e-5 && abs(there.at.x - here.at.x) < 0.5*WAVE_GAP) {
+    if (close && there.at.y > 1e-5 && abs(there.at.x - here.at.x) < 0.19*WAVE_GAP) {
       var at = t;
       var last = t;
       for (var j = 0; j < 14; j++) {
@@ -690,7 +858,7 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
         let w = mix(here.at, there.at, (at - t)/(next - t));
         let r = length(p);
         let gap = waveBody(w.x/w.y, (r - 1.0)/w.y, w.w)*w.y;
-        let pix = select(foot, (at - start)*pixAng(), near);
+        let pix = select(foot, (at - start)*ang, near);
         if (gap < 0.25*pix) {
           var lo = last;
           var hi = at;
@@ -701,26 +869,13 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
               if (waveBody(v.x/v.y, (length(o + m*d) - 1.0)/v.y, v.w) > 0.0) { lo = m; } else { hi = m; }
             }
           }
-          let ph = o + hi*d;
-          let rh = length(ph);
-          let q = ph/rh;
-          let v = mix(here.at, there.at, (hi - t)/(next - t));
+          waveTouch(o, d, hi, pix, mix(here.at, there.at, (hi - t)/(next - t)), here.lane);
           waveMet.hit = true;
           last = hi;
-          waveMet.pix = pix;
-          waveMet.w = Swell(v.x, v.y, v.z, smoothstep(0.0, 0.35, v.y/PLANET_WAVE), here.lane);
-          waveMet.x = v.x/v.y;
-          waveMet.y = (rh - 1.0)/v.y;
-          waveMet.tip = v.w;
-          // Slope of the profile, carried by the directions it is measured along.
-          let e = clamp(0.5*pix/v.y, 0.012, 0.15);
-          let gx = waveBody(waveMet.x + e, waveMet.y, v.w) - waveBody(waveMet.x - e, waveMet.y, v.w);
-          let gy = waveBody(waveMet.x, waveMet.y + e, v.w) - waveBody(waveMet.x, waveMet.y - e, v.w);
-          let run = vec3f(-q.z, 0.0, q.x)/max(dot(q.xz, q.xz), 0.05) - vec3f(0.0, 1.1*q.y, 0.0)
-            + 0.52*noiseD(q*2.6).yzw + 0.28*noiseD(q*8.0).yzw + 0.216*noiseD(q*27.0).yzw;
-          waveMet.n = normalize(gx*(run - q*dot(run, q)) + (gy + 1e-5)*q);
           break;
         }
+        // A ray that passes within a pixel of the crest holds a share of it.
+        if (near && gap < rim.x*pix) { rim = vec3f(gap/pix, at, pix); rimAt = w; rimLane = here.lane; }
         last = at;
         if (at >= next) { break; }
         at = min(at + max(0.62*gap, max(0.012*w.y, 0.6*pix)), next);
@@ -733,37 +888,111 @@ fn planetWaveHit(o: vec3f, d: vec3f, start: f32, tSea: f32, B: f32, b2: f32, tim
         let p = o + at*d;
         let r = length(p);
         let w = mix(here.at, there.at, (at - t)/(next - t));
-        waveMet.mist += waveSpray(w.x/w.y, (r - 1.0)/w.y, w.w, w.z, here.lane, p.y/(r*PLANET_WAVE), time)*(far - t)/(5.0*w.y);
+        waveMet.mist += waveSpray(w.x/w.y, (r - 1.0)/w.y, w.w, w.z, here.lane, evenY(p/r)/PLANET_WAVE, time, max(p.x/r, 0.0))*(far - t)/(5.0*w.y);
       }
-      if (waveMet.hit) { return last; }
+      if (waveMet.hit) {
+        // Not the last steps down to the water it meets.
+        if (last - rim.y > 0.25*waveMet.w.high) { waveRim = WaveRim(1.0 - rim.x, rim, rimAt, rimLane); }
+        return last;
+      }
       there.at = mix(here.at, there.at, (far - t)/(next - t));
       next = far;
     }
     t = next;
     here = there;
   }
+  waveRim = WaveRim(1.0 - rim.x, rim, rimAt, rimLane);
   return tSea;
 }
-// Foam drawn out by the flow: threads along v that split and join, from broad
-// to fine as the pixel (fade, in the units of u) allows. 0.5 on average.
-fn foamThreads(u: f32, v: f32, seed: f32, fade: f32) -> f32 {
-  var warp = noiseD(vec3f(u*1.1, v*0.6, seed)).x;
-  var sum = 0.18*warp;
-  var rest = 0.82;
-  var f = vec2f(3.7, 1.5);
-  var amp = 0.21;
-  for (var i = 0; i < 5; i++) {
-    let keep = 1.0 - smoothstep(0.12, 0.40, fade*f.x);
+// The skin of a wave as tall as a mountain, z along the crest and v up the
+// face in heights of it: swells that climb the face, smaller and smaller down
+// to the pixel (fade). Their slopes along the crest and up the face in xy,
+// their height in z, 0 on average.
+fn waveSkin(z: f32, v: f32, seed: f32, fade: f32) -> vec3f {
+  var sum = vec3f(0.0);
+  var f = vec2f(2.3, 5.3);
+  var warp = 0.0;
+  var amp = 0.34;
+  for (var i = 0; i < 6; i++) {
+    let keep = 1.0 - smoothstep(0.16, 0.60, fade*f.y);
     if (keep <= 0.0) { break; }
-    let n = noiseD(vec3f(u*f.x + 1.9*warp, v*f.y + 1.1*warp, seed + 3.0*f32(i) + 4.0)).x;
-    // Past the first, the octaves are nets: bright along lines.
-    sum += amp*keep*select(1.0 - abs(2.0*n - 1.0), n, i == 0);
-    rest -= amp*keep;
-    warp = n + 0.5*warp;
-    f *= vec2f(3.1, 2.6);
+    let n = noiseD(vec3f(z*f.x + 0.8*warp, v*f.y + 1.3*warp, seed + 5.0*f32(i)));
+    // Sharp tops and round troughs, as wind waves have.
+    let e = n.x - 0.5;
+    let side = select(1.0, -1.0, e > 0.0);
+    sum += keep*vec3f(side*(0.5 + abs(e))*n.yz*vec2f(0.5, 1.0), amp*(0.62 - 2.0*abs(e)*(1.0 + abs(e))));
+    warp = n.x;
+    f *= vec2f(2.35, 2.2);
     amp *= 0.86;
   }
-  return sum + 0.5*rest;
+  return sum;
+}
+// Foam on it, drawn out by the flow (z across it, v along it): in x long thin
+// threads that split and join, in y the finer lace white water breaks into.
+fn waveLace(z: f32, v: f32, seed: f32, fade: f32) -> vec2f {
+  let bend = noiseD(vec3f(z*1.9, v*1.3, seed)).yz;
+  let at = vec2f(z + 0.10*bend.x, v + 0.12*bend.y);
+  let n0 = noiseD(vec3f(at.x*9.0, at.y*1.9, seed + 1.5));
+  let a1 = vec2f(at.x*25.0 + 1.1*n0.y, at.y*5.2 + 0.8*n0.z);
+  let n1 = noiseD(vec3f(a1, seed + 4.5));
+  let a2 = vec3f(at.x*27.0 + 1.0*n1.y + 2.0*n0.x, at.y*7.5 + 1.0*n1.z + 0.9*n0.y, seed + 2.5 + 1.5*n1.x);
+  let c = cellsD(a2);
+  let k0 = 1.0 - smoothstep(0.15, 0.50, 25.0*fade);
+  let k1 = 1.0 - smoothstep(0.15, 0.50, 31.0*fade);
+  let r0 = 1.0 - abs(2.0*n0.x - 1.0);
+  let r1 = mix(0.62, 1.0 - abs(2.0*n1.x - 1.0), k0);
+  let web = mix(0.45, 1.0 - smoothstep(0.02, 0.12 + 0.50*n1.x, c.y), k1);
+  return vec2f(smoothstep(0.60, 0.98, 0.50*r0 + 0.42*r1 + 0.12*web), web*(0.40 + 0.60*r1));
+}
+// Wind waves on the sea at q, seen along d by a pixel of size pix: sharp crests
+// that cross each other, from the swell down to the pixel. slope: along the
+// water; high: about 0; lost: the slopes the pixel cannot show, squared.
+struct SeaSkin { slope: vec3f, high: f32, lost: f32 }
+const SEA_WAYS = array<vec2f, 9>(vec2f(0.98, 0.20), vec2f(0.86, -0.51), vec2f(0.81, 0.59), vec2f(0.99, -0.12),
+  vec2f(0.55, 0.835), vec2f(0.68, -0.73), vec2f(0.95, 0.31), vec2f(0.30, -0.954), vec2f(0.75, 0.66));
+fn seaSkin(q: vec3f, d: vec3f, pix: f32, time: f32) -> SeaSkin {
+  var out = SeaSkin(vec3f(0.0), 0.0, 0.0);
+  let east = normalize(vec3f(-q.z, 0.0, q.x) + vec3f(1e-5, 0.0, 0.0));
+  let north = cross(east, q);
+  // The pixel lies long on the water, along the view.
+  let long = vec2f(dot(d, east), dot(d, north))/max(-dot(d, q), 0.004);
+  let belt = beltOf(q);
+  let near = inverseSqrt(max(1.0 - q.y*q.y, 1e-4));
+  let place = vec2f(atan2(q.z, q.x), evenY(q));
+  for (var j = 0; j < 2; j++) {
+    let share = select(1.0 - belt.y, belt.y, j == 1);
+    if (share <= 0.0) { continue; }
+    // Two seas that cross keep the height of one.
+    let part = sqrt(share);
+    let ring = belt.x*f32(1 + j);
+    let tight = ring*near;
+    var at = place;
+    var f = 120.0;
+    var amp = 0.016;
+    for (var i = 0; i < 9; i++) {
+      let way = SEA_WAYS[i];
+      let keep = 1.0 - smoothstep(0.12, 0.55, pix*f*(tight + abs(dot(long*vec2f(tight, 1.0), way))));
+      out.lost += share*amp*amp*(1.0 - keep*keep);
+      if (keep > 0.0) {
+        let side = vec2f(-way.y, way.x);
+        // Slower than true ripples: the eye takes the scale from their pace.
+        // Whole tiles of noise around the planet, as for the ice.
+        let u = vec2f(round(way.x*f*ring/RING_TILE)*RING_TILE, way.y*f);
+        let v = vec2f(round(side.x*f*ring*0.55/RING_TILE)*RING_TILE, side.y*f*0.55);
+        let n = noiseF(vec3f(dot(at, u) - time*0.029*pow(f, 0.35), dot(at, v), 1.5 + 3.1*f32(i)));
+        let e = n.x - 0.5;
+        // Rounded, a little pinched at the top.
+        let g = (1.0 + 1.6*e)*(way*n.y + side*(0.55*n.z));
+        out.slope += (part*keep*amp)*(east*g.x + north*g.y);
+        out.high += part*keep*amp*(e + 0.8*e*e);
+        // The small ones gather on the crests of the large.
+        at -= g*vec2f(1.0/ring, 1.0)*(0.09/f);
+      }
+      f *= 2.35;
+      amp = min(amp*1.25, 0.062);
+    }
+  }
+  return out;
 }
 // Radiance of the sea at q towards -d under the cloud shade, as a share of light.
 fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32, time: f32, relief: f32) -> vec3f {
@@ -776,9 +1005,9 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   let ridge = planetFbm(q*7.5 + vec3f(bank*5.0, 4.0, bank*3.0), vec3f(0.0), planetDetail(7.5, foot, 5.0), 1.0, 0.5).x;
   let vein = abs(planetFbm(q*4.4 + vec3f(2.0, bank*2.0, 9.0), vec3f(0.0), planetDetail(4.4, foot, 5.0), 0.0, 0.55).x);
   let depth = bank*2.1 + ridge*0.75 - 0.22*(1.0 - smoothstep(0.0, 0.075, vein));
-  water = mix(vec3f(0.0020, 0.0110, 0.0420), vec3f(0.0030, 0.0360, 0.0960), smoothstep(-0.55, 0.05, depth));
-  water = mix(water, vec3f(0.0080, 0.1900, 0.2500), smoothstep(-0.02, 0.30, depth));
-  water = mix(water, vec3f(0.1500, 0.4700, 0.4200), smoothstep(0.30, 0.72, depth));
+  water = mix(vec3f(0.0020, 0.0085, 0.0260), vec3f(0.0035, 0.0230, 0.0500), smoothstep(-0.55, 0.10, depth));
+  water = mix(water, vec3f(0.0100, 0.0980, 0.1240), smoothstep(0.05, 0.42, depth));
+  water = mix(water, vec3f(0.1100, 0.2900, 0.2700), smoothstep(0.40, 0.85, depth));
   }
 
   // Tidal waves: steep fronts running around the planet, one behind the
@@ -814,6 +1043,8 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
   }
   var through = 0.0;
   var body = 1.0; // relief of the foam
+  var calm = 0.0; // the face, which has its own ripples
+  var hollow = 1.0; // the sky it sees
   if (relief > 0.0) {
     // The wave itself, where the ray met it or on the flat sea around it.
     var m = waveMet;
@@ -826,38 +1057,66 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
     }
     var white = 0.0;
     if (m.w.high > 1e-5) {
-      let z = q.y/PLANET_WAVE;
+      let z = evenY(q)/PLANET_WAVE;
       let run = time*0.16;
       let fade = m.pix/m.w.high; // the pixel, in heights
       let tall = m.w.train*smoothstep(0.0, 0.35, m.w.high/PLANET_WAVE);
       // Along the water: 0 in the trough, up the face to the lip at 1.6, and
       // below 0 on the sea ahead.
       let spoke = (vec2f(m.x, m.y) - HOLLOW.xy)/HOLLOW.zw;
-      let arc = select(HOLLOW.x - m.x, 0.53*atan2(-spoke.x, -spoke.y), m.hit && m.x < HOLLOW.x);
+      var arc = select(HOLLOW.x - m.x, 0.53*atan2(-spoke.x, -spoke.y), m.hit && m.x < HOLLOW.x);
+      if (m.hit && m.x >= HOLLOW.x && m.y > HOLLOW.y) { arc = 1.665 + 0.5*(m.x - HOLLOW.x); }
       let face = select(0.0, 1.0 - smoothstep(0.55, 0.95, dot(m.n, q)), m.hit && m.x > 0.0);
-      if (m.x < 0.0 || (m.hit && face < 0.5 && m.y > 0.6)) {
+      let back = m.x < 0.0 || (m.hit && face < 0.05 && m.y > 0.6);
+      // The edge of the lip turns from the lit top to the dark face.
+      let turned = select(1.0, smoothstep(0.05, 0.95, face), m.hit && m.y > 0.6);
+      // Along the flow: up the face, back over the top.
+      let v = select(arc*1.15 - 0.35*run, m.x*0.8, back);
+      let grain = fade/max(-dot(m.n, d), 0.12);
+      let lace = waveLace(z, v, m.w.lane + select(11.0, 0.0, back), grain);
+      // Where foam gathers: drifts far wider than the threads.
+      let drift = 0.6*noiseD(vec3f(z*0.9, v*0.7, m.w.lane + 3.0)).x + 0.4*noiseD(vec3f(z*4.3, v*0.9, m.w.lane + 6.0)).x;
+      if (back) {
         // The back up to the edge of the lip, and the foam left behind.
-        let age = exp(0.35*min(m.x, 0.0));
-        let net = foamThreads(z, m.x*0.8, m.w.lane, fade);
-        white = smoothstep(0.64 - 0.17*age, 0.74 - 0.12*age, net)*(0.10 + 0.90*age)*smoothstep(-14.0, -7.0, m.x);
-        white = max(white, smoothstep(0.40, 0.52, net)*smoothstep(0.5*m.tip, m.tip, m.x));
+        let age = exp(0.55*min(m.x, 0.0));
+        let some = clamp((drift - 0.62 + 0.42*age)*3.2, 0.0, 1.0);
+        white = max(some*lace.x*0.75, some*some*lace.y)*smoothstep(-14.0, -7.0, m.x);
+        white = max(white, smoothstep(0.35*m.tip, 0.95*m.tip, m.x)*(0.45 + 0.55*lace.y));
       } else if (m.x < 12.0) {
-        let net = foamThreads(z, arc*1.4 - run, m.w.lane + 11.0, fade);
-        // Up the face the threads thicken and close under the lip.
         let high = clamp(arc/1.6, 0.0, 1.0);
-        white = smoothstep(0.615 - 0.095*high*high - 0.03*m.w.breaks, 0.70 - 0.085*high, net)*(0.35 + 0.65*high);
-        white = max(white, smoothstep(1.36, 1.55, arc)*smoothstep(0.36, 0.50, net));
-        // Ahead the shallows drain towards the wave, paler and combed.
+        // Threads thicken towards the lip, and close under it.
+        let some = clamp((drift - 0.56 + 0.30*high*high + 0.10*m.w.breaks)*3.6, 0.0, 1.0);
+        // Low down it is old: torn into flakes and crumbs.
+        let flat = vec2f(0.8*z + 0.6*v, 0.8*v - 0.6*z)*34.0;
+        let bend = noiseF(vec3f(flat*0.40, m.w.lane)).yz;
+        let crumb = 0.55*cellsAtSize(vec3f(flat + 1.1*bend, m.w.lane), grain*34.0).w
+          + 0.45*cellsAtSize(vec3f(flat.yx*3.7 + 2.6*bend, m.w.lane + 0.4), grain*126.0).w;
+        let torn = smoothstep(0.28, 0.80, lace.x*(0.30 + 1.25*crumb));
+        let old = 1.0 - smoothstep(0.10, 0.80, arc);
+        white = max(some*mix(lace.x, 0.8*torn*smoothstep(0.35, 0.65, drift + 0.25*(crumb - 0.4)), old)*(0.40 + 0.45*high), some*some*high*high*lace.y);
+        white = max(white, smoothstep(1.34 + 0.16*drift, 1.62, arc)*(0.35 + 0.65*lace.y));
+        // Ahead the shallows drain towards the wave, smooth and dark.
         let near = (1.0 - smoothstep(0.5, 9.0, m.x));
-        waveWall = m.w.train/max(m.x, 0.6)*(1.0 - smoothstep(6.0, 12.0, m.x));
-        if (arc < 0.0) { white = 0.75*near*smoothstep(0.545, 0.66, net); }
-        body = mix(1.0, 0.62 + 0.85*(net - 0.35), smoothstep(-0.2, 0.3, arc))*(1.0 - 0.30*face*smoothstep(0.9, 1.5, arc));
-        water = mix(water, vec3f(0.030, 0.100, 0.105), 0.55*near*(1.0 - face));
-        water = mix(water, vec3f(0.004, 0.034, 0.046), 0.85*smoothstep(-0.4, 0.5, arc));
+        waveWall = m.w.train/max(m.x, 0.6)*(1.0 - smoothstep(6.0, 12.0, m.x))*turned;
+        if (arc < 0.0) {
+          white = near*smoothstep(0.44, 0.70, drift)*torn*0.75;
+        }
+        body = 1.0 - 0.45*face*smoothstep(0.7, 1.5, arc);
+        water = mix(water, vec3f(0.012, 0.050, 0.056), 0.75*near*(1.0 - face));
+        water = mix(water, vec3f(0.014, 0.046, 0.052), 0.92*turned*smoothstep(-0.4, 0.5, arc));
+        white = mix(0.45 + 0.55*lace.y, white, turned);
         // White water where the lip lands.
         let fell = (m.x - m.tip - 0.1)/0.5;
-        white = max(white, m.w.breaks*exp(-fell*fell)*smoothstep(0.40, 0.55, net)*(1.0 - smoothstep(0.0, 0.3, m.y)));
-        through = face*pow(clamp(m.y, 0.0, 1.0), 2.5)*(1.0 - 0.7*white);
+        white = max(white, m.w.breaks*exp(-fell*fell)*smoothstep(0.10, 0.75, crumb + 0.35*(drift - 0.5) + 0.25*lace.x)*(1.0 - smoothstep(0.0, 0.3, m.y)));
+        // Only the thin top lets the light through.
+        through = face*pow(clamp(m.y, 0.0, 1.0), 9.0)*(1.0 - 0.7*white);
+        calm = smoothstep(-0.4, 0.3, arc)*m.w.train*turned;
+        hollow = face*(0.35 + 0.65*smoothstep(0.0, 0.75, arc))*(1.0 - 0.55*smoothstep(1.0, 1.6, arc)) + 1.0 - face;
+        // The swells on the face itself.
+        let skin = waveSkin(z, arc*1.1 - 0.5*run, m.w.lane + 2.0, grain)*smoothstep(0.0, 0.35, arc);
+        let across = normalize(vec3f(0.0, 1.0, 0.0) - m.n*m.n.y);
+        water *= (1.0 + 1.9*clamp(skin.z, -0.42, 0.6))*(0.55 + 0.9*drift);
+        m.n = normalize(m.n - 0.75*(skin.x*across + skin.y*cross(across, m.n)));
       }
       white *= tall;
       through *= tall;
@@ -877,33 +1136,49 @@ fn planetSea(w: PlanetWeather, q: vec3f, d: vec3f, s: f32, foot: f32, shade: f32
     var run = time*0.16;
     for (var i = 0; i < 6; i++) {
       let keep = 1.0 - smoothstep(0.20, 0.72, foot*scale);
-      if (keep <= 0.0) { break; }
+      if (keep <= 0.0 || relief >= 1.0) { break; }
       ripple += amp*keep*noiseD(q.yzx*scale + vec3f(run, -0.6*run, 5.0)).yzw.zxy;
       scale *= 2.7; amp *= mix(0.86, 1.22, choppy); run *= 1.6;
     }
-    n -= (ripple - q*dot(ripple, q))*(chop*mix(0.030, 0.090, choppy));
+    n -= (ripple - q*dot(ripple, q))*(chop*mix(0.030, 0.090, choppy)*(1.0 - 0.9*calm*relief));
+  }
+  // Slopes too small for the pixel widen the reflection instead.
+  var rough = mix(0.190, 0.150, chop);
+  if (relief > 0.0) {
+    let skin = seaSkin(q, d, waveMet.pix, time);
+    let ease = relief*(1.0 - 0.9*calm);
+    // Steeper than they are: seen from so high, true ones would lie flat.
+    n -= 2.4*ease*skin.slope;
+    rough = mix(rough, sqrt(0.0010 + 1.6*skin.lost), relief);
+    // The crests are thin.
+    water *= 1.0 + 9.0*ease*clamp(skin.high, -0.06, 0.12);
   }
   n = normalize(n);
 
-  let sun = planetSunlight(x, 0.0, s);
+  let sun = planetDawn(x, 0.0, s);
   let sky = planetAmbient(x, s);
   // The disk hides behind the wave.
   let sunny = shade*mix(1.0, smoothstep(waveWall - 0.25, waveWall + 0.10, x + 0.02), 0.85*step(1e-3, waveWall));
   let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*sunny;
-  var L = water*(lit*sun + sky*1.6);
+  // A wall sees half the sky.
+  let open = mix(1.0, hollow*(0.45 + 0.55*clamp(dot(n, q), 0.0, 1.0)), calm*relief);
+  var L = mix(water, vec3f(0.40, 0.50, 0.58)*water.g, 0.6*relief*(1.0 - calm))*(lit*sun + sky*(1.6*open));
   // The disk shines through the thin top of a wave from behind.
-  L += through*vec3f(0.020, 0.200, 0.170)*sun*(shade*(0.25 + 0.75*max(d.x, 0.0)));
-  L = mix(L, (0.80*body)*((lit + 0.30*through)*sun + sky*1.7), clamp(foam, 0.0, 0.85));
+  L += through*vec3f(0.026, 0.150, 0.125)*sun*(shade*(0.25 + 0.75*max(d.x, 0.0)));
+  L = mix(L, (0.80*body)*((lit + 0.30*through)*sun + sky*(2.5*sqrt(open))), clamp(foam, 0.0, 0.85));
   let mu = max(-dot(n, d), 0.02);
-  let fres = 0.02 + 0.98*pow(1.0 - mu, 5.0);
+  // Up a rough wall no slope stays grazing.
+  // Waves turn towards the eye: far off, the sea mirrors less than a pane would.
+  let fres = min(0.02 + 0.98*pow(1.0 - min(mu + 0.40*relief*rough*(1.0 - calm), 1.0), 5.0), 1.0 - 0.72*calm*relief);
   let r = reflect(d, n);
-  // Slopes too small for the pixel widen the reflection instead.
-  let rough = mix(0.235, 0.150, chop);
   let seen = smoothstep(-0.04, 0.10, dot(r, q));
   // Low mirrored rays meet the wave instead of the sky.
   let clear = 1.0 - relief*step(1e-3, waveWall)*(1.0 - smoothstep(0.6*waveWall, 1.3*waveWall, dot(r, q)));
-  L += sun*(planetGlitter(r, rough)*(0.065 + 0.93*fres)*seen*sunny*clear*(1.0 - foam));
-  let above = mix(sky*vec3f(0.30, 0.55, 0.65), sky*vec3f(1.15, 1.6, 2.0), clear);
+  L += sun*(mix(planetGlitter(r, rough), seaGlitter(r, rough), relief*(1.0 - calm))*(mix(0.11, 0.004, relief*(1.0 - calm)) + mix(1.8, 0.93, relief)*fres)*seen*sunny*clear*(1.0 - foam));
+  let bright = mix(vec3f(1.15, 1.6, 2.0), mix(vec3f(3.4, 2.6, 2.1), vec3f(0.75, 1.05, 1.35)*mix(1.0, 0.5, relief), smoothstep(0.0, 0.55, dot(r, q))), calm*relief);
+  // Low over it the sea is a grey mirror, darker where the waves lean back.
+  let dull = vec3f(dot(sky, vec3f(0.30, 0.50, 0.20)));
+  let above = mix(sky, dull, 0.75*relief)*mix(vec3f(0.20, 0.34, 0.38), bright*open, clear);
   return L + fres*above*(1.0 - 0.6*foam);
 }
 // Northern and southern lights: thin folded sheets over two ovals.
@@ -938,12 +1213,16 @@ fn planetAurora(o: vec3f, d: vec3f, t0: f32, to: f32, time: f32) -> vec3f {
   }
   return sum;
 }
-// Lightning inside the clouds of the night side, for the clouds above p.
-fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
+// Lightning inside the clouds of the night side, for the clouds above p. A stroke
+// that shines, or that will within the next few pictures, leaves its mark where it
+// would show, brighter than faint.
+var<private> planetStruck: bool = false;
+fn planetLightning(p: vec3f, mass: f32, time: f32, faint: f32) -> f32 {
   let cell = floor(p*1.35);
   let seed = hash13(cell + vec3f(17.0, 5.0, 31.0));
   let clock = time*0.45 + seed*37.0;
-  let slot = floor(clock);
+  let soon = fract(clock) > 0.90;
+  let slot = floor(clock) + select(0.0, 1.0, soon);
   let chance = hash13(cell + vec3f(slot*1.7, slot*0.9, 3.0));
   if (chance < 0.62) { return 0.0; }
   let f = fract(clock);
@@ -953,11 +1232,116 @@ fn planetLightning(p: vec3f, mass: f32, time: f32) -> f32 {
   let r = p*1.35 - at;
   let wall = min(p*1.35 - cell, cell + vec3f(1.0) - p*1.35);
   let room = smoothstep(0.0, 0.22, min(wall.x, min(wall.y, wall.z)));
-  return pulse*room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
+  let here = room*exp(-dot(r, r)*26.0)*smoothstep(0.05, 0.6, mass);
+  planetStruck = planetStruck || (here > faint && (soon || f < 0.35));
+  return select(pulse*here, 0.0, soon);
 }
+// The weather between the decks and the sea, along o + t*d from one place to
+// the other: showers that hang under the clouds, and the light that comes down
+// through the gaps, shaft by shaft. What they add, or keep away, and in w the
+// share of what lies behind that gets through.
+const RAIN_FAR = 0.24;
+fn planetRain(o: vec3f, d: vec3f, start: f32, till: f32, B: f32, s: f32, hazy: f32, time: f32) -> vec4f {
+  // The same winds above and below the horizon, or it would cut the curtains.
+  let w = planetWeather(normalize(o + clamp(-B, start, till)*d), time);
+  let c = max(d.x, 0.0);
+  let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*d.x, 1.5);
+  var light = vec3f(0.0);
+  var haze = 0.0;
+  var t0 = start;
+  // At places that do not depend on where the ray ends.
+  const N = 8;
+  for (var i = 1; i <= N; i++) {
+    let k = f32(i)/f32(N);
+    let t1 = min(start + RAIN_FAR*k*sqrt(k), till);
+    let dt = t1 - t0;
+    if (dt <= 0.0) { break; }
+    let p = o + 0.5*(t0 + t1)*d;
+    t0 = t1;
+    let r = length(p);
+    let q = p/r;
+    let h = max(r - 1.0, 0.0);
+    // The gap the light would come through on its way from the disk.
+    let lean = vec3f(1.0, 0.0, 0.0) - q*q.x;
+    let rise = max(PLANET_CLOUD_BASE + 0.35*CLOUD_DEEP - h, 0.0)/max(q.x, 0.08);
+    let above = planetCloud(w, normalize(q + lean*min(rise, 0.06)), vec3f(0.0), planetDetail(PLANET_CLOUD_SCALE, 0.35*dt, 3.0)).x;
+    let dens = PLANET_TAU_M*exp(-h/PLANET_HM)*dt/PLANET_HM;
+    // The air takes itself for lit.
+    light -= exp(-haze)*dens*mie*hazy*planetSunlight(q.x, h, s)*smoothstep(-0.10, 0.45, above);
+    haze += dens;
+  }
+  // The showers, one by one: a column of rain in some of the cells of a grid
+  // the winds carry, that trails under its cloud and ends before its cell does.
+  var T = 1.0;
+  let e = w.drift*d;
+  let O = w.drift*o;
+  var P = (O + start*e)*RAIN_CELL;
+  var cell = floor(P);
+  let way = select(vec3f(-1.0), vec3f(1.0), e >= vec3f(0.0));
+  let inv = 1.0/max(abs(e*RAIN_CELL), vec3f(1e-6));
+  var next = (way*(cell - P) + max(way, vec3f(0.0)))*inv;
+  let side0 = cross(O + clamp(-B, start, till)*e, e);
+  let side = side0*inverseSqrt(max(dot(side0, side0), 1e-9));
+  let far = min(till - start, RAIN_FAR);
+  for (var i = 0; i < 16; i++) {
+    let seed = hash13(cell + vec3f(11.0, 3.0, 29.0));
+    if (seed < RAIN_SHARE) {
+      let id = seed/RAIN_SHARE;
+      let C = cell + 0.5 + 0.24*(vec3f(hash13(cell.yzx + 5.0), hash13(cell.zxy + 9.0), hash13(cell.zyx + 2.0)) - 0.5);
+      let far0 = length(C);
+      let c0 = C/far0;
+      // Only the cells the sea runs through the middle of.
+      let there = 1.0 - smoothstep(0.20, 0.34, abs(far0 - RAIN_CELL));
+      // Where the ray passes closest to it.
+      let flat = e - c0*dot(e, c0);
+      let run = max(dot(flat, flat), 1e-4);
+      let t = clamp(dot(c0 - O, flat)/run, start, till);
+      let p = O + t*e;
+      let r = length(p);
+      let under = PLANET_CLOUD_BASE - (r - 1.0);
+      if (there > 0.0 && under > 0.0) {
+        let fall = under/PLANET_CLOUD_BASE;
+        let trail = 0.0085*(fall*(0.4 + fall) - 0.6)*normalize(cross(vec3f(0.0, 1.0, 0.0), c0) + 0.3*c0.yzx);
+        let wide = mix(0.17, 0.31, fract(id*7.3))/RAIN_CELL;
+        let off = p - c0*dot(p, c0) + trail;
+        let u = dot(off, side)/(wide*(0.85 + 0.25*fall));
+        let ahead = dot(off, off) - u*u*wide*wide;
+        let room = 0.5 - abs(p*RAIN_CELL - cell - 0.5);
+        let inside = smoothstep(0.0, 0.16, min(room.x, min(room.y, room.z)));
+        if (abs(u) < 1.0 && inside > 0.0) {
+          let mass = planetCloud(w, transpose(w.drift)*c0, vec3f(0.0), 3.0).x;
+          // The finer streaks melt together before they are thinner than a pixel.
+          let fine = 0.55*(1.0 - smoothstep(0.03, 0.12, t - start));
+          let thread = mix(noiseD(vec3f(4.0*u + 40.0*id, 0.9*fall - 0.05*time, 7.0*id)).x,
+            noiseD(vec3f(11.0*u + 90.0*id, 1.6*fall - 0.14*time, 3.0*id)).x, fine);
+          let body = pow(1.0 - u*u, 3.0);
+          let ragged = 1.0 - 0.75*smoothstep(0.25, 1.05, fall + 0.9*(thread - 0.5));
+          let tau = RAIN*there*inside*smoothstep(0.0, 0.45, fall)*(1.0 - smoothstep(0.10, 0.19, t - start))*smoothstep(0.10, 0.50, mass)*body*ragged*(0.45 + 2.0*smoothstep(0.32, 0.62, thread))
+            *smoothstep(0.7*wide, 3.0*wide, t - start)*smoothstep(-0.3*wide, 0.7*wide, till - t)*exp(-max(ahead, 0.0)/(wide*wide));
+          let seen = exp(-tau);
+          let q = transpose(w.drift)*(p/r);
+          let sun = planetSunlight(q.x, r - 1.0, s);
+          light += T*(1.0 - seen)*(sun*(hazy*(0.009 + 0.12*pow(c, 6.0))) + vec3f(0.078, 0.074, 0.076)*((0.55 + 0.45*hazy)*smoothstep(-s - 0.30, 0.75, q.x)));
+          T *= seen;
+        }
+      }
+    }
+    let near = min(next.x, min(next.y, next.z));
+    if (near > far || T < 0.03) { break; }
+    let step = select(vec3f(0.0), vec3f(1.0), next == vec3f(near));
+    cell += way*step;
+    next += step*inv;
+  }
+  return vec4f(light, T);
+}
+const RAIN = 4.2;
+const RAIN_SHARE = 0.72;
+const RAIN_CELL = 28.0;
 // Light coming along the recorded ray from the planet and its air, and the
 // share of what lies behind that gets through.
 struct PlanetLook { light: vec3f, through: vec3f }
+// How high over the ground is what a ray mostly sees, in planet radii.
+var<private> planetHigh: f32 = 0.0;
 fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   let o = ray.o;
   let d = ray.d;
@@ -974,8 +1358,9 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
 
   // Low over the sea the giant waves have relief.
   waveMet.hit = false;
-  waveMet.mist = 0.0;
+  waveMet.mist = vec2f(0.0);
   waveWall = 0.0;
+  waveRim.share = 0.0;
   let relief = 1.0 - smoothstep(0.0008, 0.0016, ray.foot);
   if (relief > 0.0) {
     to = planetWaveHit(o, d, max(t0, ray.start), to, B, b2, time, ray.foot);
@@ -1009,63 +1394,87 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     let lean = vec3f(1.0, 0.0, 0.0) - q0*q0.x;
     let sunward = lean*inverseSqrt(max(dot(lean, lean), 1e-5));
     let toSun = normalize(vec3f(1.0, 0.0, 0.0) + 0.35*q0);
-    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 7.0);
+    let coarse = planetDetail(PLANET_CLOUD_SCALE, foot, 6.0);
     // How much of the billows the pixel resolves.
     let near = 1.0 - smoothstep(0.0005, 0.0036, ray.foot);
-    let steps = i32(clamp((leave - enter)/max(CLOUD_DEEP*0.10, ray.foot*2.5), 2.0, mix(9.0, 36.0, near)));
-    let dt = (leave - enter)/f32(steps);
+    // From orbit the heads are dots: the winds draw the decks alone.
+    let bold = 1.0 - smoothstep(0.00014, 0.00060, ray.foot);
+    let close = ray.start > -900.0; // else the camera is far, its distance unknown here
+    let ang = readAng();
     var T = 1.0;
     var sumT = 0.0;
     var sumW = 0.0;
     let turnTo = w.drift*toSun;
-    var t = enter + dt*(0.15 + 0.70*gDither);
-    for (var i = 0; i < steps; i++) {
+    let rootLow = sqrt(max(low*low - b2, 0.0));
+    let thick = mix(9.0, 24.0, near)/CLOUD_DEEP;
+    const STEPS = 128;
+    // A dozen steps at least, however short the way through.
+    let long = (leave - enter)/mix(8.0, 12.0, near);
+    var t = enter;
+    var dt = 0.0;
+    for (var i = 0; i < STEPS; i++) {
+      // As fine as the eye can tell, coarser with the distance.
+      let pix = select(ray.foot, min((t - ray.start)*ang, ray.foot), close);
+      let fine = max(CLOUD_DEEP*0.055, min(max(1.2*pix, select(0.0, 0.008*(t - ray.start), close)), long));
+      if (i == 0) { t += 0.5*fine; dt = fine; }
+      if (t >= leave) { break; }
       let p = o + t*d;
       let r = length(p);
+      // Under the bases, on to where they come back.
+      if (r < low - 1e-5 && t < -B + rootLow) { t = -B + rootLow + 0.5*fine; continue; }
       let q = p/r;
       let level = clamp((r - 1.0 - PLANET_CLOUD_BASE)/CLOUD_DEEP, 0.0, 1.0);
-      let mass = planetCloud(w, q, sunward, coarse);
-      // Tops of the deck, flat bases.
-      let tops = sqrt(clamp(mass.x, 0.0, 1.0));
-      var body = tops - level;
-      var slope = 0.0;
-      if (near > 0.01 && body > -0.45 && mass.x > -0.10) {
-        let P = w.drift*p;
-        let b0 = noiseD(P*170.0);
-        let b1 = noiseD(P*430.0 + b0.yzw*0.35);
-        let keep = 1.0 - smoothstep(0.25, 0.65, foot*1150.0);
-        var fine = vec4f(0.5, 0.0, 0.0, 0.0);
-        if (keep > 0.0) { fine = mix(fine, noiseD(P*1150.0 + b1.yzw*0.45), keep); }
-        // Billows: round heads with sharp creases between them. They eat into
-        // the thin edges most.
-        let s0 = select(-1.0, 1.0, b0.x >= 0.5);
-        let s1 = select(-1.0, 1.0, b1.x >= 0.5);
-        let puff = 0.50*abs(2.0*b0.x - 1.0) + 0.31*abs(2.0*b1.x - 1.0) + 0.19*fine.x;
-        body += near*(1.75*puff - 0.58)*(0.30 + 0.35*level);
-        slope = near*(0.50*s0*dot(b0.yzw, turnTo) + 0.42*s1*dot(b1.yzw, turnTo) + 0.25*keep*dot(fine.yzw, turnTo));
+      let mass = cloudDeck(w, q, sunward, coarse, level);
+      if (mass.z > 0.0) {
+        dt = max(fine, 2.6*mass.z*CLOUD_DEEP);
+        if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
+        t += dt;
+        continue;
       }
-      // Soft skirts at the bases, crisper tops.
-      let dens = smoothstep(0.0, mix(0.30, 0.42, near), body)*smoothstep(-0.02, 0.14, mass.x)*smoothstep(0.0, 0.12, level + 0.04)
-        + 0.010*smoothstep(-0.30, 0.10, mass.x)*level*(1.0 - level)*4.0;
+      // The cells repeat: the decks push them out of line.
+      let P = w.drift*p + mass.x*vec3f(0.007, -0.005, 0.006);
+      let size = max(foot*pix/ray.foot*mix(2.0, 1.0, bold), 0.45*dt);
+      let herd = cellsAtSize(P*CLOUD_HERD, size*CLOUD_HERD);
+      let flock = mix(0.20, 1.0, bold);
+      let high = cloudHigh(mass.x, mix(0.42, herd.w, flock));
+      // Heads and curls eat into the towers, most into the thin edges.
+      var body = high - level;
+      var head = vec4f(0.4);
+      if (body > -0.42 && mass.x > -0.40) {
+        head = cellsAtSize(P*CLOUD_HEAD, size*CLOUD_HEAD);
+        let curl = cellsAtSize(P.zxy*CLOUD_CURL + 0.5*head.xyx, size*CLOUD_CURL*0.45);
+        body += ((head.w - 0.42)*mix(0.10, 0.62, bold) + (curl.w - 0.42)*0.46*near*(1.0 - smoothstep(0.7, 2.2, dt*CLOUD_CURL)))*(0.25 + 0.75*level);
+      }
+      // Ragged bases under the deck, crisp heads over it.
+      let dens = smoothstep(0.0, max(mix(0.34, 0.15, near), 0.7*dt/CLOUD_DEEP), body)*smoothstep(0.02, 0.10, high)
+        *smoothstep(0.0, 0.10, level + 0.05 - 0.16*(1.0 - head.w));
       if (dens > 0.002) {
-        let tau = dens*dt*(7.5/CLOUD_DEEP);
+        let tau = dens*dt*thick;
         let seen = exp(-tau);
         let x = q.x;
-        // The tops lean: lit on the side of the disk, shaded behind.
-        let tilt = clamp(-mass.y*0.105 - 0.75*slope, -1.3, 1.3)*sqrt(max(1.0 - 0.75*x*x, 0.0));
-        let sun = planetSunlight(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s);
-        let base = sphereLight(clamp(x + tilt*0.55, -1.0, 1.0), s);
-        // Light dies out with depth under the tops and in the creases.
-        let crease = 0.34 + 0.66*exp(-2.6*max(body, 0.0));
-        let deep = mix(0.50 + 0.36*smoothstep(0.0, 0.60, mass.x) + 0.16*smoothstep(0.5, 1.5, mass.x), crease*1.12, near);
-        let lit = (0.22*sphereLight(x, s) + 0.78*base)*deep;
-        let sky = planetAmbient(x, s)*(0.45 + 0.55*level);
+        let sun = planetDawn(x, PLANET_CLOUD_BASE + CLOUD_DEEP*level, s)*(1.0 - 0.8*w.dim*(1.0 - level));
+        // What stands between here and the disk: the cloud above, then the
+        // towers on the way.
+        let a = CLOUD_DEEP*0.40;
+        let b = CLOUD_DEEP*1.60;
+        let climb = max(x, 0.0)*1.2 + 0.10;
+        let ha = cloudHigh(mass.x + mass.y*a, mix(0.42, cellsAtSize((P + turnTo*a)*CLOUD_HERD, size*CLOUD_HERD).w, flock));
+        let hb = cloudHigh(mass.x + mass.y*b, mix(0.42, cellsAtSize((P + turnTo*b)*CLOUD_HERD, size*CLOUD_HERD).w, flock));
+        let turned = head.w - cellsAtSize((P + turnTo*(0.22/CLOUD_HEAD))*CLOUD_HEAD, size*CLOUD_HEAD).w;
+        let block = 1.3*max(high - level, 0.0)/(0.35 + max(x, 0.0)) + 3.0*max(ha - level - 0.40*climb, 0.0) + 4.2*max(hb - level - 1.60*climb, 0.0);
+        // Scattered again and again, light goes deeper than its first straight line.
+        let lit = (0.72*exp(-1.9*block) + 0.28*exp(-0.35*block))*(0.36 + 0.64*sphereLight(x, s))*clamp(1.0 + mix(0.5, 1.6, bold)*turned - 0.06*mass.y, 0.35, 1.5);
+        let open = (0.40 + 0.60*level)*(0.55 + 0.45*smoothstep(0.1, 0.7, head.w))*(1.0 - 0.5*w.eye);
+        let sky = planetAmbient(x, s)*open;
         // Edges glow when the disk stands behind them.
-        let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.05, 0.60, max(body, 0.0) + 0.3*max(mass.x, 0.0)))*0.55;
-        var glow = vec3f(0.90)*lit*sun + sky + rim*sun*0.6;
+        let rim = pow(max(d.x, 0.0), 6.0)*(1.0 - smoothstep(0.02, 0.34, body))*exp(-0.8*block)*0.80;
+        // Skimmed towards the disk, the decks send its light on.
+        let skim = 1.0 - min(-dot(q, d)*1.6, 1.0);
+        let on = 1.0 + 0.9*skim*skim*pow(max(d.x, 0.0), 4.0)*(1.0 - 0.6*near);
+        var glow = (0.92*lit*on + 0.6*rim)*sun + sky;
         let dark = (1.0 - smoothstep(-0.30, 0.05, x));
         if (dark > 0.0) {
-          glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time)*vec3f(0.55, 0.66, 1.00)*1.1;
+          glow += dark*planetLightning(w.base + w.turn*(q - w.q0), mass.x, time, (1e-3 + 0.01*glow.g)/dark)*vec3f(0.55, 0.66, 1.00)*1.1;
         }
         let gain = T*(1.0 - seen);
         ground += gain*glow;
@@ -1073,31 +1482,94 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
         T *= seen;
         if (T < 0.015) { T = 0.0; break; }
       }
+      // Long strides in clear air, short ones near the clouds.
+      dt = max(fine, -0.80*body*CLOUD_DEEP);
+      if (3*i > 2*STEPS) { dt = max(dt, (leave - t)/f32(STEPS - i)); }
       t += dt;
     }
     cover = 1.0 - T;
     if (sumW > 1e-4) { tCloud = sumT/sumW; }
+    if (cover > 0.5) { planetHigh = length(o + tCloud*d) - 1.0; }
     if (hit && cover < 0.985) {
       let qs = normalize(o + to*d);
       // Shadow: the clouds between this point and the disk.
       let rise = PLANET_CLOUD*0.65/max(qs.x, 0.10);
       let leanS = vec3f(1.0, 0.0, 0.0) - qs*qs.x;
       let above = planetCloud(w, normalize(qs + leanS*min(rise, 0.05)), vec3f(0.0), min(coarse, 4.0)).x;
-      let shade = 1.0 - 0.78*smoothstep(-0.05, 0.45, above);
+      let shade = (1.0 - 0.78*smoothstep(-0.05, 0.45, above))*(1.0 - 0.7*w.dim);
       let footSea = ray.foot/sqrt(max(-dot(qs, d), 0.06));
       ground += (1.0 - cover)*planetSea(w, qs, d, s, footSea, shade, time, relief);
     }
     solid = max(solid, cover);
   }
+  // The air before a wave lies in its shade.
+  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
+  // Over the open sea the haze is thin: it would whiten the troughs.
+  let thin = 1.0 - 0.60*relief*select(0.0, 1.0, hit && !waveMet.hit);
+  // The weather under the decks, for an eye that is not far over them.
+  let low = 1.0 + PLANET_CLOUD_BASE;
+  if (ray.start > -900.0 && b2 < low*low) {
+    let down = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, length(o + ray.start*d) - 1.0);
+    let root = sqrt(low*low - b2);
+    let from0 = max(-B - root, ray.start);
+    let till = min(to, -B + root);
+    if (down > 0.0 && from0 < till) {
+      let rain = planetRain(o, d, from0, till, B, s, dusk*thin, time);
+      // From over the decks, what they leave to see.
+      let part = down*(1.0 - select(0.0, cover, from0 > ray.start));
+      let clear = mix(1.0, rain.w, part);
+      ground = max(ground*clear + part*rain.rgb, vec3f(0.0));
+      solid = 1.0 - (1.0 - solid)*clear;
+    }
+  }
+  // The veil: over all of it from above, behind it from below.
+  let ceil = 1.0 + VEIL_HIGH;
+  if (b2 < ceil*ceil) {
+    let root = sqrt(ceil*ceil - b2);
+    let over = -B - root > ray.start;
+    let tv = select(-B + root, -B - root, over);
+    if (tv > ray.start && (over || (!hit && solid < 0.98))) {
+      let qv = normalize(o + tv*d);
+      let slant = max(abs(dot(qv, d)), 0.05);
+      let pix = select(ray.foot, min((tv - ray.start)*readAng(), ray.foot), ray.start > -900.0);
+      var veil = cloudVeil(planetWeather(qv, time), qv, pix/slant);
+      if (veil > 0.0) {
+        // Edge-on it thins out, or its shell would draw a line in the sky.
+        // Close to the eye too: crossing it would cover the sky at once.
+        veil = (1.0 - exp(-veil*min(0.55/slant, 1.8)))*smoothstep(0.05, 0.22, slant)*select(0.34, 1.0, over)
+          *smoothstep(0.0, 0.016, tv - ray.start);
+        let c = max(d.x, 0.0);
+        let shine = planetDawn(qv.x, VEIL_HIGH, s)*(0.26 + 0.40*smoothstep(-s, s, qv.x)*(0.5 + pow(c, 8.0))) + planetAmbient(qv.x, s);
+        if (over) { ground = mix(ground, shine, veil); }
+        else { ground += (1.0 - solid)*veil*shine; }
+        solid = 1.0 - (1.0 - solid)*(1.0 - veil);
+      }
+    }
+  }
 
-  // Spray before the wave: thin, it glows against the disk.
-  if (mist > 0.001) {
+  // Spray before the wave: it glows against the disk above the crest, and
+  // hangs grey in the shade of the wave below it.
+  if (mist.x > 0.001) {
     let qm = normalize(o + min(to, tCloud)*d);
-    let veil = 1.0 - exp(-mist*relief);
+    let veil = 1.0 - exp(-mist.x*relief);
     let c = max(d.x, 0.0);
-    let glow = planetSunlight(qm.x, PLANET_WAVE, s)*(0.16 + 0.85*pow(c, 8.0) + 0.30*c*c) + planetAmbient(qm.x, s)*1.5;
+    let sunlit = mist.y/mist.x;
+    let glow = planetSunlight(qm.x, PLANET_WAVE, s)*(sunlit*(0.16 + 0.85*pow(c, 8.0) + 0.30*c*c) + 0.05) + planetAmbient(qm.x, s)*1.5;
     ground = mix(ground, glow, veil);
     solid = max(solid, veil);
+  }
+
+  // The crest it grazed, over what lies behind and its spray: a smooth
+  // outline.
+  let edge = waveRim.share*relief*(1.0 - cover);
+  if (edge > 0.01) {
+    let wall = waveWall;
+    waveTouch(o, d, waveRim.at.y, waveRim.at.z, waveRim.wave, waveRim.lane);
+    waveMet.hit = true;
+    let qr = normalize(o + waveRim.at.y*d);
+    ground = mix(ground, planetSea(planetWeather(qr, time), qr, d, s, ray.foot, 1.0, time, relief), edge);
+    solid = max(solid, edge);
+    waveWall = wall;
   }
 
   // Air: single scattering along the line, samples gathered near the ground,
@@ -1107,8 +1579,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
   let rayleigh = 0.1875*(1.0 + c*c);
   // Henyey-Greenstein lobe, already blurred by the width of the source.
   let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*c, 1.5);
-  // The air before a wave lies in its shade.
-  let dusk = 1.0 - 0.80*relief*clamp(waveWall, 0.0, 1.0);
+  let gloom = 0.30 + 0.70*dusk;
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
@@ -1131,7 +1602,7 @@ fn planetShade(ray: PlanetRay, time: f32) -> PlanetLook {
     let x = p.x/r;
     let sun = planetSunlight(x, h, s);
     let many = 0.075*smoothstep(-s - 0.10, 0.60, x);
-    air += mean*(PLANET_TAU_R*densR*(rayleigh*sun + many*vec3f(0.55, 0.80, 1.0)) + PLANET_TAU_M*densM*(mie*dusk*sun + 0.5*many));
+    air += mean*(PLANET_TAU_R*densR*(rayleigh*sun*gloom + many*vec3f(0.55, 0.80, 1.0)) + PLANET_TAU_M*thin*densM*(mie*dusk*sun + 0.5*many));
     depth += step;
   }
   var out: PlanetLook;
@@ -1156,7 +1627,7 @@ fn iceOn() -> bool { return iceScene || (!kerrCinemaSingle && u.probe.x > 2.1 &&
 const ICE_HIGH = 0.0090;  // of the ranges, in planet radii
 const ICE_DECK = 0.0175;  // middle of the frozen clouds,
 const ICE_PLATE = 0.0042; // half their thickness,
-const ICE_WHITE = vec3f(0.90, 1.00, 1.16); // snow light, paler than the sea's
+const ICE_WHITE = vec3f(0.88, 1.01, 1.10); // snow light, paler than the sea's
 const ICE_TOP = 0.0250;   // and above it all
 // noiseD from very near. A sampler weighs texels in steps of 1/256, which up
 // close are stairs; it is read on a step, and its slope leads from there.
@@ -1198,16 +1669,23 @@ fn iceLand(q: vec3f, octaves: f32) -> vec4f {
   return vec4f(up, ICE_HIGH*(dRange*h + 2.0*range*sum*slope));
 }
 // Frozen clouds at p: about the distance to their surface, positive inside.
-// detail: 0 the plates alone, up to 3 with all that erodes them.
+// detail: 0 the plates alone, as the camera knows them, up to 4 with all that
+// the cold carved.
 fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let r = length(p);
   let q = p/r;
   // Drawn out along the parallels, bent by the winds that froze with them.
   let wind = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9));
   let c = q*vec3f(7.0, 15.0, 7.0) + (wind.x - 0.5)*vec3f(1.8, 2.6, -1.5);
-  let deck = noiseF(c).x*0.60 + noiseF(c*2.7 + vec3f(4.0, 1.0, 6.0)).x*0.30 + noiseF(c*7.1 + vec3f(2.0, 7.0, 3.0)).x*0.10 + (noiseF(c*21.0 + vec3f(6.0, 1.0, 8.0)).x - 0.5)*0.075;
-  // Rifts split the plates into cliffs that face each other.
-  let rift = abs(noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0)).x - 0.5);
+  // The finer two are turned: along the parallels they would line up in rows.
+  let k0 = PLANET_OCTAVE*c;
+  let chip = noiseF(k0*3.5 + vec3f(2.0, 7.0, 3.0)).x - 0.5;
+  let chip2 = noiseF(k0*10.2 + vec3f(6.0, 1.0, 8.0)).x - 0.5;
+  let deck = noiseF(c).x*0.60 + noiseF(c*2.7 + vec3f(4.0, 1.0, 6.0)).x*0.30 + 0.05 + 0.10*chip + 0.075*chip2;
+  // Rifts split the plates into cliffs that face each other, along a broken
+  // line.
+  let split = noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0));
+  let rift = abs(split.x - 0.5 + 0.024*chip + 0.055*chip2);
   let side = min((deck - 0.465)*0.100, (rift - 0.045)*0.080);
   let mid = 1.0 + ICE_DECK + 0.0014*wind.y;
   let high = r - mid;
@@ -1216,22 +1694,30 @@ fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let k = 0.0022;
   let b = clamp(0.5 + 0.5*(side - flat)/k, 0.0, 1.0);
   var body = mix(side, flat, b) - k*b*(1.0 - b);
-  if (detail > 0.0 && body > -0.0040) {
-    // Heads with creases between them, deeper underneath.
-    let n0 = noiseF(p*180.0);
+  if (detail > 0.0 && body > -0.0030) {
+    // Folds with sharp crests, as crumpled rock, deeper underneath.
+    // Drawn out by the wind: furrows, not pits.
+    let n0 = noiseF(p*vec3f(85.0, 215.0, 85.0) + 1.5*wind.yzw + 0.8*split.yzw);
+    let v0 = 2.0*n0.x - 1.0;
     // They thin out away from the plate, or some would hang in the air alone.
-    let held = smoothstep(-0.0019, -0.0002, body);
-    body += (0.0032 - 0.12*high)*(abs(2.0*n0.x - 1.0)*held - 0.46)*min(detail, 1.0);
+    let held = smoothstep(-0.0016, 0.0, body);
+    body += (0.0039 - 0.34*high)*((1.0 - sqrt(v0*v0 + 0.0012))*held - 0.70)*min(detail, 1.0);
     if (detail > 1.0 && body > -0.0022) {
-      let n1 = noiseF(p*500.0 + 0.5*n0.yzw);
-      // Flutes run down the walls.
-      let flute = noiseF(q*520.0 + p*160.0 + 0.8*n0.yzw).x;
-      body += (0.0014*(abs(2.0*n1.x - 1.0) - 0.42) - 0.0008*(1.0 - b)*(flute - 0.4))*min(detail - 1.0, 1.0);
+      // Hollows melted side by side, blades of ice between them.
+      let cup = max(cellsD(p*380.0 + 0.55*n0.yzw).x, 0.26);
+      // Beds of old snow stand out of the walls, flutes run down them.
+      var wall = 0.0;
+      if (b < 0.97) {
+        let bed = noiseF(q*70.0 + q*((r - 1.0)*1500.0 + 1.6*n0.x)).x;
+        let flute = noiseF(q*620.0 + p*120.0 + 0.8*n0.yzw).x;
+        wall = (1.0 - b)*(0.0020*(bed - 0.5) - 0.0009*abs(2.0*flute - 1.0));
+      }
+      body += (mix(0.0016, select(0.0017, 0.0006, high > 0.0), b)*(cup - 0.52) + wall)*min(detail - 1.0, 1.0);
       if (detail > 2.0 && body > -0.0010) {
-        let n2 = noiseF(p*1500.0 + 0.5*n1.yzw);
-        body += 0.00060*(abs(2.0*n2.x - 1.0) - 0.42)*min(detail - 2.0, 1.0);
+        let n2 = noiseF(p*1300.0 + 0.5*n0.yzw);
+        body += 0.00062*(0.62 - abs(2.0*n2.x - 1.0))*min(detail - 2.0, 1.0);
         if (detail > 3.0 && body > -0.0004) {
-          body += 0.00024*(noiseF(p*4700.0 + 0.5*n2.yzw).x - 0.5)*min(detail - 3.0, 1.0);
+          body += 0.00026*(cellsD(p*3900.0 + 0.5*n2.yzw).x - 0.5)*min(detail - 3.0, 1.0);
         }
       }
     }
@@ -1258,17 +1744,18 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
   var graze = vec3f(1.0, t1, 0.0); // the nearest miss: gap in pixels, place, cloud
   var t = t0;
   var last = t0;
-  for (var i = 0; i < 110; i++) {
+  let ang = readAng();
+  for (var i = 0; i < 140; i++) {
     if (t >= t1) { break; }
     let p = o + t*d;
     let r = length(p);
-    let pix = select(foot, (t - t0)*pixAng(), near);
+    let pix = select(foot, (t - t0)*ang, near);
     let high = r - 1.0;
     var step = 1.0;
     if (high < ICE_HIGH*1.05) {
       let land = high - iceLand(p/r, clamp(log2(0.5/(23.0*max(pix, 1e-5))), 1.0, 5.0)).x;
       if (land < 0.3*pix) { out.hit = true; break; }
-      step = land*0.75;
+      step = land*0.55;
       if (land < graze.x*pix) { graze = vec3f(land/pix, t, 0.0); }
     } else {
       step = max((high - ICE_HIGH)*0.9, 0.0006);
@@ -1290,11 +1777,11 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
   if (out.hit && t > t0) {
     var lo = last;
     var hi = t;
-    for (var k = 0; k < 5; k++) {
+    for (var k = 0; k < 4; k++) {
       let m = 0.5*(lo + hi);
       let p = o + m*d;
       let r = length(p);
-      let pix = select(foot, (m - t0)*pixAng(), near);
+      let pix = select(foot, (m - t0)*ang, near);
       var inside = false;
       if (out.cloud) { inside = iceCloud(p, clamp(log2(0.0018/max(pix, 1e-5)), 0.0, 4.0)) > 0.0; }
       else { inside = r - 1.0 < iceLand(p/r, clamp(log2(0.5/(23.0*max(pix, 1e-5))), 1.0, 5.0)).x; }
@@ -1306,6 +1793,48 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
     out = IceMet(graze.y, graze.z > 0.5, true, 1.0 - graze.x);
   }
   return out;
+}
+// What lies along the parallels on the frozen ground: drifts, long stripes of
+// ash, blades of ice; the belts meet along a broken line.
+struct IceLay { drift: f32, ash: f32, blade: vec4f }
+fn iceLay(q: vec3f, sway: f32, broken: f32, pix: f32) -> IceLay {
+  var lay = IceLay(0.0, 0.0, vec4f(0.0));
+  let along = atan2(q.z, q.x);
+  let lat = evenY(q);
+  let belt = beltOf(q);
+  let other = smoothstep(0.38, 0.62, belt.y + 0.6*(broken - 0.5));
+  for (var j = 0; j < 2; j++) {
+    let share = select(1.0 - other, other, j == 1);
+    if (share <= 0.0) { continue; }
+    let ring = belt.x*f32(1 + j);
+    lay.drift += share*noiseF(vec3f(along*ringTiles(18.0, ring), lat*170.0 + 13.0*sway, 6.0)).x;
+    lay.ash += share*(noiseF(vec3f(along*ringTiles(3.0, ring), lat*95.0 + 4.0*sway, 4.0)).x*0.6
+      + noiseF(vec3f(along*ringTiles(8.0, ring), lat*270.0 + 15.0*sway, 9.0)).x*0.4);
+    lay.blade += share*cellsAtSize(vec3f(along*ringTiles(589.0, ring) + 9.0*sway, lat*420.0, 2.0), pix*1500.0);
+  }
+  return lay;
+}
+// Snow that races over the ground, in gusts: threads that part and join, finer
+// and finer down to the pixel.
+fn iceBlown(q: vec3f, time: f32, pix: f32) -> f32 {
+  let along = atan2(q.z, q.x);
+  let lat = evenY(q);
+  let sway = noiseF(q*30.0 + vec3f(0.0, time*0.05, 0.0)).x;
+  let belt = beltOf(q);
+  let other = smoothstep(0.38, 0.62, belt.y + 0.6*(sway - 0.5));
+  var wisp = 0.0;
+  var gust = 0.0;
+  for (var j = 0; j < 2; j++) {
+    let share = select(1.0 - other, other, j == 1);
+    if (share <= 0.0) { continue; }
+    let ring = belt.x*f32(1 + j);
+    let wide = noiseF(vec3f(along*ringTiles(35.0, ring) + time*0.55, lat*900.0 + 5.0*sway, 3.0));
+    let thin = noiseF(vec3f(along*ringTiles(102.0, ring) + time*1.10 + 0.5*wide.z, lat*2900.0 + 14.0*sway + 0.7*wide.y, 8.0));
+    let hair = noiseF(vec3f(along*ringTiles(230.0, ring) + time*1.70 + 0.5*thin.z, lat*8300.0 + 40.0*sway + 0.9*thin.y, 5.0)).x;
+    wisp += share*(wide.x*0.42 + thin.x*0.33 + mix(hair, 0.5, smoothstep(0.15, 0.60, pix*8300.0))*0.25);
+    gust += share*noiseF(vec3f(along*ringTiles(10.0, ring) + time*0.22, lat*60.0, 1.0)).x;
+  }
+  return smoothstep(0.40, 0.70, gust)*smoothstep(0.48, 0.70, wisp);
 }
 fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   let o = ray.o;
@@ -1334,13 +1863,16 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   if (met.hit) {
     let p = o + met.t*d;
     let r = length(p);
+    planetHigh = r - 1.0;
     let q = p/r;
-    let pix = max(select(ray.foot, (met.t - ray.start)*pixAng(), near), 1e-5);
+    let pix = max(select(ray.foot, (met.t - ray.start)*readAng(), near), 1e-5);
     var n = q;
     var tint = vec3f(0.80, 0.84, 0.88);
     var open = 1.0;  // to the sky
     var gloss = 0.0;
     var thin = 0.0;
+    var hollowed = 1.0;
+    var level = 1.0;
     let far = smoothstep(0.0002, 0.0012, pix);
     if (met.cloud) {
       let e = max(1.6*pix, 0.00006);
@@ -1348,73 +1880,97 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
       let k = vec2f(1.0, -1.0);
       n = -normalize(k.xyy*iceCloud(p + e*k.xyy, detail) + k.yyx*iceCloud(p + e*k.yyx, detail)
         + k.yxy*iceCloud(p + e*k.yxy, detail) + k.xxx*iceCloud(p + e*k.xxx, detail) + vec3f(1e-9));
-      n = normalize(mix(n, q, 0.75*far)); // walls narrower than a pixel or so
+      n = normalize(mix(n, q, 0.45*far)); // walls narrower than a pixel or so
       let up = dot(n, q);
-      open = 0.42 + 0.40*up + 0.18*up*up;
+      // How buried the point is, in its hollow and between the folds.
+      let bury = clamp(1.0 + iceCloud(p + 0.0011*n, min(detail, 2.0))/0.0011, 0.0, 1.0);
+      let hollow = mix(1.0 - 0.86*bury, 1.0, far);
+      open = (0.42 + 0.40*up + 0.18*up*up)*hollow;
       let into = iceCloud(p - 0.0016*n, 0.0);
-      thin = exp(-max(into, 0.0)*650.0);
+      thin = exp(-max(into, 0.0)*650.0)*hollow;
       // The winds drew long grey bands in the tops before they froze.
       let blown = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9)).yzw;
       let drawn = q*vec3f(9.0, 34.0, 9.0) + 1.1*blown;
-      let band = noiseF(drawn).x*0.6 + noiseF(drawn*3.1 + vec3f(5.0)).x*0.4;
-      // Layers of old, grey ice show in the walls.
-      let layer = noiseF(vec3f(q.x*30.0, (r - 1.0)*2600.0 + 3.0*noiseF(q*60.0).x, q.z*30.0)).x;
-      tint = mix(vec3f(0.52, 0.55, 0.58), vec3f(0.70, 0.72, 0.74), smoothstep(-0.4, 0.7, up));
-      tint *= 1.0 - 0.32*(1.0 - smoothstep(0.35, 0.8, abs(up)))*smoothstep(0.45, 0.70, layer);
+      let bent = noiseF(drawn);
+      let bent2 = noiseF(drawn*3.1 + vec3f(5.0));
+      let band = bent.x*0.6 + bent2.x*0.4;
+      // They lie in long folds, which the low light brings out.
+      let fold = (bent.yzw*0.6 + bent2.yzw*(0.4*2.2))*vec3f(1.0, 3.0, 1.0);
+      n = normalize(n - 0.16*smoothstep(0.5, 0.95, up)*(fold - q*dot(fold, q)));
+      // Beds of old, grey ice show in the walls, ash in the folds.
+      let layer = noiseF(vec3f(q.x*30.0, (r - 1.0)*2300.0 + 3.0*noiseF(q*60.0).x, q.z*30.0)).x;
+      let rime = cellsAtSize(p*2600.0, pix*2600.0).w;
+      tint = mix(vec3f(0.44, 0.47, 0.47), vec3f(0.76, 0.78, 0.77), smoothstep(-0.5, 0.6, up + 0.5*(rime - 0.4)));
+      tint *= 1.0 - 0.45*(1.0 - smoothstep(0.35, 0.8, abs(up)))*smoothstep(0.42, 0.66, layer);
+      tint *= mix(vec3f(0.42, 0.45, 0.46), vec3f(1.0), hollow);
       tint *= mix(0.62 - 0.22*far, 1.10, smoothstep(0.30, 0.66, band));
       if (far > 0.0) { tint = mix(tint, vec3f(0.36, 0.41, 0.46), 0.8*far*exp(-max(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*900.0)); }
+      gloss = 0.5*hollow*(1.0 - smoothstep(0.2, 0.7, up));
     } else {
       let land = iceLand(q, clamp(log2(0.62/(23.0*pix)), 1.0, 9.0));
       let slope = land.yzw - q*dot(q, land.yzw);
       n = normalize(q - slope);
       let up = dot(n, q);
+      level = up;
       // Snow holds on the gentle slopes; the steep ones are bare ice, and the
       // glaciers carry long stripes of ash.
       let floor = 1.0 - smoothstep(0.42, 0.56, noiseF(q*6.0 + vec3f(3.1, 0.7, 5.2)).x);
-      let along = atan2(q.z, q.x);
       let sway = noiseF(q*8.0).x + 0.35*noiseF(q*27.0).x;
-      let ash = noiseF(vec3f(along*7.0, q.y*95.0 + 1.1*sway, 4.0)).x*0.6
-        + noiseF(vec3f(along*21.0, q.y*330.0 + 2.4*sway, 9.0)).x*0.4;
-      let grain = noiseF(q*310.0).x - 0.5;
-      var snow = smoothstep(0.60, 0.92, up + 0.12*grain);
-      tint = mix(vec3f(0.17, 0.22, 0.27), vec3f(0.70, 0.72, 0.74), snow);
-      // Where the wind has swept the snow off, the blue ice of the ground.
-      let swept = noiseF(vec3f(along*46.0, q.y*210.0 + 3.0*sway, 6.0)).x*0.65 + noiseF(vec3f(along*190.0, q.y*900.0 + 9.0*sway, 1.0)).x*0.35*(1.0 - far) + 0.175*far;
-      let bare = smoothstep(0.50, 0.57, swept + 0.10*grain)*smoothstep(0.80, 0.95, up);
-      tint = mix(tint, mix(vec3f(0.10, 0.23, 0.32), vec3f(0.26, 0.44, 0.54), smoothstep(0.3, 0.7, noiseF(q*1300.0 + 2.0*grain).x)), 0.9*bare);
-      snow *= 1.0 - bare;
-      // Crevasses open across the flow, blue inside.
-      let lens = noiseF(vec3f(along*1500.0 + 9.0*sway, q.y*190.0, 2.0)).x;
-      let wide = smoothstep(0.03, 0.30, pix*1500.0);
-      let torn = floor*smoothstep(0.36, 0.52, noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x)*(1.0 - smoothstep(0.26, 0.33, lens))*(1.0 - wide);
-      tint = mix(tint, vec3f(0.04, 0.12, 0.18), torn);
-      // The wind combs the snow.
-      let comb = noiseF(vec3f(along*420.0, q.y*2600.0 + 9.0*sway, 7.0)).x;
-      tint *= 1.0 - 0.16*snow*(1.0 - smoothstep(0.10, 0.5, pix*2600.0))*comb;
-      tint = mix(tint, vec3f(0.07, 0.075, 0.08), 0.88*(0.4 + 0.6*floor)*smoothstep(0.47, 0.60, ash + 0.16*(noiseF(q*900.0).x - 0.5)));
+      let rough0 = noiseF(q*33.0 + vec3f(1.0, 6.0, 2.0)).x;
+      let lay = iceLay(q, sway, rough0, pix);
+      let drift = lay.drift;
+      let ash = lay.ash;
+      let blade = lay.blade;
+      // Black grit everywhere, frosted white: by the shape of the land, by
+      // drifts, by patches, then stone by stone.
+      let patchy = noiseF(q*640.0 + vec3f(4.0*drift)).x;
+      let clod = cellsAtSize(q*2900.0 + 0.6*patchy, 2.0*pix*2900.0);
+      let lump = noiseF(q*2900.0);
+      let fine = 1.0 - smoothstep(0.15, 0.80, pix*8100.0);
+      var stone = vec4f(0.5, 0.0, 0.0, 0.0);
+      var grit = 0.43;
+      if (fine > 0.0) {
+        stone = noiseF(q*8100.0 + 0.9*lump.yzw);
+        let grain = cellsAtSize(q*26000.0 + 1.2*stone.yzw, pix*26000.0).w;
+        grit += fine*0.9*(stone.x - 0.5) + 0.8*(grain - 0.43)*(1.0 - smoothstep(0.15, 0.80, pix*26000.0));
+      }
+      // What a pixel cannot hold fades to its mean.
+      let cover = 1.5*(drift - 0.5)*(1.0 - smoothstep(0.10, 0.45, pix*170.0)) + 1.0*(patchy - 0.5)*(1.0 - smoothstep(0.15, 0.60, pix*640.0)) + 0.75*(clod.w - 0.43) + 1.5*(grit - 0.43);
+      var snow = smoothstep(-0.34, 0.42, 1.25*cover + 1.6*(up - 0.95) - 0.10);
+      snow *= 1.0 - 0.72*(0.4 + 0.6*floor)*smoothstep(0.44, 0.60, ash + 0.10*(patchy - 0.5));
+      // The glaciers break into blades: ice under the frost, grey green.
+      let torn = floor*smoothstep(0.40, 0.58, rough0);
+      let crack = torn*(1.0 - smoothstep(0.05, 0.22 + 1500.0*pix, blade.y))*(1.0 - smoothstep(0.10, 0.60, pix*1500.0));
+      let ice = max(torn*(1.0 - 0.7*snow), 0.8*(1.0 - smoothstep(0.62, 0.84, up)));
+      let rock = mix(vec3f(0.027, 0.042, 0.049), vec3f(0.070, 0.101, 0.113), grit);
+      tint = mix(rock, mix(vec3f(0.13, 0.19, 0.20), vec3f(0.34, 0.42, 0.42), blade.x), ice*(0.35 + 0.65*blade.z));
+      tint = mix(tint, vec3f(0.70, 0.72, 0.71)*(0.80 + 0.35*clod.w), snow);
+      tint = mix(tint, vec3f(0.03, 0.06, 0.07), 0.9*crack);
+      // Their relief, as far as the pixel shows it.
+      let rough = 1.0 - smoothstep(0.06, 0.36, pix*2900.0);
+      let rougher = 1.0 - smoothstep(0.10, 0.50, pix*640.0);
+      let bump = 0.17*rougher*noiseF(q*640.0 + vec3f(4.0*drift)).yzw*(0.6 + torn) + 0.13*rough*lump.yzw + 0.16*fine*stone.yzw;
+      n = normalize(n - (bump - n*dot(bump, n)));
+      hollowed = 1.0 - 0.55*crack - 0.30*rough*(1.0 - clod.w);
       // From orbit, the mist at the foot of the clouds and the snow they shed.
-      if (far > 0.0) { tint = mix(mix(tint, vec3f(0.42, 0.47, 0.52), 0.40*far), vec3f(0.44, 0.48, 0.52), 0.85*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*260.0)); }
-      open = 0.45 + 0.55*up;
-      gloss = 1.0 - snow;
+      if (far > 0.0) { tint = mix(tint, vec3f(0.13, 0.22, 0.31), 0.72*far*exp(min(iceCloud(q*(1.0 + ICE_DECK), 0.0), 0.0)*420.0)); }
+      open = (0.45 + 0.55*up)*hollowed;
+      gloss = ice*(1.0 - snow);
     }
-    let sun = planetSunlight(q.x, r - 1.0, s)*ICE_WHITE;
-    let sky = planetAmbient(q.x, s)*select(vec3f(1.75, 1.35, 1.10), vec3f(2.15, 1.18, 0.74), met.cloud);
-    var shade = iceShade(p + n*max(2.0*pix, 0.0003), clamp(log2(0.0045/pix), 0.0, 1.0));
-    shade = mix(shade, 1.0, 0.80*far);
+    let sun = mix(planetSunlight(q.x, r - 1.0, s), planetDawn(q.x, r - 1.0, s), 0.10 + 0.60*far)*ICE_WHITE;
+    let sky = planetAmbient(q.x, s)*select(vec3f(1.62, 1.42, 1.16), vec3f(2.45, 1.47, 0.87), met.cloud);
+    var shade = iceShade(p + n*max(2.0*pix, 0.0003), select(0.0, clamp(log2(0.0045/pix), 0.0, 1.0), met.cloud));
+    shade = mix(shade, 1.0, 0.20*far);
     let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), s)*shade;
     ground = tint*(lit*sun + sky*select(1.15, 1.5, met.cloud)*open*mix(0.55, 1.0, shade));
     // Light crosses the thin edges and comes out blue.
     let back = pow(max(d.x, 0.0), 3.0);
     ground += thin*(1.0 - 0.8*far)*vec3f(0.20, 0.31, 0.38)*sun*(0.25 + 0.75*back)*(0.35 + 0.65*shade);
-    // Snow blown over the ground, in long wisps that race with the wind.
+    // Snow blown over the ground, in long wisps that race with the wind. It
+    // does not climb the walls.
     if (!met.cloud && pix < 0.0004) {
-      let along = atan2(q.z, q.x);
-      let sway = noiseF(q*30.0 + vec3f(0.0, time*0.05, 0.0)).x;
-      let wisp = noiseF(vec3f(along*90.0 + time*0.55, q.y*900.0 + 5.0*sway, 3.0)).x*0.6
-        + noiseF(vec3f(along*260.0 + time*1.10, q.y*2300.0 + 11.0*sway, 8.0)).x*0.4;
-      let gust = smoothstep(0.40, 0.70, noiseF(vec3f(along*26.0 + time*0.22, q.y*60.0, 1.0)).x);
       let low = pow(1.0 - max(-dot(q, d), 0.0), 3.0);
-      let veil = 0.75*low*gust*smoothstep(0.50, 0.74, wisp)*(1.0 - smoothstep(0.0001, 0.0004, pix));
+      let veil = 0.75*low*iceBlown(q, time, pix)*(1.0 - smoothstep(0.0001, 0.0004, pix))*smoothstep(0.80, 0.97, level);
       ground = mix(ground, vec3f(0.62)*sun*(0.35 + 0.65*shade)*(0.30 + pow(max(d.x, 0.0), 4.0)) + 1.4*sky, veil);
     }
     let mu = max(-dot(n, d), 0.02);
@@ -1428,9 +1984,9 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   let mid = clamp(-B, t0, end);
   var depth = vec3f(0.0);
   var air = vec3f(0.0);
-  const N = 12;
+  const N = 10;
   var edge0 = t0;
-  let tauR = vec3f(0.050, 0.090, 0.150);
+  let tauR = vec3f(0.062, 0.092, 0.122);
   for (var i = 0; i < N; i++) {
     let v = 2.0*f32(i + 1)/f32(N) - 1.0;
     let g = v*(0.30 + 0.70*v*v);
@@ -1443,12 +1999,14 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     let h = max(r - 1.0, 0.0);
     let densR = exp(-h/PLANET_HR)*dt/PLANET_HR;
     let densM = exp(-h/PLANET_HM)*dt/PLANET_HM;
-    let step = tauR*densR + vec3f(0.036*densM);
+    // Ice dust that lies on the ground.
+    let densF = 0.024*exp(-h/0.0032)*dt/0.0032;
+    let step = tauR*densR + vec3f(0.036*densM + densF);
     let mean = exp(-(depth + 0.5*step));
     let x = p.x/r;
     let sun = planetSunlight(x, h, s)*ICE_WHITE;
     let many = 0.110*smoothstep(-s - 0.10, 0.60, x);
-    air += mean*(tauR*densR*(rayleigh*sun + many*vec3f(0.75, 0.88, 1.0)) + 0.035*densM*(mie*sun + 0.8*many));
+    air += mean*(tauR*densR*(rayleigh*sun + many*vec3f(0.75, 0.88, 1.0)) + 0.035*densM*(mie*sun + 0.8*many) + densF*(0.3*mie*sun + 2.3*many*vec3f(0.95, 1.0, 0.99)));
     depth += step;
   }
   var look: PlanetLook;
@@ -1692,7 +2250,7 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   if (planetRay.met) { return vec4f(col, T); }
   let seg = planetLocate(a, b);
   if (!seg.near) { return vec4f(col, T); }
-  let hit = seg.hit <= 1.0;
+  var hit = seg.hit <= 1.0;
   let first = segmentStart <= traceElapsed0;
   if (!hit) {
     let b2 = dot(seg.o, seg.o);
@@ -1709,27 +2267,67 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   planetRay.o = seg.o*axes;
   planetRay.d = seg.d*axes;
   planetRay.start = select(-1e3, seg.start, first);
-  if (iceOn() && first) {
-    // Close to ground that stands still, the rounding of a point far from the
-    // hole shows: the line starts from the camera itself, the same everywhere.
+  if (first) {
+    // Close to the ground or to the ripples of the sea, the rounding of a point
+    // far from the hole shows: the line starts from the camera itself, the same
+    // everywhere.
     let c0 = probeCenter(segmentTime(0.0));
     let hole = -normalize(c0);
     let eye = (a - c0)*mat3x3f(hole, up, normalize(cross(up, hole)))/u.probe.w;
-    planetRay.start = dot(eye, planetRay.d);
-    planetRay.o = eye - planetRay.start*planetRay.d;
-    planetRay.hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+    if (iceOn() || dot(eye, eye) < 1.03*1.03) {
+      planetRay.start = dot(eye, planetRay.d);
+      planetRay.o = eye - planetRay.start*planetRay.d;
+      // This line decides, or the sky would go out along the horizon.
+      hit = planetRay.start < 0.0 && dot(planetRay.o, planetRay.o) < 1.0;
+      planetRay.hit = hit;
+    }
   }
   planetRay.col = col;
   planetRay.T = T;
   planetRay.g = diskG(u.probe.y, E, Ln, doppler);
   planetRay.size = PLANET_SOURCE*inverseSqrt(r*r + PLANET_SOURCE*PLANET_SOURCE);
   let spot = seg.c + (seg.o - select(0.0, sqrt(max(1.0 - dot(seg.o, seg.o), 0.0)), hit)*seg.d)*u.probe.w;
-  planetRay.foot = max(distance(spot, camWorld())*pixAng()/u.probe.w, 1e-6);
+  planetRay.foot = max(distance(spot, camWorld())*readAng()/u.probe.w, 1e-6);
   return vec4f(col, select(T, 0.0, hit));
 }
 // Colour of a finished ray with the recorded planet in front of what it met later.
+// The hole behind the planet, known before its ray is traced; then what this
+// ray saw of it. The codes of w are those of holeCode.
+const HOLE_END = 2.0;
+const HOLE_OWN = 4.0;
+// The light of the pixel itself is kept: on the planet, which hides the hole,
+// with HOLE_AGE more for each picture since it was traced and HOLE_LEVEL for each
+// HIGH_STEP of height; elsewhere, for an eye that stays only.
+const HOLE_PLANET = 6.0;
+const HOLE_AGE = 0.0625;
+const HOLE_LEVEL = 0.00390625;
+const HIGH_STEP = 0.0022;
+const HOLE_SHOWN = 7.0;
+fn shown(code: f32) -> bool { return code > 5.0 && code < 7.5; }
+const HOLE_UNKNOWN = 8.0;
+const HOLE_NEAR = 5.0; // how far from the planet it is kept, in radii (hold.rs)
+var<private> holding: bool = false;
+var<private> holeSkip: bool = false; // this ray of fsHole would see the planet
+// Rays kept over several pictures must fall on one grid: they leave the jitter
+// that smooths a view at rest to the pixels traced on their own.
+var<private> holdStill: bool = false;
+var<private> holeKnown: vec4f = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
+var<private> holeSeen: vec4f = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
+// What a ray met, in one number: the weight of its sky, or one of the three above.
+// The rays that cross the disk three times draw lines too thin to be read between
+// two rays: they only serve at the whole size, each for its own pixel.
+var<private> holeWhole: bool = false;
+fn holeCode(met: f32, weight: f32) -> f32 {
+  if (met < 0.5 && !holeWhole) { return HOLE_OWN; }
+  return select(HOLE_END, clamp(weight/u.rot0_sky.w, 0.0, 1.9), met > 1.5 || (met < 0.5 && weight > 0.0));
+}
 fn planetApply(col: vec3f, time: f32) -> vec3f {
-  if (!planetRay.met) { return col; }
+  if (!planetRay.met) {
+    if (planetScene && holding) { holeSeen = vec4f(col, holeCode(rayMet, gSkyW)); }
+    return col;
+  }
+  // A planet met farther on is an image of it around the hole: not the hole's.
+  let near = planetRay.shaded;
   if (!planetRay.shaded) { planetLook = worldLook(planetRay, time); }
   let look = planetLook;
   let r = u.probe.y;
@@ -1737,6 +2335,7 @@ fn planetApply(col: vec3f, time: f32) -> vec3f {
   let g2 = planetRay.g*planetRay.g;
   let seen = skyChroma(vec4f(light, dot(light, SKY_LUMA)*0.5), planetRay.g)*(g2*g2);
   let through = dot(look.through, SKY_LUMA);
+  if (planetScene && holding && near && through >= 0.004) { holeSeen = vec4f(col, holeCode(rayMet, gSkyW)); }
   gSkyW *= through;
   rayMet = select(select(0.0, rayMet + 32.0, rayMet > 0.0), 16.0, through < 0.004);
   let out = planetRay.col + planetRay.T*seen + look.through*(col - planetRay.col);
@@ -2296,6 +2895,7 @@ fn stepCrossing(y0: f32, dy: f32, A: f32, lo: f32, hi: f32, chord: f32) -> f32 {
 const VOLUME_NEAR = 4.8;
 const VOLUME_FAR = 7.0;
 const VOLUME_TOP = 4.6; // in scale heights of cinemaHeightAt
+const VOLUME_DECK = 3.3; // no bank ever rises above this: the march starts there
 var<private> nearGas: bool = false; // volumeOn() for this ray
 // Once wound around the hole, a ray draws an image a few pixels thick. The
 // steps of the march, made for the first image, met its gas in some pixels and
@@ -2317,6 +2917,10 @@ fn marchShare(p: vec3f) -> f32 {
 var<private> volumeLeft: f32 = -1.0; // path to the next sample, negative on entry
 var<private> volumeWas: vec4f = vec4f(0.0); // light and extinction at the last one
 var<private> volumePace: f32 = 0.0; // path since then
+var<private> volumeBank: vec4f = vec4f(-2.0, -2.0, 0.0, 0.0); // gasBank there
+var<private> volumeHeat: vec2f = vec2f(0.0); // gasHeat
+var<private> volumeGlow: vec3f = vec3f(0.0); // and glowOf
+const VOLUME_CUTS = 2; // slices of the gas between two samples
 // Share of the gas drawn as a volume at this distance from the camera.
 fn volumeShare(far: f32) -> f32 {
   return 1.0 - smoothstep(VOLUME_NEAR, VOLUME_FAR, far);
@@ -2552,6 +3156,9 @@ fn glowOf(p: vec3f, R: f32, time: f32, far: f32, own: vec3f) -> vec3f {
 }
 // How far inside a bank the last sample was, negative in the clear.
 var<private> gasLeft: f32 = 0.0;
+var<private> gasBank: vec4f = vec4f(-2.0, -2.0, 0.0, 0.0); // the same for its two layers, then their weights
+var<private> gasHeat: vec2f = vec2f(0.0); // and their heat
+const GAS_RIM = -0.8; // gasLeft from which it is known
 // How much the ray heads for the hole, from -1 to 1: gas between the eye and
 // the light glows at its rims, and turns its dark side to us.
 var<private> gasFacing: f32 = 0.0;
@@ -2559,12 +3166,14 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
   let track = gasTrack(p.xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
   let y = p.y/H;
-  let side = select(-1.0, 1.0, y >= 0.0);
-  // Light comes from the hole's side and from the arch of the disk above it.
+  // Light comes from the hole's side and from the arch of the disk above it, or
+  // its image below: one takes over from the other across the deck.
+  let side = clamp(y, -1.0, 1.0);
   let toLight = vec3f(-0.75, 0.0, 0.66*side);
-  let keep = 1.0 - smoothstep(0.20, 0.60, foot*70.0/R);
+  let keep = 1.0 - smoothstep(0.18, 0.52, foot*70.0/R);
   let ahead = max(gasFacing, 0.0);
   gasLeft = 0.0;
+  gasBank = vec4f(-2.0, -2.0, 0.0, 0.0);
   if (glowScene) { gasNear = 0.0; gasShone = 0.0; gasHeart = 0.0; gasRelief = 0.0; }
   var out = vec3f(0.0);
   for (var k = 0; k < 2; k++) {
@@ -2577,14 +3186,16 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let n0 = bank.n0; let n1 = bank.n1; let n2 = bank.n2;
     let puff = bank.puff; let left = bank.left;
     gasLeft += weight*left;
+    let first = k == 0;
+    gasBank = select(vec4f(gasBank.x, left, gasBank.z, weight), vec4f(left, gasBank.y, weight, gasBank.w), first);
     let body = smoothstep(0.0, 0.80, left);
-    if (body <= 0.0) { continue; }
+    if (left <= GAS_RIM) { continue; }
     let slope = dot(n0.yzw, toLight) + 0.55*dot(n1.yzw, toLight) + 0.26*dot(n2.yzw, toLight);
     // Lit from the hole, darker behind each dome and in the folds between.
     let lit = smoothstep(-0.9, 1.1, -slope);
     let ash = smokeAt(0.5 + 0.30*n0.w - 0.10*n1.w, puff, R);
     let shades = gasLightAt(lr, turn, y);
-    let shade = mix(shades[k], shades[k + 2], clamp(2.0*phase - 0.5, 0.0, 1.0));
+    let shade = mix(select(shades.y, shades.x, first), select(shades.w, shades.z, first), clamp(2.0*phase - 0.5, 0.0, 1.0));
     if (glowScene) {
       if (gasApart > 0.0) {
         let glows = gasGlowAt(lr, turn, y);
@@ -2597,10 +3208,13 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
     let against = 1.0 + ahead*ahead*(1.6*shade*(1.0 - body) - 0.45*(1.0 - shade));
     let reached = mix(0.08, 1.5, shade)*against;
     let heat = clamp((0.20 + 0.95*lit)*smoothstep(0.30, 0.68, puff + 0.05*left)*reached, 0.0, 1.0)*(1.0 - 0.93*ash);
+    gasHeat = select(vec2f(gasHeat.x, heat), vec2f(heat, gasHeat.y), first);
     out += weight*vec3f(body, body*heat, body*(1.0 - heat));
   }
   if (burstScene && burstOn) {
-    out.y += out.x*burstGlow(track, R);
+    let glow = burstGlow(track, R);
+    gasHeat += glow;
+    out.y += out.x*glow;
     if (glowScene) { gasNear += burstSpill; }
   }
   return out;
@@ -2611,7 +3225,8 @@ fn gasAt(p: vec3f, R: f32, H: f32, time: f32, foot: f32) -> vec3f {
 fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
   let track = gasTrack(xz, R);
   let cycle = fract(time/MATERIAL_PERIOD);
-  let keep = 1.0 - smoothstep(vec2f(0.25), vec2f(0.75), foot*vec2f(34.0, 90.0)/R);
+  let keep = 1.0 - smoothstep(vec2f(0.18), vec2f(0.55), foot*vec2f(34.0, 90.0)/R);
+  let keep1 = 1.0 - smoothstep(0.24, 0.70, foot*22.0/R);
   var out = vec2f(0.0);
   for (var k = 0; k < 2; k++) {
     let phase = fract(cycle + f32(k)*0.5);
@@ -2622,7 +3237,8 @@ fn strands(xz: vec2f, R: f32, time: f32, foot: f32) -> vec2f {
     let shift = f32(k)*13.7;
     let n0 = noiseD(vec3f(lr*9.0 + shift, turn*16.0, shift));
     let bend = vec3f(n0.w, 0.30*n0.y, -n0.y)*0.55;
-    let n1 = noiseD(vec3f(lr*22.0, turn*48.0, 7.1) + bend);
+    var n1 = vec4f(0.5, 0.0, 0.0, 0.0);
+    if (keep1 > 0.01) { n1 = mix(n1, noiseD(vec3f(lr*22.0, turn*48.0, 7.1) + bend), keep1); }
     let bend1 = 1.7*bend + vec3f(n1.w, 0.30*n1.y, -n1.y)*0.45;
     var n2 = 0.5;
     var n3 = 0.5;
@@ -2656,17 +3272,19 @@ fn magmaSheet(pos: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, folded: f32)
   let R = diskR(pos);
   let din = diskIn();
   if (R < gasEdge(din) || R > DISK_OUT) { return vec4f(0.0); }
-  let far = strands(pos.xz, R, time, max(ringFoot, folded*max(1.6*length(pos - camWorld())*pixAng(), 0.20*rayFoot)));
+  let far = strands(pos.xz, R, time, max(ringFoot, folded*max(1.6*length(pos - camWorld())*pixAng(), 0.45*rayFoot)));
   let tone = gasTone(pos, E, Lz, doppler);
   let lit = select(1.0, fallGlow(R, din), R < din);
   return vec4f(tone.light*(lit*magma(far.x)), diskEnvelope(R, din)*tone.thick*far.y);
 }
 var<private> toneLast: GasTone; // at the end of the last step,
 var<private> toneKept: bool = false; // if it was in the gas
+// A picture gathered at rest, jittered from one sample to the next.
+fn still() -> bool { return any(u.jitter_pad.xy != vec2f(0.0)); }
 // Marches the step's curve through the gas; replaces the slab sample.
 fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32) -> vec4f {
   let b = a + da + bend;
-  let top = VOLUME_TOP*max(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
+  let top = VOLUME_DECK*max(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
   let sag = 0.25*abs(bend.y);
   let span = slabInterval(a.y, b.y, top + sag);
   let len = length(b - a);
@@ -2674,8 +3292,10 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   let cam = camWorld();
   if (glowScene) { eyeAmong = amongClouds(cam); }
   let din = diskIn();
-  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0)*select(0.91 + 0.18*gDither, 0.93 + 0.18*gEven, skyApart);
+  let pace = 0.058*clamp(130.0/max(u.res_time_steps.w, 48.0), 0.85, 2.0);
   let rise = max(abs(b.y - a.y)/len, 0.25);
+  let ang = readAng();
+  let longer = 1.0 + 0.3*thrift();
   // A step starts where the last one ended; the first in the gas reads both of
   // its ends, in one loop: the tone is a lot of code to hold twice.
   var ta = toneLast;
@@ -2692,16 +3312,25 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
   toneKept = span.y == 1.0;
   var out = vec4f(col, T);
   if (volumeLeft < 0.0) {
-    // The first sample of a ray falls on one of a set of spheres around the
-    // camera. A random one per pixel drew a weave over the finest strands, and
-    // the end of the integration step, seams.
-    let far = max(distance(a + span.x*da + span.x*span.x*bend, cam), 1e-3);
-    // A ray that dives through the layer steps by its height instead, and
-    // samples at even heights: whole spheres would miss it.
-    let level = clamp(0.45*cinemaHeightAt(a.xz + span.x*da.xz)/rise, 0.026, pace*far);
+    // Counted from where the ray enters the deck, the samples glide from pixel
+    // to pixel with it. A random start drew a weave over the finest strands,
+    // the end of the integration step seams, and a set of spheres beads.
+    var e = span.x;
+    for (var i = 0; i < 3; i++) {
+      let p = a + e*da + (e*e)*bend;
+      let over = abs(p.y) - VOLUME_DECK*cinemaHeightAt(p.xz);
+      if (over <= 0.0) { break; }
+      e += over/max(-sign(p.y)*(da.y + 2.0*e*bend.y), 1e-3*len);
+    }
+    if (e >= span.y) { toneKept = false; return vec4f(col, T); }
     volumeWas = vec4f(0.0);
+    volumeBank = vec4f(-2.0, -2.0, 0.0, 0.0);
     volumePace = 0.0;
-    volumeLeft = mix(0.5*level, (1.0 - fract(log(far)/pace))*pace*far, smoothstep(0.6, 1.0, level/(pace*far)));
+    volumeLeft = (e - span.x)*len;
+    if (still()) {
+      let p = a + e*da + (e*e)*bend;
+      volumeLeft += gDither*min(pace*max(distance(p, cam), 0.2), 0.45*cinemaHeightAt(p.xz)/rise);
+    }
   }
   var s = span.x + volumeLeft/len;
   for (var i = 0; i < 96; i++) {
@@ -2711,43 +3340,76 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let H = cinemaHeightAt(p.xz);
     let R = diskR(p);
     let env = select(0.0, diskEnvelope(R, din), R > fallEnd && R < DISK_OUT);
-    var here = vec4f(0.0); // light and extinction at this sample
+    gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
+    var here = vec4f(0.0); // tone and extinction at this sample
+    var hereGlow = vec3f(0.0);
     gasLeft = -2.0;
-    if (env > 0.001 && abs(p.y) < VOLUME_TOP*H) {
+    gasBank = vec4f(-2.0, -2.0, 0.0, 0.0);
+    if (env > 0.001 && abs(p.y) < VOLUME_DECK*H) {
       hitDelay = segmentStart + s*segmentDuration;
-      gasFacing = -dot(p.xz, da.xz + 2.0*s*bend.xz)/(max(length(p.xz), 0.1)*len);
       if (glowScene) { gasApart = glowApart(far); }
-      let gas = gasAt(p, R, H, time - hitDelay, far*pixAng());
-      if (gas.x > 0.001) {
+      let stepFoot = 0.45*min(pace*far, 0.45*H/rise);
+      let gas = gasAt(p, R, H, time - hitDelay, max(far*ang, stepFoot));
+      let scale = env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
+      here.w = scale;
+      if (max(gasBank.x, gasBank.y) > GAS_RIM) {
         let k = clamp((s - span.x)/(span.y - span.x), 0.0, 1.0);
         var tone = mix(ta.light, tb.light, k);
         if (R < din) { tone *= fallGlow(R, din); }
-        let sigma = gas.x*gas.x*env*(VOLUME_SIGMA/H)*smoothstep(0.05, 0.45, far)*volumeShare(far)*mix(marched, marchedEnd, s);
-        var light = magma(gas.y/gas.x);
-        if (glowScene) { light += glowOf(p, R, time - hitDelay, far, light); }
-        here = vec4f(tone*light, sigma);
+        here = vec4f(tone, scale);
+        if (glowScene && gas.x > 0.001) { hereGlow = tone*glowOf(p, R, time - hitDelay, far, magma(gas.y/gas.x)); }
       }
     }
-    // Between two samples the gas varies evenly: single ones drew contours.
-    let tau = 0.5*(volumeWas.w + here.w)*volumePace;
-    if (tau > 1e-5) {
-      let seen = exp(-tau);
-      let glow = (volumeWas.xyz*volumeWas.w + here.xyz*here.w)/(volumeWas.w + here.w);
-      // The gas stops a ray at VOLUME_STOP, and light counts from there: what
-      // shines behind it fades out before, or that limit would draw a line.
-      let left = max(out.w*seen, VOLUME_STOP);
-      out = vec4f(out.xyz + ((out.w - left)/(1.0 - VOLUME_STOP))*glow*fade, left);
-      if (left == VOLUME_STOP) { out.w = 0.0; break; }
+    // Between two samples a bank fills evenly, and its rim lies where the line
+    // says: the gas read as a bare mean drew contours as the samples crossed it.
+    var hereSigma = 0.0;
+    if (max(max(volumeBank.x, volumeBank.y), max(gasBank.x, gasBank.y)) > 0.0) {
+      // Out of the banks nothing is known of their heat.
+      let was = select(gasHeat, volumeHeat, volumeBank.xy > vec2f(GAS_RIM));
+      let now = select(volumeHeat, gasHeat, gasBank.xy > vec2f(GAS_RIM));
+      let fromLight = select(volumeWas.xyz, here.xyz, max(volumeBank.x, volumeBank.y) <= GAS_RIM);
+      let toLight = select(here.xyz, volumeWas.xyz, max(gasBank.x, gasBank.y) <= GAS_RIM);
+      var fromGlow = volumeGlow;
+      var toGlow = hereGlow;
+      if (glowScene) {
+        if (max(volumeBank.x, volumeBank.y) <= 0.0) { fromGlow = hereGlow; }
+        if (max(gasBank.x, gasBank.y) <= 0.0) { toGlow = volumeGlow; }
+      }
+      for (var j = 0; j < VOLUME_CUTS; j++) {
+        let k = (f32(j) + 0.5)/f32(VOLUME_CUTS);
+        let bank = mix(volumeBank, gasBank, k);
+        let fill = smoothstep(vec2f(0.0), vec2f(0.80), bank.xy)*bank.zw;
+        let body = fill.x + fill.y;
+        let tau = body*body*mix(volumeWas.w, here.w, k)*volumePace/f32(VOLUME_CUTS);
+        if (tau <= 1e-6) { continue; }
+        // The gas stops a ray at VOLUME_STOP, and light counts from there: what
+        // shines behind it fades out before, or that limit would draw a line.
+        let left = max(out.w*exp(-tau), VOLUME_STOP);
+        var light = mix(fromLight, toLight, k)*magma(dot(fill, mix(was, now, k))/body);
+        if (glowScene) { light += mix(fromGlow, toGlow, k); }
+        out = vec4f(out.xyz + ((out.w - left)/(1.0 - VOLUME_STOP)*fade)*light, left);
+      }
+      if (out.w == VOLUME_STOP) { out.w = 0.0; break; }
+      let body = dot(smoothstep(vec2f(0.0), vec2f(0.80), gasBank.xy), gasBank.zw);
+      hereSigma = body*body*here.w;
     }
     // Steps grow with distance: the eye resolves less and less of the gas.
     // A ray across the layer still gets its dozen samples there.
     // Behind gas that already hides most of the light, longer ones do. They
     // close up towards the edge of a bank, which even steps found or missed
     // from one ray to the next, and inside keep to the depth of view.
-    let stride = select(mix(0.20, 0.45, smoothstep(0.0, 0.6, gasLeft)), mix(0.20, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
-    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R));
-    volumePace = max(min(volumePace, 0.35/max(here.w*out.w, 1e-3)), min(0.016, 0.45*H));
+    // The rim of the disk blazes, seen edge on over the shadow: longer steps
+    // there drew a string of beads.
+    let rimmed = max(mix(0.06, 1.0, smoothstep(din, 1.25*din, R)), 0.35*(1.0 - smoothstep(0.90*din, din, R)));
+    let stride = select(mix(0.25, 0.60, smoothstep(0.0, 0.6, gasLeft)), mix(0.25, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
+    // Its strands follow the orbits: only the way made in radius crosses them.
+    let across = max(abs(gasFacing), 0.12);
+    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R*rimmed/across));
+    volumePace = longer*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
     volumeWas = here;
+    volumeBank = gasBank;
+    volumeHeat = gasHeat;
+    if (glowScene) { volumeGlow = hereGlow; }
     s += volumePace/len;
   }
   volumeLeft = max((s - span.y)*len, 0.0);
@@ -2810,7 +3472,10 @@ fn slabShade(last: vec4f, E: f32, Lz: f32, time: f32, doppler: f32) -> vec4f {
   var T = 1.0;
   let soft = select(0.0, smoothstep(0.0, 0.6, volumeDepth()), nearGas);
   // Seen from inside, the arch is squeezed as much as a later image is afar.
-  let plain = select(1.0, mix(20.0, 1.0, smoothstep(1.2, 3.6, length(camWorld()))), rayTurned > 0.0 && rayTurned < 1e29);
+  // From elsewhere every ray reads alike: one that turns back lies next to one
+  // that the gas stops before, and a seam ran between the two.
+  let turned = rayTurned > 0.0 && rayTurned < 1e29;
+  let plain = mix(select(2.2, 20.0, turned), 2.2, smoothstep(1.2, 3.6, length(camWorld())));
   let roped = burstScene && burstOn && arcState > 0 && arcLen > 0.0;
   for (var k = 0; k < runCount; k++) {
     if (roped && k == arcRun) {
@@ -2904,7 +3569,7 @@ fn rcRunRadius(k: i32, din: f32) -> f32 {
   return clamp(diskR(vec3f(runs[k].x, 0.0, runs[k].y)), gasEdge(din) + 0.01, DISK_OUT);
 }
 // Adds the chord a-b, which spans [t0,t1] of the integration step.
-fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32) -> vec4f {
+fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick: f32, meets: bool) -> vec4f {
   var acc = acc0;
   // Runs start and end on the rim, not where a step happens to come near it.
   let d = b.xz - a.xz;
@@ -2912,8 +3577,9 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   let ad = dot(a.xz, d)/dd;
   let root = ad*ad - (dot(a.xz, a.xz) - DISK_OUT*DISK_OUT)/dd;
   let inside = select(vec2f(2.0), -ad + vec2f(-1.0, 1.0)*sqrt(max(root, 0.0)), root > 0.0);
-  let stop = min(inside.y, 1.0);
-  if (runCell > 0 && (inside.x > 0.0 || inside.y <= 0.0)) { acc = slabFlush(acc, fade); }
+  let stop = select(-1.0, min(inside.y, 1.0), meets);
+  // One place closes the runs, for the whole of it is copied at each call.
+  var due = inside.x > 0.0 || inside.y <= 0.0;
   let H = vec2f(cinemaHeightAt(a.xz), cinemaHeightAt(b.xz));
   let len = max(length(b - a), 1e-6);
   let along = min(length(b.xz - a.xz)/max(abs(b.y - a.y), 1e-4*len), 1e4);
@@ -2943,14 +3609,16 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
   // the next one starts.
   var y0 = mix(a.y, b.y, s)/mix(H.x, H.y, s);
   var g0 = gaussianPair(y0);
-  for (var i = 0; i < 12; i++) {
-    if (s >= stop) { break; }
+  for (var i = 0; i < 13; i++) {
+    let done = s >= stop || i == 12;
     let ahead = select(vec4f(1.0), cuts, cuts > vec4f(s + 1e-5));
     var e = min(stop, min(min(ahead.x, ahead.y), min(ahead.z, ahead.w)));
     let q = mix(a.y, b.y, 0.5*(s + e))/mix(H.x, H.y, 0.5*(s + e));
     let cell = i32(dot(select(vec4f(0.0), vec4f(1.0), vec4f(q) > levels), vec4f(1.0)));
+    if (runCell > 0 && (due || select(cell != runCell, stop < 1.0, done))) { acc = slabFlush(acc, fade); }
+    if (done) { break; }
+    due = false;
     if (cell != runCell) {
-      if (runCell > 0) { acc = slabFlush(acc, fade); }
       runCell = cell;
       runLeft = clamp(SLAB_RUN*distance(mix(a, b, s), cam), 0.12, 1.6);
     }
@@ -2981,10 +3649,9 @@ fn slabChord(acc0: vec4f, a: vec3f, b: vec3f, t0: f32, t1: f32, fade: f32, thick
     runSum += w*vec4f(point.xz, segmentStart + mix(t0, t1, centre)*segmentDuration, 1.0);
     runAlong += w*along;
     runLeft -= (e - s)*len;
-    if (cut) { acc = slabFlush(acc, fade); }
+    due = cut;
     s = e;
   }
-  if (runCell > 0 && stop < 1.0) { acc = slabFlush(acc, fade); }
   return acc;
 }
 fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f32, Lz: f32, time: f32, doppler: f32, fade: f32, thick: f32) -> vec4f {
@@ -2993,7 +3660,7 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
   // Physique shares the piecewise-linear grey slab with Schwarzschild.
   if (cinemaLook() < 0.5) { return hitPlane(col,T,a,b,E,Lz,time,doppler,thick); }
   if (!cinemaSlabMayHit(a, b)) {
-    if (runCell > 0) { return slabFlush(vec4f(col, T), fade); }
+    if (runCell > 0) { return slabChord(vec4f(col, T), a, b, 0.0, 1.0, fade, thick, false); }
     return vec4f(col, T);
   }
   allMarched = min(marched, marchedEnd) == 1.0;
@@ -3035,11 +3702,8 @@ fn hitKerrDisk(col0: vec3f, T0: f32, a: vec3f, b: vec3f, da: vec3f, h: f32, E: f
     if (t1 <= t0) { continue; }
     let to = select(a + t1*(h*da) + (t1*t1)*bend, b, t1 == 1.0);
     let top = 3.0*max(cinemaHeightAt(tail.xz), cinemaHeightAt(to.xz));
-    if (min(tail.y, to.y) < top && max(tail.y, to.y) > -top) {
-      lit = slabChord(lit, tail, to, t0, t1, fade, thick);
-    } else if (runCell > 0) {
-      lit = slabFlush(lit, fade);
-    }
+    let meets = min(tail.y, to.y) < top && max(tail.y, to.y) > -top;
+    if (meets || runCell > 0) { lit = slabChord(lit, tail, to, t0, t1, fade, thick, meets); }
     tail = to;
   }
   return lit;
@@ -3384,12 +4048,12 @@ fn arcStep(acc: vec4f, a: vec3f, da: vec3f, bend: vec3f) {
   }
   if (arcState == 0) {
     arcState = 1;
-    // A ray that comes down on the disk meets the rope first, then its gas; one
-    // that rises, the gas first.
-    arcLate = chord.y*b.side > 0.0;
     arcA = vec4f(a + span.x*da + span.x*span.x*bend, segmentStart + span.x*segmentDuration);
     arcDirA = normalize(da + 2.0*span.x*bend);
-    arcRun = runCount;
+    // A ray that enters on the side of the rope meets it before any gas still to
+    // come; one from the other side crosses the disk first.
+    arcLate = arcA.y*b.side < 0.0;
+    arcRun = runCount + select(0, 1, runCell > 0);
     arcAcc = acc;
   }
   arcB = vec4f(a + span.y*da + span.y*span.y*bend, segmentStart + span.y*segmentDuration);
@@ -3408,7 +4072,7 @@ fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
   var out = vec4f(0.0, 0.0, 0.0, 1.0);
   // The light of the gas where the rope stands, brighter towards the hole.
   let tone = BURST_LIGHT*gasTone(vec3f(b.R, 0.0, 0.0), E, Lz, doppler).light;
-  for (var i = 0; i < 160; i++) {
+  for (var i = 0; i < 480; i++) {
     if (s >= arcLen || out.w < 0.02) { break; }
     let x = s/arcLen;
     // Hermite, through both ends along the ray.
@@ -3431,7 +4095,8 @@ fn ropeShade(E: f32, Lz: f32, doppler: f32) -> vec4f {
       let seen = exp(-tau);
       out = vec4f(out.xyz + out.w*(1.0 - seen)*(was.xyz*was.w + here.xyz*here.w)/(was.w + here.w), out.w*seen);
     }
-    pace = max(select(burstFine, clamp(0.8*gap, 0.04, 0.60), gap > 0.0 || burstFine == 0.0), 0.004*far);
+    // Longer steps wove a screen of dots through the strands.
+    pace = max(select(0.33*burstFine, clamp(0.8*gap, 0.013, 0.60), gap > 0.0 || burstFine == 0.0), 0.0014*far);
     was = here;
     s += pace;
   }
@@ -3507,21 +4172,41 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
   let alone = jets < 0.5 && !probeOn();
   if (!emission && kerrDoomed(rMin, x, vel0, a, E, Lz, carter, rp)) { captured = true; }
   // From inside the air the planet comes first: the rays that its clouds or its
-  // waves stop go no further.
-  if (emission && planetOn() && distance(x, probeCenter(time - elapsed)) < (1.0 + PLANET_ATMO)*u.probe.w) {
-    let v = minoVel(ray.q, ray.d, ray.slip, pt, a);
-    let speed = max(length(v), 0.15);
-    let h = min(planetReach(x, v/speed, elapsed), 0.22*rMin)/speed;
-    let st = minoTrial(&ray, x, pt, a, h);
-    segmentStart = elapsed; segmentDuration = st.delay;
-    setSegment(x, st.x, h*v);
-    segEase = h*(pt - ray.slip*rMin/(rMin*rMin + a*a*ray.q.y*ray.q.y)) - st.delay;
-    Tr = planetMeet(col, Tr, x, st.x, E, Ln, doppler).w;
+  // waves stop go no further. When the hole behind is known, from farther too.
+  let far = select(1e9, distance(x, probeCenter(time - elapsed))/u.probe.w, planetOn());
+  let keeps = planetScene && holding;
+  if (emission && planetOn() && far < select(1.0 + PLANET_ATMO, HOLE_NEAR, keeps)) {
+    var ahead = ray;
+    var from0 = x;
+    for (var k = 0; k < select(1, 6, keeps); k++) {
+      let v = minoVel(ahead.q, ahead.d, ahead.slip, pt, a);
+      let speed = max(length(v), 0.15);
+      let reach = planetReach(from0, v/speed, elapsed);
+      if (reach > 1e5) { break; }
+      let h = min(reach, 0.22*rMin)/speed;
+      let st = minoTrial(&ahead, from0, pt, a, h);
+      segmentStart = elapsed; segmentDuration = st.delay;
+      setSegment(from0, st.x, h*v);
+      segEase = h*(pt - ahead.slip*rMin/(rMin*rMin + a*a*ahead.q.y*ahead.q.y)) - st.delay;
+      Tr = planetMeet(col, Tr, from0, st.x, E, Ln, doppler).w;
+      if (planetRay.met) { break; }
+      from0 = st.x;
+      elapsed += st.delay;
+      ahead.q = st.q; ahead.d = st.d; ahead.f = st.f; ahead.slip = st.slip;
+    }
+    elapsed = traceElapsed0;
     if (planetRay.met) {
       planetLook = worldLook(planetRay, time);
       planetRay.shaded = true;
       if (dot(planetLook.through, SKY_LUMA) < 0.004) { Tr = 0.0; }
     }
+  }
+  if (planetScene && (holeGiven || (keeps && Tr > 0.0 && holeKnown.w < HOLE_UNKNOWN))) {
+    // fsHoldHalf and fsHoldKnown have set the direction of its sky.
+    let sky = Tr > 0.0 && holeKnown.w < HOLE_END;
+    rayMet = select(select(0.0, 1.0, Tr <= 0.0 || holeKnown.w == HOLE_END), 2.0, sky);
+    gSkyW = select(0.0, holeKnown.w*u.rot0_sky.w, sky);
+    return TraceResult(select(vec3f(0.0), holeKnown.rgb, Tr > 0.0), x, p, vec4f(0.0));
   }
   var dxp = minoVel(ray.q, ray.d, ray.slip, pt, a);
   for (var i = 0; i < 640; i++) {
@@ -3558,7 +4243,9 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       if (hCross < h*1.25) { h = min(h,max(hCross*1.02,0.00001)); }
     }
     if (h < 1e-7) { invalid = true; break; }
-    if (planetOn()) { h = min(h, planetReach(x, dxp/speed, elapsed)/speed); }
+    // The planet is met once: past it the ray goes on as if there were none.
+    let seek = planetOn() && !planetRay.met;
+    if (seek) { h = min(h, planetReach(x, dxp/speed, elapsed)/speed); }
     let st = minoTrial(&ray, x, pt, a, h);
     let error = st.error/tolerance;
     if (!(error < 1e30) || !all(abs(st.x)<vec3f(1e30))) { invalid = true; break; }
@@ -3566,7 +4253,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
     if (error > 1.0) { continue; }
     fall.z = h;
     segmentStart = elapsed; segmentDuration = st.delay; elapsed += st.delay;
-    if (planetOn()) {
+    if (seek) {
       setSegment(x, st.x, h*dxp);
       segEase = h*(pt - ray.slip*r/rho2) - st.delay;
     }
@@ -3586,7 +4273,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       var end = st.x;
       var hDisk = h;
       let full = segmentDuration;
-      if (probeOn()) {
+      if (seek || (probeOn() && !planetOn())) {
         let front = probeEntry(x, st.x);
         if (front < 1.0) {
           end = x + front*(h*da) + (front*front)*(st.x - x - h*da);
@@ -3600,7 +4287,11 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       let ropes = burstScene && burstOn && arcState < 2 && (arcState == 1 || burstNear(r, x.y, end.y, 1.2*h*speed));
       if (ropes) { arcStep(acc, x, hDisk*da, end - x - hDisk*da); }
       acc = hitKerrDisk(acc.xyz, acc.w, x, end, da, hDisk, E, Lz, time, doppler, fade, thick);
-      if (ropes && arcLate) { arcAcc = acc; arcRun = runCount + select(0, 1, runCell > 0); }
+      if (ropes && arcLate) {
+        arcAcc = acc;
+        arcRun = runCount + select(0, 1, runCell > 0);
+        arcLate = end.y*burst.side < 0.0;
+      }
       // The body hides what follows: read the gas in front of it first.
       if (hDisk < h) { acc = slabFlush(acc, fade); }
       lastFade = fade;
@@ -3613,7 +4304,7 @@ fn traceKerrSky(pos: vec3f, photon: vec4f, dither0: f32, time: f32, doppler: f32
       let along = smoothstep(0.50, 1.9, abs(st.x.y)) * exp(-0.065*abs(st.x.y));
       col += Tr * vec3f(0.38, 0.68, 1.08) * spine * along * 2.4 * h;
     }
-    if (emission && probeOn()) {
+    if (emission && (seek || (probeOn() && !planetOn()))) {
       let pr = probeHit(col, Tr, x, st.x, E, Ln, time, doppler);
       col = pr.xyz; Tr = pr.w;
     }
@@ -4217,7 +4908,7 @@ fn sceneLight(inp: FSIn) -> vec3f {
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
   let lensing = select(u.rot1_physx.w, 1.0, kerrCinemaSingle);
   let doppler = u.rot2_physy.w;
-  let jitter = u.jitter_pad.xy;
+  let jitter = select(u.jitter_pad.xy, vec2f(0.0), skyApart && holdStill);
   let beta = u.beta_pad.xyz;
   let jets = select(u.beta_pad.w, 0.0, kerrCinemaSingle);
 
@@ -4254,14 +4945,17 @@ fn sceneLight(inp: FSIn) -> vec3f {
   let dither0 = fract(52.9829189*fract(dot(inp.uv*res, vec2f(0.06711056, 0.00583715)))
     + dot(jitter*res, vec2f(3.7548777, 2.5698403)) + time*7.0);
   gDither = dither0;
-  let odd = 2.0*fract(0.5*floor(0.5*inp.uv*res));
-  gEven = 0.25*(2.0*abs(odd.x - odd.y) + odd.y);
   let bundled = !kerrCinemaSingle && !schwarzschildOnly && u.flags.y > 0.5 && lensing >= 0.5 && !wormChart();
 
   // A ray that leaves the wormhole's far mouth carries on in a new pass.
   var scale = 1.0;
   for (var leg = 0; leg < 3; leg++) {
-    if (home) { break; }
+    if (home || (skyApart && holeSkip)) { break; }
+    if (planetScene && shown(holeKnown.w)) {
+      col = holeKnown.rgb;
+      rayMet = 16.0;
+      break;
+    }
     var c = vec3f(0.0);
     if (lensing < 0.5) {
       var Tr = 1.0;
@@ -4367,8 +5061,10 @@ const RING_LOG = 0.4;
 const RING_NEAR = 1.25;
 const RING_STEP = 0.5;
 const RING_FIRST = -6; // stands for all that is closer to the curve
-const RING_LAST = 7;
-const RING_REACH = 4.0; // pixels outside the curve
+const RING_LAST = 13;
+// Pixels drawn outside the curve. Further from a hole small in the picture stands
+// the disk itself, which the rows, all along the curve, would smear.
+fn ringReach() -> f32 { return clamp(0.093/(length(u.camPos_focal.xyz)*pixAng()), 4.0, 7.0); }
 // The row before them holds the light in front of the shadow, and what comes
 // through there.
 const RING_ROWS = RING_LAST - RING_FIRST + 2;
@@ -4376,6 +5072,8 @@ fn ringRow(k: i32) -> vec2f {
   let far = select(RING_NEAR + f32(k)*RING_STEP, RING_NEAR*exp(f32(k)*RING_LOG), k < 0);
   return vec2f(far, select(RING_STEP, far*select(RING_LOG, exp(0.5*RING_LOG), k == RING_FIRST), k < 0));
 }
+// Directions in use: a small picture shows fewer.
+fn ringColumns() -> i32 { return clamp(64*((i32(u.res_time_steps.y)*512 + 46079)/46080), 128, 512); }
 struct Launch { pos: vec3f, photon: vec4f, dir: vec3f }
 fn launchAt(uv: vec2f) -> Launch {
   let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
@@ -4469,11 +5167,12 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   if (abs(curveGap(uv)) > 30.0*length(start.pos)*pixAng()) { return vec4f(0.0); }
   let spot = ringSpot(uv);
   let at = spot.x;
-  if (!(at > -1.0 && at < RING_REACH)) { return vec4f(0.0); }
-  let size = vec2i(textureDimensions(ringTexture));
-  let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(size.x) - 0.5;
-  let left = (i32(floor(x)) + size.x) % size.x;
-  let right = (left + 1) % size.x;
+  let reach = ringReach();
+  if (!(at > -1.0 && at < reach)) { return vec4f(0.0); }
+  let wide = ringColumns();
+  let x = (ringAngle(uv - at*spot.yz)/(2.0*PI) + 0.5)*f32(wide) - 0.5;
+  let left = (i32(floor(x)) + wide) % wide;
+  let right = (left + 1) % wide;
   // A tent one pixel wide on each side weighs the light around the pixel.
   var light = vec4f(0.0);
   var total = 0.0;
@@ -4494,7 +5193,7 @@ fn ringSeen() -> bool { return length(u.camPos_focal.xyz) > 2.8; }
   if (at >= 0.0) { light = vec4f(mix(light.rgb, front.rgb, shadow), light.a); }
   // Behind thick gas there is no edge to see: the unrolled light, coarser than
   // the gas, would draw a line over it. An untraced column has no alpha.
-  let over = smoothstep(0.05, 0.35, front.a)*smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(RING_REACH - 1.5, RING_REACH, at))*select(1.0, 1.0 - shadow, at < 0.0);
+  let over = smoothstep(0.05, 0.35, front.a)*smoothstep(0.0, 0.5, total)*(1.0 - smoothstep(reach - 1.5, reach, at))*select(1.0, 1.0 - shadow, at < 0.0);
   return light*over;
 }
 
@@ -4527,45 +5226,78 @@ fn fromOctahedral(e: vec2f) -> vec3f {
 }
 // Largest spread of the tone among the nine, for the gas and for the planet.
 const SPREAD_GAS = 0.15;
-const SPREAD_PLANET = 0.080;
+const SPREAD_PLANET = 0.100;
 // Among the waves, whose foam is all edges: finer would trace most of it twice.
 const SPREAD_SEA = 0.070;
 // Ice is creased all over, but softly.
-const SPREAD_ICE = 0.145;
+const SPREAD_ICE = 0.180;
 // Largest change of the lens over a step, against the step.
 const SPREAD_LENS = 0.70;
 fn fillTone(c: vec3f) -> f32 {
   let l = dot(c, SKY_LUMA);
   return l/(1.2 + l);
 }
-@fragment fn fsFill(inp: FSIn, @builtin(position) pos: vec4f) -> @location(0) vec4f {
+var<private> filled: vec3f = vec3f(0.0); // the light of fsFill without its stars
+@fragment fn fsFill(inp: FSIn, @builtin(position) pos: vec4f) -> @location(0) vec4f { return fillFrom(inp, pos); }
+fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   let size = vec2i(textureDimensions(halfLight));
   // One answer for each quad of pixels: the stars need its four rays together.
   let at = vec2i(pos.xy)/2;
   let met = textureLoad(halfLight, clamp(at, vec2i(0), size - 1), 0).w;
   if (met < 0.5) { discard; }
-  // The parabolas through the three nearest rays, along x and along y.
+  // The parabolas through the three nearest rays, along x and along y, clamped
+  // to the four surrounding rays so thin strands stay crisp without ringing.
   let t = clamp(inp.uv*vec2f(size) - vec2f(at) - 0.5, vec2f(-0.5), vec2f(0.5));
   let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
-  // For the light, a softer curve that takes out what gEven does to the march.
-  let soft = array<vec2f, 3>(0.5*(0.5 - t)*(0.5 - t), 0.75 - t*t, 0.5*(0.5 + t)*(0.5 + t));
+  let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
   var low = 1e9;
   var high = -1e9;
+  var loRGB = vec3f(1e9);
+  var hiRGB = vec3f(-1e9);
+  var tones = array<f32, 9>();
   var light = vec3f(0.0);
   for (var k = 0; k < 9; k++) {
-    let c = textureLoad(halfLight, clamp(at + vec2i(k%3 - 1, k/3 - 1), vec2i(0), size - 1), 0);
+    let step = vec2i(k%3 - 1, k/3 - 1);
+    let c = textureLoad(halfLight, clamp(at + step, vec2i(0), size - 1), 0);
     if (c.w != met) { discard; }
     let v = fillTone(c.rgb);
+    tones[k] = v;
     low = min(low, v);
     high = max(high, v);
-    light += c.rgb*(soft[k%3].x*soft[k/3].y);
+    light += c.rgb*(across[k%3].x*across[k/3].y);
+    if (all((step == vec2i(0)) | (step == near))) {
+      loRGB = min(loRGB, c.rgb);
+      hiRGB = max(hiRGB, c.rgb);
+    }
   }
-  let byPlanet = met > 15.5;
+  light = clamp(light, loRGB, hiRGB);
+  if (!(met > 15.5 && met < 31.5)) {
+    // The cubic through the four nearest along x and along y.
+    let f = abs(t);
+    let wide = array<vec2f, 4>(-f*(f - 1.0)*(f - 2.0)/6.0, (f + 1.0)*(f - 1.0)*(f - 2.0)*0.5, -(f + 1.0)*f*(f - 2.0)*0.5, (f + 1.0)*f*(f - 1.0)/6.0);
+    var sum = vec3f(0.0);
+    var same = true;
+    for (var k = 0; k < 16; k++) {
+      let i = vec2i(k%4, k/4);
+      let c = textureLoad(halfLight, clamp(at + near*(i - 1), vec2i(0), size - 1), 0);
+      same = same && c.w == met;
+      sum += c.rgb*(wide[i.x].x*wide[i.y].y);
+    }
+    if (same) { light = clamp(sum, loRGB, hiRGB); }
+  }
+  // What shows through the air is judged as it would be without it.
+  let byPlanet = met > 15.5 && met < 31.5;
   let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
   let ground = select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
-  if (!(high - low <= select(gas, ground, byPlanet))) { discard; }
+  let limit = (1.0 + 1.5*thrift())*select(gas, ground, byPlanet);
+  if (!(high - low <= select(3.0*limit, limit, byPlanet))) { discard; }
+  if (!byPlanet) {
+    let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
+    let curveLimit = (1.0 + 1.5*thrift())*select(0.57*gas, 0.52*gas, planetOn());
+    if (!(curve <= curveLimit)) { discard; }
+  }
   gSkyW = 0.0;
   if (met == 2.0 || met == 34.0) {
     var d = array<vec3f, 9>();
@@ -4593,7 +5325,403 @@ fn fillTone(c: vec3f) -> f32 {
   if (!pointStarsOn() && gSkyW > 0.0) {
     sky = skyChroma(fullSky(gSkyDir, gSkyLod, gSkyBlur), gSkyShift)*gSkyW;
   }
-  return vec4f(max(light, vec3f(0.0)) + sky, met);
+  filled = max(light, vec3f(0.0));
+  return vec4f(filled + sky, met);
+}
+
+// From near a planet the hole is far, and the same from one picture to the next
+// but for its gas, which flows along its own streaks.
+// fsHole traces a quarter of the half-size rays, without the planet. fsHoldHalf
+// draws the planet over them and over the other three quarters, taken from the
+// last picture where they looked the same way, and hands them all on. fsHold is
+// fs, for the pixels that fsFill leaves: it only traces the hole where those
+// rays disagree. The stars stay exact: the camera goes around with the planet,
+// so the sky behind a direction turns with it.
+struct HoldOut { @location(0) light: vec4f, @location(1) sky: vec4u, @location(2) hole: vec4f }
+// Which tile of each four goes anew in this picture.
+fn holeTurn() -> vec2i {
+  let k = i32(held.back1.w);
+  return vec2i(k & 1, ((k + 1) >> 1u) & 1);
+}
+// Place of the ray of each block of four that is traced in this picture: the one
+// that has waited longest. In a fixed order, what moves by a pixel a picture
+// could go along with it and never be traced again.
+fn rayTurn(block: vec2i) -> vec2i {
+  let first = holeTurn();
+  let size = vec2f(textureDimensions(heldLight));
+  var best = first;
+  var most = -1;
+  for (var k = 0; k < 4; k++) {
+    let place = (first + vec2i(k & 1, ((k + 1) >> 1u) & 1)) & vec2i(1);
+    let spot = vec2i(floor(seenBefore((vec2f(2*block + place) + 0.5)/size)*size));
+    let age = heldAge(spot);
+    if (age > most) { most = age; best = place; }
+  }
+  return best;
+}
+// How many pictures ago the ray of the last one there was traced: in the lowest
+// bits of its direction.
+var<private> holeAge: u32 = 0u;
+fn heldAge(at: vec2i) -> i32 {
+  if (any(at < vec2i(0)) || any(at >= vec2i(textureDimensions(heldLight)))) { return 0; }
+  return i32(textureLoad(heldSky, at, 0).x & 7u);
+}
+fn packSky() -> vec4u {
+  let dir = bitcast<vec2u>(octahedral(gSkyDir));
+  return vec4u((dir.x & ~7u) | holeAge, dir.y,
+    pack2x16float(vec2f(gSkyW, gSkyShift)), pack2x16float(vec2f(gSkyLod, gSkyBlur)));
+}
+fn holdSky(dir: vec3f, look: vec3f) {
+  gSkyDir = dir;
+  gSkyShift = look.x; gSkyLod = look.y; gSkyBlur = look.z;
+}
+fn skyLook(q: vec4u) -> vec3f { return vec3f(unpack2x16float(q.z).y, unpack2x16float(q.w)); }
+// Where the last picture saw the ray that comes here, outside it when nowhere. An
+// eye farther from the hole sees the same ray closer to it, and has it turned a
+// little around the hole: turnBefore, as a small turn.
+var<private> turnBefore: vec3f = vec3f(0.0);
+fn seenBefore(uv: vec2f) -> vec2f {
+  if (held.back0.w < 0.5) { return vec2f(-1.0); }
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  let axes = ringAxes();
+  let s = boosted(axes*normalize(vec3f((2.0*uv.x - 1.0)*wide, 1.0 - 2.0*uv.y, -u.camPos_focal.w)), u.beta_pad.xyz);
+  let r = length(u.camPos_focal.xyz);
+  let far = held.drift.w/max(-s.x, 0.2);
+  let closer = vec3f(-1.0, 0.0, 0.0) + s*min(s.x, -0.2);
+  let n = transpose(axes)*boosted(normalize(s + far*(r - 1.5)/(r*(r - 1.0))*closer), -held.drift.xyz);
+  turnBefore = held.back3.xyz + staticTetrad(u.camPos_focal.xyz)*(vec3f(0.0, s.z, -s.y)*far*inverseSqrt(r*(r - 1.0)));
+  let b = vec3f(dot(held.back0.xyz, n), dot(held.back1.xyz, n), dot(held.back2.xyz, n));
+  if (b.z > -1e-3) { return vec2f(-1.0); }
+  return vec2f(-b.x/(b.z*wide), b.y/b.z)*0.5 + 0.5;
+}
+// The hole of the last picture in this direction: sets the sky too.
+fn holeBefore(uv: vec2f) -> vec4f {
+  let none = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
+  let size = vec2i(textureDimensions(heldLight));
+  let spot = seenBefore(uv)*vec2f(size) - 0.5;
+  let at = vec2i(floor(spot + 0.5));
+  if (any(at < vec2i(0)) || any(at >= size)) { return none; }
+  var light = textureLoad(heldLight, at, 0);
+  if (light.w == HOLE_UNKNOWN) { return none; }
+  let q = textureLoad(heldSky, at, 0);
+  var dir = fromOctahedral(bitcast<vec2f>(q.xy));
+  var look = skyLook(q);
+  let t = spot - vec2f(at);
+  if (max(abs(t.x), abs(t.y)) > 0.02 && light.w <= HOLE_END) {
+    // The eye has turned: the parabolas through the three nearest rays.
+    let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
+    var sum = vec4f(0.0);
+    var sumDir = vec3f(0.0);
+    var sumLook = vec3f(0.0);
+    var same = true;
+    // They overshoot beside a thin line, more at each turn: not past the rays around.
+    var low = light.rgb;
+    var high = light.rgb;
+    let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
+    for (var k = 0; k < 9; k++) {
+      let step = vec2i(k%3 - 1, k/3 - 1);
+      let to = clamp(at + step, vec2i(0), size - 1);
+      let w = across[k%3].x*across[k/3].y;
+      let c = textureLoad(heldLight, to, 0);
+      let matchSky = (c.w < HOLE_END) == (light.w < HOLE_END) || max(c.w%HOLE_END, light.w%HOLE_END) < HOLE_FAINT;
+      same = same && c.w <= HOLE_END && matchSky;
+      let s = textureLoad(heldSky, to, 0);
+      sum += w*vec4f(c.rgb, c.w%HOLE_END);
+      sumDir += w*fromOctahedral(bitcast<vec2f>(s.xy));
+      sumLook += w*skyLook(s);
+      if (all((step == vec2i(0)) | (step == near))) {
+        low = min(low, c.rgb);
+        high = max(high, c.rgb);
+      }
+    }
+    if (same) {
+      light = vec4f(clamp(sum.rgb, low, high), select(HOLE_END, clamp(sum.w, 0.0, 1.9), light.w < HOLE_END));
+      dir = normalize(sumDir);
+      look = sumLook;
+    }
+  }
+  let turned = cross(turnBefore, dir);
+  holdSky(normalize(dir + turned + 0.5*cross(turnBefore, turned)), look);
+  return light;
+}
+@fragment fn fsHole(@builtin(position) pos: vec4f) -> HalfOut {
+  let at = 2*vec2i(pos.xy) + rayTurn(vec2i(pos.xy));
+  let uv = (vec2f(at) + 0.5)/vec2f(textureDimensions(heldLight));
+  // What the planet hid is still hidden, most often. No return here: the stars
+  // of sceneLight ask for uniform control flow, even left out.
+  holeSkip = holeBefore(uv).w > HOLE_OWN;
+  holdStill = true;
+  let light = sceneLight(FSIn(uv));
+  return HalfOut(vec4f(light, select(holeCode(rayMet, gSkyW), HOLE_UNKNOWN, holeSkip)), packSky());
+}
+@fragment fn fsHoldHalf(inp: FSIn, @builtin(position) pos: vec4f) -> HoldOut {
+  let at = vec2i(pos.xy);
+  holeKnown = holeBefore(inp.uv);
+  if (shown(holeKnown.w) && !planetKept(at/8)) { holeKnown.w = HOLE_UNKNOWN; }
+  if (!shown(holeKnown.w)) {
+    let land = landBefore(heldLight, at/8, inp.uv);
+    if (land.w > 0.0) { holeKnown = land; }
+  }
+  if (!shown(holeKnown.w) && held.back0.w > 0.5 && all((at & vec2i(1)) == rayTurn(at/2))) {
+    holeKnown = textureLoad(freshLight, at/2, 0);
+    let q = textureLoad(freshSky, at/2, 0);
+    holdSky(fromOctahedral(bitcast<vec2f>(q.xy)), skyLook(q));
+  } else if (holeKnown.w <= HOLE_OWN) {
+    let prevUv = seenBefore(inp.uv);
+    let size = vec2f(textureDimensions(heldLight));
+    holeAge = u32(min(heldAge(vec2i(floor(prevUv*size))) + 1, 7));
+    if (holeKnown.w <= HOLE_END && !still()) {
+      let whole = keptAt(heldWhole, prevUv*vec2f(textureDimensions(heldWhole)) - 0.5);
+      let same = (whole.w < HOLE_END) == (holeKnown.w < HOLE_END) || max(whole.w%HOLE_END, holeKnown.w%HOLE_END) < HOLE_FAINT;
+      if (whole.w <= HOLE_END && same) {
+        holeKnown = vec4f(whole.rgb, select(holeKnown.w, whole.w, whole.w < HOLE_END && holeKnown.w < HOLE_END));
+      }
+    }
+  }
+  holding = true;
+  holdStill = true;
+  let light = sceneLight(inp);
+  return HoldOut(vec4f(light, rayMet), packSky(), keepSeen(vec4f(light, rayMet), holeSeen));
+}
+fn onLand(code: f32) -> bool { return code > 5.0 && code < 6.99; }
+fn landAge(code: f32) -> f32 { return floor((code - HOLE_PLANET)/HOLE_AGE); }
+// What the next picture may take from a pixel of this one.
+fn keepSeen(light: vec4f, hole: vec4f) -> vec4f {
+  if (shown(holeKnown.w)) {
+    return vec4f(light.rgb, select(HOLE_SHOWN, holeKnown.w + select(0.0, HOLE_AGE, landAge(holeKnown.w) < 14.0), onLand(holeKnown.w)));
+  }
+  let level = clamp(round(planetHigh/HIGH_STEP), 0.0, 15.0);
+  return select(hole, vec4f(light.rgb, HOLE_PLANET + level*HOLE_LEVEL), light.w == 16.0 && !planetStruck);
+}
+// Whether a pixel of the planet waits for its turn: by tiles, one in four each
+// time, for a graphics card shades pixels by the dozen and waits for the slowest.
+fn tileWaits(tile: vec2i) -> bool { return held.back0.w > 0.5 && any((tile & vec2i(1)) != holeTurn()); }
+fn planetKept(tile: vec2i) -> bool { return held.back3.w > 0.5 && tileWaits(tile); }
+// What the last picture kept at this spot, between its pixels: the planet, the sky
+// or neither, as the nearest one. HOLE_UNKNOWN on an edge.
+fn keptAt(tex: texture_2d<f32>, near: vec2f) -> vec4f {
+  let size = vec2i(textureDimensions(tex));
+  let none = vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN);
+  let at = floor(near + 0.5);
+  let spot = select(at, near, any(abs(near - at) > vec2f(0.02)));
+  let first = vec2i(floor(spot)) - 1;
+  if (any(first < vec2i(0)) || any(first + 3 >= size)) { return none; }
+  let mid = textureLoad(tex, vec2i(at), 0);
+  let land = onLand(mid.w);
+  if (!land && mid.w > HOLE_END) { return none; }
+  // A cubic a little sharper than the usual one, for it is taken again and again;
+  // never past the four pixels around.
+  let t = spot - floor(spot);
+  let across = array<vec2f, 4>(-0.5*t*(1.0 - t)*(1.0 - t), (1.5*t - 2.5)*t*t + 1.0, ((2.0 - 1.5*t)*t + 0.5)*t, -0.5*t*t*(1.0 - t));
+  var sum = vec4f(0.0);
+  var low = vec4f(1e9);
+  var high = vec4f(-1e9);
+  for (var k = 0; k < 16; k++) {
+    let step = vec2i(k%4, k/4);
+    let w = across[step.x].x*across[step.y].y;
+    var c = textureLoad(tex, first + step, 0);
+    // Gas that hides nearly all the sky is as good as gas that hides it.
+    let same = (c.w < HOLE_END) == (mid.w < HOLE_END) || max(c.w%HOLE_END, mid.w%HOLE_END) < HOLE_FAINT;
+    if (!select(c.w <= HOLE_END && same, onLand(c.w), land)) {
+      if (abs(w) > 1e-3) { return none; }
+      c = mid;
+    }
+    if (!land) { c.w = c.w%HOLE_END; }
+    sum += w*c;
+    if (all((step == vec2i(1)) | (step == vec2i(2)))) {
+      low = min(low, c);
+      high = max(high, c);
+    }
+  }
+  // On the planet, the age of the oldest and the height of the nearest.
+  let old = mid.w + (landAge(high.w) - landAge(mid.w))*HOLE_AGE;
+  let code = select(select(HOLE_END, clamp(sum.w, 0.0, 1.9), mid.w < HOLE_END), old, land);
+  return vec4f(clamp(sum.rgb, low.rgb, high.rgb), code);
+}
+// Where a direction of this eye points around the planet, on its own axes: the eye
+// goes so fast around the hole that the two are some hundredths apart.
+fn landSight(n: vec3f) -> vec3f {
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let a = 0.5*spinOn();
+  let k = launchPhoton(n, camRot, u.camPos_focal.xyz, u.beta_pad.xyz);
+  let flow = kerrFlow(u.camPos_focal.xyz, k.xyz, k.w, a);
+  let c = probeCenter(u.res_time_steps.z);
+  let Omega = 1.0/(pow(u.probe.y, 1.5)/0.70710678118 + a);
+  return normalize((flow.dx + cross(probeNormal(), c)*(Omega*flow.delayRate))*camRot);
+}
+// Its light where this point of the planet was in the last picture, when the eye
+// moves over it. How high the point is, that picture tells, from a first guess.
+// w: 0 where it is not known.
+const LAND_HIGH = 0.016;
+const LAND_OLD = 5.0;
+fn landBefore(tex: texture_2d<f32>, tile: vec2i, uv: vec2f) -> vec4f {
+  if (held.land3.w < 0.5 || held.back3.w > 0.5 || still() || !tileWaits(tile)) { return vec4f(0.0); }
+  let wide = u.res_time_steps.x/u.res_time_steps.y;
+  let n = normalize(vec3f((2.0*uv.x - 1.0)*wide, 1.0 - 2.0*uv.y, -u.camPos_focal.w));
+  let c = held.land3.xyz;
+  if (dot(n, c) < 0.0 || dot(c - dot(n, c)*n, c - dot(n, c)*n) > 1.3) { return vec4f(0.0); }
+  let to = landSight(n);
+  let B = dot(to, c);
+  let off = dot(c - B*to, c - B*to);
+  let gone = (held.land0.xyz*held.land0.w + held.land1.xyz*held.land1.w)/dot(held.land0.xyz, held.land0.xyz) + held.land2.xyz*held.land2.w;
+  let size = vec2f(textureDimensions(tex));
+  var spot = vec2f(0.0);
+  var high = LAND_HIGH;
+  for (var k = 0; k < 2; k++) {
+    let inside = (1.0 + high)*(1.0 + high) - off;
+    // Not on the edge, where the relief shows from the side.
+    if (inside < 0.04) { return vec4f(0.0); }
+    let was = normalize((B - sqrt(inside))*to + gone);
+    var m = normalize(n + was - to);
+    if (k == 1) { m += was - landSight(m); }
+    let b = vec3f(dot(held.land0.xyz, m), dot(held.land1.xyz, m), dot(held.land2.xyz, m));
+    if (b.z > -1e-3) { return vec4f(0.0); }
+    spot = (vec2f(-b.x/(b.z*wide), b.y/b.z)*0.5 + 0.5)*size;
+    if (any(spot < vec2f(0.0)) || any(spot >= size)) { return vec4f(0.0); }
+    let code = textureLoad(tex, vec2i(spot), 0).w;
+    if (!onLand(code)) { return vec4f(0.0); }
+    if (k == 0) { high = fract(code/HOLE_AGE)*HOLE_AGE/HOLE_LEVEL*HIGH_STEP; }
+  }
+  let light = keptAt(tex, spot - 0.5);
+  if (!onLand(light.w) || landAge(light.w) >= LAND_OLD) { return vec4f(0.0); }
+  return light;
+}
+var<private> holeSky: bool = false; // holeAround or holeFaint knows the sky at least
+// Through gas that hides nearly all of it, the sky of the nearest ray that sees it,
+// spread as an even one: the gas ends some of the rays around, and the others early.
+const HOLE_FAINT = 0.05;
+fn holeFaint(at: vec2i, uv: vec2f) {
+  let size = vec2i(textureDimensions(heldLight));
+  var close = 9.0;
+  for (var k = 0; k < 9; k++) {
+    let to = clamp(at + vec2i(k%3, k/3) - 1, vec2i(0), size - 1);
+    let by = (uv*vec2f(size) - vec2f(to) - 0.5)*2.0*pixAng();
+    if (dot(by, by) >= close || textureLoad(heldLight, to, 0).w >= HOLE_END) { continue; }
+    close = dot(by, by);
+    let q = textureLoad(heldSky, to, 0);
+    let dir = fromOctahedral(bitcast<vec2f>(q.xy));
+    holdSky(normalize(dir + by.x*u.rot0_sky.xyz - by.y*u.rot1_physx.xyz), skyLook(q));
+    holeSky = true;
+  }
+}
+// As in fsFill, for the hole alone: known where the nine nearest rays agree.
+fn holeAround(at: vec2i, uv: vec2f) {
+  let size = vec2i(textureDimensions(heldLight));
+  let code = textureLoad(heldLight, clamp(at, vec2i(0), size - 1), 0).w;
+  // Behind the planet, or on an edge.
+  if (code > HOLE_END) { return; }
+  let sky = code < HOLE_END;
+  let t = clamp(uv*vec2f(size) - vec2f(at) - 0.5, vec2f(-0.5), vec2f(0.5));
+  let across = array<vec2f, 3>(0.5*t*(t - 1.0), 1.0 - t*t, 0.5*t*(t + 1.0));
+  let near = select(vec2i(-1), vec2i(1), t > vec2f(0.0));
+  var tone = vec2f(1e9, -1e9);
+  var seen = vec2f(1e9, -1e9);
+  var tones = array<f32, 9>();
+  var loRGB = vec3f(1e9);
+  var hiRGB = vec3f(-1e9);
+  var light = vec4f(0.0);
+  var d = array<vec3f, 9>();
+  var dir = vec3f(0.0);
+  var look = vec3f(0.0);
+  for (var k = 0; k < 9; k++) {
+    let step = vec2i(k%3 - 1, k/3 - 1);
+    let to = clamp(at + step, vec2i(0), size - 1);
+    let c = textureLoad(heldLight, to, 0);
+    if (c.w > HOLE_END || (c.w < HOLE_END) != sky) { return; }
+    let v = fillTone(c.rgb);
+    tones[k] = v;
+    tone = vec2f(min(tone.x, v), max(tone.y, v));
+    seen = vec2f(min(seen.x, c.w), max(seen.y, c.w));
+    let w = across[k%3].x*across[k/3].y;
+    light += vec4f(c.rgb*w, c.w*w);
+    if (all((step == vec2i(0)) | (step == near))) {
+      loRGB = min(loRGB, c.rgb);
+      hiRGB = max(hiRGB, c.rgb);
+    }
+    if (sky) {
+      let q = textureLoad(heldSky, to, 0);
+      d[k] = fromOctahedral(bitcast<vec2f>(q.xy));
+      dir += d[k]*w;
+      look += skyLook(q)*w;
+    }
+  }
+  light = vec4f(clamp(light.rgb, loRGB, hiRGB), light.w);
+  if (sky) {
+    let bendX = length(d[3] + d[5] - 2.0*d[4]) + length(d[0] + d[8] - d[2] - d[6])*0.25;
+    let bendY = length(d[1] + d[7] - 2.0*d[4]);
+    let step = min(length(d[5] - d[3]), length(d[7] - d[1]))*0.5;
+    if (seen.x <= 0.0 || max(bendX, bendY) >= SPREAD_LENS*step) { return; }
+    holdSky(normalize(dir), look);
+    holeSky = true;
+  }
+  let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
+  let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
+  if (tone.y - tone.x > (1.0 + 1.5*thrift())*gas || curve > (1.0 + 1.5*thrift())*select(0.40*gas, 0.52*gas, planetOn()) || (sky && seen.y - seen.x >= 0.25)) { return; }
+  holeKnown = vec4f(max(light.rgb, vec3f(0.0)), select(HOLE_END, clamp(light.w, 0.0, 1.9), sky));
+}
+// Where they do not, its own pixel in the last picture, unless it is its 16x16 tile's turn.
+// Not in a view at rest, whose pictures add up with their jitter.
+fn holeAgain(pixel: vec2i, uv: vec2f) {
+  let tile = pixel/16;
+  if (still() || !tileWaits(tile)) { return; }
+  let light = keptAt(heldWhole, seenBefore(uv)*vec2f(textureDimensions(heldWhole)) - 0.5);
+  if (light.w > HOLE_END) { return; }
+  if (light.w < HOLE_FAINT && !holeSky) { holeFaint(pixel/2, uv); }
+  if (light.w < HOLE_END && !holeSky) { return; }
+  holeKnown = light;
+}
+struct WholeOut { @location(0) light: vec4f, @location(1) hole: vec4f }
+fn wholeOut(light: vec4f, kept: vec4f) -> WholeOut {
+  return WholeOut(light, select(kept, vec4f(0.0, 0.0, 0.0, HOLE_UNKNOWN), still()));
+}
+@fragment fn fsHoldFill(inp: FSIn, @builtin(position) pos: vec4f) -> WholeOut {
+  let light = fillFrom(inp, pos);
+  // Through the air of the planet it is not the hole alone.
+  let code = select(select(HOLE_UNKNOWN, HOLE_END, light.w == 1.0), clamp(gSkyW/u.rot0_sky.w, 0.0, 1.9), light.w == 2.0);
+  return wholeOut(light, keepSeen(light, vec4f(filled, code)));
+}
+// What is kept for this pixel: all that it showed, or the hole behind it.
+fn holeRecall(inp: FSIn, pos: vec4f) {
+  let pixel = vec2i(pos.xy);
+  if (planetKept(pixel/16) && !still()) {
+    let size = vec2f(textureDimensions(heldWhole));
+    let light = textureLoad(heldWhole, vec2i(floor(seenBefore(inp.uv)*size)), 0);
+    if (shown(light.w)) { holeKnown = light; return; }
+  }
+  let land = landBefore(heldWhole, pixel/16, inp.uv);
+  if (land.w > 0.0) { holeKnown = land; return; }
+  holeAround(pixel/2, inp.uv);
+  if (holeKnown.w == HOLE_UNKNOWN) { holeAgain(pixel, inp.uv); }
+}
+// The pixels whose hole is known come first, then the others on their own: mixed,
+// the slow ones would hold up all those shaded with them. fsHoldSort marks the
+// first in the depth buffer, by quads: a pixel left out of one would be traced
+// all the same, for its neighbours. It draws nothing itself: a shader that
+// discards is run even where the depth is closed.
+@fragment fn fsHoldSort(inp: FSIn, @builtin(position) pos: vec4f) {
+  holeRecall(inp, pos);
+  // x: not known; y: known whole, which must go for the four.
+  let row = select(vec2f(0.0), vec2f(1.0), vec2<bool>(holeKnown.w == HOLE_UNKNOWN, shown(holeKnown.w)));
+  let pair = vec2f(max(row.x, abs(dpdxFine(row.x))), abs(dpdxFine(row.y)));
+  let quad = vec3f(max(pair.x, abs(dpdyFine(pair.x))), max(pair.y, abs(dpdyFine(pair.y))), abs(dpdyFine(row.y)));
+  if (any(quad > vec3f(0.5))) { discard; }
+}
+@fragment fn fsHoldKnown(inp: FSIn, @builtin(position) pos: vec4f) -> WholeOut {
+  holeRecall(inp, pos);
+  holding = true;
+  holeWhole = true;
+  let col = sceneLight(inp);
+  let light = vec4f(col, rayMet);
+  return wholeOut(light, keepSeen(light, holeSeen));
+}
+@fragment fn fsHold(inp: FSIn) -> WholeOut {
+  holding = true;
+  holeWhole = true;
+  let light = sceneLight(inp);
+  // From an eye that stays, all that the pixel shows can serve again.
+  let kept = keepSeen(vec4f(light, rayMet), holeSeen);
+  let whole = !planetStruck && held.back3.w > 0.5 && !onLand(kept.w);
+  return wholeOut(vec4f(light, rayMet), select(kept, vec4f(light, HOLE_SHOWN), whole));
 }
 
 // Keep cache entry points after fs: diagnostic tools replace fs and its tail.

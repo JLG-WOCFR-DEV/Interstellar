@@ -2,7 +2,7 @@
 
 Ces tâches préparent une version dont le périmètre et les limites sont
 compréhensibles. Elles ne rendent pas automatiquement P4/P5 terminés.
-Budgets et dépendances : [index](../../ROADMAP.md).
+Voir les [budgets et dépendances](SOCLE.md#lots-du-socle).
 
 ## S0
 

@@ -53,9 +53,11 @@ pub fn plate(q: [f64; 3]) -> (f64, f64) {
     let [wind, lift, ..] = noise_slope([4.0 * q[0] + 8.4, 4.0 * q[1] + 2.1, 4.0 * q[2] + 1.9]);
     let wind = wind - 0.5;
     let c = [7.0 * q[0] + 1.8 * wind, 15.0 * q[1] + 2.6 * wind, 7.0 * q[2] - 1.5 * wind];
-    let deck = 0.60 * noise(c) + 0.30 * at(c, 2.7, [4.0, 1.0, 6.0]) + 0.10 * at(c, 7.1, [2.0, 7.0, 3.0])
-        + 0.075 * (at(c, 21.0, [6.0, 1.0, 8.0]) - 0.5);
-    let rift = (at(c, 1.6, [9.0, 3.0, 5.0]) - 0.5).abs();
+    let k = turn(OCTAVE, c);
+    let chip = at(k, 3.5, [2.0, 7.0, 3.0]) - 0.5;
+    let chip2 = at(k, 10.2, [6.0, 1.0, 8.0]) - 0.5;
+    let deck = 0.60 * noise(c) + 0.30 * at(c, 2.7, [4.0, 1.0, 6.0]) + 0.05 + 0.10 * chip + 0.075 * chip2;
+    let rift = (at(c, 1.6, [9.0, 3.0, 5.0]) - 0.5 + 0.024 * chip + 0.055 * chip2).abs();
     let side = ((deck - 0.465) * 0.100).min((rift - 0.045) * 0.080);
     (side, DECK + 0.0014 * lift)
 }

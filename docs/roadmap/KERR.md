@@ -2,7 +2,7 @@
 
 Objectif : réduire le travail inutile et les contributions manquantes à haute
 rotation, avec un coût de frame mesuré. Aucun gain chiffré n'est acquis à ce
-stade. Budgets et dépendances : [index](../../ROADMAP.md).
+stade. Voir les [budgets et dépendances](SOCLE.md#lots-du-socle).
 
 ## K0
 

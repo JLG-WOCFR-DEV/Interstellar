@@ -126,22 +126,24 @@ chute libre ou l'orbite physique d'un observateur.
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
 - pastille en haut de l’écran : aller à Gargantua, à la planète océan, à la
-  planète de glace ou au Soleil ; les flèches passent à la destination voisine (le trou de ver reste
+  planète de glace, au Soleil ou aux Piliers de la Création ; les flèches passent à la destination voisine (le trou de ver reste
   dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
-  survol, chute, éruption, vaisseau, cockpit ; arrivée, mer de nuages, ras des vagues ; arrivée,
-  falaises, ras de la glace ; globe, surface, éruption).
+  survol, chute, éruption, vaisseau, cockpit ; arrivée, survol guidé, mer de nuages, ras des
+  vagues, cockpit ; arrivée, survol guidé, falaises, ras de la glace, cockpit ; globe, surface,
+  éruption ; face, survol guidé, entre les têtes, jet, amas).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
 - `F` : caméra libre ;
+- `ZQSD` ou `WASD` : avancer, en caméra libre et aux Piliers de la Création (`Maj` : plus vite) ;
 - `G` : caméra géodésique ;
 - `K` : basculer entre Schwarzschild et Kerr ;
 - `B` : comparaison côte à côte ;
 - `I` : preset Interstellar ;
 - `R` : réinitialiser la vue ;
-- `S` : enregistrer une capture ;
+- `S` : enregistrer une capture (en caméra libre et aux Piliers, `S` recule) ;
 - `L` : copier un lien vers la vue ;
 - `O` : ouvrir les options Essentiel et Avancé ;
 - `H` : afficher le HUD de performance ;
@@ -286,37 +288,83 @@ peut mettre quelques secondes à arriver.
 0,06 Rs de diamètre, d'après l'Endurance du film : douze modules qui tournent
 autour d'un moyeu où sont amarrés deux navettes et deux atterrisseurs, et quatre
 blocs de trois moteurs bleus. Le plan « Vaisseau » le suit au-dessus du gaz :
-glisser tourne autour de lui, la molette s'en approche. Il traverse aussi le
-survol, et vole devant la vague géante une fois le plan « Ras des vagues »
+glisser tourne autour de lui, la molette s'en approche. De près, on distingue les
+verrous du port d'amarrage, ses projecteurs et les feux des modules. Au plus près, la
+caméra quitte le moyeu pour la navette : ses tuiles, son feutre côtelé et ses hublots
+rivetés. Le vaisseau traverse aussi le survol, et vole devant la vague géante une fois le plan « Ras des vagues »
 demandé. L'URL de l'édition JS garde la vue
 (`?cam=ship&hyaw=&hpitch=&hdist=`). En Cinéma, l'air tremble derrière
 ses moteurs, un voile de gaz chaud l'enveloppe, poussières et étincelles filent
-autour de lui.
+autour de lui. Quand la poussée monte, les douze jets bleus s’allongent et
+la distorsion à l’arrière s’accentue.
+
+Dans le plan **Vaisseau**, appuyez sur **C** ou sur **Monter à bord** pour
+prendre place dans le vaisseau suivi. Regardez autour de vous, puis appuyez
+de nouveau sur **C** pour retrouver votre cadrage extérieur. Le plan **Cockpit**
+du menu garde sa propre orbite, plus éloignée du trou noir.
+
+Le plan **Détachement** commence sous la porte d’amarrage de l’anneau. Les verrous
+s’ouvrent, la navette descend, et l’anneau s’éloigne dans le hublot du toit puis devant
+Gargantua. Vous pouvez tourner la tête à tout moment.
+
+À bord, appuyez sur **P** ou sur **Pupitre** pour lire de près l’écran des moteurs :
+la poussée s’affiche en chiffres, avec un signe et un mot selon qu’elle monte, tient
+ou baisse. **P**, **Échap** ou **Revenir** vous rend exactement votre vue.
 
 **Le cockpit** (`shaders/wgsl/cabin.wgsl`) passe à bord d'une cabine sombre :
 deux sièges, une console suspendue, des baies d'équipement et le trou noir
-derrière la verrière, dont la lumière entre dans la cabine. Approchez-vous du
-pupitre pour lire les écrans : l'un donne la vraie distance au trou, en rayons
+derrière la verrière, dont la lumière entre dans la cabine. Un ruban de petites lampes
+borde chaque vitre ; le verre garde des traînées, visibles face à la lumière. À gauche du
+pupitre, des interrupteurs en relief ; au centre, deux grands écrans par pilote ; à droite,
+les radios et une glissière qui suit la poussée des moteurs. Approchez-vous pour lire
+les écrans : l'un donne la vraie distance au trou, en rayons
 de Schwarzschild, et le ralentissement du temps à cette distance (1,065 : une
 heure à bord dure 1 h 04 au loin). Glisser tourne la tête, jusqu'au sas à l'arrière ; la
 molette avance vers la vitre ou recule. L'URL de l'édition JS garde la vue
 (`?cam=cabin&cyaw=&cpitch=&cdist=`).
 
+Sur le pupitre de gauche, le schéma de l’anneau indique en ambre les quatre
+blocs moteurs. La jauge **POUSS.** donne la poussée en pourcentage. Le mouvement
+et la couleur suivent un cycle de mise en scène. Au-dessus des planètes, le
+vaisseau reste à 30 % et l’horizon artificiel suit la verticale locale.
+
+Chaque planète a son **Survol guidé** de 70 secondes : la face éclairée, la nuit, le lever du
+trou noir, la descente jusqu'à la vague géante ou dans le canyon de glace, puis la
+remontée face à Gargantua. La pause le suspend ; tourner ou zoomer rend la caméra. Le même
+parcours se filme hors ligne (`npm run film -- ocean.mp4 --plan ocean`, ou `glace`).
+
+Chaque planète a aussi son plan **Cockpit**. Vous êtes le pilote : le vaisseau penche et
+le paysage avec lui. Au-dessus des vagues, des gouttes perlent et ruissellent sur la
+verrière ; dans le canyon de glace, le givre gagne depuis les montants. L'URL garde la
+place à bord (`&aboard=1`).
+
+**Sur un petit PC**, choisissez « PC léger » dans les options (touche 0 dans
+l'édition Rust). La vue, la rotation du trou et le halo restent ; seuls les effets
+les plus chers s'éteignent et l'image se calcule avec moins de détails. En « Auto »,
+le programme fait le même choix de lui-même quand la carte graphique peine.
+
 **Le son** est éteint au départ. Activez-le avec le bouton haut-parleur, la touche
 U ou la case « Son » des options. Dans le plan **Cockpit**, écoutez la ventilation,
-puis le souffle de la vanne et les panneaux qui vibrent quand le vaisseau se
-redresse. Le régime du réacteur suit le nez du vaisseau, même quand vous
-tournez la tête. Avec la lumière volumétrique, une pulsation grave accompagne
+puis la vanne qui s’ouvre et la pompe qui monte en régime. À forte poussée, les
+panneaux vibrent et la structure travaille à gauche du siège. À la baisse,
+une soupape relâche la pression sur la droite. Vous pouvez tourner la tête
+sans changer le régime du réacteur. De temps en temps, du sable crépite sur la verrière. Avec la
+lumière volumétrique, une pulsation grave accompagne
 le passage de chaque vague. En sortant du cockpit, seule subsiste une vibration
 très grave près du trou.
 
 Les planètes ont de l'air, donc du son. Descendez au « Ras des vagues » : le vent et
 le grondement montent avec l'écume, et la vague tombe sur vous quand elle vous
 rattrape. Sur la planète de glace, l'air siffle entre les falaises de nuages gelés, et
-la glace craque au loin. Vues de l'espace, les deux planètes sont muettes.
+la glace craque au loin. Dans leurs cockpits, la verrière étouffe tout cela ; sur l'océan,
+la pluie tambourine dessus. Vues de l'espace, les deux planètes sont muettes.
 
-Les bruitages originaux sont intégrés aux pages et à l’application native. Aucun
-son du film n’est utilisé.
+L'option « Orgue », juste sous « Son », ajoute une musique lente. Elle s'entend
+partout, même dans l'espace, et s'amplifie près du trou. L'activer allume aussi le
+son.
+
+Les bruitages et la musique sont originaux, intégrés aux pages et à l’application
+native. Aucun son du film n’est utilisé.
 
 **La planète océan** se visite jusqu'au ras de l'eau : nuages en volume, houle,
 vagues géantes en relief qui font le tour de la planète, Gargantua à
@@ -324,14 +372,16 @@ l'horizon. La molette descend, et le regard se relève vers l'horizon en
 approchant de la mer. « Ras des vagues » fuit devant une vague qui déferle,
 avec sa lèvre, ses embruns et son écume ; au bout de quelques minutes elle
 rattrape la caméra, la soulève et la laisse sur une mer calme. À la main, la
-caméra peut raser l'eau partout : une vague qui arrive la porte.
+caméra peut raser l'eau partout : une vague qui arrive la porte. Au loin, des averses
+pendent sous les nuages, et la brume s'assombrit à leur ombre.
 
 **La planète de glace** prend la place de l'océan sur son orbite : des plaques de
 nuages gelés hautes de falaises, séparées par des canyons, au-dessus de glaciers
 bleus et de crêtes de neige. « Falaises » se tient dans un canyon, Gargantua et le
 vaisseau au bout ; « Ras de la glace » se pose sous les nuages, là où le jour passe
 par leurs trouées. La caméra vole entre le sol et les plaques sans entrer
-dedans ; descendre à travers une plaque la traverse. L'URL garde la vue
+dedans ; descendre à travers une plaque la traverse. En Cinéma, le vent y emporte de la
+neige, et quelques cristaux scintillent. L'URL garde la vue
 (`?cam=planet&ice=1&pyaw=&ppitch=&pdist=`).
 
 Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).
@@ -411,6 +461,8 @@ avant l’éclat de l’objectif et la courbe de la pellicule. Le gaz est tracé
 pleine résolution, sans les deux échelles du direct.
 
 ```bash
+npm run film -- films/ocean.mp4 --plan ocean --son
+npm run film -- films/glace.mkv --plan glace --son --de 40 --a 50
 npm run film -- films/chute.mp4 --plan chute       # la chute, 40 s
 npm run film -- films/essai.mp4 --taille 1280x720 --de 12 --a 16
 npm run film -- films/affiche.png --de 13          # une seule image
@@ -418,10 +470,30 @@ npm run film -- films/survol-hdr.mp4 --hdr         # HDR10
 npm run film -- films/survol.mp4 --h264            # lu partout, 8 bits
 ```
 
-Sans option, la commande affiche toute l’aide. Le film s’écrit par tronçons de
+Avec `--son`, le film reprend l’ambiance et les bruitages du plan, en stéréo
+à 48 kHz. Le MP4 utilise AAC à 192 kbit/s et le MKV utilise FLAC sans perte.
+Pendant le survol de l’océan, le vent et les vagues apparaissent à la descente.
+Dans l’espace, seul le grave de Gargantua subsiste près du trou. L’orgue reste
+désactivé. Sans `--son` ou avec `--muet`, le film reste silencieux. Les images
+PNG n’ont jamais de piste audio.
+
+Le mixeur suit la trajectoire depuis le départ, même pour un extrait avec
+`--de`. Il écrit le son une fois, à l’assemblage final, y compris après une
+interruption. Changer le flou de mouvement ne modifie pas les bruitages.
+
+Sans argument, la commande affiche toute l’aide. Le film s’écrit par tronçons de
 deux secondes : après un arrêt, la même commande reprend au dernier tronçon
 fini. `films/` n’est pas suivi par git. Durées et preuves :
 [MATIERE](docs/validation/MATIERE.md#film-hors-ligne-ma16).
+
+### Piliers de la Création
+
+Une scène à part elle aussi : `shaders/wgsl/nebula.wgsl`, `nebula.rs` dans `gargantua-core`
+(caméra, survol) et dans `gargantua-wgpu` (rendu). À la première visite, le GPU sculpte puis
+éclaire un volume de 128³ cellules. Les couleurs sont conventionnelles et les faces
+cachées reconstituées. L’URL de l’édition JS garde la vue
+(`?cam=nebula&nx=&ny=&nz=&nyaw=&npitch=&ndist=&nfield=`). Mesures et limites :
+[NEBULEUSE](docs/roadmap/NEBULEUSE.md#résultats-neb4).
 
 ## Organisation du projet
 
