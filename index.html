@@ -18777,8 +18777,9 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     pillars: settings.pillars && settings.stars && !apart() && !wormVisible(),
     filmBurn: settings.filmBurn && settings.style === 'cinema' && settings.cam !== 'planet' && !apart(),
     expo, bloom: settings.bloom,
-    // Around the hole only: elsewhere lit clouds and ice would draw it too.
-    ana: settings.ana && settings.style === 'cinema' && !planetVisible() && !apart() && !wormVisible(), ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
+    // Around the hole only: elsewhere lit clouds and ice would draw it too. Nor
+    // aboard, where it would lie over the dark seats.
+    ana: settings.ana && settings.style === 'cinema' && !planetVisible() && !apart() && !wormVisible() && !pilots(), ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     ship: shipView(lastFrameT, t, camPos, rot), inside: pilots(), ringShip: ringShipView(t),
     t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches, settings.sunActivity),
     burst: canBurst() ? burstEvents(diskTime, burstAsked, Math.hypot(...camPos), !!reducedMotion?.matches) : [0, 0, 0, 0],

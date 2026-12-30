@@ -1731,13 +1731,15 @@ impl CameraController {
             gas_glow: settings.gas_glow && settings.style == ImageStyle::Cinema,
             expo,
             bloom: settings.bloom,
-            // Around the hole only: elsewhere lit clouds and ice would draw it too.
+            // Around the hole only: elsewhere lit clouds and ice would draw it too. Nor
+            // aboard, where it would lie over the dark seats.
             ana: settings.ana
                 && settings.style == ImageStyle::Cinema
                 && !settings.planet_visible()
                 && !settings.sun_visible()
                 && !settings.nebula_visible()
-                && !settings.worm_visible(),
+                && !settings.worm_visible()
+                && !self.can_read_console(settings),
             ghost: settings.ghost,
             ca: settings.ca,
             vig: settings.vig,
@@ -2827,6 +2829,7 @@ mod tests {
         assert!(!streak(&|s| s.ana = false));
         assert!(!streak(&|s| s.style = ImageStyle::Physics));
         assert!(!streak(&|s| (s.planet, s.cam) = (true, CameraMode::Planet)));
+        assert!(streak(&|s| s.cam = CameraMode::Ship) && !streak(&|s| s.cam = CameraMode::Cabin));
         for cam in [CameraMode::Sun, CameraMode::Nebula, CameraMode::Wormhole] {
             assert!(!streak(&|s| (s.worm, s.cam) = (cam == CameraMode::Wormhole, cam)));
         }
