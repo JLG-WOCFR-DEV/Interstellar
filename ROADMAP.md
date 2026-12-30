@@ -1,6 +1,8 @@
 # Gargantua — feuille de route
 
-**30 décembre 2026 · Prochaine étape — à choisir parmi les options.** La navette quitte
+**30 décembre 2026 · Prochaine étape — à choisir parmi les options.** L’horizon rasant se
+calcule un quart plus vite, et les faux remous sous le disque ont disparu
+([MA25](docs/validation/MATIERE.md#gaz-rasant-allégé-sans-faux-remous-ma25)). La navette quitte
 l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
 ([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
 budget, et les vues proches ont gagné un tiers de leur temps
@@ -118,6 +120,8 @@ encore le budget de 16,7 ms.
 
 ## Décisions à venir
 
+- **Temps de calcul.** La mer de Miller au ras des vagues (environ 19 ms à 1280 × 720) est
+  maintenant la vue mesurée la plus lente ; l’horizon rasant (17,2 ms) suit.
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place. Le ciel déformé
   par Gargantua (NEB5) et la vue infrarouge (NEB6) se décident séparément.
 - **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un

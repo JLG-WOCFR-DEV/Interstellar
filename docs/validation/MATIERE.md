@@ -1463,3 +1463,58 @@ autour du vaisseau (1,86 → 1,93) ne bougent pas.
 **Reste à faire.** Le plan Vaisseau dépasse encore 16,7 ms, l’horizon rasant et la navette de
 près aussi. De fines stries restent le long de l’arche vue des planètes, et des bandes très
 pâles au bout droit du disque à la septième seconde du survol guidé, comme avant.
+
+## Gaz rasant allégé, sans faux remous (MA25)
+
+L’horizon rasant restait la vue la plus lente : 22,4 ms. Chaque rayon y lisait le gaz
+65 fois, dont la moitié tout près de la caméra, où ces lectures donnaient presque la même
+valeur. Les pas y sont maintenant plus longs, proportionnels au rayon de l’orbite. Une partie
+du temps gagné sert plus loin, où les pas étaient trop longs.
+
+| Changement | Effet |
+| --- | --- |
+| Pas près de la caméra : au moins 1 % du rayon de l’orbite | Près de deux fois moins de lectures du gaz |
+| Pas au loin plus courts, sans allongement derrière le gaz sombre | Les faux remous sous le disque s’effacent |
+| Ciel presque caché par le gaz (moins de 6 %) : plus de second calcul | Une ligne de pixels était recalculée pour rien |
+| Remplissage des zones lisses un peu plus large (courbure 0,57 → 0,65) | Moins de pixels recalculés |
+
+**Les faux remous.** À la septième seconde du survol guidé, des ovales et des bandes
+pâles se dessinaient sous le disque. Ce n’était pas du gaz, mais la trace des points de
+lecture : un calcul très fin (pas presque sept fois plus courts) ne les montre pas.
+
+**Écart avec ce calcul très fin**, 1280 × 720, en niveaux sur 255 :
+
+| Vue | Moyenne avant | Moyenne après | Pixels à plus de 8 niveaux |
+| --- | ---: | ---: | ---: |
+| Survol guidé à 7 s | 0,75 | 0,42 | 1,84 % → 0,27 % |
+| Survol guidé à 16 s | 0,73 | 0,54 | 0,54 % → 0,21 % |
+| Bord du gaz | 1,08 | 0,97 | 0,51 % → 0,16 % |
+| Horizon rasant | 0,35 | 0,32 | 0,13 % → 0,09 % |
+| Nappe | 0,23 | 0,41 | 0,09 % → 0,07 % |
+
+La nappe s’en éloigne un peu, d’une fraction de niveau, sans différence visible.
+
+**Temps GPU**, image complète, 1280 × 720, GTX 1070, meilleur de trois passages alternés :
+
+| Vue | Avant | Après |
+| --- | ---: | ---: |
+| Horizon rasant | 22,4 ms | 17,2 ms |
+| Nappe | 15,6 ms | 12,7 ms |
+| Survol guidé à 7 s | 16,4 ms | 14,7 ms |
+| Approche | 16,1 ms | 15,6 ms |
+| Survol | 11,2 ms | 11,0 ms |
+| Vaisseau | 16,0 ms | 16,1 ms |
+| Bord du gaz | 10,5 ms | 10,9 ms |
+| Survol guidé à 16 s | 12,6 ms | 12,9 ms |
+| Survol guidé à 21,5 s | 12,0 ms | 12,6 ms |
+| Survol guidé à 24 s | 11,7 ms | 12,2 ms |
+
+**En mouvement** (harnais de MA22, 20 images, référence à 9 points par pixel), le gaz
+devant l’horizon scintille moins : `graze` `gas-horizon`, `d_p99` 1,93 → 1,00 en pleine
+résolution et 1,93 → 1,07 en direct. L’arche ne bouge pas.
+
+**Essayé sans gain** : bruit du gaz en 8 bits, saut direct jusqu’au gaz, segments de la nappe
+rangés plus serré, moins de lectures au remplissage.
+
+**Reste à faire.** L’horizon rasant dépasse encore le budget d’un demi-milliseconde. La mer
+de Miller au ras des vagues (environ 19 ms) devient la vue la plus lente.

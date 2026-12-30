@@ -3326,7 +3326,8 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     volumeWas = vec4f(0.0);
     volumeBank = vec4f(-2.0, -2.0, 0.0, 0.0);
     volumePace = 0.0;
-    volumeLeft = (e - span.x)*len;
+    // Nothing shows closer than this to the camera.
+    volumeLeft = max((e - span.x)*len, 0.05 - distance(a + span.x*da + (span.x*span.x)*bend, cam));
     if (still()) {
       let p = a + e*da + (e*e)*bend;
       volumeLeft += gDither*min(pace*max(distance(p, cam), 0.2), 0.45*cinemaHeightAt(p.xz)/rise);
@@ -3394,8 +3395,7 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
       hereSigma = body*body*here.w;
     }
     // Steps grow with distance: the eye resolves less and less of the gas.
-    // A ray across the layer still gets its dozen samples there.
-    // Behind gas that already hides most of the light, longer ones do. They
+    // A ray across the layer still gets its dozen samples there. They
     // close up towards the edge of a bank, which even steps found or missed
     // from one ray to the next, and inside keep to the depth of view.
     // The rim of the disk blazes, seen edge on over the shadow: longer steps
@@ -3404,7 +3404,11 @@ fn volumeStep(col: vec3f, T: f32, a: vec3f, da: vec3f, bend: vec3f, E: f32, Lz: 
     let stride = select(mix(0.25, 0.60, smoothstep(0.0, 0.6, gasLeft)), mix(0.25, 1.0, smoothstep(0.0, 1.3, -gasLeft)), gasLeft < 0.0);
     // Its strands follow the orbits: only the way made in radius crosses them.
     let across = max(abs(gasFacing), 0.12);
-    volumePace = min(pace*far*(2.0 - out.w)*stride, min(0.45*H/rise, 0.035*R*rimmed/across));
+    // The banks are as wide as their orbit is: next to the camera, steps as fine
+    // as a pixel there read the same gas over and over, half of all the samples.
+    // Farther off they serve better: under the disk, where little light is left,
+    // long ones drew false swirls, contours of where the samples fell.
+    volumePace = min(max(pace*far*stride, 0.010*R*rimmed), min(0.30*H/rise, 0.020*R*rimmed/across));
     volumePace = longer*max(min(volumePace, 0.35/max(hereSigma*out.w, 1e-3)), min(0.016*rimmed, 0.45*H));
     volumeWas = here;
     volumeBank = gasBank;
@@ -5233,6 +5237,10 @@ const SPREAD_SEA = 0.070;
 const SPREAD_ICE = 0.180;
 // Largest change of the lens over a step, against the step.
 const SPREAD_LENS = 0.70;
+// Behind gas that lets less than this through, the sky may go: where it does
+// tells nothing from rays that gas stops, and a line of pixels ran along it.
+const SKY_FAINT = 0.06;
+const SPREAD_FAINT = 0.03;
 fn fillTone(c: vec3f) -> f32 {
   let l = dot(c, SKY_LUMA);
   return l/(1.2 + l);
@@ -5255,11 +5263,15 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   var loRGB = vec3f(1e9);
   var hiRGB = vec3f(-1e9);
   var tones = array<f32, 9>();
+  var mixed = false; // rays that reach the sky next to rays that do not
   var light = vec3f(0.0);
   for (var k = 0; k < 9; k++) {
     let step = vec2i(k%3 - 1, k/3 - 1);
     let c = textureLoad(halfLight, clamp(at + step, vec2i(0), size - 1), 0);
-    if (c.w != met) { discard; }
+    if (c.w != met) {
+      if (planetOn() || min(c.w, met) != 1.0 || max(c.w, met) != 2.0) { discard; }
+      mixed = true;
+    }
     let v = fillTone(c.rgb);
     tones[k] = v;
     low = min(low, v);
@@ -5295,11 +5307,11 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   if (!(high - low <= select(3.0*limit, limit, byPlanet))) { discard; }
   if (!byPlanet) {
     let curve = max(abs(tones[3] + tones[5] - 2.0*tones[4]), abs(tones[1] + tones[7] - 2.0*tones[4]));
-    let curveLimit = (1.0 + 1.5*thrift())*select(0.57*gas, 0.52*gas, planetOn());
+    let curveLimit = (1.0 + 1.5*thrift())*select(0.65*gas, 0.52*gas, planetOn());
     if (!(curve <= curveLimit)) { discard; }
   }
   gSkyW = 0.0;
-  if (met == 2.0 || met == 34.0) {
+  if (mixed || met == 2.0 || met == 34.0) {
     var d = array<vec3f, 9>();
     var dir = vec3f(0.0);
     var look = vec4f(0.0);
@@ -5317,9 +5329,10 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
     let bendY = length(d[1] + d[7] - 2.0*d[4]);
     let step = min(length(d[5] - d[3]), length(d[7] - d[1]))*0.5;
     let even = seen.x > 0.0 && seen.y - seen.x < 0.25*u.rot0_sky.w;
-    if (!(even && max(bendX, bendY) < SPREAD_LENS*step)) { discard; }
-    gSkyDir = normalize(dir);
-    gSkyW = look.x; gSkyShift = look.y; gSkyLod = look.z; gSkyBlur = look.w;
+    if (!mixed && even && max(bendX, bendY) < SPREAD_LENS*step) {
+      gSkyDir = normalize(dir);
+      gSkyW = look.x; gSkyShift = look.y; gSkyLod = look.z; gSkyBlur = look.w;
+    } else if (planetOn() || !(seen.y < SKY_FAINT*u.rot0_sky.w && high - low < SPREAD_FAINT)) { discard; }
   }
   var sky = skyQuadStars(1.0);
   if (!pointStarsOn() && gSkyW > 0.0) {
