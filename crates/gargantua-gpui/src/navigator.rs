@@ -19,7 +19,7 @@ use crate::{
 /// Width under which the pill leaves the top bar for a row of its own.
 const NARROW: f32 = 1040.0;
 const CARD: Size<f32> = Size {
-    width: 214.0,
+    width: 196.0,
     height: 150.0,
 };
 
@@ -65,6 +65,7 @@ fn picture(id: &str) -> &'static [u8] {
     match id {
         "planet" => include_bytes!("../../../assets/destinations/planet.webp"),
         "ice" => include_bytes!("../../../assets/destinations/ice.webp"),
+        "sand" => include_bytes!("../../../assets/destinations/sand.webp"),
         "sun" => include_bytes!("../../../assets/destinations/sun.webp"),
         "nebula" => include_bytes!("../../../assets/destinations/nebula.webp"),
         _ => include_bytes!("../../../assets/destinations/gargantua.webp"),
@@ -75,6 +76,7 @@ fn tint(id: &str) -> Hsla {
     match id {
         "planet" => hsla(0.565, 0.94, 0.68, 1.0),
         "ice" => hsla(0.555, 0.30, 0.84, 1.0),
+        "sand" => hsla(0.075, 0.62, 0.70, 1.0),
         "sun" => hsla(0.107, 1.0, 0.68, 1.0),
         "nebula" => hsla(0.514, 0.60, 0.60, 1.0),
         _ => hsla(0.095, 0.88, 0.67, 1.0),
@@ -168,11 +170,14 @@ pub fn render(
                 .enumerate()
                 .map(|(i, place)| card(app, place, i == selected, place.id == here.id, p, cx))
                 .collect();
+            // One row, or two of half the places: cards, gaps of 10, padding and border.
+            let row = |n: usize| px(n as f32 * (CARD.width + 10.0) + 14.0);
+            let whole = row(DESTINATIONS.len());
+            let wide = if window.viewport_size().width >= whole { whole } else { row(DESTINATIONS.len().div_ceil(2)) };
             this.child(block_canvas_input(
                 div()
                     .p(px(10.0))
-                    // One row: cards, gaps of 10, padding and border.
-                    .max_w(px(DESTINATIONS.len() as f32 * (CARD.width + 10.0) + 14.0))
+                    .max_w(wide)
                     .rounded(px(26.0))
                     .bg(p.bg_strong)
                     .border_1()

@@ -197,7 +197,7 @@ for(const spin of [0,0.6,0.998]){
 console.log('ok    application geodesic camera and physical observer velocity');
 // The giant waves the camera and the ship ride: sea.rs holds the same numbers.
 const seaCode='const PLANET_DIST_MIN = 1.0024;'+html.slice(html.indexOf('const WAVE_GAP = 2'),html.indexOf('let seaRide'));
-const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly,seaTour,iceTour,tourAt})');
+const sea=vm.runInNewContext(seaCode+'; ({seaView,seaSwell,seaPlace,seaFloor,iceLand,iceFly,sandFloor,sandFly,seaTour,iceTour,sandTour,tourAt})');
 for(const [t,yaw,pitch,s,high,low] of [
   [0.0, 1.807576, -0.09, 0.011673, 0.0086085, 0.0099853],
   [37.0, 1.765255, -0.09, 0.008737, 0.0086085, 0.0099858],
@@ -223,6 +223,17 @@ for(const [yaw,pitch,want,land,high] of [
   close(sea.iceLand(q),land,2e-8,'height of the ice');close(sea.iceFly(q,want),high,2e-8,'altitude over the ice');
 }
 console.log('ok    ice planet as gargantua-core knows it');
+// The land of the desert: sand.rs holds the same numbers.
+for(const [yaw,pitch,low] of [
+  [1.62, 0.55, 0.00375],
+  [1.9, 0.1, 0.00316463],
+  [2.0, 0.3, 0.00370703],
+  [-0.4, 0.6, 0.00375],
+  [0.3, 1.3, 0.00271908],
+  [2.05, 0.22, 0.00330977],
+  [-1.0, 0.3, 0.00518777],
+]) close(sea.sandFloor(sea.seaPlace(yaw,pitch)),low,2e-8,'altitude over the sand');
+console.log('ok    desert planet as gargantua-core knows it');
 // The guided flight over each: tour.rs holds the same places.
 for(const [tour,samples] of [
   [sea.seaTour(37,1),[
@@ -238,6 +249,13 @@ for(const [tour,samples] of [
     [37.5, 1.685602, 0.019248, 1.018136],
     [50.0, 1.596112, -0.056464, 1.009112],
     [66.0, 1.547934, -0.077830, 1.037657],
+  ]],
+  [sea.sandTour({yaw:1.62,pitch:0.55,dist:1.0075},{yaw:1.52,pitch:-0.20,dist:1.009}),[
+    [4.0, -1.636784, 0.223992, 2.849995],
+    [21.0, 0.954282, 0.433226, 1.166882],
+    [37.5, 1.701435, 0.573553, 1.011430],
+    [50.0, 1.594666, 0.263556, 1.016920],
+    [66.0, 1.488182, -0.190000, 1.021213],
   ]],
 ])for(const [t,yaw,pitch,dist] of samples){
   const at=sea.tourAt(tour,t,37+t);

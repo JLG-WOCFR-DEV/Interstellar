@@ -1,8 +1,8 @@
 //! The guided flight over each planet: from orbit down through the clouds to
-//! the wave or the cliffs, then up again to face the hole. index.html holds the
+//! the wave, the cliffs or the dunes, then up again to face the hole. index.html holds the
 //! same path. Seconds, then yaw, pitch and altitude in planet radii.
 
-use crate::{ice, sea};
+use crate::{ice, sea, settings::World};
 
 /// Length of the flight, in seconds.
 pub const LENGTH: f64 = 70.0;
@@ -15,7 +15,7 @@ const WITH: [f64; 2] = [0.006, 0.024];
 #[derive(Clone, Copy, Debug)]
 pub struct Tour {
     keys: [[f64; 4]; KEYS],
-    pub ice: bool,
+    pub world: World,
 }
 
 impl Tour {
@@ -36,7 +36,7 @@ impl Tour {
                 [61.0, yaw - 0.02, pitch + 0.02, 0.0150],
                 [LENGTH, 1.42, pitch + 0.06, 0.0800],
             ],
-            ice: false,
+            world: World::Ocean,
         }
     }
 
@@ -58,7 +58,28 @@ impl Tour {
                 [61.0, yaw, pitch, dist - 1.0],
                 [LENGTH, yaw - 0.03, pitch - 0.01, 0.0600],
             ],
-            ice: true,
+            world: World::Ice,
+        }
+    }
+
+    /// Over the desert: down onto the dunes, along them at the height of their
+    /// crests, then to the table of rock that stands before the hole.
+    pub fn sand(dunes: [f64; 3], rocks: [f64; 3]) -> Self {
+        let mid = |i: usize| 0.5 * (dunes[i] + rocks[i]);
+        Self {
+            keys: [
+                [0.0, -1.90, 0.16, 2.6],
+                [9.0, -0.95, 0.33, 0.85],
+                [16.0, 0.35, 0.36, 0.34],
+                [25.0, 1.30, 0.50, 0.095],
+                [34.0, dunes[0] + 0.12, dunes[1] + 0.04, 0.0300],
+                [40.0, dunes[0] + 0.04, dunes[1], dunes[2] - 1.0],
+                [43.0, dunes[0], dunes[1] - 0.06, dunes[2] - 1.0],
+                [54.0, mid(0) + 0.01, mid(1) - 0.06, 0.0240],
+                [62.0, rocks[0], rocks[1], rocks[2] - 1.0],
+                [LENGTH, rocks[0] - 0.05, rocks[1] + 0.02, 0.0500],
+            ],
+            world: World::Sand,
         }
     }
 
@@ -86,7 +107,7 @@ impl Tour {
         });
         let high = high.exp();
         let mut yaw = yaw;
-        if !self.ice {
+        if self.world == World::Ocean {
             let k = ((high - WITH[0]) / (WITH[1] - WITH[0])).clamp(0.0, 1.0);
             let near = 1.0 - k * k * (3.0 - 2.0 * k);
             if near > 0.0 {
@@ -96,9 +117,9 @@ impl Tour {
         ([yaw, pitch, 1.0 + high], t >= LENGTH)
     }
 
-    /// Yaw and pitch the ship keeps to: before the wave, or in the canyon.
+    /// Yaw and pitch the ship keeps to: before the wave, in the canyon, or over the dunes.
     pub fn low(&self) -> [f64; 2] {
-        let key = self.keys[if self.ice { 8 } else { 6 }];
+        let key = self.keys[if self.world == World::Ice { 8 } else { 6 }];
         [key[1], key[2]]
     }
 }
@@ -127,10 +148,10 @@ mod tests {
     use super::*;
 
     /// Seconds, yaw, pitch and distance of a flight that leaves at 37, over the
-    /// ocean, then over the ice. tools/test-physics.js holds index.html to them.
+    /// ocean, then over the ice and the sand. tools/test-physics.js holds index.html to them.
     #[test]
     fn index_html_has_the_same_flight() {
-        let tours = [Tour::ocean(37.0, 1.0), Tour::ice([1.568, -0.072, 1.0178])];
+        let tours = [Tour::ocean(37.0, 1.0), Tour::ice([1.568, -0.072, 1.0178]), Tour::sand([1.62, 0.55, 1.0075], [1.52, -0.20, 1.009])];
         for (tour, samples) in tours.iter().zip(SAMPLES) {
             for [t, yaw, pitch, dist] in samples {
                 let (at, _) = tour.at(t, 37.0 + t);
@@ -140,7 +161,7 @@ mod tests {
             }
         }
     }
-    const SAMPLES: [[[f64; 4]; 5]; 2] = [
+    const SAMPLES: [[[f64; 4]; 5]; 3] = [
         [
             [4.0, -1.636784, 0.223992, 2.849995],
             [21.0, 0.883053, 0.247383, 1.166882],
@@ -155,13 +176,20 @@ mod tests {
             [50.0, 1.596112, -0.056464, 1.009112],
             [66.0, 1.547934, -0.077830, 1.037657],
         ],
+        [
+            [4.0, -1.636784, 0.223992, 2.849995],
+            [21.0, 0.954282, 0.433226, 1.166882],
+            [37.5, 1.701435, 0.573553, 1.011430],
+            [50.0, 1.594666, 0.263556, 1.016920],
+            [66.0, 1.488182, -0.190000, 1.021213],
+        ],
     ];
 
     /// It starts and ends at rest, and in between nothing jumps: neither the
     /// place nor the pace, counted in altitudes.
     #[test]
     fn the_flight_is_smooth() {
-        for (tour, name) in [(Tour::ocean(20.0, 1.0), "ocean"), (Tour::ice([1.568, -0.072, 1.0178]), "ice")] {
+        for (tour, name) in [(Tour::ocean(20.0, 1.0), "ocean"), (Tour::ice([1.568, -0.072, 1.0178]), "ice"), (Tour::sand([1.62, 0.55, 1.0075], [1.52, -0.20, 1.009]), "sand")] {
             let dt = 1.0 / 60.0;
             let at = |i: i32| tour.at(i as f64 * dt, 20.0 + i as f64 * dt).0;
             let mut fastest = 0.0f64;

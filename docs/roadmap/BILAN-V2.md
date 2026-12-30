@@ -208,9 +208,7 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL14 | Le budget des arrivées : trou gardé en pleine définition, planète gardée quand la caméra reste en place, pixels lents et rapides triés | M | PL11 | Élevé | Fait : 28 → 15 ms sur l'océan, 25 → 12 ms sur la glace ([mesures](../validation/PLANETES.md#le-budget-des-arrivées-pl14)) |
 | PL15 | Fluidité au pilotage : planète, trou et ciel suivis pendant que la caméra tourne | M | PL14 | Élevé | Fait : 95ᵉ centile sur 30 s de rotation, 26 → 20 ms sur l'océan, 26 → 17 ms sur la glace ([mesures](../validation/PLANETES.md#la-fluidité-au-pilotage-pl15)) |
 | PL16 | Mer de Miller au ras des vagues : contours de nuages et passages doubles | S | PL15, MA25 | Moyen | Fait : 20,2 → 16,2 ms ([mesures](../validation/PLANETES.md#la-mer-de-miller-au-ras-des-vagues-pl16)) |
-| PL10 | En option, une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | À décider |
-
-PL10 reste optionnel.
+| PL10 | Une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | Fait ([mesures](../validation/PLANETES.md#le-désert-dedmunds-pl10)) |
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y
@@ -221,7 +219,7 @@ du sol plus lente qu'avant PL0 ; comparaison côte à côte avec les images du f
 Écarté après mesure ou lecture du code (détails dans PLANETES) : table précalculée de
 l'atmosphère (l'air coûte moins de 0,6 ms), aurore coupée de jour (0,1 ms), planète lue
 avant le trou (déjà fait près du sol), demi-résolution (déjà faite). Reliefs Gaea 3 en
-texture : réservés à PL10, pour ne pas alourdir les pages ni figer le sol de la glace.
+texture : écartés aussi pour PL10, dont le relief est calculé, pour ne pas alourdir les pages.
 
 Signalé, vérifié, laissé tel quel : la « fuite » des nœuds audio (la norme les libère
 quand leur source finit), le double fil du son natif (sans effet), la case de l'orgue

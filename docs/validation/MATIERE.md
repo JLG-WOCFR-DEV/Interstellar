@@ -577,7 +577,7 @@ Défauts trouvés en route :
 Tests : `the_core_knows_the_ice` compare 16 384 points du GPU au Rust à sept
 altitudes (aucune caméra dans un nuage, sol à 0,0003 rayon près, moins que la
 marge de 0,0007) ; `flights_are_smooth_and_clear` et
-`the_ice_is_flown_without_a_jump` suivent des vols entiers ; `ice_renders_natively`
+`the_land_is_flown_without_a_jump` suivent des vols entiers ; `lands_render_natively`
 compare les deux pipelines et vérifie que l'océan revient intact ;
 `tools/test-physics.js` tient le JS aux mêmes nombres ; `test-navigator` visite la
 planète dans les deux éditions web. Attentes complétées, sans toucher un seuil :

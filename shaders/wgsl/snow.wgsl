@@ -1,4 +1,5 @@
-// Snow that flies past the camera over the frozen planet (Cinema). Appended to
+// Snow that flies past the camera over the frozen planet, and grains of sand over
+// the desert (Cinema). Appended to
 // scene.wgsl as a module of its own and laid over the finished picture, at its
 // full size: a soft stroke for each flake, as long as it goes during an instant
 // of the eye. No ray of the scene knows about it. Lengths are in sides of the
@@ -31,7 +32,10 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let zenith = eye/high;
   // It thins out on the way up to the frozen clouds, drifts between them, and
   // there is none over them.
-  let much = mix(1.0, 0.5, smoothstep(0.004, ICE_DECK - ICE_PLATE, high - 1.0))*(1.0 - smoothstep(0.019, 0.025, high - 1.0));
+  var much = mix(1.0, 0.5, smoothstep(0.004, ICE_DECK - ICE_PLATE, high - 1.0))*(1.0 - smoothstep(0.019, 0.025, high - 1.0));
+  // Sand is heavier: there is less and less of it on the way up.
+  let sand = sandOn();
+  if (sand) { much = 1.0 - smoothstep(0.004, 2.4*SAND_TOP, high - 1.0); }
   let id = f32(k);
   if (id >= much*f32(FLAKES)) { return out; }
   // The camera in those axes.
@@ -47,18 +51,18 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let east = normalize(cross(vec3f(0.0, 1.0, 0.0), zenith));
   let ground = mat3x3f(east, zenith, cross(east, zenith));
   let own = hash13(vec3f(id, 3.0, 7.0));
-  let wind = vec3f(0.62 + 0.30*own, -0.11 - 0.10*hash13(vec3f(id, 9.0, 1.0)), 0.0);
+  let wind = vec3f(0.62 + 0.30*own, -0.11 - 0.10*hash13(vec3f(id, 9.0, 1.0)), 0.0)*select(1.0, 1.7, sand);
   let sway = 0.020*vec3f(sin(1.7*time + 6.3*own), sin(2.3*time + 40.0*own), cos(1.9*time + 17.0*own));
   let seed = vec3f(hash13(vec3f(id, 1.0, 4.0)), hash13(vec3f(id, 2.0, 5.0)), hash13(vec3f(id, 6.0, 8.0)));
   let p = ground*(fract(seed + fract(wind*time) + sway) - 0.5);
   let far = length(p);
   let z = dot(p, ahead);
   if (z < 0.06) { return out; }
-  let q = p - ground*(0.012*wind);
+  let q = p - ground*(select(0.012, 0.0060, sand)*wind);
   let head = focal*vec2f(dot(p, right), dot(p, top))/z;
   let tail = focal*vec2f(dot(q, right), dot(q, top))/max(dot(q, ahead), 0.02);
   let pixel = 2.0/u.res_time_steps.y;
-  let size = 0.00085*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
+  let size = select(0.00085, 0.00060, sand)*(0.7 + 1.5*pow(hash13(vec3f(id, 5.0, 2.0)), 3.0))*focal/z;
   // Close to the lens it is out of focus: wider, and fainter by as much.
   let blur = 0.0032*focal*max(0.12/z - 1.0, 0.0)*0.6;
   let wide = max(size + blur, 0.75*pixel);
@@ -73,11 +77,11 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let s = PLANET_SOURCE*inverseSqrt(r2 + PLANET_SOURCE*PLANET_SOURCE);
   let gain = PLANET_SUN*(PLANET_LIGHT*144.0/max(r2, 1.0));
   let facing = max(p.x/far, 0.0);
-  let light = gain*(planetSunlight(zenith.x, high - 1.0, s)*ICE_WHITE*(0.16 + 0.70*pow(facing, 4.0)) + 2.2*planetAmbient(zenith.x, s));
+  let light = gain*(planetSunlight(zenith.x, high - 1.0, s)*select(ICE_WHITE, vec3f(0.86, 0.60, 0.37), sand)*(0.16 + 0.70*pow(facing, 4.0)) + 2.2*planetAmbient(zenith.x, s)*select(vec3f(1.0), vec3f(1.05, 0.72, 0.42), sand));
   let share = min(size/wide, 1.0)*min(size/wide, 1.0);
   // A few are clear crystals, which flash as they turn.
-  let flash = select(0.0, 9.0*pow(0.5 + 0.5*sin((3.0 + 5.0*own)*time + 60.0*own), 24.0), k%6u == 0u);
-  let cover = 0.95*share*(wide/half*0.60 + 0.40)*smoothstep(0.06, 0.14, z)*(1.0 - smoothstep(0.36, 0.50, far));
+  let flash = select(0.0, 9.0*pow(0.5 + 0.5*sin((3.0 + 5.0*own)*time + 60.0*own), 24.0), k%6u == 0u && !sand);
+  let cover = select(0.95, 0.70, sand)*share*(wide/half*0.60 + 0.40)*smoothstep(0.06, 0.14, z)*(1.0 - smoothstep(0.36, 0.50, far));
   out.light = vec4f(light*(1.0 + flash), 1.0)*cover;
   out.at = vec2f(corner.x*half/wide, corner.y);
   out.ends = half/wide;

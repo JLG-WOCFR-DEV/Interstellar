@@ -1,3 +1,4 @@
+use crate::{ice, sand, sea};
 use serde::{Deserialize, Serialize};
 
 pub const RENDER_VER: &str = "v2.1.0-rust";
@@ -32,6 +33,46 @@ pub enum Metric {
 pub enum ImageStyle {
     Cinema,
     Physics,
+}
+
+/// Which planet is on the orbit: one at a time, each in the others' place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum World {
+    #[default]
+    Ocean,
+    Ice,
+    Sand,
+}
+
+impl World {
+    /// Lowest altitude of a camera over q at that time of the disk, in planet radii.
+    pub fn floor(self, q: [f64; 3], time: f64) -> f64 {
+        match self {
+            Self::Ocean => sea::floor(q, time),
+            Self::Ice => ice::floor(q),
+            Self::Sand => sand::floor(q),
+        }
+    }
+
+    /// Altitude over q for one who asks for `want`, over a land that does not move.
+    pub fn fly(self, q: [f64; 3], want: f64) -> f64 {
+        match self {
+            Self::Ocean => want,
+            Self::Ice => ice::fly(q, want),
+            Self::Sand => sand::fly(q, want),
+        }
+    }
+
+    /// Clear of everything on it, wherever.
+    pub fn clear(self) -> f64 {
+        match self {
+            // The giant waves, for the cameras they do not lift.
+            Self::Ocean => 0.0112,
+            Self::Ice => ice::CLEAR,
+            Self::Sand => sand::CLEAR,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -223,12 +264,11 @@ pub struct Settings {
     pub probe: bool,
     pub probe_r: f32,
     pub probe_inc: f32,
-    /// Ocean planet on the probe orbit; exclusive with the probe.
+    /// A planet on the probe orbit; exclusive with the probe.
     #[serde(default)]
     pub planet: bool,
-    /// The planet is the frozen one, in the ocean's place on its orbit.
     #[serde(default)]
-    pub ice: bool,
+    pub world: World,
     /// Ellis wormhole whose far mouth rests near the hole; exclusive with
     /// the probe and the planet.
     #[serde(default)]
@@ -317,7 +357,7 @@ impl Settings {
             probe_r: 12.0,
             probe_inc: 0.0,
             planet: false,
-            ice: false,
+            world: World::Ocean,
             worm: false,
             sun_activity: 1,
             sun_loops: true,

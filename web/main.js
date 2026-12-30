@@ -68,6 +68,7 @@ const ui = {
   probe: document.getElementById('probe'),
   planet: document.getElementById('planet'),
   ice: document.getElementById('ice'),
+  sand: document.getElementById('sand'),
   worm: document.getElementById('worm'),
   shipBoard: document.getElementById('shipBoard'),
   shipBoardLabel: document.getElementById('shipBoardLabel'),
@@ -243,7 +244,7 @@ async function boot() {
   if (params.has('infrared')) patch.infrared = params.get('infrared') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
-  if (params.has('ice')) patch.ice = params.get('ice') === '1';
+  if (params.has('ice') || params.has('sand')) patch.world = params.get('sand') === '1' ? 'sand' : params.get('ice') === '1' ? 'ice' : 'ocean';
   if (params.has('worm')) patch.worm = params.get('worm') === '1';
   if (['orbit', 'flyby', 'fall', 'ship', 'cabin', 'cinematic', 'free', 'geodesic', 'planet', 'wormhole', 'sun', 'nebula'].includes(params.get('cam'))) patch.cam = params.get('cam');
   if (Object.keys(patch).length) app.set_settings(JSON.stringify(patch));
@@ -266,11 +267,11 @@ async function boot() {
       u.searchParams.set('spin', String(s.spin));
       u.searchParams.set('paused', s.paused ? '1' : '0');
       u.searchParams.set('cam', s.cam);
-      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'undock', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'worm']) {
+      for (const k of ['aboard', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'undock', 'pyaw', 'ppitch', 'pdist', 'planet', 'ice', 'sand', 'worm']) {
         u.searchParams.delete(k);
       }
       if (s.planet || s.cam === 'planet') u.searchParams.set('planet', '1');
-      if (s.ice && (s.planet || s.cam === 'planet')) u.searchParams.set('ice', '1');
+      if (s.world !== 'ocean' && (s.planet || s.cam === 'planet')) u.searchParams.set(s.world, '1');
       if (s.worm || s.cam === 'wormhole') u.searchParams.set('worm', '1');
       if (s.cam === 'ship') {
         u.searchParams.set('hyaw', v.hyaw.toFixed(3));
@@ -380,8 +381,9 @@ async function boot() {
     ui.jets.checked = s.jets;
     ui.probe.checked = s.probe;
     const planet = s.planet || s.cam === 'planet';
-    ui.planet.checked = planet && !s.ice;
-    ui.ice.checked = planet && s.ice;
+    ui.planet.checked = planet && s.world === 'ocean';
+    ui.ice.checked = planet && s.world === 'ice';
+    ui.sand.checked = planet && s.world === 'sand';
     ui.probeR.value = s.probe_r;
     ui.probeRValue.textContent = Number(s.probe_r).toFixed(1);
     ui.probeRLabel.hidden = !s.probe && !planet;
@@ -441,9 +443,9 @@ async function boot() {
   };
   ui.volume.oninput = () => { app.set_settings(JSON.stringify({ sound_volume: Number(ui.volume.value) })); syncControls(); };
   const hear = now => {
-    const [playing, aboard, r, cinema, front, load, nebula, undock, ice, high, s, crest, breaks] = app.heard();
+    const [playing, aboard, r, cinema, front, load, nebula, undock, world, high, s, crest, breaks] = app.heard();
     sound.step({ load, playing: playing > 0, aboard: aboard > 0, r: r < 0 ? null : r, cinema: cinema > 0, front: front < 0 ? null : front, nebula: nebula < 0 ? null : nebula, undock: undock < 0 ? null : undock,
-      air: high === undefined ? null : { ice: ice > 0, high, s, crest, breaks } }, now);
+      air: high === undefined ? null : { world: ['ocean', 'ice', 'sand'][world], high, s, crest, breaks } }, now);
   };
   syncControls();
   ui.playback.disabled = false;
@@ -583,10 +585,10 @@ async function boot() {
     app.set_settings(JSON.stringify(patch));
     syncControls();
   };
-  for (const [box, ice] of [[ui.planet, false], [ui.ice, true]]) box.onchange = () => {
+  for (const [box, world] of [[ui.planet, 'ocean'], [ui.ice, 'ice'], [ui.sand, 'sand']]) box.onchange = () => {
     const patch = { planet: box.checked, probe: false };
     if (box.checked) {
-      patch.ice = ice;
+      patch.world = world;
       patch.worm = false;
       if (['wormhole', 'sun', 'nebula'].includes(settings().cam)) patch.cam = 'orbit';
     }

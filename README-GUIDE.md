@@ -126,13 +126,14 @@ chute libre ou l'orbite physique d'un observateur.
 - glisser : faire tourner la caméra ;
 - molette : zoomer ;
 - pastille en haut de l’écran : aller à Gargantua, à la planète océan, à la
-  planète de glace, au Soleil ou aux Piliers de la Création ; les flèches passent à la destination voisine (le trou de ver reste
+  planète de glace, à la planète de sable, au Soleil ou aux Piliers de la Création ; les flèches passent à la destination voisine (le trou de ver reste
   dans les options, caméra « Trou de ver ») ;
 - `N` : ouvrir les destinations (flèches puis Entrée) ;
 - `M` : aller à la planète océan, revenir à Gargantua ;
 - `J` : plan suivant de la destination (vue large, dans le gaz, au bord,
   survol, chute, éruption, vaisseau, cockpit ; arrivée, survol guidé, mer de nuages, ras des
-  vagues, cockpit ; arrivée, survol guidé, falaises, ras de la glace, cockpit ; globe, surface,
+  vagues, cockpit ; arrivée, survol guidé, falaises, ras de la glace, cockpit ; arrivée, survol guidé, ras des dunes, tables de
+  roche, cockpit ; globe, surface,
   éruption ; face, survol guidé, entre les têtes, jet, amas).
   Le menu des destinations les propose aussi ;
 - `E` : déclencher une éruption, du disque ou du Soleil ;
@@ -329,13 +330,14 @@ et la couleur suivent un cycle de mise en scène. Au-dessus des planètes, le
 vaisseau reste à 30 % et l’horizon artificiel suit la verticale locale.
 
 Chaque planète a son **Survol guidé** de 70 secondes : la face éclairée, la nuit, le lever du
-trou noir, la descente jusqu'à la vague géante ou dans le canyon de glace, puis la
+trou noir, la descente jusqu'à la vague géante, dans le canyon de glace ou parmi les dunes, puis la
 remontée face à Gargantua. La pause le suspend ; tourner ou zoomer rend la caméra. Le même
-parcours se filme hors ligne (`npm run film -- ocean.mp4 --plan ocean`, ou `glace`).
+parcours se filme hors ligne (`npm run film -- ocean.mp4 --plan ocean`, `glace` ou `sable`).
 
 Chaque planète a aussi son plan **Cockpit**. Vous êtes le pilote : le vaisseau penche et
 le paysage avec lui. Au-dessus des vagues, des gouttes perlent et ruissellent sur la
-verrière ; dans le canyon de glace, le givre gagne depuis les montants. L'URL garde la
+verrière ; dans le canyon de glace, le givre gagne depuis les montants ; au-dessus
+des dunes, la poussière se dépose le long du cadre. L'URL garde la
 place à bord (`&aboard=1`).
 
 **Sur un petit PC**, choisissez « PC léger » dans les options (touche 0 dans
@@ -356,8 +358,9 @@ très grave près du trou.
 Les planètes ont de l'air, donc du son. Descendez au « Ras des vagues » : le vent et
 le grondement montent avec l'écume, et la vague tombe sur vous quand elle vous
 rattrape. Sur la planète de glace, l'air siffle entre les falaises de nuages gelés, et
-la glace craque au loin. Dans leurs cockpits, la verrière étouffe tout cela ; sur l'océan,
-la pluie tambourine dessus. Vues de l'espace, les deux planètes sont muettes.
+la glace craque au loin. Sur celle de sable, un vent sec gronde sur les crêtes et le sable
+qu'il chasse chuinte. Dans leurs cockpits, la verrière étouffe tout cela ; sur l'océan,
+la pluie tambourine dessus. Vues de l'espace, les trois planètes sont muettes.
 
 L'option « Orgue », juste sous « Son », ajoute une musique lente. Elle s'entend
 partout, même dans l'espace, et s'amplifie près du trou. L'activer allume aussi le
@@ -383,6 +386,14 @@ par leurs trouées. La caméra vole entre le sol et les plaques sans entrer
 dedans ; descendre à travers une plaque la traverse. En Cinéma, le vent y emporte de la
 neige, et quelques cristaux scintillent. L'URL garde la vue
 (`?cam=planet&ice=1&pyaw=&ppitch=&pdist=`).
+
+**La planète de sable** prend elle aussi la place de l'océan : des mers de dunes blondes,
+rouges ou cendrées, autour de tables de roche en strates, sous une brume de poussière ;
+les pôles sont givrés. « Ras des dunes » survole le sable au crépuscule, là où la lumière
+de Gargantua souligne les crêtes ; « Tables de roche » se tient devant une butte, le trou
+noir derrière elle. En Cinéma, des grains passent devant la caméra. La caméra reste
+au-dessus du relief sans en suivre chaque dune. L'URL garde la vue
+(`?cam=planet&sand=1&pyaw=&ppitch=&pdist=`).
 
 Suite prévue : [chantier Matière](docs/roadmap/MATIERE.md).
 

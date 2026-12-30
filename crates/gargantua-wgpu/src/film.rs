@@ -76,7 +76,7 @@ pub fn length(shot: &str) -> Option<f64> {
     match shot {
         "flyby" => Some(gargantua_core::camera::FLYBY_PERIOD),
         "fall" => Some(gargantua_core::fall::FALL_PERIOD),
-        "tour" | "ice-tour" => Some(gargantua_core::tour::LENGTH),
+        "tour" | "ice-tour" | "sand-tour" => Some(gargantua_core::tour::LENGTH),
         _ => None,
     }
 }
@@ -102,7 +102,7 @@ mod tests {
 
     #[test]
     fn blur_does_not_bend_the_path() {
-        for shot in ["flyby", "fall", "tour", "ice-tour"] {
+        for shot in ["flyby", "fall", "tour", "ice-tour", "sand-tour"] {
             let film = |instants| Film::new(settings(), shot, 37.0, (640, 360)).with_shutter(24.0, 0.5, instants);
             let (mut sharp, mut blurred) = (film(1), film(16));
             let mut last = 0.0;

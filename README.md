@@ -11,7 +11,7 @@ Visualiser Gargantua, déplacer la caméra et comparer des solutions relativiste
 ## Ce qu’on peut visiter
 
 - **Gargantua**, de la vue large jusque dans le gaz du disque, avec un survol filmé, une chute jusqu’à l’horizon et des éruptions.
-- **Une planète océan**, au ras de vagues géantes, et **une planète de glace**, entre ses canyons.
+- **Une planète océan**, au ras de vagues géantes, **une planète de glace**, entre ses canyons, et **une planète de sable**, entre dunes et tables de roche.
 - **Le Soleil**, sa surface, ses boucles et sa couronne.
 - **Les Piliers de la Création**, trois colonnes de poussière et leurs étoiles naissantes, en volume, en lumière visible ou en infrarouge.
 

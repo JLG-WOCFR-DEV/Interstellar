@@ -11,7 +11,7 @@ use crate::{
     camera::RenderState,
     nebula,
     sea::{self, smoothstep},
-    settings::{CameraMode, ImageStyle, Settings},
+    settings::{CameraMode, ImageStyle, Settings, World},
 };
 
 pub const RATE: f64 = 24_000.0;
@@ -643,7 +643,7 @@ fn near(r: f64) -> f64 {
 /// is and how much it breaks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Air {
-    pub ice: bool,
+    pub world: World,
     pub high: f64,
     pub s: f64,
     pub crest: f64,
@@ -657,14 +657,19 @@ impl Air {
     fn levels(&self, aboard: bool) -> [f64; 6] {
         let glass = if aboard { GLASS } else { [1.0; 4] };
         let air = self.outdoors();
-        let rain = if aboard && !self.ice { 1.0 - smoothstep(0.0225, 0.045, self.high) } else { 0.0 };
+        let rain = if aboard && self.world == World::Ocean { 1.0 - smoothstep(0.0225, 0.045, self.high) } else { 0.0 };
         [air[0] * glass[0], air[1] * glass[1], air[2] * glass[2], air[3] * glass[3], rain, air[4]]
     }
     /// The same but for the rain, in the open.
     fn outdoors(&self) -> [f64; 5] {
         let thin = 1.0 - smoothstep(0.03, 0.12, self.high);
         let low = (-self.high / 0.010).exp();
-        if self.ice {
+        if self.world == World::Sand {
+            // A dry wind that rumbles over the crests, and the sand it drives hisses.
+            let drift = (-self.high / 0.006).exp();
+            return [0.62 * thin * (0.45 + 0.55 * low), 0.10 * thin * low, 0.46 * thin * drift, 0.0, 0.74 + 0.16 * low];
+        }
+        if self.world == World::Ice {
             // It whistles between the plates of cloud, and the snow hisses along
             // the ground.
             let howl = (-((self.high - 0.0165) / 0.0075).powi(2)).exp();
@@ -691,7 +696,7 @@ impl Air {
     /// The crest catches the camera, which did not jump over it.
     fn caught(&self, was: &Air) -> bool {
         let x = |air: &Air| air.s / air.crest.max(1e-5);
-        !self.ice && !was.ice && x(was) > 0.0 && x(self) <= 0.0 && x(was) - x(self) < 0.5
+        self.world == World::Ocean && was.world == World::Ocean && x(was) > 0.0 && x(self) <= 0.0 && x(was) - x(self) < 0.5
     }
 }
 
@@ -736,7 +741,7 @@ impl Heard {
             front: (cinema && settings.gas_glow && !away).then_some(state.disk_time as f64),
             air: state.over.map(|[yaw, pitch, high]| {
                 let sea::Swell { s, high: crest, breaks } = sea::swell(sea::place(yaw, pitch), state.disk_time as f64);
-                Air { ice: settings.ice, high, s, crest, breaks }
+                Air { world: settings.world, high, s, crest, breaks }
             }),
         }
     }
@@ -781,7 +786,7 @@ impl Score {
         if aboard {
             let from = self.clock;
             self.clock += dt.clamp(0.0, 0.25);
-            let wet = heard.air.is_some_and(|air| !air.ice);
+            let wet = heard.air.is_some_and(|air| air.world == World::Ocean);
             orders.cues = cues(from, self.clock, if heard.cinema && !wet { DUSTY } else { ABOARD });
             if let Some(t) = heard.undock {
                 orders.cues.extend(undock(left, t));
@@ -825,7 +830,7 @@ impl Score {
             let levels = air.levels(aboard);
             orders.air = Some(levels);
             let glass = if aboard { MUFFLED } else { 1.0 };
-            if air.ice {
+            if air.world == World::Ice {
                 let from = self.outside;
                 self.outside += dt.clamp(0.0, 0.25);
                 let cold = air.outdoors()[3] * glass;
@@ -1022,7 +1027,7 @@ mod tests {
         // The air carries the same levels.
         for row in fixture["air"].as_array().unwrap() {
             let x: Vec<f64> = row.as_array().unwrap().iter().map(|x| x.as_f64().unwrap()).collect();
-            let air = Air { ice: x[0] > 0.0, high: x[1], s: x[2], crest: x[3], breaks: x[4] };
+            let air = Air { world: [World::Ocean, World::Ice, World::Sand][x[0] as usize], high: x[1], s: x[2], crest: x[3], breaks: x[4] };
             for (got, want) in air.levels(false).into_iter().chain(air.levels(true)).chain([air.wave()]).zip(&x[5..]) {
                 assert!((got - want).abs() < 1e-9, "{air:?}: {got} {want}");
             }
@@ -1046,7 +1051,7 @@ mod tests {
         assert_eq!(run(0.2, true), [VENT]);
         assert_eq!(run(0.97, true), [VALVE, PUMP, STRAIN, FRAME]);
         assert!(run(0.99, true).is_empty());
-        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { ice: false, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), nebula: None, undock: None, organ: false };
+        let mut cut = Heard { playing: true, aboard: true, r: None, cinema: true, front: None, load: 0.3, air: Some(Air { world: World::Ocean, high: 0.01, s: 1.0, crest: 0.0, breaks: 0.0 }), nebula: None, undock: None, organ: false };
         assert!(score.step(&cut, 0.0).cues.is_empty());
         cut.air = None;
         cut.load = 0.99;
@@ -1089,7 +1094,7 @@ mod tests {
             crashes.extend(orders.cues.iter().filter(|cue| cue.sound == CREST).map(|cue| (frame / 30, cue.level)));
         }
         assert!(crashes.len() == 2 && crashes[1].0 - crashes[0].0 > 100 && crashes.iter().all(|x| x.1 > 0.3), "{crashes:?}");
-        let at = |s| Air { ice: false, high: 0.009, s, crest: 0.008, breaks: 1.0 };
+        let at = |s| Air { world: World::Ocean, high: 0.009, s, crest: 0.008, breaks: 1.0 };
         assert!(at(-0.0008).caught(&at(0.0008)) && !at(-0.16).caught(&at(0.16)) && !at(0.0008).caught(&at(-0.0008)));
     }
 
@@ -1113,7 +1118,7 @@ mod tests {
         assert!(sea[4] == 0.0 && over_sea[4] == 1.0 && ice[4] == 0.0 && over_ice[4] == 0.0);
         assert!(wet == 0 && dry > 20, "{wet} {dry}");
         assert!(over_ice[3] < 0.3 * ice[3], "{over_ice:?} {ice:?}");
-        let air = Air { ice: false, high: 0.003, s: 0.02, crest: 0.008, breaks: 0.7 };
+        let air = Air { world: World::Ocean, high: 0.003, s: 0.02, crest: 0.008, breaks: 0.7 };
         let (open, shut) = (air.levels(false), air.levels(true));
         assert!(shut[1] / open[1] > 4.0 * shut[2] / open[2]);
         // Nothing falls over the clouds.

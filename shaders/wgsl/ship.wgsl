@@ -460,7 +460,7 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
   }
   return out;
 }
-// Whether a wave, or the ice, stands between the camera and the ship.
+// Whether a wave, the ice or a dune stands between the camera and the ship.
 fn waveBefore(way: vec3f) -> bool {
   let centre = probeCenter(u.res_time_steps.z);
   let up = -probeNormal();
@@ -473,6 +473,7 @@ fn waveBefore(way: vec3f) -> bool {
   let o = eye - B*d;
   let far = B + len/u.probe.w;
   if (iceOn()) { return iceMarch(o, d, B, far, 0.0, true).t < far - 1e-5; }
+  if (sandOn()) { return sandMarch(o, d, B, far, 0.0, true).t < far - 1e-5; }
   return planetWaveHit(o, d, B, far, 0.0, dot(o, o), u.res_time_steps.z, 1e-6) < far - 1e-5;
 }
 // What a point of the hull is made of, as physically based shading wants it.
@@ -1356,7 +1357,7 @@ fn airSeen(cam: AirEye, p: vec3f) -> vec3f {
   let to = vec2f(dot(miss, cam.dx), dot(miss, cam.dy));
   return vec3f(cam.spot.xy + vec2f(to.x*yy - to.y*xy, to.y*xx - to.x*xy)/max(xx*yy - xy*xy, 1e-12), z);
 }
-// What the gas, a wave or the ice lets through of a point around the ship.
+// What the gas, a wave, the ice or a dune lets through of a point around the ship.
 fn airClear(p: vec3f, photon: vec2f) -> f32 {
   let at = ship.place.xyz + airAxes()*p*ship.place.w;
   if (overSea()) { return select(1.0, 0.0, waveBefore(at - u.camPos_focal.xyz)); }

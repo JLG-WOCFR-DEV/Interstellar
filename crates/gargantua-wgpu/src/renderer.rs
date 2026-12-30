@@ -6,7 +6,7 @@ use std::sync::{
 use anyhow::Result;
 use gargantua_core::{
     BLOOM_RADII, VEIL_RADII, BakedAssets, CubeMipLevel, ImageStyle, PLUNGE_RACE_SPIN, PointSky, QualityPreset,
-    RenderState, SchwarzschildTables, Table2D, bloom_filter_mix,
+    RenderState, SchwarzschildTables, Table2D, World, bloom_filter_mix,
 };
 
 #[cfg(not(target_family = "wasm"))]
@@ -667,6 +667,7 @@ enum Scene {
     Pair,
     Planet,
     Ice,
+    Sand,
     /// The Sun's surface and sky.
     Sun,
     /// What only H-alpha shows above it in Cinema (loops, spicules,
@@ -675,7 +676,7 @@ enum Scene {
 }
 
 impl Scene {
-    const COUNT: usize = 10;
+    const COUNT: usize = 11;
 }
 
 /// The scene draws where the depth is still clear; `closes` marks a pixel done.
@@ -701,7 +702,7 @@ fn known_depth() -> wgpu::DepthStencilState {
 }
 
 /// Scenes with smooth near views, and what their half-size pipelines leave out.
-const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 5] = [
+const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 6] = [
     (
         Scene::KerrCinema,
         "half_kerr_cinema",
@@ -722,6 +723,11 @@ const HALF_SCENES: [(Scene, &str, &[(&str, f64)]); 5] = [
         Scene::Ice,
         "half_ice",
         &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("skyApart", 1.0)],
+    ),
+    (
+        Scene::Sand,
+        "half_sand",
+        &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("sandScene", 1.0), ("skyApart", 1.0)],
     ),
 ];
 
@@ -750,7 +756,7 @@ fn half_pipelines(
 /// Scenes whose hole is kept from one picture to the next: half size, then at the
 /// whole size the pixels whose hole is known, and the rest.
 #[allow(clippy::type_complexity)]
-const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 2] = [
+const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 3] = [
     (
         Scene::Planet,
         ["held_half_planet", "held_known_planet", "held_planet"],
@@ -773,6 +779,21 @@ const HELD_SCENES: [(Scene, [&str; 3], [&[(&str, f64)]; 3]); 2] = [
             ],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0), ("holeGiven", 1.0)],
             &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)],
+        ],
+    ),
+    (
+        Scene::Sand,
+        ["held_half_sand", "held_known_sand", "held_sand"],
+        [
+            &[
+                ("kerrCinemaSingle", 1.0),
+                ("planetScene", 1.0),
+                ("sandScene", 1.0),
+                ("skyApart", 1.0),
+                ("planetBefore", 1.0),
+            ],
+            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("sandScene", 1.0), ("holeGiven", 1.0)],
+            &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("sandScene", 1.0)],
         ],
     ),
 ];
@@ -856,7 +877,7 @@ fn glow_pipelines(
 }
 
 /// Scenes that show the edge of the shadow, for `fsRingTrace`.
-const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
+const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 8] = [
     (Scene::General, "ring_general", &[]),
     (Scene::Schwarzschild, "ring_schwarzschild", &[("schwarzschildOnly", 1.0)]),
     (Scene::KerrCinema, "ring_kerr_cinema", &[("kerrCinemaSingle", 1.0), ("plungeRace", 0.0)]),
@@ -868,6 +889,7 @@ const RING_SCENES: [(Scene, &str, &[(&str, f64)]); 7] = [
     ),
     (Scene::Planet, "ring_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
     (Scene::Ice, "ring_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
+    (Scene::Sand, "ring_sand", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("sandScene", 1.0)]),
 ];
 
 /// The unrolled edge of the shadow: directions around the hole, then the rows of
@@ -1171,6 +1193,7 @@ fn scene_pipelines(
         scene("scene_pair", &[("kerrCinemaSingle", 1.0), ("pairScene", 1.0)]),
         scene("scene_planet", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0)]),
         scene("scene_ice", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("iceScene", 1.0)]),
+        scene("scene_sand", &[("kerrCinemaSingle", 1.0), ("planetScene", 1.0), ("sandScene", 1.0)]),
         sun("scene_sun", "fsSun", None),
         sun(
             "scene_sun_atmosphere",
@@ -2172,6 +2195,9 @@ impl GargantuaRenderer {
             half(Scene::Ice),
             ring(Scene::Ice),
             Some(&self.p_snow),
+            scene(Scene::Sand),
+            half(Scene::Sand),
+            ring(Scene::Sand),
             scene(Scene::Sun),
             scene(Scene::SunAbove),
             Some(self.nebula.pipelines()[0]),
@@ -2231,10 +2257,12 @@ impl GargantuaRenderer {
         {
             if state.compare {
                 Scene::Pair
-            } else if state.planet && state.ice {
-                Scene::Ice
             } else if state.planet {
-                Scene::Planet
+                match state.world {
+                    World::Ocean => Scene::Planet,
+                    World::Ice => Scene::Ice,
+                    World::Sand => Scene::Sand,
+                }
             } else if self.erupts(state) {
                 Scene::KerrBurst
             } else if state.spin >= PLUNGE_RACE_SPIN {
@@ -2592,11 +2620,11 @@ impl GargantuaRenderer {
         self.ship && self.air && state.ship.is_some_and(|s| !s.inside) && state.style != ImageStyle::Physics
     }
 
-    /// Snow flies by low over the frozen planet, in Cinema.
+    /// Snow flies by low over the frozen planet, and sand over the desert, in Cinema.
     fn wants_snow(&self, state: &RenderState) -> bool {
         self.air
             && state.planet
-            && state.ice
+            && state.world != World::Ocean
             && state.style != ImageStyle::Physics
             && state.over.is_some_and(|[.., altitude]| altitude < SNOW_HIGH)
     }

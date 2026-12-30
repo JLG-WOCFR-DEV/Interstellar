@@ -1,5 +1,5 @@
 use gargantua_core::{
-    BlackHolePreset, CameraMode, ImageStyle, Metric, QualityPreset, RENDER_VER, ToneMap,
+    BlackHolePreset, CameraMode, ImageStyle, Metric, QualityPreset, RENDER_VER, ToneMap, World,
 };
 use gpui_kit::{
     component::{Sizable, button::*, switch::Switch},
@@ -1140,11 +1140,14 @@ fn render_options_panel(
                         this.camera.reset_accum();
                         cx.notify();
                     })))
-                    .child(toggle_row("Planète océan (E6)", "sw-planet", s.planet_visible() && !s.ice, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
-                        this.show_planet(*v, false, cx);
+                    .child(toggle_row("Planète océan (E6)", "sw-planet", s.planet_visible() && s.world == World::Ocean, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.show_planet(*v, World::Ocean, cx);
                     })))
-                    .child(toggle_row("Planète de glace", "sw-ice", s.planet_visible() && s.ice, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
-                        this.show_planet(*v, true, cx);
+                    .child(toggle_row("Planète de glace", "sw-ice", s.planet_visible() && s.world == World::Ice, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.show_planet(*v, World::Ice, cx);
+                    })))
+                    .child(toggle_row("Planète de sable", "sw-sand", s.planet_visible() && s.world == World::Sand, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        this.show_planet(*v, World::Sand, cx);
                     })))
                     .child(toggle_row("Trou de ver (E6)", "sw-worm", s.worm_visible(), p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                         if *v {
