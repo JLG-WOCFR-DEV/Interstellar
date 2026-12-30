@@ -628,7 +628,7 @@
     <div class="row"><label for="oVolume">Volume</label><input type="range" id="oVolume" min="0" max="1" step="0.05" value="0.6"></div>
     <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
     <div class="row tgl"><label title="Une fiction : la nébuleuse est placée derrière le trou, et sa lentille l’étire en arcs"><input type="checkbox" id="oPillars">Piliers de la Création <small style="opacity:.8">(fiction)</small></label></div>
-    <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
+    <div class="row tgl"><label title="Autour du trou noir : une fine traînée bleue, comme dans un objectif de cinéma"><input type="checkbox" id="oAna" checked>Reflet étiré <small style="opacity:.8">(Cinéma)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oVig" checked>Vignettage</label></div>
@@ -12618,15 +12618,66 @@ fn sanitizeHdr(v: vec3f) -> vec3f {
 }
 `;
 
-const WGSL_BLUR = `
+const WGSL_STREAK = `
 @group(0) @binding(0) var tex: texture_2d<f32>;
 @group(0) @binding(1) var samp: sampler;
-@group(0) @binding(2) var<uniform> dir: vec4f;
-@fragment fn fs(@location(0) uv: vec2f) -> @location(0) vec4f {
-  var c = textureSample(tex, samp, uv).rgb*0.227027;
-  c += (textureSample(tex, samp, uv+dir.xy*1.3846).rgb + textureSample(tex, samp, uv-dir.xy*1.3846).rgb)*0.3162162;
-  c += (textureSample(tex, samp, uv+dir.xy*3.2308).rgb + textureSample(tex, samp, uv-dir.xy*3.2308).rgb)*0.0702702;
-  return vec4f(c, 1.0);
+@group(0) @binding(2) var<uniform> stage: vec4f;
+// The streak that an anamorphic lens draws across what dazzles it (DET10), in a
+// texture of its own: few columns, for it is long, and many rows, for it is thin.
+// First (stage.x = 0) what is bright enough, averaged over each of its texels;
+// then every column receives light from all the others of its row. Last, only the
+// rows that outshine those above and below are kept: the disk is so wide that
+// its streaks would otherwise lie over the picture as a veil.
+const FAINT = 0.10;
+const FULL = 0.45;
+fn sanitizeHdr(v: vec3f) -> vec3f {
+  let finite = (v == v) & (v >= vec3f(0.0)) & (v < vec3f(65000.0));
+  return select(vec3f(0.0), v, finite);
+}
+@fragment fn fs(@builtin(position) pos: vec4f, @location(0) uv: vec2f) -> @location(0) vec4f {
+  let size = textureDimensions(tex);
+  if (stage.x < 0.5) {
+    let taps = ceil(0.5*vec2f(size)*stage.yz);
+    var sum = vec3f(0.0);
+    var whole = 0.0;
+    for (var y = 0.0; y < taps.y; y += 1.0) {
+      for (var x = 0.0; x < taps.x; x += 1.0) {
+        let at = uv + ((vec2f(x, y) + 0.5)/taps - 0.5)*stage.yz;
+        let c = sanitizeHdr(textureSampleLevel(tex, samp, at, 0.0).rgb);
+        let lum = max(c.r, max(c.g, c.b));
+        // Weighed so that a lone star, however bright, draws nothing.
+        sum += c/(1.0 + lum);
+        whole += 1.0/(1.0 + lum);
+      }
+    }
+    return vec4f(sum/whole, 1.0);
+  }
+  let row = i32(pos.y);
+  if (stage.x > 1.5) {
+    let here = textureLoad(tex, vec2i(pos.xy), 0).rgb;
+    var over = vec3f(0.0);
+    var under = vec3f(0.0);
+    var whole = 0.0;
+    for (var k = 3; k < 19; k++) {
+      let share = 1.0 - f32(k - 3)/16.0;
+      whole += share;
+      over += share*textureLoad(tex, vec2i(i32(pos.x), max(row - k, 0)), 0).rgb;
+      under += share*textureLoad(tex, vec2i(i32(pos.x), min(row + k, i32(size.y) - 1)), 0).rgb;
+    }
+    // Slight ridges draw nothing, and the strongest do not blind.
+    let ridge = max(here - 1.15*max(over, under)/whole, vec3f(0.0));
+    let lum = max(ridge.r, max(ridge.g, ridge.b));
+    return vec4f(ridge*(lum/((lum + FAINT)*(1.0 + lum/FULL))), 1.0);
+  }
+  var sum = vec3f(0.0);
+  var whole = 0.0;
+  for (var k = 0; k < i32(size.x); k++) {
+    let away = abs(f32(k) + 0.5 - pos.x)*stage.y;
+    let share = exp(-away/0.030) + 0.28*exp(-away/0.125);
+    whole += share;
+    sum += share*textureLoad(tex, vec2i(k, row), 0).rgb;
+  }
+  return vec4f(sum/whole, 1.0);
 }
 `;
 
@@ -12952,7 +13003,9 @@ fn burntHalo(uv: vec2f, wide: vec3f) -> vec3f {
       haze = dot(veil.rgb, vec3f(0.30, 0.50, 0.20))*u.y;
     }
     if (fx.x != 0.0) {
-      col += sanitizeHdr(textureSampleLevel(anaT, samp, uv, 0.0).rgb)*vec3f(0.40,0.56,1.00)*0.18*u.y*fx.x;
+      // Over the dark sky only: blue light on the orange gas would stain it purple.
+      let lit = max(col.r, max(col.g, col.b))*u.x/0.02;
+      col += dot(splined(anaT, uv).rgb, vec3f(0.3333))*vec3f(0.22, 0.50, 1.00)*16.0*u.y*fx.x/(1.0 + lit*lit);
     }
   }
   var ghosts = vec3f(0.0);
@@ -13955,7 +14008,7 @@ const SETTINGS_KEY = 'gargantua_settings_v11';
 const SETTINGS_LEGACY = 'gargantua_settings_v10';
 const INTERSTELLAR_SETTINGS = {
   metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
-  ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
+  ana: true, ghost: false, ca: false, vig: true, jets: false, compare: false,
   fov: 46, cam: 'orbit', filmBurn: false, gasGlow: false, pillars: false, infrared: false
 };
 const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
@@ -13965,7 +14018,11 @@ function readStoredSettings(){
       const raw = localStorage.getItem(key);
       if(!raw) continue;
       const o = JSON.parse(raw);
-      if(o && typeof o === 'object' && !Array.isArray(o)) return o;
+      if(o && typeof o === 'object' && !Array.isArray(o)){
+        // Saved with the flare that the streak has replaced: that choice was not about it.
+        if(!o.streak) delete o.ana;
+        return o;
+      }
     } catch(e){}
   }
   return null;
@@ -13982,7 +14039,7 @@ const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
   expoAuto: true, paused: matchMedia('(prefers-reduced-motion: reduce)').matches,
   expo: 0.0625, sky: 1.25, speed: 1, bloom: 0.28, bloomOn: true,
-  stars: true, ana: false, ghost: false, ca: false, vig: true,
+  stars: true, ana: true, streak: true, ghost: false, ca: false, vig: true,
   cam: 'orbit', lensing: true, doppler: true,
   metric: 'schwarzschild', spin: 0.6,
   jets: false, cinema: false, compare: false, bundles: false,
@@ -14804,7 +14861,7 @@ function applyGargantuaPreset(){
   $('oCompare').checked = false;
   $('oFov').value = '46';
   $('oDoppler').checked = false;
-  $('oAna').checked = false;
+  $('oAna').checked = true;
   $('oGhost').checked = false;
   $('oCA').checked = false;
   $('oVig').checked = true;
@@ -15510,7 +15567,8 @@ function createTargets(device, format){
     for(const n of names) targets[n] = makeTex(sw, sh, format, GPUTextureUsage.COPY_SRC);
     sceneTargets(targets.scene, false);
     for(const n of ['bloomA','bloomB']) targets[n] = makeTex(sw>>1, sh>>1, format);
-    for(const n of ['downQ','wideB','anamA','anamB']) targets[n] = makeTex(sw>>2, sh>>2, format);
+    for(const n of ['downQ','wideB']) targets[n] = makeTex(sw>>2, sh>>2, format);
+    for(const n of ['streakA','streakB']) targets[n] = makeTex(...STREAK_SIZE, format);
     for(const n of ['downE','upE']) targets[n] = makeTex(sw>>3, sh>>3, format);
     targets.downS = makeTex(sw>>4, sh>>4, format);
     for(const n of ['veilA','veilB']) targets[n] = makeTex(sw>>5, sh>>5, format);
@@ -15941,7 +15999,7 @@ function createBindGroupCache(device, { sceneLayout, pAccum, pFinal, sampClamp, 
           { binding: 0, resource: viewOf(acc) },
           { binding: 1, resource: viewOf(bloomOn ? targets.bloomB : assets.blackTex) },
           { binding: 2, resource: viewOf(bloomOn ? targets.wideB : assets.blackTex) },
-          { binding: 3, resource: viewOf(bloomOn && ana ? targets.anamB : assets.blackTex) },
+          { binding: 3, resource: viewOf(bloomOn && ana ? targets.streakA : assets.blackTex) },
           { binding: 4, resource: viewOf(bloomOn ? targets.bloomB : assets.blackTex) },
           { binding: 5, resource: sampClamp },
           { binding: 6, resource: { buffer: finalUB } },
@@ -15956,23 +16014,25 @@ function createBindGroupCache(device, { sceneLayout, pAccum, pFinal, sampClamp, 
   return { viewOf, sceneBG, skyOf, invalidateSkyBG, accumBG, getFinalBG };
 }
 
+// The streak of an anamorphic lens (streak.wgsl), the same whatever the size of the picture.
+const STREAK_SIZE = [96, 360];
 async function createBloomChain(device, hdr, makePipe2, makeModule){
-  const [pBright, pBlur, pDown, pUp] = await Promise.all([
+  const [pBright, pStreak, pDown, pUp] = await Promise.all([
     makePipe2(makeModule(WGSL_BRIGHT), hdr, 'bright'),
-    makePipe2(makeModule(WGSL_BLUR), hdr, 'blur'),
+    makePipe2(makeModule(WGSL_STREAK), hdr, 'streak'),
     makePipe2(makeModule(WGSL_BLOOM_DOWN), hdr, 'bloom down'),
     makePipe2(makeModule(WGSL_BLOOM_UP), hdr, 'bloom up')
   ]);
   const brightLayout = pBright.getBindGroupLayout(0);
-  const blurLayout   = pBlur.getBindGroupLayout(0);
+  const streakLayout = pStreak.getBindGroupLayout(0);
   const downLayout   = pDown.getBindGroupLayout(0);
   const upLayout     = pUp.getBindGroupLayout(0);
   const ubUsage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
   const brightUB = device.createBuffer({ size: 16, usage: ubUsage });
-  const blurUBs = Array.from({length: 4}, () => device.createBuffer({ size: 16, usage: ubUsage }));
+  const streakUBs = Array.from({length: 3}, () => device.createBuffer({ size: 16, usage: ubUsage }));
   // Queue writes precede submission: every encoded filter needs its own buffer.
   const bloomUBs = Array.from({length: 8}, () => device.createBuffer({ size: 16, usage: ubUsage }));
-  const buffers = [brightUB, ...blurUBs, ...bloomUBs];
+  const buffers = [brightUB, ...streakUBs, ...bloomUBs];
   function attach({sampClamp, viewOf, targets, tmp4}){
     const brightBG = new WeakMap();
     function getBrightBG(src){
@@ -15990,17 +16050,17 @@ async function createBloomChain(device, hdr, makePipe2, makeModule){
       }
       return g;
     }
-    const blurBG = new WeakMap();
-    function getBlurBG(src, i){
-      let arr = blurBG.get(src);
-      if(!arr){ arr = []; blurBG.set(src, arr); }
+    const streakBG = new WeakMap();
+    function getStreakBG(src, i){
+      let arr = streakBG.get(src);
+      if(!arr){ arr = []; streakBG.set(src, arr); }
       if(!arr[i]){
         arr[i] = device.createBindGroup({
-          layout: blurLayout,
+          layout: streakLayout,
           entries: [
             { binding: 0, resource: viewOf(src) },
             { binding: 1, resource: sampClamp },
-            { binding: 2, resource: { buffer: blurUBs[i] } }
+            { binding: 2, resource: { buffer: streakUBs[i] } }
           ]
         });
       }
@@ -16041,18 +16101,13 @@ async function createBloomChain(device, hdr, makePipe2, makeModule){
         filterTo(targets.downS, targets.veilA, null, 6, VEIL_RADII[0]);
         filterTo(targets.veilA, targets.veilB, null, 7, VEIL_RADII[1]);
       }
-      let blurI = 0;
-      const blurTo = (src, dst, u, v) => {
-        const i = blurI++;
-        tmp4[0]=u; tmp4[1]=v; tmp4[2]=0; tmp4[3]=0;
-        device.queue.writeBuffer(blurUBs[i], 0, tmp4);
-        pass(enc, pBlur, viewOf(dst), getBlurBG(src, i));
-      };
       if(ana){
-        blurTo(targets.bloomB, targets.anamA, 1.4/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 3.0/(270*aspect), 0);
-        blurTo(targets.anamB, targets.anamA, 6.5/(270*aspect), 0);
-        blurTo(targets.anamA, targets.anamB, 14.0/(270*aspect), 0);
+        const {bloomA, streakA, streakB} = targets;
+        [[bloomA, streakA], [streakA, streakB], [streakB, streakA]].forEach(([src, dst], i) => {
+          tmp4[0]=i; tmp4[1]=1/STREAK_SIZE[0]; tmp4[2]=1/STREAK_SIZE[1]; tmp4[3]=0;
+          device.queue.writeBuffer(streakUBs[i], 0, tmp4);
+          pass(enc, pStreak, viewOf(dst), getStreakBG(src, i));
+        });
       }
     }
     return { encode, destroy: () => buffers.forEach(buffer => buffer.destroy()) };
@@ -18719,7 +18774,8 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     pillars: settings.pillars && settings.stars && !apart() && !wormVisible(),
     filmBurn: settings.filmBurn && settings.style === 'cinema' && settings.cam !== 'planet' && !apart(),
     expo, bloom: settings.bloom,
-    ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
+    // Around the hole only: elsewhere lit clouds and ice would draw it too.
+    ana: settings.ana && settings.style === 'cinema' && !planetVisible() && !apart() && !wormVisible(), ghost: settings.ghost, ca: settings.ca, vig: settings.vig,
     ship: shipView(lastFrameT, t, camPos, rot), inside: pilots(), ringShip: ringShipView(t),
     t, sunEvents: sunEvents(diskTime, sunFlareAsked.t0, sunFlareAsked.region, !!reducedMotion?.matches, settings.sunActivity),
     burst: canBurst() ? burstEvents(diskTime, burstAsked, Math.hypot(...camPos), !!reducedMotion?.matches) : [0, 0, 0, 0],

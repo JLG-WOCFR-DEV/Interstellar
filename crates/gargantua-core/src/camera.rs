@@ -1731,7 +1731,13 @@ impl CameraController {
             gas_glow: settings.gas_glow && settings.style == ImageStyle::Cinema,
             expo,
             bloom: settings.bloom,
-            ana: settings.ana,
+            // Around the hole only: elsewhere lit clouds and ice would draw it too.
+            ana: settings.ana
+                && settings.style == ImageStyle::Cinema
+                && !settings.planet_visible()
+                && !settings.sun_visible()
+                && !settings.nebula_visible()
+                && !settings.worm_visible(),
             ghost: settings.ghost,
             ca: settings.ca,
             vig: settings.vig,
@@ -2806,6 +2812,24 @@ mod tests {
         let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
         old.as_object_mut().unwrap().remove("pillars");
         assert!(!serde_json::from_value::<Settings>(old).unwrap().pillars);
+    }
+
+    /// DET10: the lens streak shows around the hole in the Cinema look, and can be
+    /// turned off.
+    #[test]
+    fn streak_only_around_the_hole() {
+        let streak = |set: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::interstellar();
+            set(&mut settings);
+            CameraController::default().step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6).ana
+        };
+        assert!(streak(&|_| {}));
+        assert!(!streak(&|s| s.ana = false));
+        assert!(!streak(&|s| s.style = ImageStyle::Physics));
+        assert!(!streak(&|s| (s.planet, s.cam) = (true, CameraMode::Planet)));
+        for cam in [CameraMode::Sun, CameraMode::Nebula, CameraMode::Wormhole] {
+            assert!(!streak(&|s| (s.worm, s.cam) = (cam == CameraMode::Wormhole, cam)));
+        }
     }
 
     /// SOL6: a flare asked for at the Sun starts at the disc time, on a

@@ -20,9 +20,10 @@ function referencePost(){
   let html = current;
   const start = '/* ---------------- WebGPU renderer', end = '/* ---------------- UI + main';
   html = html.replace(rendererSource(html, start, end), () => rendererSource(before, start, end));
-  for(const name of ['BRIGHT','BLUR','FINAL']){
-    const re = new RegExp('const WGSL_'+name+' = `[\\s\\S]*?`;');
-    const shader = before.match(re);
+  // The streak has replaced the reference's blur.
+  for(const [name, now] of [['BRIGHT','BRIGHT'],['BLUR','STREAK'],['FINAL','FINAL']]){
+    const at = n => new RegExp('const WGSL_'+n+' = `[\\s\\S]*?`;'), re = at(now);
+    const shader = before.match(at(name));
     assert(shader, 'reference post shader '+name);
     html = html.replace(re, () => shader[0]);
   }
@@ -102,15 +103,15 @@ function evenlyLit(html){
           // near_gas_hdr_and_two_scales), the two scales of the scene itself and
           // the edge of the shadow (edge_of_the_shadow_without_dots).
           if(phase === 'after') await page.evaluate(()=>{ filmLook = false; twoScales = false; shadowRing = false; });
-          for(const ana of [false,true]) for(const v of o.views){
-            await H.prepare(page, options, {...v,ana});
+          for(const v of o.views){
+            await H.prepare(page, options, {...v,ana:false});
             const r = await H.render(page, o.samples, true), pixels = Buffer.from(r.b64, 'base64');
             assert.deepEqual([r.w,r.h],[width,height],'fixture canvas dimensions');
-            const key = `${api}-${v.name}-${width}-ana${Number(ana)}`;
+            const key = `${api}-${v.name}-${width}`;
             if(phase === 'before') frames.set(key, pixels);
             else {
               const difference = H.imageStats(frames.get(key), pixels);
-              report.results.push({api, name:v.name, width, height, ana, ...difference});
+              report.results.push({api, name:v.name, width, height, ...difference});
             }
             if(process.env.OUTPUT_DIR){
               fs.mkdirSync(process.env.OUTPUT_DIR, {recursive:true});

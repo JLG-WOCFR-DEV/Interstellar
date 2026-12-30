@@ -22,7 +22,7 @@ const WGSL_SCENE: &str = include_str!("../../../shaders/wgsl/scene.wgsl");
 const WGSL_ACCUM: &str = include_str!("../../../shaders/wgsl/accum.wgsl");
 const WGSL_UPSCALE: &str = include_str!("../../../shaders/wgsl/upscale.wgsl");
 const WGSL_BRIGHT: &str = include_str!("../../../shaders/wgsl/bright.wgsl");
-const WGSL_BLUR: &str = include_str!("../../../shaders/wgsl/blur.wgsl");
+const WGSL_STREAK: &str = include_str!("../../../shaders/wgsl/streak.wgsl");
 const WGSL_BLOOM_DOWN: &str = include_str!("../../../shaders/wgsl/bloom-down.wgsl");
 const WGSL_BLOOM_UP: &str = include_str!("../../../shaders/wgsl/bloom-up.wgsl");
 const WGSL_FINAL: &str = include_str!("../../../shaders/wgsl/final.wgsl");
@@ -157,14 +157,17 @@ struct RenderTargets {
     bloom_b: Tex2D,
     down_q: Tex2D,
     wide_b: Tex2D,
-    anam_a: Tex2D,
-    anam_b: Tex2D,
+    /// The streak of an anamorphic lens (streak.wgsl): its source, then its light.
+    streak: [Tex2D; 2],
     down_e: Tex2D,
     up_e: Tex2D,
     down_s: Tex2D,
     /// Glare of the whole field, for the views among the gas.
     veil: [Tex2D; 2],
 }
+
+/// Whatever the size of the picture, for the same streak in all.
+const STREAK_SIZE: (u32, u32) = (96, 360);
 
 impl RenderTargets {
     fn new(device: &wgpu::Device, sw: u32, sh: u32) -> Self {
@@ -186,8 +189,7 @@ impl RenderTargets {
             bloom_b: Tex2D::new(device, "bloomB", (sw >> 1).max(1), (sh >> 1).max(1), HDR_FORMAT),
             down_q: Tex2D::new(device, "downQ", (sw >> 2).max(1), (sh >> 2).max(1), HDR_FORMAT),
             wide_b: Tex2D::new(device, "wideB", (sw >> 2).max(1), (sh >> 2).max(1), HDR_FORMAT),
-            anam_a: Tex2D::new(device, "anamA", (sw >> 2).max(1), (sh >> 2).max(1), HDR_FORMAT),
-            anam_b: Tex2D::new(device, "anamB", (sw >> 2).max(1), (sh >> 2).max(1), HDR_FORMAT),
+            streak: ["streakA", "streakB"].map(|name| Tex2D::new(device, name, STREAK_SIZE.0, STREAK_SIZE.1, HDR_FORMAT)),
             down_e: Tex2D::new(device, "downE", (sw >> 3).max(1), (sh >> 3).max(1), HDR_FORMAT),
             up_e: Tex2D::new(device, "upE", (sw >> 3).max(1), (sh >> 3).max(1), HDR_FORMAT),
             down_s: Tex2D::new(device, "downS", (sw >> 4).max(1), (sh >> 4).max(1), HDR_FORMAT),
@@ -483,7 +485,7 @@ pub struct GargantuaRenderer {
     air: bool,
     film_look: bool,
     p_bright: wgpu::RenderPipeline,
-    p_blur: wgpu::RenderPipeline,
+    p_streak: wgpu::RenderPipeline,
     p_down: wgpu::RenderPipeline,
     p_up: wgpu::RenderPipeline,
     p_final: wgpu::RenderPipeline,
@@ -502,7 +504,7 @@ pub struct GargantuaRenderer {
     final_ub: wgpu::Buffer,
     fx_ub: wgpu::Buffer,
     bright_ub: wgpu::Buffer,
-    blur_ubs: [wgpu::Buffer; 4],
+    streak_ubs: [wgpu::Buffer; 3],
     bloom_ubs: [wgpu::Buffer; 8],
 
     // Static / uploaded assets
@@ -1279,7 +1281,7 @@ impl GargantuaRenderer {
         let p_accum = make_simple("accum", WGSL_ACCUM, HDR_FORMAT);
         let p_upscale = make_simple("upscale", WGSL_UPSCALE, HDR_FORMAT);
         let p_bright = make_simple("bright", WGSL_BRIGHT, HDR_FORMAT);
-        let p_blur = make_simple("blur", WGSL_BLUR, HDR_FORMAT);
+        let p_streak = make_simple("streak", WGSL_STREAK, HDR_FORMAT);
         let p_down = make_simple("bloom_down", WGSL_BLOOM_DOWN, HDR_FORMAT);
         let p_up = make_simple("bloom_up", WGSL_BLOOM_UP, HDR_FORMAT);
         let p_final = make_simple("final", WGSL_FINAL, output_format);
@@ -1299,7 +1301,7 @@ impl GargantuaRenderer {
         let final_ub = mk_ub("final_ub", 16);
         let fx_ub = mk_ub("fx_ub", 16);
         let bright_ub = mk_ub("bright_ub", 16);
-        let blur_ubs = std::array::from_fn(|i| mk_ub(&format!("blur_ub_{i}"), 16));
+        let streak_ubs = std::array::from_fn(|i| mk_ub(&format!("streak_ub_{i}"), 16));
         let bloom_ubs = std::array::from_fn(|i| mk_ub(&format!("bloom_ub_{i}"), 16));
 
         // Ray cache pipelines (enabled automatically when the device supports >= 48/64 bytes/sample).
@@ -1549,7 +1551,7 @@ impl GargantuaRenderer {
             two_scales: true,
             film_look: true,
             p_bright,
-            p_blur,
+            p_streak,
             p_down,
             p_up,
             p_final,
@@ -1561,7 +1563,7 @@ impl GargantuaRenderer {
             final_ub,
             fx_ub,
             bright_ub,
-            blur_ubs,
+            streak_ubs,
             bloom_ubs,
             black_tex,
             black_cube_view,
@@ -3293,21 +3295,18 @@ impl GargantuaRenderer {
         }
 
         if ana {
-            let steps: [(&wgpu::TextureView, &wgpu::TextureView, f32); 4] = [
-                (&self.targets.bloom_b.view, &self.targets.anam_a.view, 1.4),
-                (&self.targets.anam_a.view, &self.targets.anam_b.view, 3.0),
-                (&self.targets.anam_b.view, &self.targets.anam_a.view, 6.5),
-                (&self.targets.anam_a.view, &self.targets.anam_b.view, 14.0),
-            ];
-            for (i, (src, dst, r)) in steps.into_iter().enumerate() {
+            let [a, b] = &self.targets.streak;
+            let (w, h) = STREAK_SIZE;
+            let steps = [(&self.targets.bloom_a.view, &a.view), (&a.view, &b.view), (&b.view, &a.view)];
+            for (i, (src, dst)) in steps.into_iter().enumerate() {
                 self.queue.write_buffer(
-                    &self.blur_ubs[i],
+                    &self.streak_ubs[i],
                     0,
-                    bytemuck::bytes_of(&Vec4Uniform([r / (270.0 * aspect), 0.0, 0.0, 0.0])),
+                    bytemuck::bytes_of(&Vec4Uniform([i as f32, 1.0 / w as f32, 1.0 / h as f32, 0.0])),
                 );
                 let bg = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("anam_blur_bg"),
-                    layout: &self.p_blur.get_bind_group_layout(0),
+                    label: Some("streak_bg"),
+                    layout: &self.p_streak.get_bind_group_layout(0),
                     entries: &[
                         wgpu::BindGroupEntry {
                             binding: 0,
@@ -3319,11 +3318,11 @@ impl GargantuaRenderer {
                         },
                         wgpu::BindGroupEntry {
                             binding: 2,
-                            resource: self.blur_ubs[i].as_entire_binding(),
+                            resource: self.streak_ubs[i].as_entire_binding(),
                         },
                     ],
                 });
-                draw_fullscreen(encoder, &self.p_blur, dst, &bg, None, self.pass_ts());
+                draw_fullscreen(encoder, &self.p_streak, dst, &bg, None, self.pass_ts());
             }
         }
     }
@@ -3380,7 +3379,7 @@ impl GargantuaRenderer {
             &self.black_tex.view
         };
         let ana_view = if state.bloom_on && state.ana {
-            &self.targets.anam_b.view
+            &self.targets.streak[0].view
         } else {
             &self.black_tex.view
         };
