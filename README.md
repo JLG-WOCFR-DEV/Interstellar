@@ -13,7 +13,7 @@ Visualiser Gargantua, déplacer la caméra et comparer des solutions relativiste
 - **Gargantua**, de la vue large jusque dans le gaz du disque, avec un survol filmé, une chute jusqu’à l’horizon et des éruptions.
 - **Une planète océan**, au ras de vagues géantes, et **une planète de glace**, entre ses canyons.
 - **Le Soleil**, sa surface, ses boucles et sa couronne.
-- **Les Piliers de la Création**, trois colonnes de poussière et leurs étoiles naissantes, en volume.
+- **Les Piliers de la Création**, trois colonnes de poussière et leurs étoiles naissantes, en volume, en lumière visible ou en infrarouge.
 
 Trois éditions partagent les mêmes shaders : la page autonome `index.html`, une version Rust/WebAssembly et une application native. `npm run film` calcule aussi le survol en 4K, hors ligne.
 

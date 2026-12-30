@@ -157,7 +157,7 @@ async function visit(browser, url, options, [width, height], edition) {
   // The Pillars of Creation: carved on the first visit, then drawn, without error.
   await page.click('.nav-step[data-step="1"]');
   await at('nebula');
-  assert.deepEqual((await shots()).map(s => s.id), ['nebula-face', 'nebula-tour', 'nebula-heads', 'nebula-jet', 'nebula-cluster']);
+  assert.deepEqual((await shots()).map(s => s.id), ['nebula-face', 'nebula-tour', 'nebula-heads', 'nebula-jet', 'nebula-cluster', 'nebula-infrared']);
   await page.waitForTimeout(2500);
   const tells = () => page.evaluate(edition => edition === 'rust' ? gargantua.telemetry() : document.getElementById('hud').textContent, edition);
   assert.match(await tells(), /PILIERS DE LA CRÉATION[^]*Couleurs conventionnelles/, 'what is true of the picture is told');
@@ -175,6 +175,27 @@ async function visit(browser, url, options, [width, height], edition) {
   assert.equal((await tells()).match(/[\d,]+ années/)[0], walked, 'the flight gave way');
   assert.notEqual(walked, far, 'S walks back');
   assert.deepEqual(errors, [], 'errors on the flight among the pillars');
+  // Infrared: a way of seeing, on and off from its button or by X, in the link, and
+  // told for what it is. It is no view: it is not marked as one, and J passes over it.
+  const infrared = () => page.evaluate(() => {
+    const button = document.querySelector('.nav-shots [data-shot="nebula-infrared"]');
+    return [button.getAttribute('aria-pressed'), button.getAttribute('aria-current'), new URL(location.href).searchParams.get('infrared')];
+  });
+  const [off, view] = [await infrared(), (await shots()).filter(s => s.on).map(s => s.id)];
+  assert.deepEqual([off[0], off[2]], ['false', null]);
+  await page.click('.nav-shots [data-shot="nebula-infrared"]');
+  assert.deepEqual(await infrared(), ['true', off[1], '1']);
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), view, 'the view stays');
+  await page.waitForFunction(edition => /Infrarouge, interprété[^]*Webb/.test(
+    edition === 'rust' ? gargantua.telemetry() : document.getElementById('hud').textContent), edition, { timeout: 15000 });
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('x');
+  assert.deepEqual(await infrared(), off);
+  await page.click('.nav-shots [data-shot="nebula-cluster"]');
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('j');
+  assert.deepEqual((await shots()).filter(s => s.on).map(s => s.id), ['nebula-face'], 'J passes over the ways of seeing');
+  assert.deepEqual(errors, [], 'errors in infrared');
   await page.click('.nav-step[data-step="1"]');
   await at('gargantua');
   assert.equal((await page.evaluate(sunOptions, [edition])).shown, false, 'Sun options only at the Sun');

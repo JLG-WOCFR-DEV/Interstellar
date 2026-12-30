@@ -1,7 +1,8 @@
 # Gargantua — feuille de route
 
 **30 décembre 2026 · Prochaine étape — à choisir parmi les options.** Les Piliers de la
-Création peuvent se dresser derrière Gargantua, dont la lentille les étire en arcs : une fiction, en
+Création se regardent aussi en infrarouge : la poussière s’efface et dévoile les étoiles
+([NEB6](docs/roadmap/NEBULEUSE.md#résultats-neb6)). Ils peuvent se dresser derrière Gargantua, dont la lentille les étire en arcs : une fiction, en
 option ([NEB5](docs/roadmap/NEBULEUSE.md#résultats-neb5)). La mer de Miller
 au ras des vagues passe de 20 à 16 ms par image : toutes les vues de planète tiennent dans le
 budget à caméra fixe ([PL16](docs/validation/PLANETES.md#la-mer-de-miller-au-ras-des-vagues-pl16)).
@@ -41,7 +42,6 @@ indépendantes.
 | Ordre | Ce que l’on pourra faire | Lot | Effort | Point de départ |
 | --- | --- | --- | --- | --- |
 | Option | Un reflet étiré dans l’objectif, face au disque | [DET10](docs/roadmap/VAISSEAU-DETAIL.md#ordre-des-lots) | S | À décider : effet d’objectif, coupé par défaut ou non |
-| Option | Passer les Piliers en vue infrarouge | [NEB6](docs/roadmap/NEBULEUSE.md#deux-options-indépendantes) | S | À décider : faire varier la transparence de la poussière |
 
 À priorité égale, les lots peuvent être menés séparément. S désigne une intervention
 ciblée, M un changement qui touche plusieurs composants et L un chantier de fond.
@@ -126,7 +126,7 @@ encore le budget de 16,7 ms.
 - **Temps de calcul.** L’horizon rasant (17,2 ms à 1280 × 720) est maintenant la vue mesurée
   la plus lente, juste devant la mer de Miller et le ras de la glace (16,2 ms).
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place, et le ciel
-  déformé par Gargantua aussi (NEB5). La vue infrarouge (NEB6) reste à décider.
+  déformé par Gargantua aussi (NEB5), comme la vue infrarouge (NEB6). Aucun lot ne reste ouvert.
 - **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
   terrain, mesurer le coût des vues proches de la mer et des cockpits déjà disponibles.
 - **Science.** Commencer par [R2, couleur thermique](docs/roadmap/RADIATIF.md#r2).
@@ -145,6 +145,7 @@ encore le budget de 16,7 ms.
 | NEB0 à NEB3 | `node tools/bench-nebula.js --quick` | Rejouer sans `--quick` et comparer les cinq poses, le coût en vol et la mémoire |
 | NEB4 | `node tools/test-physics.js`, `node tools/test-sound.js`, `npm run test:web`, `cargo test --release -p gargantua-wgpu nebula` | Vues des autres destinations identiques au bit près |
 | NEB5 | `cargo test --release -p gargantua-wgpu pillars`, `node tools/test-v1.js` | Option coupée : vues témoins identiques au bit près |
+| NEB6 | `node tools/test-navigator.js`, `cargo test --release -p gargantua-core infrared` | Lumière visible identique au bit près |
 
 ## Passation active
 

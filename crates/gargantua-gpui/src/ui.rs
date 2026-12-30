@@ -684,6 +684,7 @@ pub fn render_overlay(
                                          M          Planète océan / retour Gargantua\n\
                                          V          Traverser le trou de ver\n\
                                          E          Éruption du disque ou du Soleil\n\
+                                         X          Infrarouge (Piliers de la Création)\n\
                                          O / H      Options / HUD performance\n\
                                          Espace     Pause / Lecture\n\
                                          Échap      Fermer les panneaux",

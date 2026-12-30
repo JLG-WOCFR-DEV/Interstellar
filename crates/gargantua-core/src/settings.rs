@@ -198,6 +198,9 @@ pub struct Settings {
     /// The Pillars of Creation behind the hole: a fiction (NEB5).
     #[serde(default)]
     pub pillars: bool,
+    /// The Pillars of Creation seen in infrared: their dust lets the light through (NEB6).
+    #[serde(default)]
+    pub infrared: bool,
     pub point_stars: u8, // 0 = baked texture, 1 = point stars, 2 = diffuse only
     pub ana: bool,
     pub ghost: bool,
@@ -291,6 +294,7 @@ impl Settings {
             bloom_on: true,
             stars: true,
             pillars: false,
+            infrared: false,
             point_stars: 1,
             ana: false,
             ghost: false,

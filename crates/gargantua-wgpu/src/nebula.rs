@@ -18,6 +18,8 @@ const AGES: usize = 12;
 /// Over the whole sphere, the cluster's and the young ones first.
 const STARS: u32 = 9000;
 const NEAR_STARS: u32 = 31;
+/// Those only infrared shows, after the others.
+const HIDDEN_STARS: u32 = 9000;
 /// What nebula.wgsl reads of the uniform of the scene.
 const VIEW: usize = 96;
 
@@ -160,7 +162,8 @@ impl Nebula {
         let mut pass = pass(encoder, "nebula_stars", target, wgpu::LoadOp::Load, ts);
         pass.set_pipeline(self.pipelines[1].get());
         pass.set_bind_group(0, group, &[]);
-        pass.draw(0..4, 0..if sky { STARS } else { NEAR_STARS });
+        let stars = if view.jitter_pad[3] > 0.0 { STARS + HIDDEN_STARS } else { STARS };
+        pass.draw(0..4, 0..if sky { stars } else { NEAR_STARS });
     }
 
     /// Carves the volume out of the gas, then lights it: 9 MB kept, 40 more

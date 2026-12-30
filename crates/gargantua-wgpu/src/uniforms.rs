@@ -103,7 +103,7 @@ impl SceneUniform {
             jitter_pad: if state.sun {
                 [state.jx, state.jy, state.sun_options[1], state.sun_options[2]]
             } else {
-                [state.jx, state.jy, if state.kerr { 1.0 } else { 0.0 }, spin]
+                [state.jx, state.jy, if state.kerr { 1.0 } else { 0.0 }, if state.nebula { state.infrared } else { spin }]
             },
             beta_pad: if state.sun {
                 state.sun_events[1]
