@@ -13,7 +13,7 @@ use gargantua_core::{
 use crate::timer::CompletionTimer;
 use crate::hold;
 use crate::lazy::LazyPipeline;
-use crate::nebula::Nebula;
+use crate::nebula::{Nebula, PillarCopy, PillarSky};
 use crate::timer::{GpuTimingSource, TimestampTimer};
 use crate::uniforms::{SceneUniform, ShipUniform, Vec4Uniform};
 
@@ -310,6 +310,7 @@ struct RayCacheKey {
     compare: bool,
     cinema: bool,
     stars: bool,
+    pillars: bool,
     point_stars: u8,
 }
 
@@ -330,6 +331,7 @@ impl RayCacheKey {
             compare: state.compare,
             cinema: state.style != ImageStyle::Physics,
             stars: state.stars,
+            pillars: state.pillars,
             point_stars: state.point_stars,
         }
     }
@@ -492,6 +494,7 @@ pub struct GargantuaRenderer {
     // Samplers & uniform buffers
     /// The Pillars of Creation, a scene of their own.
     nebula: Nebula,
+    pillar_sky: PillarSky,
     samp_sky: wgpu::Sampler,
     samp_clamp: wgpu::Sampler,
     scene_ub: wgpu::Buffer,
@@ -525,11 +528,13 @@ pub struct GargantuaRenderer {
     /// Whole and half size, by `GLOW_SCENES`.
     p_glow: [[LazyPipeline; 2]; GLOW_SCENES.len()],
     glow_drawn: bool,
+    pillars_drawn: bool,
     glow_module: wgpu::ShaderModule,
     table_ready: bool,
 
     // Cached scene bind groups for stars_on = [false, true]
-    scene_bgs: [Option<wgpu::BindGroup>; 2],
+    /// Without the sky, with it, and with the pillars in it.
+    scene_bgs: [Option<wgpu::BindGroup>; 3],
 
     // Targets & frame state
     targets: RenderTargets,
@@ -1494,9 +1499,11 @@ impl GargantuaRenderer {
         };
 
         let nebula = Nebula::new(&device, &vs_mod);
+        let pillar_sky = PillarSky::new(&device, &nebula);
 
         let mut renderer = Self {
             nebula,
+            pillar_sky,
             device,
             queue,
             output_format,
@@ -1575,9 +1582,10 @@ impl GargantuaRenderer {
             glow_baked: std::cell::Cell::new(false),
             p_glow,
             glow_drawn: false,
+            pillars_drawn: false,
             glow_module: scene_mod.clone(),
             table_ready: false,
-            scene_bgs: [None, None],
+            scene_bgs: [None, None, None],
             targets,
             ray_cache: RayCacheState {
                 pipelines: rc_pipelines,
@@ -1808,6 +1816,7 @@ impl GargantuaRenderer {
             ..Default::default()
         });
         self.sky_tex = Some((tex, view));
+        self.pillar_sky.made = None;
         self.rebuild_scene_bind_groups();
         self.invalidate();
     }
@@ -1855,6 +1864,7 @@ impl GargantuaRenderer {
             ..Default::default()
         });
         self.grid_tex = Some((grid, view));
+        self.pillar_sky.made = None;
         self.rebuild_scene_bind_groups();
         self.invalidate();
     }
@@ -1869,8 +1879,12 @@ impl GargantuaRenderer {
     }
 
     fn rebuild_scene_bind_groups(&mut self) {
-        for stars_on in [false, true] {
-            let sky_view = if stars_on {
+        let pillars = self.pillar_sky.made.as_ref();
+        for (i, stars_on) in [false, true, true].into_iter().enumerate() {
+            let pillars = pillars.filter(|_| i == 2);
+            let sky_view = if let Some(made) = pillars {
+                &made.sky
+            } else if stars_on {
                 self.sky_tex
                     .as_ref()
                     .map(|(_, v)| v)
@@ -1878,7 +1892,9 @@ impl GargantuaRenderer {
             } else {
                 &self.black_cube_view
             };
-            let diff_view = if stars_on {
+            let diff_view = if let Some(made) = pillars {
+                &made.diffuse
+            } else if stars_on {
                 self.diff_tex
                     .as_ref()
                     .map(|(_, v, _)| v)
@@ -1886,7 +1902,9 @@ impl GargantuaRenderer {
             } else {
                 &self.black_cube_view
             };
-            let grid_view = if stars_on {
+            let grid_view = if let Some(made) = pillars {
+                &made.stars
+            } else if stars_on {
                 self.grid_tex
                     .as_ref()
                     .map(|(_, v)| v)
@@ -1948,8 +1966,37 @@ impl GargantuaRenderer {
                     },
                 ],
             });
-            self.scene_bgs[usize::from(stars_on)] = Some(bg);
+            self.scene_bgs[i] = Some(bg);
         }
+    }
+
+    /// Which of `scene_bgs` this picture reads.
+    fn sky_of(&self, state: &RenderState) -> usize {
+        if self.pillar_sky.made.is_some() && state.pillars { 2 } else { usize::from(state.stars) }
+    }
+
+    /// Whether the pillars can be put in the sky. Their pipelines are asked for
+    /// here, and the sky stays without them meanwhile.
+    fn pillars_for(&self, state: &RenderState) -> bool {
+        state.pillars && self.sky_ready() && self.grid_tex.is_some() && (!self.background || self.pillar_sky.ready(&self.device))
+    }
+
+    /// Puts the pillars in the sky, or lets go of them. The other places, which
+    /// never show them, leave them as they are.
+    fn sync_pillars(&mut self, state: &RenderState) {
+        if state.nebula || state.sun || state.worm > 0 || !state.stars {
+            return;
+        }
+        if state.pillars == self.pillar_sky.made.is_some() || (state.pillars && !self.pillars_for(state)) {
+            return;
+        }
+        if !state.pillars {
+            self.pillar_sky.made = None;
+        } else if let (Some(sky), Some(diffuse), Some(atlas)) = (&self.sky_tex, &self.diff_tex, &self.grid_tex) {
+            self.pillar_sky.make((&self.device, &self.queue), &self.nebula, [&diffuse.0, &sky.0], &atlas.0);
+        }
+        self.rebuild_scene_bind_groups();
+        self.invalidate();
     }
 
     /// Compiles missing pipelines in the background instead of at once; the
@@ -2220,13 +2267,15 @@ impl GargantuaRenderer {
     }
 
     /// Whether the ring of this view has just been compiled, or left, or its
-    /// ship compiled. The host then starts a new accumulation: a still image
+    /// ship or the pillars of its sky compiled. The host then starts a new accumulation: a still image
     /// would stay without them.
     pub fn late_arrived(&mut self, state: &RenderState) -> bool {
         let drawn = self.ring_for(state).is_some();
         let ring = std::mem::replace(&mut self.ring_drawn, drawn) != drawn;
         let drawn = self.glow_for(state).is_some();
         let ring = ring | (std::mem::replace(&mut self.glow_drawn, drawn) != drawn);
+        let drawn = self.pillars_for(state);
+        let ring = ring | (std::mem::replace(&mut self.pillars_drawn, drawn) != drawn);
         let wanted = self.ship && state.ship.is_some();
         let snows = self.wants_snow(state);
         let missed = (wanted
@@ -2606,6 +2655,7 @@ impl GargantuaRenderer {
         state: &RenderState,
         allow_probe: bool,
     ) -> bool {
+        self.sync_pillars(state);
         self.ray_cache.update_motion(state.moving, state.frame_now_ms);
 
         if state.reuse_scene
@@ -2663,7 +2713,7 @@ impl GargantuaRenderer {
 
         let dest_i = if use_history { 1 - self.accum_i } else { 0 };
         let (color_w, color_h) = reduced_dims.unwrap_or((sc_w, sc_h));
-        let diff_w = self.diff_tex.as_ref().map(|(_, _, w)| *w).unwrap_or(1);
+        let diff_w = if self.sky_of(state) == 2 { PillarCopy::SIZE } else { self.diff_tex.as_ref().map(|(_, _, w)| *w).unwrap_or(1) };
         let point_ready = self.grid_tex.is_some();
 
         let ub = SceneUniform::from_state(
@@ -2729,7 +2779,7 @@ impl GargantuaRenderer {
             if state.ring_ship.is_some() || state.ship.is_some_and(|s| !s.inside) {
                 self.targets.ensure_air(&self.device, color_w, color_h);
             }
-            let scene_bg = self.scene_bgs[usize::from(state.stars)]
+            let scene_bg = self.scene_bgs[self.sky_of(state)]
                 .as_ref()
                 .expect("scene bind group initialized");
             let target = if reduced {
@@ -3013,7 +3063,7 @@ impl GargantuaRenderer {
         let variant = self.ray_cache.pipelines.get(layout).unwrap();
 
         if self.ray_cache.key.as_ref() != Some(&key) {
-            let scene_bg = self.scene_bgs[usize::from(state.stars)]
+            let scene_bg = self.scene_bgs[self.sky_of(state)]
                 .as_ref()
                 .expect("scene bind group initialized");
             let attachments: Vec<Option<wgpu::RenderPassColorAttachment<'_>>> = self
@@ -3077,7 +3127,7 @@ impl GargantuaRenderer {
                 self.pass_ts(),
         );
         self.ray_cache.shades += 1;
-        let scene_bg = self.scene_bgs[usize::from(state.stars)].as_ref().expect("scene bind group initialized");
+        let scene_bg = self.scene_bgs[self.sky_of(state)].as_ref().expect("scene bind group initialized");
         let front = self.draw_front(encoder, state, scene_bg);
         self.draw_over(encoder, state, dst_tex, scene_bg, front.as_ref());
 
@@ -3564,7 +3614,7 @@ fn make_grid_tex(device: &wgpu::Device, label: &str, n: u32, layers: u32) -> wgp
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
         format: wgpu::TextureFormat::Rgba32Uint,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::COPY_SRC,
         view_formats: &[],
     })
 }
@@ -3698,7 +3748,7 @@ pub(crate) fn bgl_sampler(binding: u32) -> wgpu::BindGroupLayoutEntry {
     }
 }
 
-fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
+pub(crate) fn bgl_tex_cube(binding: u32) -> wgpu::BindGroupLayoutEntry {
     wgpu::BindGroupLayoutEntry {
         binding,
         visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,

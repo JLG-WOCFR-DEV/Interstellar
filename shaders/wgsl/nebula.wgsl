@@ -215,6 +215,15 @@ fn cube(ray: vec3f) -> vec2f {
   let hi = max(a,b);
   return vec2f(max(0.,max(lo.x,max(lo.y,lo.z))), min(hi.x,min(hi.y,hi.z)));
 }
+// Seen whole, behind Gargantua, the cube shows its sides, which cut the bank
+// straight: there the matter thins out before it reaches them.
+var<private> frayed: bool = false;
+fn matter(p: vec3f) -> vec4f {
+  let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+  if (!frayed) { return v; }
+  let far = smoothstep(.55,.98,max(max(abs(p.x),abs(p.z)),-p.y));
+  return vec4f(v.x-.9*far*far,v.yz,v.w*(1.-far)*(1.-far));
+}
 // Folds finer than the volume, as long as a pixel can show them: what they add
 // to the field, and the dark lanes they draw in the lit dust.
 fn relief(p: vec3f, px: f32) -> vec2f {
@@ -267,7 +276,7 @@ fn dimmed(ray: vec3f, far: f32) -> vec3f {
   var od = 0.;
   for (var i=0; i<220 && t<end && od<8.; i++) {
     let p = camera.eye.xyz+t*ray;
-    let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+    let v = matter(p);
     var left = v.x*SPAN+FLOOR;
     let px = t*pixel();
     if (left>-.36) { left += relief(p,px).x*smoothstep(-.36,-.14,left)*(1.-.55*v.w); }
@@ -394,10 +403,14 @@ fn sky(ray: vec3f, angle: f32) -> vec3f {
 // NEBULA_EXPO in camera.rs brings the picture back.
 const GAIN = 4.;
 @fragment fn fsNebula(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let eye = camera.eye.xyz;
   var uv = vec2f(2.,-2.)*at.xy/camera.res.xy+vec2f(-1.,1.)+camera.jitter.xy;
   uv.x *= camera.res.x/camera.res.y;
   let ray = normalize(uv.x*camera.right.xyz+uv.y*camera.up.xyz-camera.eye.w*camera.back.xyz);
+  return vec4f(min(seen(ray)*GAIN,vec3f(65504.)),1.);
+}
+// All the light that comes along a ray, but for the stars.
+fn seen(ray: vec3f) -> vec3f {
+  let eye = camera.eye.xyz;
   let span = cube(ray);
   let toStar = cluster-eye;
   let starDepth = dot(toStar,ray);
@@ -416,7 +429,7 @@ const GAIN = 4.;
   var solidBefore = 0.;
   for (var i=0; i<420 && t<span.y; i++) {
     let p = eye+t*ray;
-    let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+    let v = matter(p);
     var left = v.x*SPAN+FLOOR;
     let px = t*pixel();
     var lane = 1.;
@@ -479,5 +492,112 @@ const GAIN = 4.;
     t += dt;
   }
   color += trans*sky(ray,angle) + starTrans*glow + select(vec3f(0.),beamTrans*beam.xyz,beam.w>0.);
-  return vec4f(min(color*GAIN,vec3f(65504.)),1.);
+  return color;
+}
+
+// Behind Gargantua: the pillars drawn once into a copy of its sky, which the
+// lens then bends like any other. Nothing in the sky of the galaxy is there: it
+// is a fiction. The eye is camera.eye, camera.res the size of a face.
+@group(0) @binding(8) var around: texture_cube<f32>;
+@group(0) @binding(9) var starsIn: texture_2d_array<u32>;
+@group(0) @binding(10) var starsOut: texture_storage_2d_array<rgba32uint,write>;
+@group(0) @binding(11) var starry: texture_cube<f32>;
+@group(0) @binding(12) var starless: texture_cube<f32>;
+// Where a direction of the sky points among the pillars: they stand beside the
+// hole as the first view shows it, a little over the disk. None of their edges may
+// fall right behind it: the lens would draw that edge as a hard circle.
+const TURN = vec2f(.06,-.06); // to the right and up, in radians
+fn among(d: vec3f) -> vec3f {
+  let c = cos(TURN);
+  let s = sin(TURN);
+  let e = vec3f(c.x*d.x+s.x*d.z,d.y,c.x*d.z-s.x*d.x);
+  return vec3f(e.x,c.y*e.y-s.y*e.z,c.y*e.z+s.y*e.y);
+}
+// Direction of a point of a face, y up, as scene.wgsl reads them.
+fn faceRay(face: u32, p: vec2f) -> vec3f {
+  switch (face) {
+    case 0u: { return vec3f(1.,p.y,-p.x); }
+    case 1u: { return vec3f(-1.,p.y,p.x); }
+    case 2u: { return vec3f(p.x,1.,-p.y); }
+    case 3u: { return vec3f(p.x,-1.,p.y); }
+    case 4u: { return vec3f(p.x,p.y,1.); }
+    default: { return vec3f(-p.x,p.y,-1.); }
+  }
+}
+// How much of the sky is theirs: its edge is torn like a cloud. It closes sooner
+// below, over the foot of the bank, which the volume cuts straight.
+fn window(ray: vec3f) -> f32 {
+  let off = acos(clamp(-ray.z,-1.,1.))*(1.+.85*smoothstep(.10,.40,-ray.y));
+  if (off>1.) { return 0.; }
+  return 1.-smoothstep(.30,.74,off+.16*cloud(ray*2.6+5.,4));
+}
+struct Face { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) face: u32, @location(2) @interpolate(flat) mip: f32 }
+@vertex fn vsFace(@builtin(vertex_index) i: u32, @builtin(instance_index) which: u32) -> Face {
+  let p = vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.;
+  return Face(vec4f(p,0.,1.),p,which&7u,f32(which>>3u));
+}
+// Against the disk: in their own view the eye is used to the dark.
+const SHINE = 11.;
+@fragment fn fsFace(in: Face) -> @location(0) vec4f {
+  let to = normalize(faceRay(in.face,in.p));
+  let back = textureSampleLevel(around,linearClamp,to,0.);
+  let ray = among(to);
+  let part = window(ray);
+  if (part<=0.) { return back; }
+  frayed = true;
+  var light = seen(ray);
+  for (var i=0u; i<CLUSTER+YOUNG; i++) {
+    let star = source(i);
+    let there = normalize(star.rel);
+    let off = length(there-ray)/pixel();
+    if (off<8.) { light += star.light*dimmed(there,star.far)*(exp(-off*off*.62)+.020/(1.+off*off*.10)*(1.-off/8.)); }
+  }
+  let rgb = mix(back.rgb,light*SHINE,part);
+  // The fourth is what the Doppler shift needs: luminance by temperature.
+  return vec4f(rgb,mix(back.a,.65*dot(light*SHINE,vec3f(.2126,.7152,.0722)),part));
+}
+// A smaller face from the one before: each point falls between four of them.
+@fragment fn fsShrink(in: Face) -> @location(0) vec4f {
+  return textureSampleLevel(around,linearClamp,faceRay(in.face,in.p),0.);
+}
+// Where the lens squeezes the sky, scene.wgsl reads the cube that holds the stars
+// too: each of its mips again, with the pillars in, and those stars behind dust.
+@fragment fn fsStarry(in: Face) -> @location(0) vec4f {
+  let to = normalize(faceRay(in.face,in.p));
+  let back = textureSampleLevel(starry,linearClamp,to,in.mip);
+  let ray = among(to);
+  let part = window(ray);
+  if (part<=0.) { return back; }
+  frayed = true;
+  let size = vec3f(f32(textureDimensions(starry).x),f32(textureDimensions(starless).x),f32(textureDimensions(around).x));
+  let lod = max(vec2f(0.),in.mip+log2(size.yz/size.x));
+  let stars = max(back-textureSampleLevel(starless,linearClamp,to,lod.x),vec4f(0.));
+  let left = mix(vec3f(1.),dimmed(ray,1e9),part);
+  return textureSampleLevel(around,linearClamp,to,lod.y)+stars*vec4f(left,left.y);
+}
+// The stars of the galaxy go out behind the dust. Their atlas (skyQuadStars in
+// scene.wgsl) lists for each cell the stars that may show there; those of all
+// the cells that know a star write the same.
+fn starRecord(address: u32) -> vec4u {
+  return textureLoad(starsIn,vec2i(vec2u(address,address>>8u)&vec2u(255u)),address>>16u,0);
+}
+@compute @workgroup_size(8,8)
+fn veilStars(@builtin(global_invocation_id) id: vec3u) {
+  frayed = true;
+  var entry = textureLoad(starsIn,id.xy,id.z,0);
+  let count = max(entry.w>>24u,entry.z>>24u);
+  var tail = entry.w&0x00ffffffu;
+  for (var i=0u; i<count; i++) {
+    if (i>0u) { entry = starRecord(tail); tail++; }
+    let ray = among(normalize(faceRay(id.z,bitcast<vec2f>(entry.xy))));
+    let part = window(ray);
+    if (part<=0.) { continue; }
+    let left = mix(vec3f(1.),dimmed(ray,1e9),part);
+    let address = entry.z&0x000fffffu;
+    let rest = bitcast<vec4f>(starRecord(address));
+    let thermal = bitcast<vec4f>(starRecord(address+1u));
+    let at = vec2u(address,address+1u);
+    textureStore(starsOut,vec2u(at.x,at.x>>8u)&vec2u(255u),at.x>>16u,bitcast<vec4u>(vec4f(rest.rgb*left,rest.w)));
+    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb,thermal.w*left.y)));
+  }
 }

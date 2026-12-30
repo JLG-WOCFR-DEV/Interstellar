@@ -694,6 +694,49 @@ mod tests {
         assert!(before == gpu.render_and_read_rgba(&hole).expect("orbit render"), "the hole changed");
     }
 
+    /// The pillars in the sky of the hole (NEB5): they show, with the light shifted
+    /// or not, from the stars drawn as points or baked; the sky behind the camera
+    /// stays as it was, stars included, and so does everything once they are off.
+    #[test]
+    fn pillars_behind_the_hole() {
+        let (w, h) = (320u32, 180u32);
+        let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
+        let (sky, tables) = baked();
+        gpu.renderer.upload_sky_assets(&sky);
+        gpu.renderer.upload_tables(&tables);
+        for (doppler, point_stars) in [(false, 1), (true, 1), (false, 0)] {
+            let mut settings = Settings::interstellar();
+            (settings.doppler, settings.point_stars) = (doppler, point_stars);
+            let mut draw = |pillars, away: bool| {
+                settings.pillars = pillars;
+                let mut state = CameraController::default().step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+                assert_eq!(state.pillars, pillars);
+                if away {
+                    // Its back to the hole: right and back of the camera turn round.
+                    for i in [0, 1, 2, 6, 7, 8] {
+                        state.cam_rot[i] = -state.cam_rot[i];
+                    }
+                }
+                gpu.renderer.reset_history();
+                gpu.render_and_read_rgba(&state).expect("render")
+            };
+            let (before, behind) = (draw(false, false), draw(false, true));
+            let (with, behind_with) = (draw(true, false), draw(true, true));
+            assert!(with == draw(true, false), "the same state renders the same image");
+            // The gas on the left of the pillars, over the disk.
+            let blue = |picture: &[u8]| {
+                let at = |x: u32, y: u32| ((y * w + x) * 4) as usize;
+                let place = (4..30).flat_map(|y| (40..130).map(move |x| (x, y)));
+                place.map(|(x, y)| picture[at(x, y) + 2] as f64).sum::<f64>() / (26.0 * 90.0)
+            };
+            assert!(blue(&with) > blue(&before) + 10.0, "no gas: {} then {}", blue(&before), blue(&with));
+            assert!(behind.iter().any(|&x| x > 60 && x < 255), "stars behind the camera");
+            let moved = behind.iter().zip(&behind_with).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+            assert!(moved <= 2, "the sky behind the camera changed by {moved}");
+            assert!(before == draw(false, false), "the hole changed");
+        }
+    }
+
     /// The Sun's own pipeline under gpui's limits: a disc darker and redder at
     /// the limb in white light, the corona past it in Cinema, the same image
     /// twice, and Gargantua untouched after the visit.
@@ -2669,6 +2712,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
                 state.burst = gargantua_core::burst::events(cam.disk_time, Some((cam.disk_time - age - way, place)), 20.0, false);
             }
             state.gas_glow = env("GLOW").is_some();
+            state.pillars = env("PILLARS").is_some();
             state.moving = false;
             state.use_cache &= env("DIRECT").is_none();
             state.hold = env("HOLD").as_deref() != Some("0");

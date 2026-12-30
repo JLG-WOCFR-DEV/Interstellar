@@ -194,7 +194,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const dirty=()=>page.evaluate(()=>{
     settings.metric='schwarzschild';settings.spin=0.2;settings.style='physics';settings.doppler=true;
     settings.expo=0.25;settings.ana=true;settings.ghost=true;settings.ca=true;settings.vig=false;
-    settings.fov=70;settings.jets=true;settings.compare=true;settings.cam='free';settings.filmBurn=true;settings.gasGlow=true;
+    settings.fov=70;settings.jets=true;settings.compare=true;settings.cam='free';settings.filmBurn=true;settings.gasGlow=true;settings.pillars=true;
     yaw=1.2;pitch=0.4;dist=8;vyaw=vpitch=0;
    });
    const read=()=>page.evaluate(()=>{
@@ -204,6 +204,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
      fov:settings.fov,pitch,dist,yaw,expo:settings.expo,ana:settings.ana,ghost:settings.ghost,
      filmBurn:settings.filmBurn,filmBox:document.getElementById('oFilmBurn').checked,film:p.get('film'),
      gasGlow:settings.gasGlow,glowBox:document.getElementById('oGasGlow').checked,glow:p.get('glow'),
+     pillars:settings.pillars,pillarBox:document.getElementById('oPillars').checked,pillarLink:p.get('pillars'),
      ca:settings.ca,vig:settings.vig,jets:settings.jets,compare:settings.compare,cam:settings.cam,
      dopplerBox:document.getElementById('oDoppler').checked,
      anaBox:document.getElementById('oAna').checked,ghostBox:document.getElementById('oGhost').checked,
@@ -228,6 +229,7 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
     assert.equal(s.expoLabel,'-4.0 EV');assert.equal(s.barDoppler,'0');assert.equal(s.copied,s.url);
     assert.equal(s.filmBurn,false);assert.equal(s.filmBox,false);assert.equal(s.film,null);
     assert.equal(s.gasGlow,false);assert.equal(s.glowBox,false);assert.equal(s.glow,null);
+    assert.equal(s.pillars,false);assert.equal(s.pillarBox,false);assert.equal(s.pillarLink,null);
     assert.equal(s.params.kerr,'1');assert.equal(s.params.spin,'0.6');assert.equal(s.params.yaw,'0.2800');
     assert.equal(s.params.pitch,'0.0600');assert.equal(s.params.dist,'17.500');assert.equal(s.params.fov,'46');
     assert.equal(s.params.expo,'0.0625');assert.equal(s.params.doppler,'0');assert.equal(s.params.style,null);
@@ -251,6 +253,12 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    const film=()=>page.evaluate(()=>({on:settings.filmBurn,box:document.getElementById('oFilmBurn').checked,link:viewUrl().searchParams.get('film')}));
    // The volumetric light goes the same way.
    const glow=()=>page.evaluate(()=>({on:settings.gasGlow,box:document.getElementById('oGasGlow').checked,link:viewUrl().searchParams.get('glow')}));
+   // So do the pillars in the sky, which bring it back.
+   const pillars=()=>page.evaluate(()=>({on:settings.pillars,box:document.getElementById('oPillars').checked,sky:settings.stars,link:viewUrl().searchParams.get('pillars')}));
+   await page.evaluate(()=>document.getElementById('oStars').click());
+   assert.equal((await pillars()).sky,false);
+   await page.evaluate(()=>document.getElementById('oPillars').click());
+   assert.deepEqual(await pillars(),{on:true,box:true,sky:true,link:'1'});
    await page.evaluate(()=>document.getElementById('oFilmBurn').click());
    await page.evaluate(()=>document.getElementById('oGasGlow').click());
    assert.deepEqual(await glow(),{on:true,box:true,link:'1'});
@@ -259,10 +267,12 @@ const out=process.env.OUTPUT_DIR||'artifacts/v1-review';fs.mkdirSync(out,{recurs
    await ready();
    assert.deepEqual(await film(),{on:true,box:true,link:'1'},'the link keeps the film');
    assert.deepEqual(await glow(),{on:true,box:true,link:'1'},'the link keeps the light');
+   assert.deepEqual(await pillars(),{on:true,box:true,sky:true,link:'1'},'the link keeps the pillars');
    await page.goto(clicked.copied);
    await ready();
    assert.deepEqual(await film(),{on:false,box:false,link:null},'a link without it is the default image');
    assert.deepEqual(await glow(),{on:false,box:false,link:null});
+   assert.deepEqual(await pillars(),{on:false,box:false,sky:true,link:null});
    const reloaded=await page.evaluate(()=>({
     metric:settings.metric,spin:settings.spin,style:settings.style,doppler:settings.doppler,
     fov:settings.fov,pitch,dist,yaw,expo:settings.expo,cam:settings.cam,

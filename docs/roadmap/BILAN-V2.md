@@ -168,7 +168,8 @@ piliers dessinés par une érosion simulée et une peau de gaz lumineuse
 ([contrôles](NEBULEUSE.md#résultats-neb1-et-neb2)). NEB3 ajoute 9 000 étoiles qui
 rougissent et s’éteignent derrière la poussière ([contrôles](NEBULEUSE.md#résultats-neb3)). NEB4 en fait la
 cinquième destination des trois éditions, avec caméra libre, survol guidé et ambiance
-([contrôles](NEBULEUSE.md#résultats-neb4)).
+([contrôles](NEBULEUSE.md#résultats-neb4)). NEB5 les place, en option, dans le ciel de
+Gargantua ([contrôles](NEBULEUSE.md#résultats-neb5)).
 
 ## Planètes (25 décembre 2026)
 
