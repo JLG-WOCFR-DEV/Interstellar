@@ -283,7 +283,32 @@ function state(extra={}){
       assert.equal(next[1].target,seed,'history alternates back to the seed target');
 
     }
+    for(const [width,height] of [[NaN, NaN], [-10, 0], [undefined, 100]]){
+      renderer.resize(width, height);
+      assert.equal(Number.isInteger(e.canvas.width) && e.canvas.width >= 1, true, 'non-finite resize produces valid width');
+      assert.equal(Number.isInteger(e.canvas.height) && e.canvas.height >= 1, true, 'non-finite resize produces valid height');
+    }
     renderer.destroy();assert.equal(e.live.size,0,'all textures and buffers released');
+    renderer.resize(640, 360);
+    assert.equal(e.live.size, 0, 'resize after destroy allocates no GPU resources');
     console.log('ok    WebGPU F5: pass counts, radii, bindings, frozen toggles, tiny/empty viewports, resize and disposal');
+  }
+  {
+    const e = environment({maxTextureDimension2D: 2048});
+    e.globals.devicePixelRatio = 2; e.globals._dprCap = 2; e.globals._q = 1;
+    const renderer = await e.globals.createGPURenderer(e.canvas);
+    renderer.resize(2560, 1440);
+    assert.equal(e.canvas.width, 2048, 'oversized viewport clamps to maxTextureDimension2D');
+    assert.equal(e.canvas.height, 1152, 'oversized viewport clamp preserves aspect ratio');
+    assert.equal(e.globals.isSoftwareAdapter({isFallbackAdapter: true}), true);
+    assert.equal(e.globals.isSoftwareAdapter({description: 'llvmpipe (LLVM 17)'}), true);
+    assert.equal(e.globals.isSoftwareAdapter({description: 'Google SwiftShader'}), true);
+    assert.equal(e.globals.isSoftwareAdapter({vendor: 'apple', description: 'Apple M4'}), false);
+    assert.equal(e.globals.isLowPowerAdapter({vendor: 'intel', description: 'Intel(R) UHD Graphics 620'}), true);
+    assert.equal(e.globals.isLowPowerAdapter({vendor: 'intel', description: 'Intel(R) Arc(TM) A770'}), false);
+    assert.equal(e.globals.isLowPowerAdapter({vendor: 'apple', description: 'Apple M4'}), false);
+    renderer.destroy();
+    assert.equal(e.live.size, 0, 'clamped renderer releases all resources');
+    console.log('ok    WebGPU resize bounds, post-destroy guard and adapter classification');
   }
 })().catch(e=>{console.error(e);process.exitCode=1;});

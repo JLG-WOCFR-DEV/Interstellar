@@ -117,3 +117,75 @@ for(const [yaw, pitch, dist, code, light] of [[.28, .07, 9.5, 883146, 6.3820], [
 }
 console.log('ok    eruptions of the disk: schedule and places of the Rust edition');
 console.log('ok    camera inertia, pitch bounds, free motion, cinematic continuity and period, geodesic step and pause');
+
+// Adaptive _dprCap and small-GPU starting defaults in createQualityPilot.
+{
+  const storage = new Map();
+  let resizes = 0, resets = 0;
+  const ctx = vm.createContext({
+    Math, Number, JSON, Array, Object,
+    DEFAULT_MOTION_SCALE: 0.6,
+    devicePixelRatio: 2,
+    autoQuality: true,
+    _q: 0.7, _motionScale: 0.6, _steps: 120, _dprCap: 1.25,
+    kerrRays: () => true,
+    clampNum(v, lo, hi, fb){ const n = Number(v); return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : fb; },
+    localStorage: {getItem: k => storage.has(k) ? storage.get(k) : null, setItem: (k, v) => storage.set(k, String(v))},
+    resizeRenderer(){ resizes++; ctx.pilot.reset(); },
+    resetAccum(){ resets++; }
+  });
+  vm.runInContext(
+    ['isSoftwareAdapter', 'isLowPowerAdapter', 'autoDprCap', 'createQualityPilot']
+      .map(declaration).join('\n'),
+    ctx
+  );
+
+  // Software GPU starts at low scale, steps, and 1.0 DPR even on HiDPI screens.
+  ctx.pilot = ctx.createQualityPilot({description: 'llvmpipe'});
+  ctx.pilot.start();
+  assert.deepEqual([ctx._q, ctx._steps, ctx._dprCap], [0.35, 48, 1]);
+
+  // Modest iGPU starts gently at 1.0 DPR.
+  ctx.pilot = ctx.createQualityPilot({vendor: 'intel', description: 'Intel(R) UHD Graphics 620'});
+  ctx.pilot.start();
+  assert.deepEqual([ctx._q, ctx._steps, ctx._dprCap], [0.55, 80, 1]);
+
+  // Fast HiDPI GPU starts at 1.25 DPR, drops to 1.0 when slow, and rises up to 1.5/2.0 with headroom.
+  ctx.pilot = ctx.createQualityPilot({vendor: 'apple', description: 'Apple M4'});
+  ctx.pilot.start();
+  assert.deepEqual([ctx._q, ctx._steps, ctx._dprCap], [0.7, 120, 1.25]);
+
+  const feed = (n, ms, moving, t0) => {
+    for(let i = 0; i < n; i++){
+      ctx.pilot.track({moving, intro: false, now: t0 + i * 20, timestamps: true}).report(ms);
+    }
+  };
+  resizes = 0;
+  feed(12, 60, false, 3000);
+  assert(ctx._q <= 0.55, 'slow rest lowers scale');
+  assert.equal(ctx._dprCap, 1, 'slow rest lowers _dprCap to 1');
+  assert.equal(resizes, 1, 'at most one resize at rest');
+  // Further slow samples at rest must not trigger extra resizes.
+  feed(30, 60, false, 10000);
+  assert.equal(resizes, 1, 'resting tune stays single-resize');
+
+  // Hysteresis: moderate scale between 0.56 and 0.71 keeps 1.0 DPR without ping-pong.
+  assert.equal(ctx.autoDprCap(0.65, 120, 1, 2, 1.2), 1);
+  assert.equal(ctx.autoDprCap(0.75, 120, 1, 2, 1.2), 1.25);
+  assert.equal(ctx.autoDprCap(0.95, 150, 1.25, 2, 1.3), 1.5);
+  assert.equal(ctx.autoDprCap(1.0, 190, 1.5, 2, 1.4), 2);
+  assert.equal(ctx.autoDprCap(1.0, 190, 1.5, 1, 1.4), 1);
+
+  // Restoring from saved profile keeps dprCap and clamps to current screen DPR.
+  ctx._q = 1; ctx._steps = 190; ctx._dprCap = 1.5; resizes = 0;
+  ctx.pilot.reset();
+  feed(30, 8, false, 20000);
+  assert.equal(ctx._dprCap, 2, 'high headroom at rest steps _dprCap up to 2');
+  assert.equal(resizes, 1, 'stepping _dprCap up resizes cleanly');
+  const saved = JSON.parse([...storage.values()].at(-1));
+  assert.equal(saved.dprCap, 2, 'dprCap persisted in calibration profile');
+  ctx.devicePixelRatio = 1;
+  ctx.pilot.start();
+  assert.equal(ctx._dprCap, 1, 'saved dprCap clamps to 1x screen');
+  console.log('ok    quality pilot: adaptive _dprCap, hysteresis, iGPU/software defaults and persistence');
+}

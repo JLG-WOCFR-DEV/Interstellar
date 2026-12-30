@@ -15748,7 +15748,7 @@ function drawPillarSky(device, {layout, face, shrink, starry, veil, format}, {vo
   p.dispatchWorkgroups(Math.ceil(atlas.width/8), Math.ceil(atlas.height/8), 6);
   p.end();
   device.queue.submit([enc.finish()]);
-  return {diffuse, sky, stars};
+  return {diffuse, sky, stars, uniform};
 }
 
 function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
@@ -16655,6 +16655,19 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
   };
 }
 
+function isSoftwareAdapter(info){
+  if(info?.isFallbackAdapter === true) return true;
+  const text = [info?.vendor, info?.architecture, info?.device, info?.description].filter(Boolean).join(' ').toLowerCase();
+  return /\b(swiftshader|llvmpipe|softpipe|lavapipe|microsoft basic render|software)\b/.test(text);
+}
+
+function isLowPowerAdapter(info){
+  if(isSoftwareAdapter(info)) return true;
+  const text = [info?.vendor, info?.architecture, info?.device, info?.description].filter(Boolean).join(' ').toLowerCase();
+  if(!text || /\b(apple|nvidia|geforce|quadro|rtx|gtx|arc)\b/.test(text)) return false;
+  return /\b(uhd|hd graphics|iris|intel|mali|adreno|powervr|videocore|v3d|vivante)\b/.test(text);
+}
+
 // Shaders of the scene compile for seconds the first time a machine sees them.
 // With `first` (sceneOptions), only the pipeline that draws it starts here:
 // compileScene waits for it, and warmUp prepares the others after the first
@@ -16663,7 +16676,7 @@ async function createGPURenderer(canvas, first){
   if(!navigator.gpu) throw new Error('WebGPU indisponible');
   const adapter = await navigator.gpu.requestAdapter();
   if(!adapter) throw new Error('Pas d’adaptateur WebGPU');
-  isSoftwareGPU = adapter.info?.isFallbackAdapter === true;
+  isSoftwareGPU = isSoftwareAdapter(adapter.info);
   // Four rgba32uint attachments need 64 bytes/sample (default is only 32).
   // Unsupported adapters retain the direct renderer without extra pipelines.
   const cacheSupported = adapter.limits.maxColorAttachmentBytesPerSample >= 64;
@@ -17157,16 +17170,26 @@ async function createGPURenderer(canvas, first){
         device.destroy();
       },
       resize(cssW, cssH){
+        if(unavailable()) return;
         rayCache.release();
         targetPool.destroy();
-        const dpr = Math.min(devicePixelRatio||1, _dprCap);
-        // A hidden or just-opened view can report 0×0: WebGPU rejects empty textures.
-        canvas.width  = Math.max(1, Math.round(cssW*dpr));
-        canvas.height = Math.max(1, Math.round(cssH*dpr));
+        const rawDpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+        const cap = Number.isFinite(_dprCap) && _dprCap > 0 ? _dprCap : 1.25;
+        const dpr = Math.min(rawDpr, cap);
+        const maxDim = Math.max(2, device.limits?.maxTextureDimension2D || 8192);
+        const wCss = Number.isFinite(cssW) && cssW > 0 ? cssW : 0;
+        const hCss = Number.isFinite(cssH) && cssH > 0 ? cssH : 0;
+        const rawW = Math.max(1, Math.round(wCss*dpr));
+        const rawH = Math.max(1, Math.round(hCss*dpr));
+        const fit = Math.min(1, maxDim / Math.max(rawW, rawH));
+        // A hidden or just-opened view can report 0x0 or NaN: WebGPU rejects empty or oversized textures.
+        canvas.width  = Math.max(1, Math.round(rawW*fit));
+        canvas.height = Math.max(1, Math.round(rawH*fit));
         swap.configure();
+        const q = Number.isFinite(_q) && _q > 0 ? Math.min(_q, 1) : 0.7;
         const most = settings.quality === 'low' ? Math.sqrt(LOW_PIXELS/(canvas.width*canvas.height)) : 1;
-        const sw = Math.max(2, Math.round(canvas.width*Math.min(_q, most)));
-        const sh = Math.max(2, Math.round(canvas.height*Math.min(_q, most)));
+        const sw = Math.max(2, Math.min(maxDim, Math.round(canvas.width*Math.min(q, most))));
+        const sh = Math.max(2, Math.min(maxDim, Math.round(canvas.height*Math.min(q, most))));
         targetPool.allocate(sw, sh);
         passes.reset();
         resetAccum();
@@ -17209,7 +17232,7 @@ function failRendering(reason){
   $('retry').focus();
 }
 function resizeRenderer(){
-  if(!renderer || renderState === 'failed') return;
+  if(!renderer || renderState === 'failed' || renderer.contextLost?.()) return;
   qualityPilot?.reset();
   try { renderer.resize(innerWidth, innerHeight); } catch(e){ failRendering(e.message); }
 }
@@ -17249,7 +17272,10 @@ $('dockSpeed').addEventListener('input', e => {
   syncSpeed(); saveSettings(); resetAccum();
 });
 addEventListener('pagehide', e => { if(!e.persisted) renderer?.destroy(); });
-document.addEventListener('visibilitychange', () => { if(!document.hidden) lastPostKey = ''; });
+document.addEventListener('visibilitychange', () => {
+  qualityPilot?.reset();
+  if(!document.hidden) lastPostKey = '';
+});
 
 
 function syncExposure(){
@@ -18710,9 +18736,37 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
   };
 }
 
+function autoDprCap(scale, steps, current, maxDpr, ratio = 1){
+  const limit = Number.isFinite(maxDpr) && maxDpr > 1 ? Math.min(2, maxDpr) : 1;
+  if(limit <= 1) return 1;
+  if(current === undefined){
+    if(scale <= 0.55) return 1;
+    if(scale < 0.85) return Math.min(1.25, limit);
+    if(scale >= 0.98 && steps >= 180) return limit;
+    return Math.min(1.5, limit);
+  }
+  let dpr = Math.min(current, limit);
+  if(scale <= 0.55) dpr = 1;
+  else if(scale < 0.85 && dpr > 1.25) dpr = 1.25;
+  else if((scale < 0.98 || steps < 160) && dpr > 1.5) dpr = 1.5;
+  if(ratio > 1){
+    if(dpr < 1.25 && scale >= 0.72) dpr = 1.25;
+    else if(dpr < 1.5 && scale >= 0.92 && ratio > 1.15) dpr = 1.5;
+    else if(dpr < 2 && scale >= 0.98 && steps >= 180 && ratio > 1.25) dpr = 2;
+  }
+  return Math.min(dpr, limit);
+}
+
 function createQualityPilot(info={}){
   const identity = [info.vendor, info.architecture, info.device, info.description, info.isFallbackAdapter];
   const key = 'gargantua_auto_v1:' + JSON.stringify(identity);
+  const software = isSoftwareAdapter(info);
+  const lowPower = !software && isLowPowerAdapter(info);
+  const maxDpr = () => {
+    if(software) return 1;
+    const raw = typeof devicePixelRatio === 'number' && Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+    return Math.max(1, Math.min(2, raw));
+  };
   const samples = [];
   let epoch = 0, motion = null, mode = null, changedAt = -Infinity;
   let calibrated = false, tunedAtRest = false, previous = null;
@@ -18724,10 +18778,11 @@ function createQualityPilot(info={}){
     let saved;
     try { saved = JSON.parse(localStorage.getItem(key)); } catch(e){}
     calibrated = !!saved;
-    _q = clampNum(saved?.scale, 0.25, 1, info.isFallbackAdapter ? 0.35 : 0.7);
+    _q = clampNum(saved?.scale, 0.25, 1, software ? 0.35 : lowPower ? 0.55 : 0.7);
     _motionScale = clampNum(saved?.motionScale, 0.25, 1, DEFAULT_MOTION_SCALE);
-    _steps = clampNum(saved?.steps, 48, 260, info.isFallbackAdapter ? 48 : 120);
-    _dprCap = 1.25;
+    _steps = clampNum(saved?.steps, 48, 260, software ? 48 : lowPower ? 80 : 120);
+    const cap = maxDpr();
+    _dprCap = clampNum(saved?.dprCap, 1, cap, autoDprCap(_q, _steps, undefined, cap, 1));
     mode = null;
     changedAt = -Infinity;
     reset();
@@ -18767,7 +18822,10 @@ function createQualityPilot(info={}){
       if(frame.moving && next === 1 && scale === 1 && ratio > 1) steps = Math.min(kerrRays()?260:200, _steps+15);
     }
     const scaleChanged = Math.abs(next-scale) > 0.005;
-    const changed = scaleChanged || steps !== _steps;
+    const effectiveScale = frame.moving ? Math.min(_q, next) : next;
+    const nextDpr = autoDprCap(effectiveScale, steps, _dprCap, maxDpr(), ratio);
+    const dprChanged = Math.abs(nextDpr - _dprCap) > 0.001;
+    const changed = scaleChanged || steps !== _steps || dprChanged;
     if(changed){
       if(frame.moving) _motionScale = next;
       else {
@@ -18775,14 +18833,15 @@ function createQualityPilot(info={}){
         _q = next;
       }
       _steps = steps;
+      _dprCap = nextDpr;
       changedAt = frame.now;
-      if(scaleChanged && !frame.moving) resizeRenderer();
+      if((scaleChanged && !frame.moving) || dprChanged) resizeRenderer();
       else { reset(); resetAccum(); }
       tunedAtRest = !frame.moving;
     }
-    if(frame.moving && (calibrating || changed)){
+    if(!erupting && (changed || (frame.moving && calibrating))){
       calibrated = true;
-      try { localStorage.setItem(key, JSON.stringify({scale:_q,motionScale:_motionScale,steps:_steps})); } catch(e){}
+      try { localStorage.setItem(key, JSON.stringify({scale:_q,motionScale:_motionScale,steps:_steps,dprCap:_dprCap})); } catch(e){}
     }
   }
   return {
@@ -18857,6 +18916,7 @@ let compilingSince = null;
 function frame(now){
   requestAnimationFrame(frame);
   if(renderState === 'failed' || !renderer || renderer.contextLost()) return;
+  if(typeof document !== 'undefined' && document.hidden) return;
   if(autoQuality && renderer.readyForFrame && !renderer.readyForFrame()) return;
   const delta = Math.max(0, now-lastFrameT);
   const dtF = settings.paused ? 0 : Math.min(0.1, delta/1000);
@@ -19176,7 +19236,6 @@ async function loadRendererAssets(target, skyRes, needTables = _qs.get('table') 
   }
   qualityPilot = createQualityPilot(renderer.adapterInfo);
   applySettings();
-  renderer.resize(innerWidth, innerHeight);
   if(renderState === 'failed') return;
   renderer.assetsReady = false;
   // The link may ask for another place than the one that started compiling.
