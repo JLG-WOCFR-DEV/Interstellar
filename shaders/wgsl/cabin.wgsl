@@ -15,7 +15,7 @@ struct CabinOut {
   @location(3) @interpolate(flat) below: vec3f,
   @location(4) @interpolate(flat) sky: vec3f,
   @location(5) @interpolate(flat) up: vec3f,
-  @location(6) @interpolate(flat) wet: vec2f, // drops, frost
+  @location(6) @interpolate(flat) wet: vec2f, // drops, frost (under 0, dust)
 }
 const GLASS_X = 1.95;
 @vertex fn vsCabin(@builtin(vertex_index) i: u32) -> CabinOut {
@@ -34,7 +34,7 @@ const GLASS_X = 1.95;
   if (overSea()) {
     let high = distance(ship.place.xyz, probeCenter(u.res_time_steps.z))/u.probe.w - 1.0;
     let much = 1.0 - smoothstep(PLANET_CLOUD, 2.0*PLANET_CLOUD, high);
-    out.wet = much*select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), iceOn());
+    out.wet = much*select(select(vec2f(1.0, 0.0), vec2f(0.0, 1.0), iceOn()), vec2f(0.0, -1.0), sandOn());
   }
   out.pos = shipPlace(uv);
   return out;
@@ -1333,7 +1333,7 @@ fn bowLight(eye: vec3f, d: vec3f, pix: f32, inp: CabinOut) -> vec4f {
   if (!out) { best = 0.0; }
   let cover = 1.0 - smoothstep(0.12, 0.85, best);
   var light = vec3f(0.0);
-  var over = vec3f(0.0); // water or ice on the glass
+  var over = vec3f(0.0); // water, ice or dust on the glass
   var veil = 0.0;
   if (out) {
     // Fine scratches of the glass, in circles around the light, and smudges.
@@ -1368,6 +1368,16 @@ fn bowLight(eye: vec3f, d: vec3f, pix: f32, inp: CabinOut) -> vec4f {
       veil = 0.92*ice.x*inp.wet.y;
       let away = length(d - inp.sun.xyz);
       over = inp.sky*(1.5 + 1.1*ice.y) + inp.bright*(0.030 + 0.24*exp(-3.0*away*away))*(0.45 + 1.1*ice.y);
+    }
+    if (inp.wet.y < 0.0) {
+      // Dust: it settles along the frame, and lies thin where the wind smears it.
+      let s = vec2f(dot(at, pane[0]), dot(at, pane[1]));
+      let film = grain(vec3f(s, 3.0), 7.0, foot).x;
+      let fine = grain(vec3f(s.x*0.35, s.y, 5.0), 260.0, foot).x;
+      let pile = 1.0 - smoothstep(0.0, 0.15, edge + 0.12*(film - 0.5));
+      veil = -inp.wet.y*(0.55*pile*pile*(0.55 + 0.45*fine) + 0.11*smoothstep(0.42, 0.72, film)*(0.35 + 0.65*fine));
+      let away = length(d - inp.sun.xyz);
+      over = vec3f(0.84, 0.60, 0.38)*(inp.sky*1.3 + inp.bright*(0.016 + 0.15*exp(-3.0*away*away)));
     }
     veil *= 1.0 - cover;
     // Laminated glass is never clean: smears, dust by the seal. It shows

@@ -7,7 +7,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use gargantua_core::{
     BlackHolePreset, CameraController, CameraMode, DESTINATIONS, Destination, KEY_TURN, Metric, NO_BURST, QualityPilot,
-    Settings, Shot,
+    Settings, Shot, World,
 };
 use gpui_kit::{component::Theme, *};
 
@@ -190,13 +190,13 @@ impl GargantuaApp {
         cx.notify();
     }
 
-    /// Puts the ocean planet or the frozen one in orbit, or removes it. Probe,
+    /// Puts a planet in orbit, or removes it. Probe,
     /// planet and wormhole share one uniform: one at a time.
-    pub fn show_planet(&mut self, show: bool, ice: bool, cx: &mut Context<Self>) {
+    pub fn show_planet(&mut self, show: bool, world: World, cx: &mut Context<Self>) {
         if show {
             self.leave_wormhole();
             self.settings.planet = true;
-            self.settings.ice = ice;
+            self.settings.world = world;
             self.settings.probe = false;
         } else {
             self.leave_planet();

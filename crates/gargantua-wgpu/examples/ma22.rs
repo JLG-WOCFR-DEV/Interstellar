@@ -15,7 +15,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use gargantua_core::{
-    CameraController, CameraMode, DESTINATIONS, ImageStyle, RenderState, Settings, Shot,
+    CameraController, CameraMode, DESTINATIONS, ImageStyle, RenderState, Settings, Shot, World,
     StarCatalog, bake_all_sky_assets, build_schwarzschild_tables,
 };
 use gargantua_wgpu::headless::HeadlessGpu;
@@ -140,7 +140,7 @@ fn build_states(seq: &str, frames: usize, w: u32, h: u32) -> (Vec<RenderState>, 
             let mut cam = CameraController::default();
             cam.disk_time = 54.0;
             cam.travel(&mut settings, planet, 0.0, false);
-            settings.ice = ice;
+            settings.world = if ice { World::Ice } else { World::Ocean };
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (-1.0, 0.35, 1.9);
             // Compute a single locked exposure from the midpoint pose so exposure never drifts.
             let mid_state = cam.step(&settings, 0.0, 0.0, w, h, steps, 0.6);
@@ -150,7 +150,7 @@ fn build_states(seq: &str, frames: usize, w: u32, h: u32) -> (Vec<RenderState>, 
             let mut cam = CameraController::default();
             cam.disk_time = 54.0;
             cam.travel(&mut settings, planet, 0.0, false);
-            settings.ice = ice;
+            settings.world = if ice { World::Ice } else { World::Ocean };
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (-1.0, 0.35, 1.9);
             for i in 0..frames {
                 if i > 0 {
@@ -557,7 +557,7 @@ fn run_pl15_bench(gpu: &mut HeadlessGpu) -> Result<()> {
         let mut cam = CameraController::default();
         cam.disk_time = 54.0;
         cam.travel(&mut settings, planet, 0.0, false);
-        settings.ice = ice;
+        settings.world = if ice { World::Ice } else { World::Ocean };
         (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (-1.0, 0.35, 1.9);
         gpu.renderer.reset_history();
         // Warmup 30 frames

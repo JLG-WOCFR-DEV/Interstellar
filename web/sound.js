@@ -382,7 +382,7 @@ const soundOrgan = near => 0.7 + 0.5*near;
 // Levels of the chord and of the breath of the nebula, by how close its matter is.
 const soundMist = close => [1 - 0.45*close, 0.12 + 0.88*close*close];
 // How close a crest is, from 0 to 1. A place in the air of a planet, in planet
-// radii: {ice, high (altitude), s (ahead of the nearest crest), crest, breaks}.
+// radii: {world, high (altitude), s (ahead of the nearest crest), crest, breaks}.
 function soundWave({ high, s, crest }) {
   if (crest < 1e-5) return 0;
   const x = s/crest/(s > 0 ? 4 : 1.5);
@@ -398,13 +398,17 @@ const SOUND_GLASS = [0.45, 0.50, 0.10, 0.20], SOUND_MUFFLED = 0.45;
 function soundAir(air, aboard) {
   const [wind, roar, foam, cold, pace] = soundOutdoors(air), glass = aboard ? SOUND_GLASS : [1, 1, 1, 1];
   const k = Math.min(1, Math.max(0, (air.high - 0.0225)/0.0225));
-  return [wind*glass[0], roar*glass[1], foam*glass[2], cold*glass[3], aboard && !air.ice ? 1 - k*k*(3 - 2*k) : 0, pace];
+  return [wind*glass[0], roar*glass[1], foam*glass[2], cold*glass[3], aboard && air.world === 'ocean' ? 1 - k*k*(3 - 2*k) : 0, pace];
 }
 // The same but for the rain, in the open.
 function soundOutdoors(air) {
-  const { ice, high, breaks } = air, k = Math.min(1, Math.max(0, (high - 0.03)/0.09));
+  const { world, high, breaks } = air, k = Math.min(1, Math.max(0, (high - 0.03)/0.09));
   const thin = 1 - k*k*(3 - 2*k), low = Math.exp(-high/0.010);
-  if (ice) {
+  if (world === 'sand') {
+    // A dry wind that rumbles over the crests, and the sand it drives hisses.
+    return [0.62*thin*(0.45 + 0.55*low), 0.10*thin*low, 0.46*thin*Math.exp(-high/0.006), 0, 0.74 + 0.16*low];
+  }
+  if (world === 'ice') {
     // It whistles between the plates of cloud, and the snow hisses along the ground.
     const howl = Math.exp(-(((high - 0.0165)/0.0075)**2)), snow = Math.exp(-high/0.004);
     return [0.40*thin*(0.5 + 0.5*low), 0, 0.70*thin*snow, thin*(0.40 + 0.60*howl), 0.82 + 0.30*howl];
@@ -418,7 +422,7 @@ function soundOutdoors(air) {
 // The crest catches the camera, which did not jump over it.
 function soundCaught(was, air) {
   const x = ({ s, crest }) => s/Math.max(crest, 1e-5);
-  return !!was && !was.ice && !air.ice && x(was) > 0 && x(air) <= 0 && x(was) - x(air) < 0.5;
+  return was?.world === 'ocean' && air.world === 'ocean' && x(was) > 0 && x(air) <= 0 && x(was) - x(air) < 0.5;
 }
 const soundGain = volume => 1.4*volume*volume;
 
@@ -565,7 +569,7 @@ function createSound({ changed }) {
       for (const param of i < 5 ? [winds[i].bus.gain] : winds[0].sources.map(source => source.playbackRate)) param.setTargetAtTime(x, t, 0.4);
     });
     const cues = [];
-    if (air.ice) {
+    if (air.world === 'ice') {
       cues.push(...soundCues(outside, outside + dt, SOUND_ICE));
       for (const cue of cues) cue[1] *= soundOutdoors(air)[3]*glass;
       outside += dt;
@@ -596,7 +600,7 @@ function createSound({ changed }) {
     const close = view.playing && view.r !== null ? soundNear(view.r) : 0;
     if (Math.abs(close - near) > 0.002 || (close === 0 && near > 0)) { near = close; deep.gain.setTargetAtTime(near, t, 0.6); }
     if (!inside) return;
-    const cues = soundCues(clock, clock + dt, view.cinema && !(view.air && !view.air.ice) ? SOUND_DUSTY : SOUND_ABOARD);
+    const cues = soundCues(clock, clock + dt, view.cinema && view.air?.world !== 'ocean' ? SOUND_DUSTY : SOUND_ABOARD);
     clock += dt;
     if (!view.air) {
       for (const [sound, loud, side, pace] of soundBurn(load, view.load)) {

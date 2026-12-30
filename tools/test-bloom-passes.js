@@ -158,7 +158,7 @@ function state(extra={}){
     assert(!renderer.sceneReady(general), 'the others say they are not there');
     await renderer.warmUp();
     assert.deepEqual(scenes(), ['scene Kerr Cinema', 'scene', 'scene Kerr eruption', 'scene planet', 'scene ice', 'scene Sun', 'scene Sun atmosphere']);
-    for(const s of [general, {sun:true}, {...cinema, planet:true, probe:true}, {...cinema, planet:true, ice:true, probe:true}]) assert(renderer.sceneReady(s));
+    for(const s of [general, {sun:true}, {...cinema, planet:true, world:'ocean', probe:true}, {...cinema, planet:true, world:'ice', probe:true}]) assert(renderer.sceneReady(s));
     renderer.destroy();
     console.log('ok    WebGPU startup: the first view compiles alone, the others after it');
   }

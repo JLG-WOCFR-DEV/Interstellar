@@ -212,6 +212,7 @@ fn output_texture(device: &wgpu::Device, format: wgpu::TextureFormat, width: u32
 #[cfg(test)]
 mod tests {
     use super::*;
+    use gargantua_core::World;
     use crate::renderer::{CacheLayout, CachePreference};
     use gargantua_core::{
         CameraController, Metric, Settings, StarCatalog, bake_all_sky_assets,
@@ -644,11 +645,11 @@ mod tests {
         assert!(mean > 5.0 && mean < 240.0, "orbit mean luma {mean}");
     }
 
-    /// The frozen planet with the gpui limits, down in its canyon: another
+    /// The frozen planet and the desert with the gpui limits, down on them: another
     /// scene than the ocean seen from there, the same from its own pipeline and
     /// from the general one; and the ocean is itself again afterwards.
     #[test]
-    fn ice_renders_natively() {
+    fn lands_render_natively() {
         use gargantua_core::{Destination, Shot};
         let (w, h) = (320u32, 180u32);
         let mut gpu = HeadlessGpu::new_gpui_limits(w, h).expect("headless GPU init");
@@ -662,31 +663,33 @@ mod tests {
         cam.travel(&mut settings, ocean, 0.0, false);
         let sea = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
         let before = gpu.render_and_read_rgba(&sea).expect("ocean");
-        cam.shoot(&mut settings, Shot::find("ice-cliffs").unwrap(), 0.0, false);
-        let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
-        assert!(state.planet && state.ice);
-        // The cliffs on either side, in the lower half of the picture.
-        let mut sides = |change: &dyn Fn(&mut gargantua_core::RenderState)| {
-            let mut state = state.clone();
-            change(&mut state);
-            let rgba = gpu.render_and_read_rgba(&state).expect("a view of the canyon");
-            [(0, w / 4), (3 * w / 4, w)].map(|(x0, x1)| {
-                (h / 2..h)
-                    .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
-                    .map(|i| (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0)
-                    .collect::<Vec<f64>>()
-            })
-        };
-        let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
-        // Pixel by pixel: two scenes may well be as bright as each other.
-        let gap = |a: &[f64], b: &[f64]| mean(&a.iter().zip(b).map(|(a, b)| (a - b).abs()).collect::<Vec<_>>());
-        let ice = sides(&|_| {});
-        let general = sides(&|s| s.jets = true);
-        let wet = sides(&|s| s.ice = false);
-        for i in 0..2 {
-            let (light, other, same) = (mean(&ice[i]), gap(&ice[i], &wet[i]), (mean(&ice[i]) - mean(&general[i])).abs());
-            eprintln!("ice {light:.1}, from the ocean {other:.1}, from the general pipeline {same:.1}");
-            assert!(light > 40.0 && other > 8.0 && same < 3.0);
+        for (world, shot) in [(World::Ice, "ice-cliffs"), (World::Sand, "sand-dunes")] {
+            cam.shoot(&mut settings, Shot::find(shot).unwrap(), 0.0, false);
+            let state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
+            assert!(state.planet && state.world == world);
+            // The land on either side, in the lower half of the picture.
+            let mut sides = |change: &dyn Fn(&mut gargantua_core::RenderState)| {
+                let mut state = state.clone();
+                change(&mut state);
+                let rgba = gpu.render_and_read_rgba(&state).expect("a view of the land");
+                [(0, w / 4), (3 * w / 4, w)].map(|(x0, x1)| {
+                    (h / 2..h)
+                        .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
+                        .map(|i| (rgba[i] as f64 + rgba[i + 1] as f64 + rgba[i + 2] as f64) / 3.0)
+                        .collect::<Vec<f64>>()
+                })
+            };
+            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+            // Pixel by pixel: two scenes may well be as bright as each other.
+            let gap = |a: &[f64], b: &[f64]| mean(&a.iter().zip(b).map(|(a, b)| (a - b).abs()).collect::<Vec<_>>());
+            let land = sides(&|_| {});
+            let general = sides(&|s| s.jets = true);
+            let wet = sides(&|s| s.world = World::Ocean);
+            for i in 0..2 {
+                let (light, other, same) = (mean(&land[i]), gap(&land[i], &wet[i]), (mean(&land[i]) - mean(&general[i])).abs());
+                eprintln!("{shot} {light:.1}, from the ocean {other:.1}, from the general pipeline {same:.1}");
+                assert!(light > 40.0 && other > 8.0 && same < 3.0);
+            }
         }
         let after = gpu.render_and_read_rgba(&sea).expect("ocean again");
         let moved = before.iter().zip(&after).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
@@ -2670,7 +2673,7 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
                 let mut cam = CameraController::default();
                 cam.disk_time = 54.0;
                 cam.travel(&mut settings, planet, 0.0, false);
-                settings.ice = ice;
+                settings.world = if ice { World::Ice } else { World::Ocean };
                 (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
                 gpu.renderer.reset_history();
                 let mut last = Vec::new();
@@ -2911,6 +2914,13 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             ("g-plaques", 1.75, 0.30, 1.035),
             ("g-falaises", 1.70, 0.20, 1.0175),
             ("g-ras", 1.66, 0.10, 1.005),
+            // The desert.
+            ("s-arrivee", -1.0, 0.35, 1.9),
+            ("s-globe", 2.6, 0.25, 4.0),
+            ("s-descente", 2.0, 0.30, 1.12),
+            ("s-crepuscule", 1.35, 0.15, 1.15),
+            ("s-tables", 1.9, 0.10, 1.016),
+            ("s-ras", 1.62, 0.55, 1.0075),
         ] {
             if !kept(name) {
                 continue;
@@ -2921,12 +2931,16 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             let (yaw, pitch, dist) = (v[0], v[1], v[2]);
             let mut cam = CameraController::default();
             cam.travel(&mut settings, planet, 0.0, false);
-            settings.ice = name.starts_with("g-");
+            settings.world = match &name[..2] {
+                "g-" => World::Ice,
+                "s-" => World::Sand,
+                _ => World::Ocean,
+            };
             (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (yaw, pitch, dist);
             shot(name, &mut cam, &settings, None);
         }
         // The guided flights, at these seconds.
-        for (name, view) in [("p-tour", "tour"), ("g-tour", "ice-tour")] {
+        for (name, view) in [("p-tour", "tour"), ("g-tour", "ice-tour"), ("s-tour", "sand-tour")] {
             if kept(name) {
                 for at in env("AT").unwrap_or("5,15,25,33,40,46,51,60,67,76".into()).split(',') {
                     let mut cam = CameraController::default();
@@ -2951,6 +2965,9 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
             ("g-vue-falaises", "ice-cliffs"),
             ("g-vue-glace", "ice-ground"),
             ("g-cockpit", "ice-cabin"),
+            ("s-vue-dunes", "sand-dunes"),
+            ("s-vue-tables", "sand-rocks"),
+            ("s-cockpit", "sand-cabin"),
         ] {
             if kept(name) {
                 let mut cam = CameraController::default();

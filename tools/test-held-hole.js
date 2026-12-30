@@ -8,15 +8,15 @@
 const assert=require('node:assert/strict');
 const F=require('./fixtures'),H=require('./browser-harness');
 const views=[
-  {name:'sea',ice:false,yaw:1.75,pitch:.15,dist:1.0112},
-  {name:'towers, turning',ice:false,yaw:1.70,pitch:.20,dist:1.035,turn:.3},
+  {name:'sea',world:'ocean',yaw:1.75,pitch:.15,dist:1.0112},
+  {name:'towers, turning',world:'ocean',yaw:1.70,pitch:.20,dist:1.035,turn:.3},
   // High and still, all that the planet shows is kept too.
-  {name:'ocean, arriving',ice:false,yaw:-1.0,pitch:.35,dist:1.9},
-  {name:'ice, arriving',ice:true,yaw:-1.0,pitch:.35,dist:1.9},
+  {name:'ocean, arriving',world:'ocean',yaw:-1.0,pitch:.35,dist:1.9},
+  {name:'ice, arriving',world:'ice',yaw:-1.0,pitch:.35,dist:1.9},
   // Four pixels a picture: the last pictures are not of the same place any more,
   // so all that the disk has turned since shows in the difference.
-  {name:'ocean, turning',ice:false,yaw:-1.0,pitch:.35,dist:1.9,turn:.3,rmse:2.2},
-  {name:'ice, turning fast',ice:true,yaw:-1.0,pitch:.35,dist:1.9,turn:.6,rmse:2.6},
+  {name:'ocean, turning',world:'ocean',yaw:-1.0,pitch:.35,dist:1.9,turn:.3,rmse:2.2},
+  {name:'ice, turning fast',world:'ice',yaw:-1.0,pitch:.35,dist:1.9,turn:.6,rmse:2.6},
 ];
 const LIMIT={rmse:1.5,hotFrac:.003};
 (async()=>{
@@ -32,7 +32,7 @@ const LIMIT={rmse:1.5,hotFrac:.003};
           return liveDraw({...state,moving:false,useCache:false,reuseScene:false,sampleCount:1,historyWeight:0,jx:0,jy:0,timing:null});};
         const live=async(keep,frames)=>{
           Object.assign(settings,{speed:1,paused:false,rayCache:keep,quality:'medium'});
-          setCameraMode('planet');settings.ice=v.ice;intro=false;glide=null;autoQuality=false;_steps=120;
+          setCameraMode('planet');settings.world=v.world;intro=false;glide=null;autoQuality=false;_steps=120;
           Object.assign(planetCam,{yaw:v.yaw,pitch:v.pitch,dist:v.dist,vyaw:0,vpitch:0});
           diskTime=54;visualTime=0;expoAdapt=0;lastFrameT=0;lastInteract=-1e9;
           const last=[];

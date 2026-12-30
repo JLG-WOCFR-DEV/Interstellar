@@ -12,6 +12,7 @@
   }
   .nav[data-at="planet"], .nav-shots[data-at="planet"], .nav-card[data-id="planet"] { --tint: 96, 190, 250; }
   .nav[data-at="ice"], .nav-shots[data-at="ice"], .nav-card[data-id="ice"] { --tint: 202, 218, 226; }
+  .nav[data-at="sand"], .nav-shots[data-at="sand"], .nav-card[data-id="sand"] { --tint: 236, 172, 120; }
   .nav[data-at="sun"], .nav-shots[data-at="sun"], .nav-card[data-id="sun"] { --tint: 255, 196, 90; }
   .nav[data-at="nebula"], .nav-shots[data-at="nebula"], .nav-card[data-id="nebula"] { --tint: 92, 204, 214; }
   .nav button, .nav-card {

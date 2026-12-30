@@ -489,14 +489,14 @@ impl App {
     /// What sound.js needs to know of the last image: `[playing, aboard, distance
     /// of the hole, cinema, time of the disk, engine load, how close the matter of
     /// the nebula is, time since the undocking]`, -1 for none, then over
-    /// a planet `[ice, altitude, before the crest, its height, its foam]`.
+    /// a planet `[world, altitude, before the crest, its height, its foam]`.
     pub fn heard(&self) -> Vec<f64> {
         let Some(state) = &self.last_state else { return vec![0.0, 0.0, -1.0, 0.0, -1.0, 0.0, -1.0, -1.0] };
         let heard = Heard::of(state, &self.settings);
         let is = |on: bool| f64::from(u8::from(on));
         let mut out = vec![is(heard.playing), is(heard.aboard), heard.r.unwrap_or(-1.0), is(heard.cinema), heard.front.unwrap_or(-1.0), heard.load, heard.nebula.unwrap_or(-1.0), heard.undock.unwrap_or(-1.0)];
         if let Some(air) = heard.air {
-            out.extend([is(air.ice), air.high, air.s, air.crest, air.breaks]);
+            out.extend([f64::from(air.world as u8), air.high, air.s, air.crest, air.breaks]);
         }
         out
     }

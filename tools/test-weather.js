@@ -11,6 +11,8 @@ const views=[
   {shot:'ice-ground',inside:false,snows:true},
   {shot:'ice-ground',style:'physics',inside:false,snows:false},
   {shot:'ice-arrival',inside:false,snows:false},
+  {shot:'sand-cabin',inside:true,snows:true},
+  {shot:'sand-dunes',inside:false,snows:true},
   {shot:'sea',inside:false,snows:false},
 ];
 (async()=>{
@@ -27,7 +29,7 @@ const views=[
           Object.assign(settings,{speed:0,paused:false,rayCache:false,quality:'medium',style:v.style||'cinema'});
           diskTime=time;visualTime=time;shoot(v.shot);
           // At the end of the glide.
-          if(glide){Object.assign(planetCam,glide.to);glide=iceHigh=null;}
+          if(glide){Object.assign(planetCam,glide.to);glide=landHigh=null;}
           autoQuality=false;_steps=120;expoAdapt=0;lastFrameT=0;lastInteract=-1e9;window.bare=bare;
           frame(1000/60);
           const w=canvas.width,h=canvas.height,c=document.createElement('canvas');c.width=w;c.height=h;
@@ -59,11 +61,11 @@ const views=[
     }
     // The guided flights: they follow their path, wait while paused, and any
     // push of the user ends them.
-    for(const id of ['tour','ice-tour']){
+    for(const id of ['tour','ice-tour','sand-tour']){
       const r=await page.evaluate(id=>{
         Object.assign(settings,{speed:1,paused:false,style:'cinema'});
         diskTime=37;shoot(id);
-        const tour=glide.tour,out={ice:settings.ice,length:TOUR};
+        const tour=glide.tour,out={world:settings.world,length:TOUR};
         let now=glide.t0;lastFrameT=now;
         const run=(n,paused)=>{settings.paused=paused;for(let i=0;i<n;i++)frame(now+=1000/60);return {...planetCam,t:(now-glide.t0)/1000};};
         const near=(a,b)=>['yaw','pitch','dist'].every(k=>Math.abs(a[k]-b[k])<1e-9);
@@ -78,13 +80,13 @@ const views=[
         return out;
       },id);
       console.log(id.padEnd(20),JSON.stringify(r));
-      assert.deepEqual(r,{ice:id==='ice-tour',length:70,follows:true,waits:true,goes:true,ends:true,stops:true},id);
+      assert.deepEqual(r,{world:{tour:'ocean','ice-tour':'ice','sand-tour':'sand'}[id],length:70,follows:true,waits:true,goes:true,ends:true,stops:true},id);
     }
     H.check(page);
     // Such an address leads back to it.
     await page.goto(run.url+'/?nointro=1&quality=low&api=webgpu&cam=planet&ice=1&aboard=1&pyaw=1.568&ppitch=-0.072&pdist=1.0178');
     await page.waitForFunction(()=>document.getElementById('boot')?.classList.contains('hide'),null,{timeout:90000,polling:100});
-    assert(await page.evaluate(()=>pilots()&&settings.ice&&planetCam.dist===1.0178),'the address of a seat');
+    assert(await page.evaluate(()=>pilots()&&settings.world==='ice'&&planetCam.dist===1.0178),'the address of a seat');
     H.check(page);
     console.log('PASS the weather and the cockpit over the planets');
   }finally{await run.close();}

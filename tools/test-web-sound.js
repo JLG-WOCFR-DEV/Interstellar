@@ -89,7 +89,7 @@ async function visit(browser, url, edition) {
   assert.ok(space[1] < ship[1]/12, `outside: ${space}, aboard ${ship}`);
   // Nothing where a planet is seen from space; wind, waves and ice down there.
   const planets = [];
-  for (const [place, low] of [['planet', 'sea'], ['ice', 'ice-cliffs']]) {
+  for (const [place, low] of [['planet', 'sea'], ['ice', 'ice-cliffs'], ['sand', 'sand-dunes']]) {
     await page.click('.nav-here');
     await page.click(`.nav-card[data-id="${place}"]`);
     const far = await reach(level => level[0] < ship[0]/30);

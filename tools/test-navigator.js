@@ -111,9 +111,9 @@ async function visit(browser, url, options, [width, height], edition) {
     return { id: el.dataset.id, top: Math.round(r.top), inside: r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
       picture: getComputedStyle(el.querySelector('.nav-shot')).backgroundImage.startsWith('url("data:image/webp') };
   }));
-  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sun', 'nebula']);
+  assert.deepEqual(cards.map(c => c.id), ['gargantua', 'planet', 'ice', 'sand', 'sun', 'nebula']);
   assert.ok(cards.every(c => c.inside && c.picture), JSON.stringify(cards));
-  // On a wide screen the five places fit on one row.
+  // On a wide screen the six places fit on one row.
   if (width >= 1200) assert.equal(new Set(cards.map(c => c.top)).size, 1, JSON.stringify(cards));
   await page.click('.nav-card[data-id="planet"]');
   await at('planet');
@@ -139,6 +139,14 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.waitForTimeout(2500);
   await at('ice');
   assert.deepEqual(errors, [], 'errors over the ice');
+  // The desert, down among the dunes.
+  await page.click('.nav-step[data-step="1"]');
+  await at('sand');
+  assert.deepEqual((await shots()).map(s => s.id), ['sand-arrival', 'sand-tour', 'sand-dunes', 'sand-rocks', 'sand-cabin']);
+  await page.click('.nav-shots [data-shot="sand-dunes"]');
+  await page.waitForTimeout(2500);
+  await at('sand');
+  assert.deepEqual(errors, [], 'errors over the desert');
   await page.click('.nav-step[data-step="1"]');
   await at('sun');
   // The Sun's own pipeline compiles and draws without a WebGPU error.

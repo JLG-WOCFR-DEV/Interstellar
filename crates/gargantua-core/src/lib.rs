@@ -9,6 +9,7 @@ pub mod physics;
 pub mod nebula;
 pub mod quality;
 pub mod ice;
+pub mod sand;
 pub mod sea;
 pub mod tour;
 pub mod settings;
@@ -30,7 +31,7 @@ pub use physics::{
 pub use quality::QualityPilot;
 pub use settings::{
     BLOOM_RADII, VEIL_RADII, BlackHolePreset, CameraMode, DEFAULT_MOTION_SCALE, HALTON, ImageStyle, Metric,
-    PLUNGE_RACE_SPIN, QualityPreset, RENDER_VER, Settings, ToneMap, bloom_filter_mix,
+    PLUNGE_RACE_SPIN, QualityPreset, RENDER_VER, Settings, ToneMap, World, bloom_filter_mix,
     history_weight,
 };
 pub use ship::ShipView;

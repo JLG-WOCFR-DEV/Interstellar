@@ -1,6 +1,6 @@
 use bytemuck::{Pod, Zeroable};
 use gargantua_core::{
-    ImageStyle, PLANET_RADIUS, RenderState, ShipView, WORM_AZIM, WORM_DIST, WORM_THROAT, disk_spin_constants,
+    ImageStyle, PLANET_RADIUS, RenderState, ShipView, WORM_AZIM, WORM_DIST, WORM_THROAT, World, disk_spin_constants,
 };
 
 /// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
@@ -141,10 +141,13 @@ impl SceneUniform {
                 [state.worm as f32, WORM_DIST, WORM_AZIM, WORM_THROAT]
             } else {
                 [
-                    if state.planet && state.ice {
-                        2.25
-                    } else if state.planet {
-                        2.0
+                    if state.planet {
+                        // planetOn, iceOn and sandOn in scene.wgsl.
+                        match state.world {
+                            World::Ocean => 2.0,
+                            World::Ice => 2.25,
+                            World::Sand => 2.45,
+                        }
                     } else if state.probe {
                         1.0
                     } else {

@@ -67,6 +67,8 @@ override schwarzschildOnly: bool = false;
 override planetScene: bool = false;
 // With planetScene: that planet is the frozen one.
 override iceScene: bool = false;
+// Or the desert.
+override sandScene: bool = false;
 // With kerrCinemaSingle: the disk is erupting (burstAt). A pipeline of its own:
 // that code, even idle, slows every ray.
 override burstScene: bool = false;
@@ -2031,9 +2033,322 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
   look.through *= 1.0 - select(0.0, met.share, met.hit);
   return look;
 }
+// The desert planet (u.probe.x = 2.45), on the ocean's orbit and in its place:
+// seas of dunes around tables of layered rock, under a haze of dust. Near it the
+// land is marched as a surface; from orbit the plain sphere carries it.
+fn sandOn() -> bool { return sandScene || (!kerrCinemaSingle && u.probe.x > 2.4 && u.probe.x < 2.5); }
+const SAND_HIGH = 0.0105; // of the tables of rock, in planet radii
+const SAND_TOP = 0.0125;  // above it all
+const DUNE = 0.175;       // height of a dune, over its width
+const SAND_WHITE = vec3f(1.04, 0.97, 0.88);
+// Dunes: the level lines of a noise, which run side by side, bend and join as crests
+// do. phase and grad: that noise, many levels of it, and its gradient over q. The
+// wind blows along east: the side it climbs is long, the other one steep. Narrow
+// dunes are low and wide ones tall, so that their slopes are those of sand.
+// Returns the height, where on the dune (0 in the trough, 1 on the crest), and how
+// fast the height grows with the phase.
+fn duneOn(phase: f32, grad: vec3f, east: vec3f, widest: f32, pix: f32) -> vec3f {
+  let g2 = dot(grad, grad);
+  let g = sqrt(g2 + 1e-6);
+  let long = 0.5 + 0.24*dot(grad, east)/g;
+  let f = fract(phase);
+  let climbs = f < long;
+  let w = select((1.0 - f)/(1.0 - long), f/long, climbs);
+  // Where they grow wider than this they flatten out.
+  let size = g/(g2 + 1.0/(widest*widest));
+  // Along the crest itself a pixel sees both sides.
+  let rim = clamp(abs(f - long)/(1.5*g*pix), 0.0, 1.0);
+  let side = select(-1.0/(1.0 - long), 1.0/long, climbs);
+  return vec3f(size*w*w*(1.35 - 0.35*w), w, size*w*(2.70 - 1.05*w)*mix(0.5*(1.0/long - 1.0/(1.0 - long)), side, rim));
+}
+// The land at q: its height, how far the rock stands out of the sand (negative
+// under it), and its slope. pix: what a pixel covers there, finer relief is left out.
+// close: it is what the light falls on that counts. The card reads a texture by
+// steps of 1/256 between two texels, which put notches in the crests at one's feet;
+// there it is read between them exactly.
+struct SandAt { high: f32, bare: f32, slope: vec3f }
+fn noiseExact(p: vec3f) -> vec4f {
+  let t = p*4.0 - 0.5;
+  let low = floor(t);
+  let f = t - low;
+  var sum = vec4f(0.0);
+  for (var k = 0; k < 8; k++) {
+    let corner = vec3i(k & 1, (k >> 1u) & 1, k >> 2u);
+    let w = mix(1.0 - f, f, vec3f(corner));
+    sum += (w.x*w.y*w.z)*textureLoad(noiseTex, (vec3i(low) + corner) & vec3i(63), 0);
+  }
+  return sum;
+}
+fn noiseSand(p: vec3f, close: bool) -> vec4f {
+  if (close) { return noiseExact(p); }
+  return noiseF(p);
+}
+fn sandLand(q: vec3f, pix: f32, close: bool) -> SandAt {
+  let wide = noiseF(q*3.7 + vec3f(2.3, 6.1, 0.9));
+  let bent = noiseSand(q*11.0 + vec3f(5.0, 8.0, 1.0), close).yzw;
+  // The rock: broad swells cut into steps, one hard bed over a soft one.
+  let p0 = q*15.0 + 0.30*bent;
+  let s0 = noiseF(p0);
+  let s1 = noiseF(PLANET_OCTAVE*p0 + vec3f(1.7, 9.2, 4.1));
+  var k = 0.62*s0.x + 0.25*s1.x + 0.55*(wide.x - 0.5);
+  var dk = 9.3*s0.yzw + 3.75*(s1.yzw*PLANET_OCTAVE) + 2.035*wide.yzw;
+  let fine = 1.0 - smoothstep(0.10, 0.45, pix*130.0);
+  // Under this the rock stays buried whatever its detail.
+  if (fine > 0.0 && k > 0.34) {
+    let s2 = noiseF(q*68.0 + vec3f(3.0, 1.0, 7.0) + 0.6*bent);
+    let s3 = noiseF(q*165.0 + vec3f(8.0, 2.0, 5.0));
+    let v = 2.0*s3.x - 1.0;
+    let e = sqrt(v*v + 0.004);
+    k += fine*(0.085*(s2.x - 0.5) + 0.030*(0.42 - e));
+    dk += fine*(5.78*s2.yzw - (9.9*v/e)*s3.yzw);
+  }
+  let up = clamp((k - 0.42)/0.44, 0.0, 1.0)*5.0;
+  let bed = floor(up);
+  let f = up - bed;
+  let x = clamp((f - 0.60)/0.32, 0.0, 1.0);
+  let sheer = x*x*(3.0 - 2.0*x);
+  var stone = SAND_HIGH*(bed + mix(0.30*f, 1.0, sheer))/5.0 - 0.0016;
+  var dStone = vec3f(0.0);
+  if (up > 0.0 && up < 5.0) { dStone = (SAND_HIGH/0.44*(0.30*(1.0 - sheer) + (1.0 - 0.30*f)*6.0*x*(1.0 - x)/0.32))*dk; }
+  // The sand: great dunes in the basins, thinner towards the rock, and lesser ones
+  // on the side the wind climbs.
+  let east = normalize(vec3f(q.z, 0.0, -q.x) + 0.35*bent.yzx);
+  let much = 1.0 - 0.85*smoothstep(0.34, 0.60, k);
+  let a1 = noiseSand(q*vec3f(15.0, 9.0, 15.0) + 0.22*bent + vec3f(1.0, 4.0, 8.0), close);
+  let a2 = noiseSand(q*vec3f(47.0, 26.0, 47.0) + vec3f(6.0, 2.0, 3.0), close);
+  let dGreat = a1.yzw*vec3f(90.0, 54.0, 90.0) + a2.yzw*vec3f(35.0, 19.5, 35.0);
+  let great = duneOn(6.0*a1.x + 0.75*a2.x, dGreat, east, 0.028, pix);
+  let show = 1.0 - smoothstep(0.12, 0.60, pix*110.0);
+  var sand = DUNE*much*mix(0.0024, great.x, show) + 0.00014*wide.y;
+  var dSand = (DUNE*much*show*great.z)*dGreat;
+  let lesser = 1.0 - smoothstep(0.12, 0.50, pix*420.0);
+  if (lesser > 0.0 && sand + 0.0012 > stone) {
+    let b1 = noiseSand(q*vec3f(74.0, 41.0, 74.0) + 0.5*a2.yzw, close);
+    let dSmall = b1.yzw*vec3f(370.0, 205.0, 370.0);
+    let small = duneOn(5.0*b1.x, dSmall, east, 0.0060, pix);
+    let k2 = 0.55*DUNE*lesser*(1.0 - 0.75*great.y)*(0.35 + 0.65*much);
+    sand += k2*small.x;
+    dSand += (k2*small.z)*dSmall;
+  }
+  let cracked = 1.0 - smoothstep(0.10, 0.45, pix*700.0);
+  if (cracked > 0.0 && stone + 0.0007 > sand) {
+    // Cracked and fluted.
+    let c1 = noiseF(q*430.0 + 0.9*bent);
+    let v1 = 2.0*c1.x - 1.0;
+    let e1 = sqrt(v1*v1 + 0.004);
+    let c2 = noiseF(q*1130.0 + 1.3*v1);
+    let v2 = 2.0*c2.x - 1.0;
+    let e2 = sqrt(v2*v2 + 0.010);
+    stone += cracked*(0.00045*(0.42 - e1) + 0.00016*(0.42 - e2));
+    dStone -= cracked*((0.387*v1/e1)*c1.yzw + (0.3616*v2/e2)*c2.yzw);
+  }
+  // Sand leans against the foot of the walls.
+  let bare = stone - sand;
+  let b = clamp(0.5 + 0.5*bare/0.00035, 0.0, 1.0);
+  return SandAt(mix(sand, stone, b) + 0.00035*b*(1.0 - b), bare, mix(dSand, dStone, b));
+}
+struct SandMet { t: f32, hit: bool, share: f32 }
+fn sandMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> SandMet {
+  var out = SandMet(t1, false, 1.0);
+  var graze = vec2f(1.0, t1); // the nearest miss: gap in pixels, place
+  var t = t0;
+  var last = t0;
+  var away = 0.0; // the last gap: far from the land, its finer relief can wait
+  let ang = readAng();
+  for (var i = 0; i < 130; i++) {
+    if (t >= t1) { break; }
+    let p = o + t*d;
+    let r = length(p);
+    let pix = select(foot, (t - t0)*ang, near);
+    let land = sandLand(p/r, max(pix, 0.16*away), false);
+    let gap = r - 1.0 - land.high;
+    if (gap < 0.3*pix && away < 0.004) { out.hit = true; break; }
+    away = max(gap, 0.0);
+    if (gap < graze.x*pix) { graze = vec2f(gap/pix, t); }
+    last = t;
+    t += max(gap*select(0.68, 0.92, land.bare < -0.0012), max(0.9*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00002));
+  }
+  if (!out.hit && t < t1) { out.hit = true; last = t; }
+  out.t = min(t, t1);
+  if (out.hit && t > t0) {
+    var lo = last;
+    var hi = t;
+    for (var k = 0; k < 4; k++) {
+      let m = 0.5*(lo + hi);
+      let p = o + m*d;
+      let r = length(p);
+      if (r - 1.0 < sandLand(p/r, select(foot, (m - t0)*ang, near), false).high) { hi = m; } else { lo = m; }
+    }
+    out.t = hi;
+  }
+  if (!out.hit && graze.x < 1.0 && t1 > t0) { out = SandMet(graze.y, true, 1.0 - graze.x); }
+  return out;
+}
+// Light that reaches p over the dunes and the rocks, the source being wide.
+fn sandShade(p: vec3f, size: f32, pix: f32) -> f32 {
+  let up = normalize(p);
+  let toSun = vec3f(1.0, 0.0, 0.0);
+  let rise = dot(up, toSun);
+  var clear = 1.0;
+  var s = max(0.0005, 2.0*pix);
+  for (var i = 0; i < 8; i++) {
+    let at = p + s*toSun;
+    let r = length(at);
+    let gap = r - 1.0 - sandLand(at/r, max(pix, 0.12*s), false).high;
+    clear = min(clear, gap/s);
+    if (gap > SAND_HIGH) { break; }
+    s *= 1.62;
+  }
+  // How much of the wide source stands over what is highest.
+  let half = 0.42*size;
+  return smoothstep(-half, half, clear + 0.10*size*step(0.0, rise));
+}
+// Banks of dust in the air at p: slow, tall and soft.
+fn sandBank(p: vec3f, time: f32) -> f32 {
+  // Combed along the parallels, and wound where the winds meet.
+  let turn = noiseD(p*2.6 + vec3f(4.0, 1.0, 0.006*time)).yzw;
+  let c = p*vec3f(5.0, 9.0, 5.0) + 0.75*turn + vec3f(0.0, 0.0, 0.020*time);
+  let a = noiseD(c);
+  return smoothstep(0.50, 0.90, a.x*0.62 + 0.38*noiseD(c*vec3f(2.6, 2.6, 2.6) + 0.6*a.yzw).x);
+}
+fn sandLook(ray: PlanetRay, time: f32) -> PlanetLook {
+  let o = ray.o;
+  let d = ray.d;
+  let s = ray.size;
+  let B = dot(o, d);
+  let b2 = dot(o, o) - B*B;
+  let shell = 1.0 + PLANET_ATMO;
+  let half = sqrt(max(shell*shell - b2, 0.0));
+  let t0 = max(-B - half, ray.start);
+  var to = -B + half;
+  if (ray.hit) { to = -B - sqrt(max(1.0 - b2, 0.0)); }
+  let near = ray.start > -900.0;
+  var met = SandMet(to, ray.hit, 1.0);
+  let top = 1.0 + SAND_TOP;
+  if (b2 < top*top) {
+    let root = sqrt(top*top - b2);
+    let from0 = max(-B - root, ray.start);
+    let till = min(to, -B + root);
+    if (from0 < till) {
+      let m = sandMarch(o, d, from0, till, ray.foot, near);
+      if (m.hit && (m.share == 1.0 || !ray.hit)) { met = m; }
+    }
+  }
+  var ground = vec3f(0.0);
+  if (met.hit) {
+    let p = o + met.t*d;
+    let r = length(p);
+    planetHigh = r - 1.0;
+    let q = p/r;
+    let pix = max(select(ray.foot, (met.t - ray.start)*readAng(), near), 1e-6);
+    let far = smoothstep(0.0002, 0.0012, pix);
+    let land = sandLand(q, pix, pix < 0.00015);
+    var n = normalize(q - (land.slope - q*dot(q, land.slope)));
+    let steep = 1.0 - dot(n, q);
+    let bent = noiseF(q*11.0 + vec3f(5.0, 8.0, 1.0));
+    // Ripples across the wind, and grains, as far as the pixel shows them.
+    let rock = smoothstep(-0.00004, 0.00016, land.bare)*smoothstep(0.02, 0.14, steep + 0.6*max(land.bare, 0.0)/0.0012 - 0.02);
+    let mottle = 0.5 + (noiseF(q*230.0 + 0.7*bent.yzw).x - 0.5)*0.6*(1.0 - smoothstep(0.1, 0.5, pix*230.0)) + (noiseF(q*1900.0).x - 0.5)*0.4*(1.0 - smoothstep(0.1, 0.5, pix*1900.0));
+    // Seen at a low angle, a pixel covers more of the ground.
+    let wide = pix/clamp(-dot(n, d), 0.08, 1.0);
+    let ripple = 1.0 - smoothstep(0.08, 0.30, wide*8000.0);
+    if (ripple > 0.0) {
+      // Ripples, level lines again.
+      let c = vec3f(620.0, 330.0, 620.0);
+      let a = noiseF(q*c + 0.8*bent.yzw);
+      let grad = a.yzw*c;
+      let way = grad/(length(grad) + 1.0);
+      let wave = sin(6.2832*9.0*a.x);
+      n = normalize(n - 0.20*ripple*(1.0 - rock)*wave*(way - q*dot(q, way)));
+      if (rock > 0.0) {
+        let g = noiseF(q*4100.0 + 1.1*a.yzw).yzw*0.6 + noiseF(q*9500.0).yzw*0.4;
+        n = normalize(n - 0.20*ripple*rock*(g - q*dot(g, q)));
+      }
+    }
+    // The sand: pale gold, red or ash by provinces, each with its own dust.
+    let land1 = noiseF(q*1.7 + vec3f(3.4, 7.7, 1.2) + 0.22*bent.yzw);
+    let land2 = noiseF(q*4.3 + vec3f(9.1, 0.4, 5.8) + 0.30*bent.yzw);
+    var tint = mix(vec3f(0.66, 0.44, 0.245), vec3f(0.52, 0.245, 0.115), smoothstep(0.44, 0.66, 0.65*land1.x + 0.35*land2.x));
+    tint = mix(tint, vec3f(0.215, 0.180, 0.160), 0.80*smoothstep(0.56, 0.74, 0.6*land2.x + 0.4*(1.0 - land1.x)));
+    tint *= 0.86 + 0.28*mottle;
+    // The beds of the rock: rust, umber, cream, bent together.
+    if (rock > 0.0) {
+      let bed = land.high*1500.0 + 2.6*noiseF(q*21.0).x + 0.5*mottle;
+      let layer = noiseF(vec3f(bed, 3.0*bent.x, 2.0)).x*0.65 + noiseF(vec3f(bed*3.7, 7.0, 3.0*bent.y)).x*0.35;
+      var stone = mix(vec3f(0.115, 0.074, 0.055), vec3f(0.30, 0.170, 0.100), smoothstep(0.32, 0.52, layer));
+      stone = mix(stone, vec3f(0.42, 0.33, 0.24), smoothstep(0.55, 0.72, layer));
+      stone *= 0.70 + 0.60*mottle;
+      tint = mix(tint, stone, rock);
+    }
+    // From orbit the dunes are too fine to see: their fields stay.
+    if (far > 0.0) {
+      let grain = noiseF(q*vec3f(31.0, 58.0, 31.0) + 1.5*bent.yzw).x;
+      tint *= mix(1.0, 0.62 + 0.76*grain, far);
+    }
+    // Frost at the poles, on what is flat.
+    let frost = smoothstep(0.885, 0.925, abs(q.y) + 0.055*(bent.x - 0.5) + 0.05*(land2.x - 0.5) - 0.10*steep);
+    tint = mix(tint, vec3f(0.74, 0.77, 0.80), 0.88*frost);
+    let sun = mix(planetSunlight(q.x, r - 1.0, s), planetDawn(q.x, r - 1.0, s), 0.5)*SAND_WHITE;
+    let sky = planetAmbient(q.x, s)*vec3f(1.15, 1.00, 0.92);
+    var shade = 1.0;
+    if (pix < 0.004) { shade = mix(sandShade(p + n*max(1.5*pix, 0.00002), s, pix), 1.0, 0.6*far); }
+    let lit = sphereLight(dot(n, vec3f(1.0, 0.0, 0.0)), 0.55*s)*shade;
+    let open = 0.55 + 0.45*dot(n, q);
+    // The eye opens in the dusk and closes at noon.
+    ground = tint*tint*(1.9 - 0.6*tint)*(lit*sun*mix(1.75, 1.15, smoothstep(0.15, 0.85, q.x)) + sky*0.62*open*(0.50 + 0.50*shade));
+    // Light the bright faces send to the ones in the shade.
+    ground += tint*sun*vec3f(0.040, 0.026, 0.014)*max(q.x + s, 0.0)*(1.0 - 0.6*lit);
+    // Sand that runs over the ground with the wind, and smokes off the crests.
+    if (pix < 0.0004) {
+      let low = pow(1.0 - max(-dot(q, d), 0.0), 3.0);
+      let veil = 0.30*low*iceBlown(q, time, pix)*(1.0 - smoothstep(0.0001, 0.0004, pix))*(1.0 - 0.8*rock);
+      ground = mix(ground, vec3f(0.52, 0.38, 0.24)*(sun*(0.30 + 0.70*shade)*(0.30 + pow(max(d.x, 0.0), 4.0)) + 1.8*sky), veil);
+    }
+    let mu = max(-dot(n, d), 0.02);
+    ground += sun*planetGlitter(reflect(d, n), 0.34)*(0.012 + 0.10*pow(1.0 - mu, 5.0))*shade;
+  }
+  // Air, and the dust that lies in it.
+  let end = met.t;
+  let c = d.x;
+  let rayleigh = 0.1875*(1.0 + c*c);
+  let mie = 0.25*(1.0 - 0.5184)/pow(1.5184 - 1.44*c, 1.5);
+  let mid = clamp(-B, t0, end);
+  var depth = vec3f(0.0);
+  var air = vec3f(0.0);
+  const N = 14;
+  var edge0 = t0;
+  let tauR = vec3f(0.036, 0.062, 0.105);
+  for (var i = 0; i < N; i++) {
+    let v = 2.0*f32(i + 1)/f32(N) - 1.0;
+    let g = v*(0.30 + 0.70*v*v);
+    let edge1 = select(mix(mid, end, g), mix(mid, t0, -g), g < 0.0);
+    let dt = edge1 - edge0;
+    let p = o + 0.5*(edge0 + edge1)*d;
+    edge0 = edge1;
+    if (dt <= 0.0) { continue; }
+    let r = length(p);
+    let h = max(r - 1.0, 0.0);
+    let densR = exp(-h/PLANET_HR)*dt/PLANET_HR;
+    let bank = sandBank(p, time);
+    let densF = (0.009 + 0.11*bank)*exp(-h/mix(0.0042, 0.0075, bank))*dt/0.0042;
+    let step = tauR*densR + densF*vec3f(0.92, 1.00, 1.13);
+    let mean = exp(-(depth + 0.5*step));
+    let x = p.x/r;
+    let sun = planetSunlight(x, h, s)*SAND_WHITE;
+    let many = 0.110*smoothstep(-s - 0.10, 0.60, x);
+    air += mean*(tauR*densR*(rayleigh*sun + many*vec3f(0.85, 0.88, 0.95)) + densF*(vec3f(0.96, 0.72, 0.46)*(0.80*mie*sun + 1.35*many)));
+    depth += step;
+  }
+  var look: PlanetLook;
+  look.through = exp(-depth);
+  look.light = ground*look.through*met.share + air;
+  look.through *= 1.0 - select(0.0, met.share, met.hit);
+  return look;
+}
 // The planet of this scene.
 fn worldLook(ray: PlanetRay, time: f32) -> PlanetLook {
   if (iceOn()) { return iceLook(ray, time); }
+  if (sandOn()) { return sandLook(ray, time); }
   return planetShade(ray, time);
 }
 // E6: an Ellis wormhole, ds^2 = -dt^2 + dl^2 + (b^2 + l^2) dOmega^2, b the
@@ -2290,7 +2605,7 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
     let c0 = probeCenter(segmentTime(0.0));
     let hole = -normalize(c0);
     let eye = (a - c0)*mat3x3f(hole, up, normalize(cross(up, hole)))/u.probe.w;
-    if (iceOn() || dot(eye, eye) < 1.03*1.03) {
+    if (iceOn() || sandOn() || dot(eye, eye) < 1.03*1.03) {
       planetRay.start = dot(eye, planetRay.d);
       planetRay.o = eye - planetRay.start*planetRay.d;
       // This line decides, or the sky would go out along the horizon.
@@ -5283,6 +5598,8 @@ const SPREAD_PLANET = 0.100;
 const SPREAD_SEA = 0.070;
 // Ice is creased all over, but softly.
 const SPREAD_ICE = 0.180;
+// The crests of the dunes are sharp, and so faint that they would break into steps.
+const SPREAD_SAND = 0.045;
 // Largest change of the lens over a step, against the step.
 const SPREAD_LENS = 0.70;
 // Behind gas that lets less than this through, the sky may go: where it does
@@ -5352,7 +5669,7 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   // What shows through the air is judged as it would be without it.
   let byPlanet = met > 15.5 && met < 31.5;
   let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
-  let ground = select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn());
+  let ground = select(select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn()), SPREAD_SAND, sandOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
   let limit = (1.0 + 1.5*thrift())*select(gas, ground, byPlanet);
