@@ -6,8 +6,8 @@ Création se regardent aussi en infrarouge : la poussière s’efface et dévoil
 option ([NEB5](docs/roadmap/NEBULEUSE.md#résultats-neb5)). La mer de Miller
 au ras des vagues passe de 20 à 16 ms par image : toutes les vues de planète tiennent dans le
 budget à caméra fixe ([PL16](docs/validation/PLANETES.md#la-mer-de-miller-au-ras-des-vagues-pl16)).
-L’horizon rasant se calcule un quart plus vite, et les faux remous sous le disque ont disparu
-([MA25](docs/validation/MATIERE.md#gaz-rasant-allégé-sans-faux-remous-ma25)). La navette quitte
+L’horizon rasant passe de 22 à 16 ms et tient lui aussi dans le budget, sans les faux remous sous le disque
+([MA25](docs/validation/MATIERE.md#gaz-rasant-allégé-sans-faux-remous-ma25), [MA26](docs/validation/MATIERE.md#horizon-rasant-dans-le-budget-ma26)). La navette quitte
 l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
 ([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
 budget, et les vues proches ont gagné un tiers de leur temps
@@ -118,13 +118,14 @@ compte 148 pixels à fort écart dans la vue normale et 69 au pupitre (seuils : 
 11,5 ms sur la glace. Depuis [MA23](docs/validation/MATIERE.md#gaz-sans-ridules-ma23), le
 cockpit prend 11,9 ms et le vaisseau vu de l’extérieur 21,6 ms, contre 11,7 et 20,5 juste
 avant, mesurés le même jour. [MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)
-ramène le vaisseau de 22,2 à 18,1 ms et le cockpit de 12,3 à 11,2. Le plan Vaisseau dépasse
-encore le budget de 16,7 ms.
+ramène le vaisseau de 22,2 à 18,1 ms et le cockpit de 12,3 à 11,2. Le plan Vaisseau dépassait
+encore le budget de 16,7 ms, où [DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11) l’a ramené.
 
 ## Décisions à venir
 
-- **Temps de calcul.** L’horizon rasant (17,2 ms à 1280 × 720) est maintenant la vue mesurée
-  la plus lente, juste devant la mer de Miller et le ras de la glace (16,2 ms).
+- **Temps de calcul.** À caméra fixe et à 1280 × 720, les vues du trou et des planètes tiennent toutes sous
+  16,7 ms ; les plus lentes sont l’horizon rasant (16,3 ms), la mer de Miller et le ras de la glace (16,2 ms).
+  Restent les vues les plus proches de la coque du vaisseau (0,3 à 3,5 ms de trop).
 - **Nébuleuse.** La [visite](docs/roadmap/NEBULEUSE.md#résultats-neb4) est en place, et le ciel
   déformé par Gargantua aussi (NEB5), comme la vue infrarouge (NEB6). Aucun lot ne reste ouvert.
 - **Planètes.** Le désert d’Edmunds (PL10) reste une option. Avant d’ajouter un
