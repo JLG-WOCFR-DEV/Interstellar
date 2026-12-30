@@ -195,6 +195,9 @@ pub struct Settings {
     pub bloom: f32,
     pub bloom_on: bool,
     pub stars: bool,
+    /// The Pillars of Creation behind the hole: a fiction (NEB5).
+    #[serde(default)]
+    pub pillars: bool,
     pub point_stars: u8, // 0 = baked texture, 1 = point stars, 2 = diffuse only
     pub ana: bool,
     pub ghost: bool,
@@ -287,6 +290,7 @@ impl Settings {
             bloom: 0.28,
             bloom_on: true,
             stars: true,
+            pillars: false,
             point_stars: 1,
             ana: false,
             ghost: false,
@@ -335,6 +339,7 @@ impl Settings {
         self.worm = false;
         self.film_burn = false;
         self.gas_glow = false;
+        self.pillars = false;
         match preset {
             BlackHolePreset::Interstellar => {
                 self.metric = Metric::Kerr;

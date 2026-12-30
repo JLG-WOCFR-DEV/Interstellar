@@ -480,6 +480,7 @@ pub struct RenderState {
     pub probe_inc: f32,
     pub beta: [f32; 3],
     pub stars: bool,
+    pub pillars: bool,
     pub point_stars: u8,
     pub quality: QualityPreset,
     pub sample_count: u32,
@@ -1678,6 +1679,7 @@ impl CameraController {
             probe_inc: settings.orbit_inclination(),
             beta: cam.beta,
             stars: settings.stars,
+            pillars: settings.pillars && settings.stars && !settings.nebula_visible() && !settings.sun_visible() && !settings.worm_visible(),
             point_stars: settings.point_stars,
             quality: settings.quality,
             sample_count: self.sample_count,
@@ -2753,6 +2755,28 @@ mod tests {
         let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
         old.as_object_mut().unwrap().remove("gas_glow");
         assert!(!serde_json::from_value::<Settings>(old).unwrap().gas_glow);
+    }
+
+    /// NEB5: the pillars are in the sky of the hole when asked for, not in that of
+    /// the other places, and the film scene is without them.
+    #[test]
+    fn pillars_only_on_demand() {
+        let pillars = |set: &dyn Fn(&mut Settings)| {
+            let mut settings = Settings::interstellar();
+            set(&mut settings);
+            CameraController::default().step(&settings, 0.0, 16.0, 320, 180, 120.0, 0.6).pillars
+        };
+        assert!(!pillars(&|_| {}));
+        assert!(pillars(&|s| s.pillars = true));
+        assert!(pillars(&|s| (s.pillars, s.planet, s.cam) = (true, true, CameraMode::Planet)));
+        assert!(!pillars(&|s| (s.pillars, s.stars) = (true, false)));
+        for cam in [CameraMode::Sun, CameraMode::Nebula, CameraMode::Wormhole] {
+            assert!(!pillars(&|s| (s.pillars, s.worm, s.cam) = (true, cam == CameraMode::Wormhole, cam)));
+        }
+        assert!(!pillars(&|s| { s.pillars = true; s.apply_interstellar(); }));
+        let mut old = serde_json::to_value(Settings::interstellar()).unwrap();
+        old.as_object_mut().unwrap().remove("pillars");
+        assert!(!serde_json::from_value::<Settings>(old).unwrap().pillars);
     }
 
     /// SOL6: a flare asked for at the Sun starts at the disc time, on a

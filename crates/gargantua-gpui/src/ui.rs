@@ -710,10 +710,11 @@ fn render_options_panel(
     div()
         .id("options-drawer")
         .absolute()
-        .top(px(64.0))
+        // Under the shots of the place.
+        .top(px(110.0))
         .right(px(16.0))
         .w(px(330.0))
-        .max_h(px(570.0))
+        .max_h(px(524.0))
         .overflow_y_scroll()
         .p(px(16.0))
         .rounded(px(22.0))
@@ -1066,7 +1067,7 @@ fn render_options_panel(
                             this.settings.film_burn = *v;
                             cx.notify();
                         })))
-                        .child(toggle_row("Lumière volumétrique (Cinéma, GPU puissant)", "sw-gas-glow", s.gas_glow, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                        .child(toggle_row("Lumière volumétrique (GPU puissant)", "sw-gas-glow", s.gas_glow, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                             this.settings.gas_glow = *v;
                             this.camera.reset_accum();
                             cx.notify();
@@ -1094,6 +1095,13 @@ fn render_options_panel(
                         ))
                         .child(toggle_row("Étoiles", "sw-stars", s.stars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
                             this.settings.stars = *v;
+                            this.camera.reset_accum();
+                            cx.notify();
+                        })))
+                        .child(toggle_row("Piliers de la Création (fiction)", "sw-pillars", s.stars && s.pillars, p.fg_soft, cx.listener(|this, v: &bool, _, cx| {
+                            // They are part of the sky, and bring it back.
+                            this.settings.pillars = *v;
+                            this.settings.stars |= *v;
                             this.camera.reset_accum();
                             cx.notify();
                         })))

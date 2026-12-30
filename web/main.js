@@ -35,6 +35,7 @@ const ui = {
   bloomAmt: document.getElementById('bloomAmt'),
   bloomAmtValue: document.getElementById('bloomAmtValue'),
   stars: document.getElementById('stars'),
+  pillars: document.getElementById('pillars'),
   pointStars: document.getElementById('pointStars'),
   skyGain: document.getElementById('skyGain'),
   skyGainValue: document.getElementById('skyGainValue'),
@@ -238,6 +239,7 @@ async function boot() {
   if (params.has('paused')) patch.paused = params.get('paused') === '1';
   if (params.has('film')) patch.film_burn = params.get('film') === '1';
   if (params.has('glow')) patch.gas_glow = params.get('glow') === '1';
+  if (params.has('pillars')) patch.pillars = params.get('pillars') === '1';
   if (params.has('hdr')) patch.hdr_mode = Number(params.get('hdr')) || 0;
   if (params.has('planet')) patch.planet = params.get('planet') === '1';
   if (params.has('ice')) patch.ice = params.get('ice') === '1';
@@ -289,6 +291,7 @@ async function boot() {
         u.searchParams.set('ppitch', v.ppitch.toFixed(3));
         u.searchParams.set('pdist', v.pdist.toFixed(4));
       }
+      if (s.pillars) u.searchParams.set('pillars', '1'); else u.searchParams.delete('pillars');
       if (v.console) u.searchParams.set('console', '1');
       if (v.undock !== null) u.searchParams.set('undock', v.undock.toFixed(1));
       history.replaceState(null, '', u);
@@ -345,6 +348,7 @@ async function boot() {
     ui.bloomAmt.value = s.bloom;
     ui.bloomAmtValue.textContent = Number(s.bloom).toFixed(2);
     ui.stars.checked = s.stars;
+    ui.pillars.checked = s.stars && s.pillars;
     ui.pointStars.value = String(s.point_stars);
     ui.skyGain.value = s.sky;
     ui.skyGainValue.textContent = Number(s.sky).toFixed(2);
@@ -492,6 +496,8 @@ async function boot() {
     app.set_settings(JSON.stringify({ bloom }));
   };
   ui.stars.onchange = () => app.set_settings(JSON.stringify({ stars: ui.stars.checked }));
+  // They are part of the sky, and bring it back.
+  ui.pillars.onchange = () => app.set_settings(JSON.stringify(ui.pillars.checked ? { pillars: true, stars: true } : { pillars: false }));
   ui.pointStars.onchange = () => app.set_settings(JSON.stringify({ point_stars: Number(ui.pointStars.value) }));
   ui.skyGain.oninput = () => {
     const sky = Number(ui.skyGain.value);

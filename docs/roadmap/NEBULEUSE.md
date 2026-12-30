@@ -1,6 +1,6 @@
 # Nébuleuse — les Piliers de la Création
 
-[Feuille de route](../../ROADMAP.md) · 26 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette, [NEB4](#résultats-neb4) dans l’application
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [NEB0](#résultats-neb0), [NEB1, NEB2](#résultats-neb1-et-neb2) et [NEB3](#résultats-neb3) validés en maquette, [NEB4](#résultats-neb4) et [NEB5](#résultats-neb5) dans l’application
 
 **Le premier plan commence face aux trois piliers.** La caméra glisse de côté,
 révèle l’espace entre les colonnes, puis traverse un filet de poussière.
@@ -265,6 +265,40 @@ dans `scene.wgsl`. Les deux sont corrigés, sans changer un pixel des vues témo
 **Différence avec la maquette.** Le pied du banc se défait en lambeaux, car la
 caméra libre pouvait en voir la coupe d’en dessous. La maquette reste figée comme étude.
 
+## Résultats NEB5
+
+**Les Piliers peuvent se dresser derrière Gargantua**, dans les trois éditions. L’option
+« Piliers de la Création (fiction) » est coupée par défaut. Elle rallume le ciel étoilé
+s’il est éteint, et le bouton Interstellar la coupe. Un lien la garde avec `pillars=1`.
+
+La lentille étire les colonnes en arcs d’un côté du trou, et en montre une seconde image,
+petite et retournée, de l’autre côté. Rien n’est dessiné à la main dans l’image : c’est le ciel qui change.
+
+- **Une fois pour toutes.** Le volume est rendu une fois dans une copie du ciel : le
+  cube sans étoiles, celui qui les contient, et l’atlas des étoiles ponctuelles.
+  Celles que la poussière cache s’éteignent et rougissent. `scene.wgsl` n’a pas changé.
+- **Pas de bord droit.** Le nuage se déchire sur ses bords, et la matière s’amincit avant les
+  parois du volume.
+- **Pas de cercle dur.** Le bord d’un pilier placé juste derrière le trou devient un
+  cercle net, l’anneau d’Einstein. Les piliers sont donc décalés de quelques degrés.
+- **Où on les voit.** Surtout de loin et en approche. Depuis le cockpit et près du gaz, ils sont
+  presque toujours hors du champ. Le Soleil, la nébuleuse et le trou de ver gardent leur ciel.
+
+| Contrôle | Relevé |
+| --- | --- |
+| Option coupée | 60 vues témoins, 640 × 360, identiques au bit près à `de5674a` |
+| Allumer puis éteindre | Mêmes pixels qu’avant, dans les deux pages et dans le test natif |
+| Visite des Piliers (NEB4) | 6 vues identiques au bit près |
+| Ciel dans le dos de la caméra | Deux niveaux sur 255 d’écart au plus, étoiles comprises |
+| Temps par image, 1280 × 720 | De loin 2,1 ms, en approche 15,7 ms, avec ou sans |
+| Première activation, dans les pages | Une image retardée de 0,2 s ; les suivantes de 20 ms environ |
+| Mémoire | Environ 100 Mo, rendus quand on coupe l’option (calculé, non relevé) |
+
+Dans l’application native, le panneau d’options passe sous la rangée de plans, qui en
+recouvrait le titre, et deux libellés trop longs ne poussent plus leur interrupteur dehors.
+
+Contrôle : `cargo test --release -p gargantua-wgpu pillars`. `PILLARS=1` allume l’option dans `scene_views`.
+
 ## De la maquette à la visite
 
 | Lot | Dépend de | Effort | Résultat attendu et contrôle |
@@ -280,10 +314,7 @@ tête jusqu’à l’amas. L’utilisateur peut à tout moment prendre la main e
 
 ## Deux options indépendantes
 
-- **NEB5 · Derrière Gargantua (M, après NEB2 et E2).** Rendre le volume une fois
-  dans le fond de ciel, puis laisser la lentille l’étirer en arcs. Présenter cette
-  juxtaposition comme une fiction. Vérifier les coutures du ciel et retrouver
-  exactement les pixels du ciel initial après désactivation.
+- **NEB5 · Derrière Gargantua (M, après NEB2 et E2).** Fait ([résultats](#résultats-neb5)).
 - **NEB6 · Infrarouge (S, après NEB3).** Faire varier en fondu la transparence
   de la poussière pour dévoiler les étoiles cachées. Garder la pose et la
   géométrie fixes. Préciser qu’il s’agit d’une interprétation inspirée de Webb.

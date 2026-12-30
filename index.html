@@ -622,6 +622,7 @@
     <div class="row tgl"><label title="Un orgue lent, en plus des bruitages : une composition originale, qui s’amplifie près du trou"><input type="checkbox" id="oOrgan">Orgue</label></div>
     <div class="row"><label for="oVolume">Volume</label><input type="range" id="oVolume" min="0" max="1" step="0.05" value="0.6"></div>
     <div class="row tgl"><label><input type="checkbox" id="oStars" checked>Ciel étoilé</label></div>
+    <div class="row tgl"><label title="Une fiction : la nébuleuse est placée derrière le trou, et sa lentille l’étire en arcs"><input type="checkbox" id="oPillars">Piliers de la Création <small style="opacity:.8">(fiction)</small></label></div>
     <div class="row tgl"><label><input type="checkbox" id="oAna" checked>Anamorphique</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oGhost" checked>Reflets optiques</label></div>
     <div class="row tgl"><label><input type="checkbox" id="oCA" checked>Aberration + grain</label></div>
@@ -9121,6 +9122,15 @@ fn cube(ray: vec3f) -> vec2f {
   let hi = max(a,b);
   return vec2f(max(0.,max(lo.x,max(lo.y,lo.z))), min(hi.x,min(hi.y,hi.z)));
 }
+// Seen whole, behind Gargantua, the cube shows its sides, which cut the bank
+// straight: there the matter thins out before it reaches them.
+var<private> frayed: bool = false;
+fn matter(p: vec3f) -> vec4f {
+  let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+  if (!frayed) { return v; }
+  let far = smoothstep(.55,.98,max(max(abs(p.x),abs(p.z)),-p.y));
+  return vec4f(v.x-.9*far*far,v.yz,v.w*(1.-far)*(1.-far));
+}
 // Folds finer than the volume, as long as a pixel can show them: what they add
 // to the field, and the dark lanes they draw in the lit dust.
 fn relief(p: vec3f, px: f32) -> vec2f {
@@ -9173,7 +9183,7 @@ fn dimmed(ray: vec3f, far: f32) -> vec3f {
   var od = 0.;
   for (var i=0; i<220 && t<end && od<8.; i++) {
     let p = camera.eye.xyz+t*ray;
-    let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+    let v = matter(p);
     var left = v.x*SPAN+FLOOR;
     let px = t*pixel();
     if (left>-.36) { left += relief(p,px).x*smoothstep(-.36,-.14,left)*(1.-.55*v.w); }
@@ -9300,10 +9310,14 @@ fn sky(ray: vec3f, angle: f32) -> vec3f {
 // NEBULA_EXPO in camera.rs brings the picture back.
 const GAIN = 4.;
 @fragment fn fsNebula(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let eye = camera.eye.xyz;
   var uv = vec2f(2.,-2.)*at.xy/camera.res.xy+vec2f(-1.,1.)+camera.jitter.xy;
   uv.x *= camera.res.x/camera.res.y;
   let ray = normalize(uv.x*camera.right.xyz+uv.y*camera.up.xyz-camera.eye.w*camera.back.xyz);
+  return vec4f(min(seen(ray)*GAIN,vec3f(65504.)),1.);
+}
+// All the light that comes along a ray, but for the stars.
+fn seen(ray: vec3f) -> vec3f {
+  let eye = camera.eye.xyz;
   let span = cube(ray);
   let toStar = cluster-eye;
   let starDepth = dot(toStar,ray);
@@ -9322,7 +9336,7 @@ const GAIN = 4.;
   var solidBefore = 0.;
   for (var i=0; i<420 && t<span.y; i++) {
     let p = eye+t*ray;
-    let v = textureSampleLevel(density,linearClamp,.5*p+.5,0.);
+    let v = matter(p);
     var left = v.x*SPAN+FLOOR;
     let px = t*pixel();
     var lane = 1.;
@@ -9385,7 +9399,114 @@ const GAIN = 4.;
     t += dt;
   }
   color += trans*sky(ray,angle) + starTrans*glow + select(vec3f(0.),beamTrans*beam.xyz,beam.w>0.);
-  return vec4f(min(color*GAIN,vec3f(65504.)),1.);
+  return color;
+}
+
+// Behind Gargantua: the pillars drawn once into a copy of its sky, which the
+// lens then bends like any other. Nothing in the sky of the galaxy is there: it
+// is a fiction. The eye is camera.eye, camera.res the size of a face.
+@group(0) @binding(8) var around: texture_cube<f32>;
+@group(0) @binding(9) var starsIn: texture_2d_array<u32>;
+@group(0) @binding(10) var starsOut: texture_storage_2d_array<rgba32uint,write>;
+@group(0) @binding(11) var starry: texture_cube<f32>;
+@group(0) @binding(12) var starless: texture_cube<f32>;
+// Where a direction of the sky points among the pillars: they stand beside the
+// hole as the first view shows it, a little over the disk. None of their edges may
+// fall right behind it: the lens would draw that edge as a hard circle.
+const TURN = vec2f(.06,-.06); // to the right and up, in radians
+fn among(d: vec3f) -> vec3f {
+  let c = cos(TURN);
+  let s = sin(TURN);
+  let e = vec3f(c.x*d.x+s.x*d.z,d.y,c.x*d.z-s.x*d.x);
+  return vec3f(e.x,c.y*e.y-s.y*e.z,c.y*e.z+s.y*e.y);
+}
+// Direction of a point of a face, y up, as scene.wgsl reads them.
+fn faceRay(face: u32, p: vec2f) -> vec3f {
+  switch (face) {
+    case 0u: { return vec3f(1.,p.y,-p.x); }
+    case 1u: { return vec3f(-1.,p.y,p.x); }
+    case 2u: { return vec3f(p.x,1.,-p.y); }
+    case 3u: { return vec3f(p.x,-1.,p.y); }
+    case 4u: { return vec3f(p.x,p.y,1.); }
+    default: { return vec3f(-p.x,p.y,-1.); }
+  }
+}
+// How much of the sky is theirs: its edge is torn like a cloud. It closes sooner
+// below, over the foot of the bank, which the volume cuts straight.
+fn window(ray: vec3f) -> f32 {
+  let off = acos(clamp(-ray.z,-1.,1.))*(1.+.85*smoothstep(.10,.40,-ray.y));
+  if (off>1.) { return 0.; }
+  return 1.-smoothstep(.30,.74,off+.16*cloud(ray*2.6+5.,4));
+}
+struct Face { @builtin(position) at: vec4f, @location(0) p: vec2f, @location(1) @interpolate(flat) face: u32, @location(2) @interpolate(flat) mip: f32 }
+@vertex fn vsFace(@builtin(vertex_index) i: u32, @builtin(instance_index) which: u32) -> Face {
+  let p = vec2f(f32((i<<1u)&2u),f32(i&2u))*2.-1.;
+  return Face(vec4f(p,0.,1.),p,which&7u,f32(which>>3u));
+}
+// Against the disk: in their own view the eye is used to the dark.
+const SHINE = 11.;
+@fragment fn fsFace(in: Face) -> @location(0) vec4f {
+  let to = normalize(faceRay(in.face,in.p));
+  let back = textureSampleLevel(around,linearClamp,to,0.);
+  let ray = among(to);
+  let part = window(ray);
+  if (part<=0.) { return back; }
+  frayed = true;
+  var light = seen(ray);
+  for (var i=0u; i<CLUSTER+YOUNG; i++) {
+    let star = source(i);
+    let there = normalize(star.rel);
+    let off = length(there-ray)/pixel();
+    if (off<8.) { light += star.light*dimmed(there,star.far)*(exp(-off*off*.62)+.020/(1.+off*off*.10)*(1.-off/8.)); }
+  }
+  let rgb = mix(back.rgb,light*SHINE,part);
+  // The fourth is what the Doppler shift needs: luminance by temperature.
+  return vec4f(rgb,mix(back.a,.65*dot(light*SHINE,vec3f(.2126,.7152,.0722)),part));
+}
+// A smaller face from the one before: each point falls between four of them.
+@fragment fn fsShrink(in: Face) -> @location(0) vec4f {
+  return textureSampleLevel(around,linearClamp,faceRay(in.face,in.p),0.);
+}
+// Where the lens squeezes the sky, scene.wgsl reads the cube that holds the stars
+// too: each of its mips again, with the pillars in, and those stars behind dust.
+@fragment fn fsStarry(in: Face) -> @location(0) vec4f {
+  let to = normalize(faceRay(in.face,in.p));
+  let back = textureSampleLevel(starry,linearClamp,to,in.mip);
+  let ray = among(to);
+  let part = window(ray);
+  if (part<=0.) { return back; }
+  frayed = true;
+  let size = vec3f(f32(textureDimensions(starry).x),f32(textureDimensions(starless).x),f32(textureDimensions(around).x));
+  let lod = max(vec2f(0.),in.mip+log2(size.yz/size.x));
+  let stars = max(back-textureSampleLevel(starless,linearClamp,to,lod.x),vec4f(0.));
+  let left = mix(vec3f(1.),dimmed(ray,1e9),part);
+  return textureSampleLevel(around,linearClamp,to,lod.y)+stars*vec4f(left,left.y);
+}
+// The stars of the galaxy go out behind the dust. Their atlas (skyQuadStars in
+// scene.wgsl) lists for each cell the stars that may show there; those of all
+// the cells that know a star write the same.
+fn starRecord(address: u32) -> vec4u {
+  return textureLoad(starsIn,vec2i(vec2u(address,address>>8u)&vec2u(255u)),address>>16u,0);
+}
+@compute @workgroup_size(8,8)
+fn veilStars(@builtin(global_invocation_id) id: vec3u) {
+  frayed = true;
+  var entry = textureLoad(starsIn,id.xy,id.z,0);
+  let count = max(entry.w>>24u,entry.z>>24u);
+  var tail = entry.w&0x00ffffffu;
+  for (var i=0u; i<count; i++) {
+    if (i>0u) { entry = starRecord(tail); tail++; }
+    let ray = among(normalize(faceRay(id.z,bitcast<vec2f>(entry.xy))));
+    let part = window(ray);
+    if (part<=0.) { continue; }
+    let left = mix(vec3f(1.),dimmed(ray,1e9),part);
+    let address = entry.z&0x000fffffu;
+    let rest = bitcast<vec4f>(starRecord(address));
+    let thermal = bitcast<vec4f>(starRecord(address+1u));
+    let at = vec2u(address,address+1u);
+    textureStore(starsOut,vec2u(at.x,at.x>>8u)&vec2u(255u),at.x>>16u,bitcast<vec4u>(vec4f(rest.rgb*left,rest.w)));
+    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb,thermal.w*left.y)));
+  }
 }
 `;
 const WGSL_SHIP = `// The ship (MA10): what gives the disk its scale. Appended to scene.wgsl as a
@@ -13767,7 +13888,7 @@ const SETTINGS_LEGACY = 'gargantua_settings_v10';
 const INTERSTELLAR_SETTINGS = {
   metric: 'kerr', spin: 0.6, style: 'cinema', doppler: false, expo: 0.0625,
   ana: false, ghost: false, ca: false, vig: true, jets: false, compare: false,
-  fov: 46, cam: 'orbit', filmBurn: false, gasGlow: false
+  fov: 46, cam: 'orbit', filmBurn: false, gasGlow: false, pillars: false
 };
 const INTERSTELLAR_POSE = {yaw: 0.28, pitch: 0.060, dist: 17.5};
 function readStoredSettings(){
@@ -13784,10 +13905,10 @@ function readStoredSettings(){
 const storedSettings = readStoredSettings();
 // A link that only turns on a look keeps the default view.
 const linkKeys = [...new URLSearchParams(location.search).keys()];
-const firstLaunch = storedSettings === null && linkKeys.every(k => k === 'film' || k === 'glow');
+const firstLaunch = storedSettings === null && linkKeys.every(k => /^(film|glow|pillars)$/.test(k));
 // One that names a place, and nothing of the hole, shows it as its button would:
 // older links say what they change.
-const PLACE_KEYS = /^(film|glow|cam|nointro|console|aboard|ice|[chnpsw](yaw|pitch|dist)|wl|n[xyz]|nfield)$/;
+const PLACE_KEYS = /^(film|glow|pillars|cam|nointro|console|aboard|ice|[chnpsw](yaw|pitch|dist)|wl|n[xyz]|nfield)$/;
 const placeLink = storedSettings === null && linkKeys.includes('cam') && linkKeys.every(k => PLACE_KEYS.test(k));
 const settings = Object.assign({
   quality: 'auto', scale: 0.70, steps: 130, fov: 46, skyRes: null,
@@ -13799,7 +13920,7 @@ const settings = Object.assign({
   jets: false, cinema: false, compare: false, bundles: false,
   style: 'cinema', hdrMode: 0, rayCache: true,
   probe: false, probeR: 12, probeInc: 0, planet: false, ice: false, worm: false,
-  sunActivity: 1, sunLoops: true, sunCorona: true, filmBurn: false, gasGlow: false, sound: false, volume: 0.6, organ: false
+  sunActivity: 1, sunLoops: true, sunCorona: true, filmBurn: false, gasGlow: false, pillars: false, sound: false, volume: 0.6, organ: false
 }, firstLaunch || placeLink ? INTERSTELLAR_SETTINGS : storedSettings);
 function clampNum(v, lo, hi, fallback){
   v = +v;
@@ -13824,7 +13945,7 @@ settings.probeInc = clampNum(settings.probeInc, 0, 89, 0);
 settings.volume = clampNum(settings.volume, 0, 1, 0.6);
 // The Sun's options (SOL8): activity 0 (minimum) to 2 (maximum), loops, corona.
 settings.sunActivity = Math.round(clampNum(settings.sunActivity, 0, 2, 1));
-for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet','ice','worm','sunLoops','sunCorona','filmBurn','gasGlow','sound','organ'])
+for(const k of ['expoAuto','paused','bloomOn','stars','ana','ghost','ca','vig','lensing','doppler','jets','cinema','compare','bundles','rayCache','probe','planet','ice','worm','sunLoops','sunCorona','filmBurn','gasGlow','pillars','sound','organ'])
   settings[k] = !!settings[k];
 if(settings.planet) settings.probe = false;
 // One body at a time: they share u.probe.
@@ -14487,6 +14608,8 @@ function applyUrlPhysics(){
   else if(viewLink) settings.filmBurn = false;
   if(_qs.has('glow')) settings.gasGlow = _qs.get('glow') === '1';
   else if(viewLink) settings.gasGlow = false;
+  if(_qs.has('pillars')) settings.pillars = _qs.get('pillars') === '1';
+  else if(viewLink) settings.pillars = false;
   if(_qs.has('bundles')) settings.bundles = _qs.get('bundles') === '1';
   else if(viewLink) settings.bundles = false;
   settings.compare = _qs.get('compare') === '1';
@@ -14616,6 +14739,7 @@ function applyGargantuaPreset(){
   $('oVig').checked = true;
   $('oFilmBurn').checked = false;
   $('oGasGlow').checked = false;
+  $('oPillars').checked = false;
   syncExposure();
   setCameraMode('orbit');
   ({yaw, pitch, dist} = INTERSTELLAR_POSE);
@@ -14653,6 +14777,7 @@ function viewUrl(){
   if(settings.jets) u.searchParams.set('jets', '1'); else u.searchParams.delete('jets');
   if(settings.filmBurn) u.searchParams.set('film', '1'); else u.searchParams.delete('film');
   if(settings.gasGlow) u.searchParams.set('glow', '1'); else u.searchParams.delete('glow');
+  if(settings.pillars) u.searchParams.set('pillars', '1'); else u.searchParams.delete('pillars');
   if(settings.compare) u.searchParams.set('compare', '1'); else u.searchParams.delete('compare');
   if(settings.bundles) u.searchParams.set('bundles', '1'); else u.searchParams.delete('bundles');
   for(const k of ['probe', 'probeR', 'probeInc', 'planet', 'ice', 'aboard', 'pyaw', 'ppitch', 'pdist', 'worm', 'wyaw', 'wpitch', 'wl', 'hyaw', 'hpitch', 'hdist', 'cyaw', 'cpitch', 'cdist', 'console', 'undock', 'syaw', 'spitch', 'sdist', 'sact', 'sloops', 'scorona', 'nx', 'ny', 'nz', 'nyaw', 'npitch', 'ndist', 'nfield']) u.searchParams.delete(k);
@@ -15490,7 +15615,75 @@ function bakeNebula(device, {layout, pipeline, stars, steps: [grind, seed, erode
   const binds = views.map(buffer => device.createBindGroup({layout, entries: [
     volume.createView(), clamp, {buffer}, grain.createView(), repeat
   ].map((resource, i) => ({binding: 1 + i, resource}))}));
-  return {pipeline, stars, views, binds, destroy(){ for(const x of [volume, grain, ...views]) x.destroy(); }};
+  return {pipeline, stars, views, binds, volume, grain, clamp, repeat, destroy(){ for(const x of [volume, grain, ...views]) x.destroy(); }};
+}
+
+// The sky of the hole with the pillars in it, for the lens to bend (NEB5): texels
+// a side of its cube; where they are seen from, in their volume, then a focal
+// length of one, for a face of a cube is a right angle wide.
+const PILLAR_FACE = 1024, PILLAR_EYE = [0, 0.08, 3.2, 1];
+async function compilePillarSky(device, module, format){
+  const visibility = GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, volume = {texture: {viewDimension: '3d'}};
+  const cube = {texture: {viewDimension: 'cube'}};
+  const layout = device.createBindGroupLayout({label: 'pillar sky', entries: [
+    [1, volume], [2, {sampler: {}}], [3, {buffer: {}}], [4, volume], [5, {sampler: {}}], [8, cube], [11, cube], [12, cube]
+  ].map(([binding, entry]) => ({binding, visibility, ...entry}))});
+  const whole = device.createPipelineLayout({bindGroupLayouts: [layout]});
+  const draw = entryPoint => device.createRenderPipelineAsync({
+    label: entryPoint, layout: whole, vertex: {module, entryPoint: 'vsFace'},
+    fragment: {module, entryPoint, targets: [{format}]}, primitive: {topology: 'triangle-list'}
+  });
+  const [face, shrink, starry, veil] = await Promise.all([draw('fsFace'), draw('fsShrink'), draw('fsStarry'),
+    device.createComputePipelineAsync({label: 'veilStars', layout: 'auto', compute: {module, entryPoint: 'veilStars'}})]);
+  return {layout, face, shrink, starry, veil, format};
+}
+// Draws the pillars over the cubes without the stars and with them, and dims those
+// of the stars of `atlas` that their dust hides.
+function drawPillarSky(device, {layout, face, shrink, starry, veil, format}, {volume, grain, clamp, repeat}, {diffTex, skyTex, gridTex: atlas}){
+  const uniform = device.createBuffer({size: 4*NEBULA_VIEW_FLOATS, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST});
+  const view = new Float32Array(NEBULA_VIEW_FLOATS);
+  view.fill(PILLAR_FACE, 0, 2); view.set(PILLAR_EYE, 4);
+  device.queue.writeBuffer(uniform, 0, view);
+  const matter = [[1, volume.createView()], [2, clamp], [3, {buffer: uniform}], [4, grain.createView()], [5, repeat]];
+  const group = (layout, more) => device.createBindGroup({layout,
+    entries: [...matter, ...more].map(([binding, resource]) => ({binding, resource}))});
+
+  const cube = (size, mipLevelCount) => device.createTexture({label: 'pillar sky', size: [size, size, 6], mipLevelCount, format,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.RENDER_ATTACHMENT});
+  const whole = (tex, mip) => tex.createView({dimension: 'cube', ...(mip === undefined ? {} : {baseMipLevel: mip, mipLevelCount: 1})});
+  const mips = Math.log2(PILLAR_FACE) + 1, diffuse = cube(PILLAR_FACE, mips), sky = cube(skyTex.width, skyTex.mipLevelCount);
+  const before = [[11, whole(skyTex)], [12, whole(diffTex)]];
+  // One submission a face, so that the screen gets its turn.
+  const draw = (pipeline, tex, mip, around) => {
+    const bind = group(layout, [[8, around], ...before]);
+    for(let i = 0; i < 6; i++){
+      const enc = device.createCommandEncoder();
+      const p = enc.beginRenderPass({colorAttachments: [{loadOp: 'clear', storeOp: 'store',
+        view: tex.createView({dimension: '2d', baseMipLevel: mip, mipLevelCount: 1, baseArrayLayer: i, arrayLayerCount: 1})}]});
+      p.setPipeline(pipeline);
+      p.setBindGroup(0, bind);
+      p.draw(3, 1, 0, i + 8*mip);
+      p.end();
+      device.queue.submit([enc.finish()]);
+    }
+  };
+  draw(face, diffuse, 0, whole(diffTex));
+  for(let mip = 1; mip < mips; mip++) draw(shrink, diffuse, mip, whole(diffuse, mip - 1));
+  for(let mip = 0; mip < sky.mipLevelCount; mip++) draw(starry, sky, mip, whole(diffuse));
+
+  const size = [atlas.width, atlas.height, atlas.depthOrArrayLayers];
+  const stars = device.createTexture({label: 'pillar stars', size, format: atlas.format,
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.STORAGE_BINDING | GPUTextureUsage.COPY_DST});
+  const enc = device.createCommandEncoder();
+  enc.copyTextureToTexture({texture: atlas}, {texture: stars}, size);
+  const layers = tex => tex.createView({dimension: '2d-array'});
+  const p = enc.beginComputePass();
+  p.setPipeline(veil);
+  p.setBindGroup(0, group(veil.getBindGroupLayout(0), [[9, layers(atlas)], [10, layers(stars)]]));
+  p.dispatchWorkgroups(Math.ceil(atlas.width/8), Math.ceil(atlas.height/8), 6);
+  p.end();
+  device.queue.submit([enc.finish()]);
+  return {diffuse, sky, stars};
 }
 
 function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
@@ -15537,12 +15730,17 @@ function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
   let skyTex = blackCube;
   const makeGridTex = (n, layers = 6) => device.createTexture({
     size: [n, n, layers], format: 'rgba32uint', dimension: '2d',
-    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.COPY_SRC
   });
   const emptyGrid = makeGridTex(1);
   device.queue.writeTexture({ texture: emptyGrid }, new Uint32Array(6*4),
     { bytesPerRow: 16, rowsPerImage: 1 }, { width: 1, height: 1, depthOrArrayLayers: 6 });
   let diffTex = blackCube, gridTex = emptyGrid;
+  let pillars = null; // the copy of that sky that holds them (drawPillarSky)
+  function setPillars(made){
+    if(pillars) for(const tex of Object.values(pillars)) tex.destroy();
+    pillars = made;
+  }
 
   function uploadPointSky({diffuse, grid}){
     const tex = makeCubeTex(diffuse[0].w, diffuse.length);
@@ -15553,6 +15751,7 @@ function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
     if(diffTex !== blackCube) diffTex.destroy();
     if(gridTex !== emptyGrid) gridTex.destroy();
     diffTex = tex; gridTex = g;
+    setPillars(null);
   }
 
   function uploadSky(levels){
@@ -15560,6 +15759,7 @@ function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
     writeCube(tex, levels);
     if(skyTex !== blackCube) skyTex.destroy();
     skyTex = tex;
+    setPillars(null);
   }
 
   function setTables(tables){
@@ -15580,10 +15780,12 @@ function createSceneAssets(device, hdr, noiseTex, cellTex, gasLight, gasGlow){
     get skyTex(){ return skyTex; }, blackTex, blackCube,
     get diffTex(){ return diffTex; }, get gridTex(){ return gridTex; }, emptyGrid,
     get pointSky(){ return gridTex !== emptyGrid; }, uploadPointSky,
+    get pillars(){ return pillars; }, setPillars,
     get deflTex(){ return deflTex; }, get apsisTex(){ return apsisTex; },
     get invTexGpu(){ return invTexGpu; }, get tableReady(){ return tableReady; },
     uploadSky, setTables, noiseTex, cellTex, gasLight, gasGlow,
     destroy(){
+      setPillars(null);
       for(const tex of new Set([noiseTex, cellTex, gasLight, gasGlow, skyTex, blackTex, blackCube, diffTex, gridTex, emptyGrid, deflTex, apsisTex, invTexGpu])) tex?.destroy();
     }
   };
@@ -15601,21 +15803,25 @@ function createBindGroupCache(device, { sceneLayout, pAccum, pFinal, sampClamp, 
     if(!v){ v = tex.createView(dimension ? { dimension } : undefined); views.set(tex, v); }
     return v;
   }
-  let sceneGroups = [null, null];
-  function invalidateSkyBG(){ sceneGroups = [null, null]; }
-  function sceneBG(starsOn){
-    const k = starsOn ? 1 : 0;
+  let sceneGroups = [null, null, null];
+  function invalidateSkyBG(){ sceneGroups = [null, null, null]; }
+  // Without the sky, with it, and with the pillars in it.
+  const skyOf = state => !state.stars ? 0 : state.pillars && assets.pillars ? 2 : 1;
+  function sceneBG(k){
+    const sky = [{sky: assets.blackCube, diffuse: assets.blackCube, stars: assets.emptyGrid},
+      {sky: assets.skyTex, diffuse: assets.diffTex, stars: assets.gridTex},
+      assets.pillars && {sky: assets.pillars.sky, diffuse: assets.pillars.diffuse, stars: assets.pillars.stars}][k];
     sceneGroups[k] ??= device.createBindGroup({
       layout: sceneLayout,
       entries: [
         { binding: 0, resource: { buffer: sceneUB } },
-        { binding: 1, resource: viewOf(starsOn ? assets.skyTex : assets.blackCube, 'cube') },
+        { binding: 1, resource: viewOf(sky.sky, 'cube') },
         { binding: 2, resource: sampSky },
         { binding: 3, resource: viewOf(assets.deflTex) },
         { binding: 4, resource: viewOf(assets.apsisTex) },
         { binding: 5, resource: viewOf(assets.invTexGpu) },
-        { binding: 6, resource: viewOf(starsOn ? assets.diffTex : assets.blackCube, 'cube') },
-        { binding: 7, resource: viewOf(starsOn ? assets.gridTex : assets.emptyGrid) },
+        { binding: 6, resource: viewOf(sky.diffuse, 'cube') },
+        { binding: 7, resource: viewOf(sky.stars) },
         { binding: 8, resource: viewOf(assets.noiseTex) },
         { binding: 9, resource: viewOf(assets.gasLight) },
         { binding: 10, resource: viewOf(assets.gasGlow) },
@@ -15665,7 +15871,7 @@ function createBindGroupCache(device, { sceneLayout, pAccum, pFinal, sampClamp, 
     return pair[k];
   }
 
-  return { viewOf, sceneBG, invalidateSkyBG, accumBG, getFinalBG };
+  return { viewOf, sceneBG, skyOf, invalidateSkyBG, accumBG, getFinalBG };
 }
 
 async function createBloomChain(device, hdr, makePipe2, makeModule){
@@ -15972,7 +16178,7 @@ function staysOver(was, now){
   return Math.hypot(...a.map((x, i) => x - b[i])) <= HOLD_STILL*now[2];
 }
 
-function createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModule, vsMod, hdr, sceneUB, sceneData, assets, makeTex, viewOf, sceneBG, unavailable}){
+function createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModule, vsMod, hdr, sceneUB, sceneData, assets, makeTex, viewOf, sceneBG, skyOf, unavailable}){
   const cacheBudget = 48 * 1024 * 1024;
   let failed = !cacheSupported, full = null, compact = null, active = null;
   let texs = null, shadeTextures = null, key = null, builds = 0, shades = 0;
@@ -16042,7 +16248,7 @@ function createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModul
       const k = [assets.tableReady, state.steps, state.focal, state.skyGain, ...state.camPos, ...state.camRot,
         state.lensing?1:0, state.doppler?1:0, state.kerr?1:0, state.spin||0,
         state.beta[0]||0, state.beta[1]||0, state.beta[2]||0,
-        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0];
+        state.compare?1:0, state.style === 'physics' ? 0 : 1, state.stars?1:0, state.pillars?1:0];
       sceneData[20] = sceneData[21] = 0;
       device.queue.writeBuffer(sceneUB, 0, sceneData);
       if(!key || k.some((v, i) => v !== key[i])){
@@ -16050,7 +16256,7 @@ function createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModul
           colorAttachments: texs.map(tex => ({ view: viewOf(tex), loadOp: 'clear', storeOp: 'store',
             clearValue: { r:0, g:0, b:0, a:0 } }))
         });
-        p.setPipeline(trace); p.setBindGroup(0, sceneBG(!!state.stars)); p.draw(3); p.end();
+        p.setPipeline(trace); p.setBindGroup(0, sceneBG(skyOf(state))); p.draw(3); p.end();
         key = k; builds++;
       }
       const p = encoder.beginRenderPass({
@@ -16122,7 +16328,7 @@ function createGpuFrameTimer(device){
 function createRenderPasses(device, canvas, { swap, assets, targets, bindings, rayCache, bloom,
   sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, snowOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal, motionTarget, sceneTargets, sampClamp, timer, unavailable }){
   const {sceneUB, heldUB, wUB, finalUB, fxUB} = uniforms;
-  const {viewOf, sceneBG, accumBG, getFinalBG} = bindings;
+  const {viewOf, sceneBG, skyOf, accumBG, getFinalBG} = bindings;
   let accumI = 0, pending = 0;
   let diskSpin;
   let sceneHeld = false, heldBloom = false, heldVeil = false, heldAna = false;
@@ -16314,7 +16520,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     ub[24]=state.beta[0]; ub[25]=state.beta[1]; ub[26]=state.beta[2]; ub[27]=state.jets?1:0;
     ub[28]=state.compare?1:0; ub[29]=state.bundles?1:0; ub[30]=state.style==='physics'?0:1; ub[31]=assets.tableReady;
     ub[32]=state.stars && state.pointStars && assets.pointSky ? 1 : 0;
-    ub[33]=assets.diffTex.width;
+    ub[33]=(skyOf(state) === 2 ? assets.pillars.diffuse : assets.diffTex).width;
     ub[34]=state.pointStars === 2 ? 1 : 0;
     const pixelAngle = 2/Math.max(ub[7]*Math.max(color.height, 8), 1);
     ub[35]=pixelAngle*pixelAngle/100; // Cap lens magnification at 100.
@@ -16338,22 +16544,22 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
     // The ship, or its cockpit: that one first, for the scene leaves out what it hides.
     const ship = shipOf(state), over = usedCache ? current : color;
     if(!usedCache) device.queue.writeBuffer(sceneUB, 0, ub);
-    const front = ship && frontPass(enc, ship, over, sceneBG(!!state.stars));
+    const front = ship && frontPass(enc, ship, over, sceneBG(skyOf(state)));
     // The ship is small over a planet, and moves over what the pictures hold.
-    if(!usedCache) drawScene(enc, state, color, sceneBG(!!state.stars), blinds && (state.inside || !state.planet) && front);
+    if(!usedCache) drawScene(enc, state, color, sceneBG(skyOf(state)), blinds && (state.inside || !state.planet) && front);
     const ring = ringOf(state);
-    if(ring) ringPass(enc, ring, viewOf(over), sceneBG(!!state.stars), color.height);
+    if(ring) ringPass(enc, ring, viewOf(over), sceneBG(skyOf(state)), color.height);
     const snow = snowOf(state);
-    if(snow) snowPass(enc, snow, viewOf(color), sceneBG(!!state.stars));
+    if(snow) snowPass(enc, snow, viewOf(color), sceneBG(skyOf(state)));
     if(front){
       if(ship.ring){
         // Aboard there is no air to draw, whose target serves.
         const ring = ship.ring(front.walls), targets = ring.airTargets(over);
-        hullPass(enc, ring, targets, targets.behindView, sceneBG(!!state.stars));
+        hullPass(enc, ring, targets, targets.behindView, sceneBG(skyOf(state)));
         lay(enc, front.lay, targets.behindOver, viewOf(over));
       }
       lay(enc, front.lay, front.over, viewOf(over));
-      if(ship.air) airPass(enc, ship, over, viewOf(over), sceneBG(!!state.stars));
+      if(ship.air) airPass(enc, ship, over, viewOf(over), sceneBG(skyOf(state)));
     }
     if(!usedCache){
       if(reduced) upscale(enc, color, current);
@@ -16769,11 +16975,34 @@ async function createGPURenderer(canvas, first){
       });
       return nebulaBaked;
     };
-    nebulaScene.compile = () => nebulaCompiling ??= compileNebula(device, makeModule(WGSL_NEBULA), vsMod, hdr).then(made => {
+    let nebulaMod = null;
+    const nebulaModule = () => nebulaMod ??= makeModule(WGSL_NEBULA);
+    nebulaScene.compile = () => nebulaCompiling ??= compileNebula(device, nebulaModule(), vsMod, hdr).then(made => {
       if(!unavailable()) nebula = made;
     }).catch(e => {
       if(!unavailable()) console.warn('nebula', e.message);
     });
+    // The same pillars in the sky of the hole. It stays without them until all is
+    // there; the other places, which never show them, leave them as they are.
+    let pillarSky = null, pillarCompiling = null;
+    function syncPillars(state){
+      if(state.sun || state.nebula || state.worm || !state.stars) return;
+      if(!state.pillars){
+        if(!assets.pillars) return;
+        assets.setPillars(null);
+      } else {
+        if(!assets.pointSky || assets.pillars) return;
+        pillarCompiling ??= Promise.all([compilePillarSky(device, nebulaModule(), hdr), nebulaScene.compile()]).then(([made]) => {
+          if(unavailable() || !nebula) return;
+          pillarSky = made;
+          nebulaBaked ??= bakeNebula(device, nebula);
+          redraw(); // so that they come with the first of a new accumulation
+        }).catch(e => { if(!unavailable()) console.warn('pillar sky', e.message); });
+        if(!pillarSky) return;
+        assets.setPillars(drawPillarSky(device, pillarSky, nebulaBaked, assets));
+      }
+      invalidateAssets();
+    }
     // The getter of the scene that draws this state: called, it returns the
     // pipeline (or the general one meanwhile), or null while it compiles.
     function sceneOf(state){
@@ -16813,10 +17042,10 @@ async function createGPURenderer(canvas, first){
     const sceneData = new Float32Array(44);
     const tmp4 = new Float32Array(4);
     const bindings = createBindGroupCache(device, {sceneLayout, pAccum, pFinal, sampClamp, ...uniforms, targets, assets});
-    const {viewOf, sceneBG, invalidateSkyBG} = bindings;
+    const {viewOf, sceneBG, skyOf, invalidateSkyBG} = bindings;
     const bloom = attachBloom({sampClamp, viewOf, targets, tmp4});
     const rayCache = createRayCache(device, {cacheSupported, scenePipelineLayout, sceneModule, vsMod, hdr, sceneUB:uniforms.sceneUB,
-      sceneData, assets, makeTex, viewOf, sceneBG, unavailable});
+      sceneData, assets, makeTex, viewOf, sceneBG, skyOf, unavailable});
     const timer = createGpuFrameTimer(device);
     const passes = createRenderPasses(device, canvas, {swap, assets, targets, bindings, rayCache, bloom,
       sceneData, tmp4, uniforms, sceneOf, glowOf, erupts, halvesOf, holdOf, ringOf, snowOf, shipOf, fillLayout, heldLayouts, pAccum, pUpscale, pFinal,
@@ -16887,7 +17116,7 @@ async function createGPURenderer(canvas, first){
       cacheInfo: rayCache.info,
       heldRun: passes.heldRun,
       get sceneSize(){ return targets.scene ? [targets.scene.width, targets.scene.height] : [2,2]; },
-      draw: passes.draw
+      draw(state){ syncPillars(state); return passes.draw(state); }
     };
   } catch(e){ disposed = true; device.destroy(); throw e; }
 }
@@ -17047,6 +17276,7 @@ function wireMenu(){
   $('oGasGlow').checked = settings.gasGlow;
   syncSound();
   $('oStars').checked = settings.stars;
+  $('oPillars').checked = settings.stars && settings.pillars;
   $('oAna').checked = settings.ana;
   $('oGhost').checked = settings.ghost;
   $('oCA').checked = settings.ca;
@@ -17120,6 +17350,13 @@ function wireMenu(){
   $('oGasGlow').addEventListener('change', e => { settings.gasGlow = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   for(const [id, key] of [['oStars','stars'],['oAna','ana'],['oGhost','ghost'],['oCA','ca'],['oVig','vig'],['oLens','lensing']])
     $(id).addEventListener('change', e => { settings[key] = e.target.checked; saveSettings(); resetAccum(); });
+  // The pillars are part of the sky, and bring it back.
+  $('oStars').addEventListener('change', () => { $('oPillars').checked = settings.stars && settings.pillars; });
+  $('oPillars').addEventListener('change', e => {
+    settings.pillars = e.target.checked;
+    if(settings.pillars) $('oStars').checked = settings.stars = true;
+    saveSettings(); resetAccum(); syncViewUrl();
+  });
   $('oDoppler').addEventListener('change', e => { settings.doppler = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oJets').addEventListener('change', e => { settings.jets = e.target.checked; saveSettings(); resetAccum(); syncViewUrl(); });
   $('oProbe').addEventListener('change', e => {
@@ -18388,6 +18625,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn,
     gasGlow: settings.gasGlow && settings.style === 'cinema',
+    pillars: settings.pillars && settings.stars && !apart() && !wormVisible(),
     filmBurn: settings.filmBurn && settings.style === 'cinema' && settings.cam !== 'planet' && !apart(),
     expo, bloom: settings.bloom,
     ana: settings.ana, ghost: settings.ghost, ca: settings.ca, vig: settings.vig,

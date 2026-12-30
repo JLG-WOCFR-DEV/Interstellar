@@ -83,6 +83,10 @@ Ces niveaux grossiers sont lus par une B-spline cubique (`splined`) : amplifiée
 
 `Settings::gas_glow` (`gasGlow` dans `index.html`) choisit les pipelines `GLOW_SCENES`, avec la constante `glowScene`. `glow_for` les demande à la première activation, puis cuit la grille `gasGlow` (`bakeGasGlow`). Tant qu’ils ne sont pas prêts, l’image reste celle sans l’option ; `late_arrived` redémarre ensuite l’accumulation. `GLOW=1` l’allume dans `scene_views`.
 
+## Piliers derrière le trou
+
+`Settings::pillars` (`pillars` dans `index.html`) remplace le ciel lié à la scène par une copie où la nébuleuse est dessinée une fois : `PillarSky` dans `nebula.rs`, entrées `fsFace`, `fsShrink`, `fsStarry` et `veilStars` de `nebula.wgsl`. Il y a deux cubes et un atlas, car `skyQuadStars` lit le cube avec étoiles là où la lentille écrase le ciel. La copie est refaite si le ciel change, et rendue quand l’option s’éteint. En attendant ses pipelines, l’image garde le ciel ordinaire. `PILLARS=1` l’allume dans `scene_views`.
+
 ## Sortie HDR
 
 En HDR, ce que la courbe de tons écrase sous le blanc repasse au-dessus, jusqu’à environ trois fois la lumière du blanc (`shone` dans `final.wgsl`). La sortie PQ convertit en BT.2020 avec un blanc à 203 nits. En SDR, l’image est bornée à 1 après la saturation et le grain. Le test `near_gas_hdr_and_two_scales` contrôle les deux crêtes sur une cible flottante. Aucun écran HDR n’a servi à juger le résultat.
