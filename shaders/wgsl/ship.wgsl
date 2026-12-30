@@ -138,7 +138,8 @@ fn shipLaunch(n: vec3f) -> ShipLeft {
   let photon = launchPhoton(n, camRot, eye, u.beta_pad.xyz);
   return ShipLeft(shipLeaves(eye, photon)*shipAxes(), vec2f(photon.w, -cross(eye, photon.xyz).y));
 }
-@vertex fn vsShip(@builtin(vertex_index) i: u32) -> ShipOut {
+@vertex fn vsShip(@builtin(vertex_index) i: u32) -> ShipOut { return shipCorner(i); }
+fn shipCorner(i: u32) -> ShipOut {
   var out: ShipOut;
   out.pos = vec4f(2.0, 2.0, 0.0, 1.0);
   let spot = shipSpot();
@@ -335,7 +336,10 @@ const FLOOD = vec3f(0.084, 0.146, 0.0);
 fn crownAt(p: vec3f, r: f32) -> f32 {
   let x = abs(p.x);
   var d = rodAt(vec3f(x, p.yz), CROWN_X, 0.124, 0.100);
-  if (shipMid > 0.0 && d < 0.03) {
+  if (shipMid > 0.0 && d >= 0.045) {
+    // From afar, room for the latches: a ray would jump over them.
+    d -= 0.0125;
+  } else if (shipMid > 0.0) {
     let turn = atan2(p.z, p.y)/SHIP_STEP;
     let near = (turn - round(turn))*SHIP_STEP;
     let latch = vec3f(x - 0.126, r*cos(near) - 0.078, r*sin(near));
@@ -1190,7 +1194,7 @@ fn shipClear(pixel: vec2f) -> f32 { return textureLoad(cleared, vec2i(pixel/SHIP
 }
 // Its light over the scene, and how far its hull is, for the air around it
 // (fsAir): 0 where there is none.
-struct ShipSeen { light: vec4f, hull: vec4f }
+struct ShipSeen { @location(0) light: vec4f, @location(1) hull: vec4f }
 fn shipSeen(inp: ShipEye, at: vec3f, o: vec3f, d: vec3f, foot: f32, s: ShipSample, L: ShipLight) -> ShipSeen {
   let none = ShipSeen(vec4f(0.0), vec4f(0.0));
   let lamps = beacons(o, d, dot(inp.eye, d), s.near, s.cover, foot) + flames(o, d, dot(inp.eye, d), s.near, s.cover, foot);
@@ -1207,13 +1211,11 @@ fn shipSeen(inp: ShipEye, at: vec3f, o: vec3f, d: vec3f, foot: f32, s: ShipSampl
 fn lightOf(inp: ShipOut) -> ShipLight { return ShipLight(inp.sun.xyz, inp.sun.w, inp.bright, inp.below, inp.sky, inp.down); }
 // Drawn twice. Here by the ray in the middle of each pixel, but for silhouette
 // edges, sharp bevels and nozzle bells: moving, one ray would make them shimmer.
-// Those are left out and marked in the depth buffer (1), where fsShipEdge finds
-// them. Mixed with the others, they would make all of their neighbours wait.
+// Those are left out and marked (SHIP_LEFT), where csShipFind finds them.
 @group(1) @binding(11) var walls: texture_2d<f32>; // the cockpit (cabin.wgsl), seen from aboard
-struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(frag_depth) edge: f32 }
-@fragment fn fsShip(inp: ShipOut) -> ShipOnce {
-  let none = ShipOnce(vec4f(0.0), vec4f(0.0), 0.0);
-  let left = ShipOnce(vec4f(0.0), vec4f(0.0), 1.0);
+const SHIP_LEFT = -1.0;
+@fragment fn fsShip(inp: ShipOut) -> ShipSeen {
+  let none = ShipSeen(vec4f(0.0), vec4f(0.0));
   if (ship.lean.w > 0.0 && textureLoad(walls, vec2i(inp.pos.xy), 0).w >= 1.0) { return none; }
   let ray = shipEye(inp.pos.xy, inp);
   let d = ray.d;
@@ -1222,49 +1224,106 @@ struct ShipOnce { @location(0) light: vec4f, @location(1) hull: vec4f, @builtin(
   let o = ray.eye - d*begin;
   if (dot(o, o) > SHIP_REACH*SHIP_REACH) { return none; }
   let s = shipSample(o, d, abs(begin)*pixAng(), begin, shipClear(inp.pos.xy), true, lightOf(inp));
-  if (s.left) { return left; }
+  if (s.left) { return ShipSeen(vec4f(0.0), vec4f(SHIP_LEFT)); }
   // The same in the hole's space, or at the hull beside it.
   let deep = select(0.0, min(s.near, 2.0), begin > -1.5);
   let at = ship.place.xyz + shipAxes()*(o + deep*d)*ship.place.w;
   let foot = shipFoot(abs(begin)*pixAng(), begin, deep);
-  let L = lightOf(inp);
-  let seen = shipSeen(ray, at, o, d, foot, s, L);
-  return ShipOnce(seen.light, seen.hull, 0.0);
+  return shipSeen(ray, at, o, d, foot, s, lightOf(inp));
 }
-// The pixels left out, by four rays around their middle (RGSS).
-struct ShipEdge { @location(0) light: vec4f, @location(1) hull: vec4f }
-@fragment fn fsShipEdge(inp: ShipOut) -> ShipEdge {
-  let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
-  var sum = ShipSample(vec3f(0.0), 0.0, 1e3, false);
-  let clear = shipClear(inp.pos.xy);
+// The pixels left out, by four rays around their middle (RGSS). They make thin
+// lines, and a GPU draws by squares of four pixels: a quarter of its work was
+// lost beside them, and each pixel followed its rays one after the other. They
+// are listed instead (csShipFind), and computed side by side (csShipEdge). What
+// vsShip finds is read from a uniform: carried by each ray, it doubled the time.
+struct ShipCorner {
+  seat: vec3f, drift: vec3f, turnX: vec3f, turnY: vec3f, turnZ: vec3f, energy: vec4f, spin: vec4f,
+  bendSeat: vec3f, bend: vec3f, sun: vec4f, bright: vec3f, below: vec3f, sky: vec3f, down: vec3f, pos: vec4f,
+}
+struct ShipEdges { count: atomic<u32>, list: array<u32> }
+struct ShipListed { count: u32, list: array<u32> }
+@group(1) @binding(13) var<storage, read_write> edges: ShipEdges;
+@group(1) @binding(14) var<storage, read_write> edgeGroups: array<atomic<u32>, 3>;
+@group(1) @binding(15) var<storage, read> listed: ShipListed;
+@group(1) @binding(16) var edgeLight: texture_storage_2d<rgba16float, write>;
+@group(1) @binding(17) var edgeHull: texture_storage_2d<r32float, write>;
+@group(1) @binding(18) var marks: texture_2d<f32>;
+@group(1) @binding(19) var<storage, read_write> cornersOut: array<ShipCorner, 4>;
+@group(1) @binding(20) var<uniform> corners: array<ShipCorner, 4>;
+@compute @workgroup_size(4) fn csShipCorners(@builtin(local_invocation_index) i: u32) {
+  let c = shipCorner(i);
+  cornersOut[i] = ShipCorner(c.seat, c.drift, c.turnX, c.turnY, c.turnZ, c.energy, c.spin, c.bendSeat, c.bend, c.sun, c.bright, c.below, c.sky, c.down, c.pos);
+  atomicStore(&edges.count, 0u);
+  atomicStore(&edgeGroups[0], 0u);
+  atomicStore(&edgeGroups[1], 1u);
+  atomicStore(&edgeGroups[2], 1u);
+}
+@compute @workgroup_size(8, 8) fn csShipFind(@builtin(global_invocation_id) id: vec3u) {
+  if (any(id.xy >= textureDimensions(marks)) || textureLoad(marks, id.xy, 0).x >= 0.0) { return; }
+  let i = atomicAdd(&edges.count, 1u);
+  edges.list[i] = id.x | (id.y << 16u);
+  // No side of a dispatch goes further: past it, a second row.
+  let row = i/EDGE_GROUP/EDGE_ROW;
+  atomicMax(&edgeGroups[0], select(EDGE_ROW, i/EDGE_GROUP + 1u, row == 0u));
+  atomicMax(&edgeGroups[1], row + 1u);
+}
+const EDGE_GROUP = 16u; // pixels, each with its four rays
+const EDGE_ROW = 65535u;
+struct ShipTap { body: vec3f, cover: f32, near: f32 }
+var<workgroup> shipTaps: array<ShipTap, 64>;
+// What vsShip gives a pixel: its corners are those of two triangles.
+fn shipAt(pixel: vec2f) -> ShipOut {
+  let a = corners[0];
+  let to = pixel/u.res_time_steps.xy*vec2f(2.0, -2.0) + vec2f(-1.0, 1.0);
+  let t = (to - a.pos.xy)/(corners[3].pos.xy - a.pos.xy);
+  let first = t.x + t.y < 1.0;
+  let w = select(vec4f(0.0, 1.0 - t.y, 1.0 - t.x, t.x + t.y - 1.0), vec4f(1.0 - t.x - t.y, t.x, t.y, 0.0), first);
+  var out = ShipOut(vec4f(pixel, 0.0, 1.0), a.seat, a.drift, a.turnX, a.turnY, a.turnZ, a.energy, a.spin, vec3f(0.0), vec3f(0.0), a.sun, a.bright, a.below, a.sky, a.down);
   for (var k = 0; k < 4; k++) {
-    let tap = shipEye(inp.pos.xy + taps[k], inp);
-    let start = dot(tap.eye, tap.d);
-    let ok = tap.eye - tap.d*start;
-    let s = shipSample(ok, tap.d, abs(start)*pixAng(), start, clear, false, lightOf(inp));
-    sum.body += 0.25*s.body;
-    sum.cover += 0.25*s.cover;
-    if (s.cover > 0.0) { sum.near = min(sum.near, s.near); }
+    out.bendSeat += w[k]*corners[k].bendSeat;
+    out.bend += w[k]*corners[k].bend;
   }
-  // Nothing of the ray in the middle is kept while the others are followed.
+  return out;
+}
+@compute @workgroup_size(64) fn csShipEdge(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) i: u32) {
+  let taps = array<vec2f, 4>(vec2f(-0.375, -0.125), vec2f(0.125, -0.375), vec2f(0.375, 0.125), vec2f(-0.125, 0.375));
+  let n = EDGE_GROUP*(EDGE_ROW*group.y + group.x) + i/4u;
+  let some = n < listed.count;
+  let at = listed.list[min(n, max(listed.count, 1u) - 1u)];
+  let pixel = vec2u(at & 0xffffu, at >> 16u);
+  let inp = shipAt(vec2f(pixel) + 0.5);
+  if (some) {
+    let tap = shipEye(inp.pos.xy + taps[i%4u], inp);
+    let start = dot(tap.eye, tap.d);
+    let s = shipSample(tap.eye - tap.d*start, tap.d, abs(start)*pixAng(), start, shipClear(inp.pos.xy), false, lightOf(inp));
+    shipTaps[i] = ShipTap(s.body, s.cover, select(1e3, s.near, s.cover > 0.0));
+  }
+  workgroupBarrier();
+  if (!some || i%4u != 0u) { return; }
+  var sum = ShipSample(vec3f(0.0), 0.0, 1e3, false);
+  for (var k = i; k < i + 4u; k++) {
+    sum.body += 0.25*shipTaps[k].body;
+    sum.cover += 0.25*shipTaps[k].cover;
+    sum.near = min(sum.near, shipTaps[k].near);
+  }
   let ray = shipEye(inp.pos.xy, inp);
   let d = ray.d;
   let begin = dot(ray.eye, d);
   let o = ray.eye - d*begin;
-  var at = ship.place.xyz + shipAxes()*o*ship.place.w;
-  let foot = distance(at, u.camPos_focal.xyz)*pixAng()/ship.place.w;
-  let L = lightOf(inp);
+  var place = ship.place.xyz + shipAxes()*o*ship.place.w;
+  let foot = distance(place, u.camPos_focal.xyz)*pixAng()/ship.place.w;
   let mine = shipFoot(foot, begin, min(sum.near, 2.0));
-  if (begin > -1.5) { at += shipAxes()*d*(min(sum.near, 2.0)*ship.place.w); }
-  let seen = shipSeen(ray, at, o, d, mine, sum, L);
-  return ShipEdge(seen.light, seen.hull);
+  if (begin > -1.5) { place += shipAxes()*d*(min(sum.near, 2.0)*ship.place.w); }
+  let seen = shipSeen(ray, place, o, d, mine, sum, lightOf(inp));
+  textureStore(edgeLight, pixel, seen.light);
+  textureStore(edgeHull, pixel, seen.hull);
 }
 
 // The air around it (Cinema): what shows that it moves, and that the place is
 // hot. A second pass over a copy of the picture: the exhaust and a thin veil of
 // hot gas bend what lies behind them, and the veil glows a little. Dust and
 // sparks are drawn apart, one small quad each.
-@group(1) @binding(9) var hullFar: texture_2d<f32>; // fsShip and fsShipEdge, location 1
+@group(1) @binding(9) var hullFar: texture_2d<f32>; // ShipSeen, location 1
 @group(1) @binding(10) var behind: texture_2d<f32>;
 // Lengths are in radii of the ring, along axes that do not turn with it:
 // forward, up, right. Speeds are per second.
