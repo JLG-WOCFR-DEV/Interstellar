@@ -632,8 +632,11 @@ fn veilStars(@builtin(global_invocation_id) id: vec3u) {
     let address = entry.z&0x000fffffu;
     let rest = bitcast<vec4f>(starRecord(address));
     let thermal = bitcast<vec4f>(starRecord(address+1u));
+    // What the Doppler shift starts from (pointStarChroma): as red, and as dim.
+    let luma = vec3f(.2126,.7152,.0722);
+    let dim = dot(rest.rgb*left,luma)/max(dot(rest.rgb,luma),1e-30);
     let at = vec2u(address,address+1u);
     textureStore(starsOut,vec2u(at.x,at.x>>8u)&vec2u(255u),at.x>>16u,bitcast<vec4u>(vec4f(rest.rgb*left,rest.w)));
-    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb,thermal.w*left.y)));
+    textureStore(starsOut,vec2u(at.y,at.y>>8u)&vec2u(255u),at.y>>16u,bitcast<vec4u>(vec4f(thermal.rgb*left,thermal.w*dim)));
   }
 }

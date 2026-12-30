@@ -500,7 +500,10 @@ async function boot() {
   };
   ui.stars.onchange = () => app.set_settings(JSON.stringify({ stars: ui.stars.checked }));
   // They are part of the sky, and bring it back.
-  ui.pillars.onchange = () => app.set_settings(JSON.stringify(ui.pillars.checked ? { pillars: true, stars: true } : { pillars: false }));
+  ui.pillars.onchange = () => {
+    app.set_settings(JSON.stringify(ui.pillars.checked ? { pillars: true, stars: true } : { pillars: false }));
+    syncViewUrl();
+  };
   ui.pointStars.onchange = () => app.set_settings(JSON.stringify({ point_stars: Number(ui.pointStars.value) }));
   ui.skyGain.oninput = () => {
     const sky = Number(ui.skyGain.value);

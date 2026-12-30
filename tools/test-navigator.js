@@ -199,6 +199,9 @@ async function visit(browser, url, options, [width, height], edition) {
   await page.click('.nav-step[data-step="1"]');
   await at('gargantua');
   assert.equal((await page.evaluate(sunOptions, [edition])).shown, false, 'Sun options only at the Sun');
+  // Behind the hole they are an option, which the link tells at once.
+  const linked = () => page.evaluate(id => { document.getElementById(id).click(); return new URL(location.href).searchParams.get('pillars'); }, edition === 'js' ? 'oPillars' : 'pillars');
+  assert.deepEqual([await linked(), await linked()], ['1', null], 'the pillars option in the link');
 
   await page.keyboard.press('m');
   await at('planet');
