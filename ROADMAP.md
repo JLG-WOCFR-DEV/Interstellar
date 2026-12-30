@@ -2,7 +2,9 @@
 
 **30 décembre 2026 · Prochaine étape — à choisir parmi les options.** La navette quitte
 l’anneau, qu’on voit s’éloigner par le hublot du toit puis devant Gargantua
-([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). On peut s’approcher de la
+([DET9](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det9)). Le plan Vaisseau tient dans le
+budget, et les vues proches ont gagné un tiers de leur temps
+([DET11](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det11)). On peut s’approcher de la
 navette jusqu’à en lire les tuiles, et son nez se voit depuis le poste de pilotage
 ([DET8](docs/roadmap/VAISSEAU-DETAIL.md#résultats-det8)). Le décor du plan Vaisseau est
 plus léger de 4 ms et le gaz n’a plus de couture ([MA24](docs/validation/MATIERE.md#décor-allégé-sans-couture-ma24)).

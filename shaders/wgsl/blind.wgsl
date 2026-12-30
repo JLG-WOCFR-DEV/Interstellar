@@ -1,16 +1,16 @@
-// What the cockpit hides is not worth a ray. It is drawn first, on its own
-// (cabin.wgsl: its light, and how much it covers); it closes the depth buffer of
-// the scene where nothing shows through (fsShut, fsShutHalf); then it is laid
-// over the picture (fsLay).
-@group(0) @binding(0) var cabin: texture_2d<f32>;
+// What the ship or its cockpit hides is not worth a ray. Either is drawn first, on
+// its own (ship.wgsl, cabin.wgsl: its light, and how much it covers); it closes the
+// depth buffer of the scene where nothing shows through (fsShut, fsShutHalf); then
+// it is laid over the picture (fsLay).
+@group(0) @binding(0) var front: texture_2d<f32>;
 @group(0) @binding(1) var near: sampler;
-// Whether four pixels, from this one on, are all behind the walls.
+// Whether four pixels, from this one on, are all hidden.
 fn walled(at: vec2i) -> bool {
-  let c = textureGather(3, cabin, near, vec2f(at + 1)/vec2f(textureDimensions(cabin)));
+  let c = textureGather(3, front, near, vec2f(at + 1)/vec2f(textureDimensions(front)));
   return all(c >= vec4f(1.0));
 }
 @fragment fn fsLay(@builtin(position) pos: vec4f) -> @location(0) vec4f {
-  return textureLoad(cabin, vec2i(pos.xy), 0);
+  return textureLoad(front, vec2i(pos.xy), 0);
 }
 // By quads: the scene needs the four rays of each together (skyQuadStars).
 @fragment fn fsShut(@builtin(position) pos: vec4f) {

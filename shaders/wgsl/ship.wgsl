@@ -1,6 +1,6 @@
 // The ship (MA10): what gives the disk its scale. Appended to scene.wgsl as a
-// module of its own and drawn after the scene, on a quad that just covers it:
-// it costs nothing elsewhere, and no ray of the scene knows about it.
+// module of its own and drawn before the scene, on a quad that just covers it, in
+// a picture of its own that is then laid over the scene (blind.wgsl).
 //
 // After the ring ship of Interstellar: twelve modules around a hub where two
 // winged shuttles and two landers are docked, four of the modules with three
@@ -203,11 +203,14 @@ var<private> shipBound: f32 = 0.06;
 struct Slot { q: vec3f, k: i32 }
 // Position in the frame of the nearest module: forward, outwards, around.
 fn slotAt(p: vec3f) -> Slot {
-  let angle = atan2(p.z, p.y);
-  let k = round(angle/SHIP_STEP);
-  let r = length(p.yz);
-  let near = angle - k*SHIP_STEP;
-  return Slot(vec3f(p.x, r*cos(near) - POD_R, r*sin(near)), (i32(k) + 12)%12);
+  // By folding rather than by its angle: this is asked for at every step.
+  let a = abs(p.yz);
+  let k = select(0, 1, a.y > 0.26794919*a.x) + select(0, 1, a.y > a.x) + select(0, 1, a.y > 3.7320508*a.x);
+  let c = array<f32, 4>(1.0, 0.8660254, 0.5, 0.0)[k];
+  let s = array<f32, 4>(0.0, 0.5, 0.8660254, 1.0)[k];
+  let half = select(k, 6 - k, p.y < 0.0);
+  return Slot(vec3f(p.x, a.x*c + a.y*s - POD_R, (a.y*c - a.x*s)*select(-1.0, 1.0, (p.y < 0.0) == (p.z < 0.0))),
+    select(half, 12 - half, p.z < 0.0)%12);
 }
 // 0 habitat, 1 landing pod, 2 engines.
 fn slotKind(k: i32) -> i32 { return select(select(2, 1, k%2 == 1), 0, k%3 == 0); }
@@ -392,16 +395,6 @@ fn hullAt(p: vec3f) -> vec2f {
   if (ship.lean.w > 0.0) { shuttle.x = max(shuttle.x, p.x); }
   if (shuttle.x < best.x) { best = shuttle; }
   return best;
-}
-fn hullNormal(p: vec3f, e: f32) -> vec4f {
-  let k = vec2f(1.0, -1.0);
-  let h0 = hullAt(p + e*k.xyy).x;
-  let h1 = hullAt(p + e*k.yyx).x;
-  let h2 = hullAt(p + e*k.yxy).x;
-  let h3 = hullAt(p + e*k.xxx).x;
-  let n = normalize(k.xyy*h0 + k.yyx*h1 + k.yxy*h2 + k.xxx*h3);
-  // Sum of the four tetrahedron taps estimates sub-pixel curvature (0 on planes).
-  return vec4f(n, (h0 + h1 + h2 + h3)/e);
 }
 struct ShipLight { sun: vec3f, size: f32, bright: vec3f, below: vec3f, sky: vec3f, down: vec3f }
 // What lights it: the burning rim of the disk around the hole, and the deck of
@@ -893,41 +886,74 @@ fn shipColour(p: vec3f, kind: f32, d: vec3f, foot: f32, L: ShipLight) -> vec3f {
   let savedFine = shipFine;
   // Close by, edges are looked for as finely as the pixels are.
   let tap = max(select(0.0012, 0.0004, besideShip()), 0.8*foot);
-  let nc = hullNormal(p, tap);
-  let flat = nc.xyz;
-  let curv = clamp(abs(nc.w), 0.0, 4.0);
-  lastCurv = abs(nc.w - 4.0*hullAt(p).x/tap);
+  let wears = shipFine > 0.0 && kind != 3.0 && kind != 5.0;
+  var flat = vec3f(0.0);
+  var bent = 0.0;
+  var curv = 0.0;
+  var worn = 0.0;
+  var hollow = 1.0;
+  var open = 1.0;
+  var s = 0.03 + foot;
+  var end = 0.0;
+  // All that asks for the hull around p, in turn: hullAt is long, and is copied
+  // wherever it is called.
+  for (var i = 0; i < 23; i++) {
+    var at = p;
+    var way = vec3f(0.0);
+    if (i < 4) {
+      // Its normal, by the corners of a tetrahedron.
+      way = array<vec3f, 4>(vec3f(1.0, -1.0, -1.0), vec3f(-1.0, -1.0, 1.0), vec3f(-1.0, 1.0, -1.0), vec3f(1.0))[i];
+      at += tap*way;
+    } else if (i == 5) {
+      if (!wears) { continue; }
+      at -= 0.006*flat;
+    } else if (i == 6) {
+      // The shadows need no small relief.
+      shipFine = 0.0;
+      shipMid = 0.0;
+      shipBound = 0.09;
+      at += 0.09*flat;
+    } else if (i > 6) {
+      if (i == 7) {
+        if (dot(flat, L.sun) <= -L.size) { break; }
+        // Up to where it leaves the ship's sphere.
+        let b = dot(p, L.sun);
+        end = sqrt(max(b*b + 1.12 - dot(p, p), 0.0)) - b;
+      }
+      shipBound = max(0.06, 0.36*L.size*s);
+      at += flat*0.012 + L.sun*s;
+    }
+    let h = hullAt(at).x;
+    if (i < 4) {
+      flat += way*h;
+      bent += h;
+      if (i == 3) { flat = normalize(flat); }
+    } else if (i == 4) {
+      // The sum of the four estimates sub-pixel curvature (0 on planes).
+      curv = clamp(abs(bent/tap), 0.0, 4.0);
+      lastCurv = abs(bent/tap - 4.0*h/tap);
+    } else if (i == 5) {
+      // Paint wears off along the edges: a step inwards comes out again.
+      worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -h/0.006));
+    } else if (i == 6) {
+      hollow = clamp(0.35 + 7.0*h, 0.0, 1.0);
+    } else {
+      // Its own shadow, softer with distance: the source is wide.
+      open = min(open, 0.5 + 0.5*h/(0.35*L.size*s));
+      if (open <= 0.0 || s > end) { break; }
+      s += clamp(h, 0.025, 0.22);
+    }
+  }
+  open = clamp(open, 0.0, 1.0);
+  shipBound = 0.09;
   var paint = shipPaint(p, kind, foot/max(0.28, abs(dot(flat, d))));
-  if (shipFine > 0.0 && kind != 3.0 && kind != 5.0) {
-    // Paint wears off along the edges: a step inwards comes out again.
-    let worn = shipFine*(1.0 - smoothstep(0.30, 0.75, -hullAt(p - 0.006*flat).x/0.006));
+  if (wears) {
     paint.albedo = mix(paint.albedo, max(paint.albedo, vec3f(0.62, 0.61, 0.58)), 0.6*worn);
     paint.rough = mix(paint.rough, 0.42, 0.6*worn);
   }
   let n = normalize(flat - (paint.bump - flat*dot(paint.bump, flat)));
   // Curvature specular AA: widen the GGX lobe only on sub-pixel bevels and rims.
   paint.rough = sqrt(min(paint.rough*paint.rough + 0.14*curv, 1.0));
-  // The shadows need no small relief.
-  shipFine = 0.0;
-  shipMid = 0.0;
-  // Its own shadow, softer with distance: the source is wide.
-  var open = 1.0;
-  if (dot(flat, L.sun) > -L.size) {
-    var s = 0.03 + foot;
-    // Up to where it leaves the ship's sphere.
-    let b = dot(p, L.sun);
-    let end = sqrt(max(b*b + 1.12 - dot(p, p), 0.0)) - b;
-    for (var i = 0; i < 16; i++) {
-      shipBound = max(0.06, 0.36*L.size*s);
-      let near = hullAt(p + flat*0.012 + L.sun*s).x;
-      open = min(open, 0.5 + 0.5*near/(0.35*L.size*s));
-      if (open <= 0.0 || s > end) { break; }
-      s += clamp(near, 0.025, 0.22);
-    }
-    open = clamp(open, 0.0, 1.0);
-  }
-  shipBound = 0.09;
-  let hollow = clamp(0.35 + 7.0*hullAt(p + 0.09*flat).x, 0.0, 1.0);
   let key = L.bright*open;
   let floor = clamp(0.5 + 0.5*dot(n, L.down), 0.0, 1.0);
   let around = mix(L.sky, L.below, floor*floor)*hollow;
@@ -1066,8 +1092,13 @@ fn shipHit(o: vec3f, d: vec3f, whole: f32, begin: f32) -> ShipHit {
   let beside = begin > -1.5;
   let tries = select(72, 190, beside);
   let pix = pixAng();
-  for (var i = 0; i < tries; i++) {
-    let h = hullAt(o + s*d);
+  // Once met, one more look from there sets how far. hullAt is long, and is copied
+  // wherever it is called: a single call for both.
+  var met = false;
+  for (var i = 0; i <= tries; i++) {
+    if (i == tries && !met) { break; }
+    let h = hullAt(o + select(s, out.near, met)*d);
+    if (met) { out.near += h.x; break; }
     if (beside) { foot = max(s - begin, 0.01)*pix; }
     if (h.x > prevH && prevH < 0.95*foot && prevH < out.graze.x) {
       out.graze = vec3f(prevH, prevS, prevK);
@@ -1076,8 +1107,8 @@ fn shipHit(o: vec3f, d: vec3f, whole: f32, begin: f32) -> ShipHit {
     if (h.x < 0.08*foot + 1e-4) {
       best = 0.0;
       out.near += h.x;
-      out.near += hullAt(o + out.near*d).x;
-      break;
+      met = true;
+      continue;
     }
     prevH = h.x;
     prevS = s;

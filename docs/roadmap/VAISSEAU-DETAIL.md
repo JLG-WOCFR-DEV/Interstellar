@@ -1,6 +1,6 @@
 # Vaisseau — les détails de près
 
-[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8) et [DET9](#résultats-det9) validés dans les trois éditions
+[Feuille de route](../../ROADMAP.md) · 30 décembre 2026 · [DET1 à DET4](#résultats-det1-à-det4), [DET5](#résultats-det5), [DET6](#résultats-det6), [DET7](#résultats-det7), [DET8](#résultats-det8), [DET9](#résultats-det9) et [DET11](#résultats-det11) validés dans les trois éditions
 
 **Le modèle à atteindre tient en vingt secondes.** Une
 [reconstitution en 3D](https://x.com/coolish/status/2133449115992506742) de la scène
@@ -21,14 +21,15 @@ elle sert de référence visuelle, sans reprise d’image, de modèle ni de code
 | 3 | Un moyeu d’amarrage, ses verrous et ses projecteurs | [DET7](#résultats-det7) | M | Validé |
 | 3 | La navette de près : tuiles, feutre côtelé, hublots rivetés | [DET8](#résultats-det8) | M | Validé |
 | 4 | L’anneau qui s’éloigne derrière le hublot du toit | [DET9](#résultats-det9) | L | Validé |
+| 5 | Le même vaisseau, calculé plus vite, surtout de près | [DET11](#résultats-det11) | M | Validé |
 | – | Un reflet étiré dans l’objectif | DET10 | S | En option |
 
 Le cockpit a retrouvé de la marge avec DET5, et DET6 n’en reprend qu’une petite part.
 DET7 a allégé la coque, mais le plan Vaisseau dépasse encore le budget de 16,7 ms à 720p :
 le décor derrière lui en prend 15,7 à lui seul. [MA23](../validation/MATIERE.md#gaz-sans-ridules-ma23)
 en a corrigé l’image, pour environ 1 ms de plus. [MA24](../validation/MATIERE.md#décor-allégé-sans-couture-ma24)
-l’a ramené à 12,3 ms, et le plan entier à 18,1 ms : il manque encore 1,4 ms. De tout près,
-DET8 n’est pas dans le budget non plus : environ 36 ms au plus lourd.
+l’a ramené à 12,3 ms. [DET11](#résultats-det11) met le plan entier dans le budget, à 16,3 ms ;
+de tout près, il reste de 17 à 20 ms.
 
 ## Règles communes
 
@@ -241,3 +242,32 @@ une seule fois.
 
 L’air et la poussière qui entourent le vaisseau dans le plan « Vaisseau » ne sont pas
 dessinés ici.
+
+## Résultats DET11
+
+**Le plan Vaisseau tient dans le budget.** L’image ne change pas ; seul le calcul est
+plus court.
+
+- **Une seule évaluation de la coque à la fois.** La carte graphique recopie la formule de la
+  coque à chaque endroit qui l’appelle. Elle l’était dix fois ; elle ne l’est plus que deux :
+  une pour la marche des rayons, une pour la couleur, l’usure et l’ombre.
+- **Pas de décor derrière la coque.** Le vaisseau se dessine d’abord, dans sa propre
+  image. Le décor n’est pas calculé là où il est caché, comme pour le cockpit.
+- **Modules repérés par pliage**, sans calcul d’angle.
+
+| Contrôle, GTX 1070, 1280 × 720 | Avant | Après |
+| --- | ---: | ---: |
+| Plan Vaisseau | 18,4 ms | **16,3 ms** |
+| Vaisseau en grand (distance 0,055) | 31,1 ms | **20,2 ms** |
+| En chemin vers la navette (0,03) | 29,5 ms | **18,0 ms** |
+| Au ras de la navette (0,0165) | 24,7 ms | **17,0 ms** |
+| Premier affichage à froid | 2,3 s | **1,6 s** |
+
+Le décor caché ne change rien, au bit près : un test le vérifie à trois distances. Le reste
+diffère d’arrondis (au plus 9 pixels sur 921 600 s’écartent de plus de 2 niveaux sur 255). Parmi
+les 60 autres vues, 58 sont identiques au bit près, et les deux dernières à un niveau
+près sur 13 pixels au plus. De loin, au-dessus des planètes et dans le survol, les temps
+ne bougent pas.
+
+De près, l’image dépasse encore le budget de 0,3 à 3,5 ms. Sauter les pièces éloignées
+du moyeu n’y a rien gagné : cet essai n’a pas été gardé.

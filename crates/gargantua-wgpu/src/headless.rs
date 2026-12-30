@@ -2069,22 +2069,30 @@ fn beltsAt(kind: u32, lon: f32, lat: f32) -> f32 {
         }
     }
 
-    /// No ray is traced behind the walls of the cockpit, and it does not show: at
-    /// rest, in motion, over the three places, to the bit.
+    /// No ray is traced behind the walls of the cockpit nor behind the hull of the
+    /// ship, and it does not show: at rest, in motion, over the three places, to the
+    /// bit.
     #[test]
     fn the_scene_leaves_out_what_the_cockpit_hides() {
         // An odd size: half a pixel of the small one is outside the picture.
         let (w, h) = (641u32, 363u32);
         let mut gpu = HeadlessGpu::new(w, h).expect("headless GPU init");
-        for shot in ["cabin", "undock", "sea-cabin", "ice-cabin"] {
-            for (head, moving) in [([0.0, 0.0, 2.6], false), ([0.7, 0.2, 1.2], false), ([-0.4, 0.9, 3.4], true)] {
+        let aboard = [([0.0, 0.0, 2.6], false), ([0.7, 0.2, 1.2], false), ([-0.4, 0.9, 3.4], true)];
+        let around = [([-0.55, 0.14, 0.14], false), ([-0.55, 0.14, 0.055], true), ([-2.4, 0.35, 0.0165], false)];
+        for shot in ["cabin", "undock", "sea-cabin", "ice-cabin", "ship"] {
+            let outside = shot == "ship";
+            for (head, moving) in if outside { around } else { aboard } {
                 let mut settings = Settings::interstellar();
                 let mut cam = CameraController::default();
                 cam.disk_time = 20.0;
                 cam.shoot(&mut settings, gargantua_core::Shot::find(shot).unwrap(), 0.0, false);
-                cam.cabin = head;
+                if outside {
+                    [cam.ship_yaw, cam.ship_pitch, cam.ship_dist] = head;
+                } else {
+                    cam.cabin = head;
+                }
                 let mut state = cam.step(&settings, 0.0, 16.0, w, h, 120.0, 0.6);
-                assert!(state.ship.is_some_and(|s| s.inside), "{shot}: not aboard");
+                assert!(state.ship.is_some_and(|s| s.inside != outside), "{shot}: not aboard");
                 (state.moving, state.motion_scale) = (moving, if moving { 0.7 } else { 1.0 });
                 let [with, without] = [true, false].map(|on| {
                     gpu.renderer.set_blind(on);
