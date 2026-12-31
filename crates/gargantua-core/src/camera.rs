@@ -553,6 +553,8 @@ pub struct RenderState {
     /// The centre of that planet from the camera, in its radii, along the axes
     /// of the world.
     pub below: [f64; 3],
+    /// The camera seen from the planet, and its place on its orbit (planet_eye).
+    pub eye: [f32; 4],
 }
 
 impl RenderState {
@@ -1800,6 +1802,11 @@ impl CameraController {
             } else {
                 [0.0; 3]
             },
+            eye: planet_eye(
+                settings,
+                if settings.cam == CameraMode::Planet { self.planet_pos } else { cam.cam_pos.map(f64::from) },
+                self.disk_time,
+            ),
             burst: if Self::can_burst(settings) {
                 let far = cam.cam_pos.iter().map(|x| (*x as f64).powi(2)).sum::<f64>().sqrt();
                 burst::events(self.disk_time, self.burst_asked, far, self.reduced_motion)
@@ -2399,6 +2406,24 @@ pub fn planet_center(settings: &Settings, t: f64) -> [f64; 3] {
     body_center(settings, t, PLANET_PHASE)
 }
 
+/// The camera seen from the planet, on its axes (x towards the hole, y along the
+/// normal of its orbit), in its radii; then where it, or the probe, is on its orbit.
+/// In double precision: rounded far from the hole, the ground shook under the camera.
+pub fn planet_eye(settings: &Settings, pos: [f64; 3], t: f64) -> [f32; 4] {
+    let planet = settings.planet_visible();
+    let phase = if planet { PLANET_PHASE } else { 0.0 };
+    let angle = (planet_omega(settings.probe_r as f64, planet_spin_a(settings)) * t + phase) % std::f64::consts::TAU;
+    if !planet {
+        return [0.0, 0.0, 0.0, angle as f32];
+    }
+    let c = planet_center(settings, t);
+    let r = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
+    let (hole, up) = (c.map(|x| -x / r), planet_normal(settings).map(|x| -x));
+    let from: [f64; 3] = std::array::from_fn(|i| (pos[i] - c[i]) / PLANET_RADIUS as f64);
+    let along = |axis: [f64; 3]| (from[0] * axis[0] + from[1] * axis[1] + from[2] * axis[2]) as f32;
+    [along(hole), along(up), along(cross3(up, hole)), angle as f32]
+}
+
 /// Centre of the orbiting body (probeCenter in scene.wgsl).
 fn body_center(settings: &Settings, t: f64, phase: f64) -> [f64; 3] {
     let r = settings.probe_r as f64;
@@ -2792,6 +2817,24 @@ mod tests {
     use super::*;
 
     /// The overexposed film is asked for, and stays around the hole in Cinema.
+    #[test]
+    fn a_still_camera_stays_where_it_is_over_the_planet() {
+        let mut settings = Settings::interstellar();
+        settings.cam = CameraMode::Planet;
+        let mut first = None;
+        for time in [0.0, 37.0, 3600.0, 36000.0, 36000.0 + 1.0 / 60.0] {
+            let mut cam = CameraController::default();
+            (cam.planet_yaw, cam.planet_pitch, cam.planet_dist) = (1.66, 0.10, 1.005);
+            cam.disk_time = time;
+            let state = cam.step(&settings, 0.0, 0.0, 64, 36, 120.0, 0.6);
+            let [x, y, z, _] = state.eye;
+            assert!(((x * x + y * y + z * z).sqrt() - 1.005).abs() < 1e-6, "{time}: {:?}", state.eye);
+            // A pixel of the ground is some 1e-5 of the radius.
+            let was = *first.get_or_insert([x, y, z]);
+            assert!([x, y, z].iter().zip(was).all(|(a, b)| (a - b).abs() < 3e-7), "{time}: {:?} {was:?}", state.eye);
+        }
+    }
+
     #[test]
     fn overexposed_film_around_the_hole_only() {
         let burn = |set: &dyn Fn(&mut Settings)| {

@@ -39,8 +39,8 @@ function adaptSceneContract(html){
   const blackCube = '(device.__blackCube ||= device.createTexture({size:[1,1,6], format:hdr, usage:GPUTextureUsage.TEXTURE_BINDING}))';
   const patches = [
     ['const sceneUB = device.createBuffer({ size: 128, usage: ubUsage });',
-     'const sceneUB = device.createBuffer({ size: 176, usage: ubUsage });'],
-    ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(44);'],
+     'const sceneUB = device.createBuffer({ size: 192, usage: ubUsage });'],
+    ['const sceneData = new Float32Array(32);', 'const sceneData = new Float32Array(48);'],
     ['ub[23]=state.spin||0;', 'ub[23]=state.spin||0; ub.set(diskSpinConstants(ub[23]), 40);'],
     ['const padded = padFloatRows(src, w, h);', 'const padded = {data:src, bytesPerRow:w*16};'],
     ['      size: [levels[0].w, levels[0].h], format: hdr, mipLevelCount: levels.length,',

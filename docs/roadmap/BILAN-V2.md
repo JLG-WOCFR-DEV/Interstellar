@@ -210,6 +210,7 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL16 | Mer de Miller au ras des vagues : contours de nuages et passages doubles | S | PL15, MA25 | Moyen | Fait : 20,2 → 16,2 ms ([mesures](../validation/PLANETES.md#la-mer-de-miller-au-ras-des-vagues-pl16)) |
 | PL10 | Une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | Fait ([mesures](../validation/PLANETES.md#le-désert-dedmunds-pl10)) |
 | PL17 | Tourner vite au ras de la glace : pas selon l'angle, un rayon large par carré de pixels | M | PL16 | Faible | Fait : 15,9 → 14,0 ms au ras du sol ([mesures](../validation/PLANETES.md#tourner-vite-au-ras-de-la-glace-pl17)) |
+| PL18 | Un sol qui ne tremble plus : la place de la caméra calculée en double précision | S | PL17 | Faible | Fait : au ras de la glace après une heure, 29,5 → 1,7 d'écart entre images voisines ([mesures](../validation/PLANETES.md#un-sol-qui-ne-tremble-plus-pl18)) |
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y

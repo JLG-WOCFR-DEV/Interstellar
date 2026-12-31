@@ -27,7 +27,7 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let hole = -normalize(centre);
   let north = -probeNormal();
   let axes = mat3x3f(hole, north, normalize(cross(north, hole)));
-  let eye = (u.camPos_focal.xyz - centre)*axes/u.probe.w;
+  let eye = u.eye.xyz;
   let high = length(eye);
   let zenith = eye/high;
   // It thins out on the way up to the frozen clouds, drifts between them, and

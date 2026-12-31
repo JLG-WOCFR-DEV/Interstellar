@@ -3,7 +3,7 @@ use gargantua_core::{
     ImageStyle, PLANET_RADIUS, RenderState, ShipView, WORM_AZIM, WORM_DIST, WORM_THROAT, World, disk_spin_constants,
 };
 
-/// Matches `struct U` in `shaders/wgsl/scene.wgsl` (11 × vec4f = 176 bytes).
+/// Matches `struct U` in `shaders/wgsl/scene.wgsl` (12 × vec4f = 192 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, Pod, Zeroable)]
 pub struct SceneUniform {
@@ -18,9 +18,10 @@ pub struct SceneUniform {
     pub stars: [f32; 4],
     pub probe: [f32; 4],
     pub disk_spin: [f32; 4],
+    pub eye: [f32; 4],
 }
 
-const _: () = assert!(std::mem::size_of::<SceneUniform>() == 176);
+const _: () = assert!(std::mem::size_of::<SceneUniform>() == 192);
 
 /// Matches `struct Ship` in `shaders/wgsl/ship.wgsl`.
 #[repr(C)]
@@ -162,6 +163,7 @@ impl SceneUniform {
             // At the Sun: its events (sun_events), the scheduled flare, the
             // one asked for and the arches' eruption.
             disk_spin: if state.sun { state.sun_events[0] } else { disk_spin_constants(spin) },
+            eye: state.eye,
         }
     }
 }

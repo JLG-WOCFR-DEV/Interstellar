@@ -45,10 +45,12 @@ async function trace(page,o,api,view,inputs,variant={}){
       const module=device.createShaderModule({code:src+main}),info=await module.getCompilationInfo();if(info.messages.some(m=>m.type==='error'))throw new Error(info.messages.map(m=>m.message).join('\n'));
       const pipe=await device.createComputePipelineAsync({layout:'auto',compute:{module,entryPoint:'test'}});
       const buffer=(size,usage)=>device.createBuffer({size,usage});
-      const ub=buffer(176,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
-      const u=new Float32Array(44);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;if(view.probe)u.set(view.probe,36);
+      const ub=buffer(192,GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST),out=buffer(N*144,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_SRC),read=buffer(N*144,GPUBufferUsage.MAP_READ|GPUBufferUsage.COPY_DST),ib=buffer(dirs.byteLength,GPUBufferUsage.STORAGE|GPUBufferUsage.COPY_DST);
+      const u=new Float32Array(48);u.set([...o.sceneSize,view.time,o.steps]);u.set([...cam.pos,focal],4);u.set([...cam.rot.slice(0,3),view.skyGain],8);u.set([...cam.rot.slice(3,6),1],12);u.set([...cam.rot.slice(6,9),view.doppler?1:0],16);u[22]=view.metric==='kerr'?1:0;u[23]=view.spin;u.set([...view.beta,view.jets?1:0],24);u[30]=view.style==='physics'?0:1;u[31]=o.table?1:0;if(view.probe)u.set(view.probe,36);
       // Historical shader revisions consume the same uniform prefix.
       u.set(diskSpin,40);
+      // Where the probe is on its orbit (planetEye in index.html).
+      if(view.probe)u[47]=view.time/(view.probe[1]**1.5/Math.SQRT1_2+0.5*view.spin);
       device.queue.writeBuffer(ub,0,u);device.queue.writeBuffer(ib,0,dirs);
       const tex=(w,h,data,byte=false)=>{const t=device.createTexture({size:[w,h],format:byte?'rgba8unorm':'rgba32float',usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});device.queue.writeTexture({texture:t},data,{bytesPerRow:w*(byte?4:16)},{width:w,height:h});return t;};
       // E2 sky is a cube; replayed baselines still declare a 2D sky.

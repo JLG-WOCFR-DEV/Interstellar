@@ -1559,6 +1559,10 @@ struct U {
   stars: vec4f, // enabled, diffuse face size, diffuse only, minimum pixel solid angle
   probe: vec4f,
   diskSpin: vec4f, // ISCO radius and the three Page–Thorne roots
+  // The camera seen from the planet: on its axes, in its radii. The place of either
+  // from the hole is rounded to a few pixels of the ground. w: where the planet or
+  // the probe is on its orbit, an angle.
+  eye: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_cube<f32>;
@@ -1928,7 +1932,6 @@ const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
   return planetScene || (!kerrCinemaSingle && u.probe.x > 0.5);
 }
-const PLANET_PHASE = 0.6; // at time 0, from the ascending node: above the disk
 fn probeInclination() -> f32 {
   return select(u.probe.z, 0.0, spinOn() > 0.0 && !planetOn());
 }
@@ -1943,7 +1946,7 @@ fn probeCenter(t: f32) -> vec3f {
   let a = 0.5*spinOn();
   // Same prograde frequency as the disk (diskG): Omega = sqrt(M)/(r^1.5 + a sqrt(M)).
   let Omega = 1.0 / (pow(r, 1.5)/0.70710678118 + a);
-  let ph = Omega*t + select(0.0, PLANET_PHASE, planetOn());
+  let ph = u.eye.w + Omega*(t - u.res_time_steps.z);
   let i = probeInclination();
   // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
   return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
@@ -4231,11 +4234,9 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   planetRay.start = select(-1e3, seg.start, first);
   if (first) {
     // Close to the ground or to the ripples of the sea, the rounding of a point
-    // far from the hole shows: the line starts from the camera itself, the same
-    // everywhere.
-    let c0 = probeCenter(segmentTime(0.0));
-    let hole = -normalize(c0);
-    let eye = (a - c0)*mat3x3f(hole, up, normalize(cross(up, hole)))/u.probe.w;
+    // far from the hole shows, and shakes the picture as time runs: the line starts
+    // from the camera itself, the same everywhere.
+    let eye = u.eye.xyz;
     if (iceOn() || sandOn() || dot(eye, eye) < 1.03*1.03) {
       planetRay.start = dot(eye, planetRay.d);
       planetRay.o = eye - planetRay.start*planetRay.d;
@@ -7299,7 +7300,7 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   }
   // What shows through the air is judged as it would be without it.
   let byPlanet = met > 15.5 && met < 31.5;
-  let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
+  let sea = planetOn() && length(u.eye.xyz) < 1.012;
   let ground = select(select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn()), SPREAD_SAND, sandOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());
@@ -10451,13 +10452,12 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
 }
 // Whether a wave, the ice or a dune stands between the camera and the ship.
 fn waveBefore(way: vec3f) -> bool {
-  let centre = probeCenter(u.res_time_steps.z);
   let up = -probeNormal();
-  let toHole = -normalize(centre);
+  let toHole = -normalize(probeCenter(u.res_time_steps.z));
   let axes = mat3x3f(toHole, up, normalize(cross(up, toHole)));
   let len = length(way);
   let d = way*axes/len;
-  let eye = (ship.place.xyz - centre - way)*axes/u.probe.w;
+  let eye = u.eye.xyz + (ship.place.xyz - u.camPos_focal.xyz - way)*axes/u.probe.w;
   let B = dot(eye, d);
   let o = eye - B*d;
   let far = B + len/u.probe.w;
@@ -13002,7 +13002,7 @@ fn groundWay(uv: vec2f, axes: mat3x3f, centre: vec3f) -> vec3f {
   let hole = -normalize(centre);
   let north = -probeNormal();
   let axes = mat3x3f(hole, north, normalize(cross(north, hole)));
-  let eye = (u.camPos_focal.xyz - centre)*axes/u.probe.w;
+  let eye = u.eye.xyz;
   let high = length(eye);
   let zenith = eye/high;
   // It thins out on the way up to the frozen clouds, drifts between them, and
@@ -17279,6 +17279,7 @@ function createRenderPasses(device, canvas, { swap, assets, targets, bindings, r
       ub[36]=state.planet ? {ocean: 2, ice: 2.25, sand: 2.45}[state.world] : (state.probe ? 1 : 0); ub[37]=state.probeR || 12; ub[38]=(state.probeInc || 0)*Math.PI/180;
       ub[39]=state.planet ? PLANET_RADIUS : 0.3; // body radius (Rs)
     }
+    ub.set(state.eye, 44);
     // At the Sun these slots hold its events (sunEvents, sun.wgsl).
     if(state.sun){
       ub.set(state.sunEvents[0], 40); ub.set(state.sunEvents[1], 24); ub.set(state.sunEvents[2], 36);
@@ -17808,7 +17809,7 @@ async function createGPURenderer(canvas, first){
     const sampClamp = device.createSampler({ magFilter:'linear', minFilter:'linear', addressModeU:'clamp-to-edge', addressModeV:'clamp-to-edge' });
     const usage = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
     const uniforms = {
-      sceneUB: device.createBuffer({ size: 176, usage }),
+      sceneUB: device.createBuffer({ size: 192, usage }),
       wUB: device.createBuffer({ size: 16, usage }),
       shipUB: device.createBuffer({ size: 80, usage }),
       ringShipUB: device.createBuffer({ size: 80, usage }), // seen from its shuttle
@@ -17816,7 +17817,7 @@ async function createGPURenderer(canvas, first){
       finalUB: device.createBuffer({ size: 16, usage }),
       fxUB: device.createBuffer({ size: 16, usage })
     };
-    const sceneData = new Float32Array(44);
+    const sceneData = new Float32Array(48);
     const tmp4 = new Float32Array(4);
     const bindings = createBindGroupCache(device, {sceneLayout, pAccum, pFinal, sampClamp, ...uniforms, targets, assets});
     const {viewOf, sceneBG, skyOf, invalidateSkyBG} = bindings;
@@ -18728,6 +18729,18 @@ function planetCenter(t, phase = PLANET_PHASE){
   const ph = planetOmega(r, a)*t + phase, rho = Math.sqrt(r*r + a*a);
   return [rho*Math.cos(ph), rho*Math.sin(i)*Math.sin(ph), rho*Math.cos(i)*Math.sin(ph)];
 }
+// The camera seen from the planet, on its axes (x towards the hole, y along the
+// normal of its orbit), in its radii; then where it, or the probe, is on its orbit.
+// In double precision: rounded far from the hole, the ground shook under the camera.
+function planetEye(camPos){
+  const planet = planetVisible(), phase = planet ? PLANET_PHASE : 0;
+  const angle = (planetOmega(settings.probeR, planetSpinA())*diskTime + phase) % (2*Math.PI);
+  if(!planet) return [0, 0, 0, angle];
+  const c = planetCenter(diskTime, phase), hole = vNorm(c.map(x => -x)), up = planetNormal().map(x => -x);
+  const side = [up[1]*hole[2] - up[2]*hole[1], up[2]*hole[0] - up[0]*hole[2], up[0]*hole[1] - up[1]*hole[0]];
+  const from = c.map((x, i) => (camPos[i] - x)/PLANET_RADIUS);
+  return [...[hole, up, side].map(axis => from[0]*axis[0] + from[1]*axis[1] + from[2]*axis[2]), angle];
+}
 function planetNormal(){
   const i = orbitInclination()*Math.PI/180;
   return [0, -Math.cos(i), Math.sin(i)];
@@ -19405,7 +19418,7 @@ function buildRenderState({camPos, rot, beta = [0,0,0], worm = 0}, {dt, expo, t,
     worm, probeR: settings.probeR, probeInc: orbitInclination(),
     nearDisk: nearDisk(camPos), gasDepth: gasDepth(camPos), beta, stars: settings.stars, pointStars: POINT_STARS, quality: settings.quality, sampleCount, useCache: cacheMode, reuseScene,
     hold: settings.rayCache && settings.cam === 'planet' && 1 + altitude < HOLE_NEAR,
-    over: settings.cam === 'planet' ? [planetCam.yaw, planetCam.pitch, altitude] : null, below,
+    over: settings.cam === 'planet' ? [planetCam.yaw, planetCam.pitch, altitude] : null, below, eye: planetEye(camPos),
     snows: planetVisible() && settings.world !== 'ocean' && settings.style === 'cinema' && altitude < SNOW_HIGH,
     historyWeight: historyWeight(sampleCount, dt, settings.paused ? 0 : settings.speed),
     bloomOn: settings.bloomOn,
