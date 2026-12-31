@@ -462,13 +462,12 @@ fn gasBefore(at: vec3f, photon: vec2f) -> vec4f {
 }
 // Whether a wave, the ice or a dune stands between the camera and the ship.
 fn waveBefore(way: vec3f) -> bool {
-  let centre = probeCenter(u.res_time_steps.z);
   let up = -probeNormal();
-  let toHole = -normalize(centre);
+  let toHole = -normalize(probeCenter(u.res_time_steps.z));
   let axes = mat3x3f(toHole, up, normalize(cross(up, toHole)));
   let len = length(way);
   let d = way*axes/len;
-  let eye = (ship.place.xyz - centre - way)*axes/u.probe.w;
+  let eye = u.eye.xyz + (ship.place.xyz - u.camPos_focal.xyz - way)*axes/u.probe.w;
   let B = dot(eye, d);
   let o = eye - B*d;
   let far = B + len/u.probe.w;

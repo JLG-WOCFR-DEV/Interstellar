@@ -6,6 +6,9 @@
 // the picture only, that a mean over all of it hides. So the worst squares are
 // compared with the same page whose rays all start at the eye and take very
 // short steps.
+// And the ground must stay still under a still camera, however long time has run:
+// far from the hole, the rounding of the planet's place shook it, then put the
+// camera under it.
 const assert=require('node:assert/strict');
 const F=require('./fixtures'),H=require('./browser-harness');
 const views=[
@@ -15,6 +18,8 @@ const views=[
   {name:'sand, near',world:'sand',yaw:1.60,pitch:-.2,dist:1.007},
   {name:'sand, tables',world:'sand',yaw:1.62,pitch:.55,dist:1.0075},
 ];
+const shaken=[{world:'ice',yaw:1.66,pitch:.10,dist:1.005},{world:'sand',yaw:1.62,pitch:.55,dist:1.0075},{world:'ocean',yaw:1.75,pitch:.15,dist:1.0112}];
+const LATE=36000,SHAKE=4; // seconds; mean gap of two pictures in a row, 1/60 s apart
 const SQUARE=16,WORST=20; // 24 on the steep peak when its top was cut, 16 now
 // [what the shader says, what the reference says, how many times]
 const short=[
@@ -26,10 +31,11 @@ const short=[
   [/t \+= max\(gap\/max\(select.*\);/g,'t += max(gap*0.2, 0.3*pix);',1],
   [/readAhead\(inp\.uv\);/g,'aheadClear = 0.0*textureLoad(heldAhead, vec2i(0), 0).x;',3],
 ].map(([from,to,times])=>[from.source,to,times]);
+const late=shaken.flatMap(v=>[0,1/60].map(dt=>({...v,name:v.world+' after ten hours',time:LATE+dt})));
 (async()=>{
   const o=F.options('browser'),run=await H.start(o),report={...run.metadata,views:[]};
   try{
-    const shoot=async reference=>{
+    const shoot=async(reference,views)=>{
       const context=await run.browser.newContext({viewport:{width:o.width,height:o.height},deviceScaleFactor:o.dpr});
       if(reference)await context.addInitScript(short=>{
         if(!window.GPUDevice)return;
@@ -51,11 +57,11 @@ const short=[
           window.liveDraw??=renderer.draw.bind(renderer);
           renderer.draw=state=>liveDraw({...state,moving:false,useCache:false,reuseScene:false,sampleCount:1,historyWeight:0,jx:0,jy:0,timing:null});
           let rgb;
-          const live=async frames=>{
+          const live=async(frames,time=54)=>{
             Object.assign(settings,{speed:0,paused:false,rayCache:true,quality:'medium'});
             setCameraMode('planet');settings.world=v.world;intro=false;glide=null;autoQuality=false;_steps=120;
             Object.assign(planetCam,{yaw:v.yaw,pitch:v.pitch,dist:v.dist,vyaw:0,vpitch:0});
-            diskTime=54;visualTime=0;expoAdapt=0;lastFrameT=0;lastInteract=-1e9;
+            diskTime=time;visualTime=0;expoAdapt=0;lastFrameT=0;lastInteract=-1e9;
             for(let i=1;i<=frames;i++){
               frame(i*1000/60);
               if(i===frames){
@@ -69,7 +75,7 @@ const short=[
           };
           // Its pipelines are asked for one after the other by the first pictures.
           for(let i=0;i<300;i++){await live(2);if(renderer.heldRun())break;await new Promise(r=>setTimeout(r,100));}
-          await live(10);
+          await live(10,v.time);
           let s='';for(let i=0;i<rgb.length;i+=0x8000)s+=String.fromCharCode(...rgb.subarray(i,i+0x8000));
           return {rgb:btoa(s),w:canvas.width,h:canvas.height,run:renderer.heldRun(),unlike:window.unlike??[]};
         },v);
@@ -82,7 +88,7 @@ const short=[
       return shots;
     };
     // Most of the time goes into compiling: both pages at once.
-    const [shown,truth]=await Promise.all([shoot(false),shoot(true)]),bad=[];
+    const [shown,truth]=await Promise.all([shoot(false,[...views,...late]),shoot(true,views)]),bad=[];
     views.forEach((v,n)=>{
       const {rgb:a,w,h}=shown[n],b=truth[n].rgb;
       let worst=0,at=null,mean=0;
@@ -96,6 +102,14 @@ const short=[
       report.views.push({name:v.name,worst,at});
       if(mean/b.length<=5)bad.push(v.name+': nothing drawn');
       if(worst>=WORST)bad.push(v.name+': a square is off by '+worst.toFixed(1)+' at '+at);
+    });
+    shaken.forEach((v,n)=>{
+      const [a,b]=[0,1].map(k=>shown[views.length+2*n+k].rgb),{name}=late[2*n];
+      let gap=0;for(let i=0;i<a.length;i++)gap+=Math.abs(a[i]-b[i]);
+      gap/=a.length;
+      console.log(name.padEnd(22),'from one picture to the next',gap.toFixed(2));
+      report.views.push({name,gap});
+      if(gap>=SHAKE)bad.push(name+': the ground shakes by '+gap.toFixed(1));
     });
     H.writeReport(report);
     assert.deepEqual(bad,[]);

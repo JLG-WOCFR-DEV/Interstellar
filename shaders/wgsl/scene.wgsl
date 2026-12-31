@@ -11,6 +11,10 @@ struct U {
   stars: vec4f, // enabled, diffuse face size, diffuse only, minimum pixel solid angle
   probe: vec4f,
   diskSpin: vec4f, // ISCO radius and the three Page–Thorne roots
+  // The camera seen from the planet: on its axes, in its radii. The place of either
+  // from the hole is rounded to a few pixels of the ground. w: where the planet or
+  // the probe is on its orbit, an angle.
+  eye: vec4f,
 }
 @group(0) @binding(0) var<uniform> u: U;
 @group(0) @binding(1) var skyTex: texture_cube<f32>;
@@ -380,7 +384,6 @@ const PROBE_GAIN = 9.0;
 fn probeOn() -> bool {
   return planetScene || (!kerrCinemaSingle && u.probe.x > 0.5);
 }
-const PLANET_PHASE = 0.6; // at time 0, from the ascending node: above the disk
 fn probeInclination() -> f32 {
   return select(u.probe.z, 0.0, spinOn() > 0.0 && !planetOn());
 }
@@ -395,7 +398,7 @@ fn probeCenter(t: f32) -> vec3f {
   let a = 0.5*spinOn();
   // Same prograde frequency as the disk (diskG): Omega = sqrt(M)/(r^1.5 + a sqrt(M)).
   let Omega = 1.0 / (pow(r, 1.5)/0.70710678118 + a);
-  let ph = Omega*t + select(0.0, PLANET_PHASE, planetOn());
+  let ph = u.eye.w + Omega*(t - u.res_time_steps.z);
   let i = probeInclination();
   // Kerr-Schild Cartesian radius of an equatorial BL circle is sqrt(r^2+a^2).
   return sqrt(r*r + a*a) * (vec3f(cos(ph), 0.0, 0.0) + vec3f(0.0, sin(i), cos(i))*sin(ph));
@@ -2683,11 +2686,9 @@ fn planetMeet(col: vec3f, T: f32, a: vec3f, b: vec3f, E: f32, Ln: f32, doppler: 
   planetRay.start = select(-1e3, seg.start, first);
   if (first) {
     // Close to the ground or to the ripples of the sea, the rounding of a point
-    // far from the hole shows: the line starts from the camera itself, the same
-    // everywhere.
-    let c0 = probeCenter(segmentTime(0.0));
-    let hole = -normalize(c0);
-    let eye = (a - c0)*mat3x3f(hole, up, normalize(cross(up, hole)))/u.probe.w;
+    // far from the hole shows, and shakes the picture as time runs: the line starts
+    // from the camera itself, the same everywhere.
+    let eye = u.eye.xyz;
     if (iceOn() || sandOn() || dot(eye, eye) < 1.03*1.03) {
       planetRay.start = dot(eye, planetRay.d);
       planetRay.o = eye - planetRay.start*planetRay.d;
@@ -5751,7 +5752,7 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
   }
   // What shows through the air is judged as it would be without it.
   let byPlanet = met > 15.5 && met < 31.5;
-  let sea = planetOn() && distance(u.camPos_focal.xyz, probeCenter(u.res_time_steps.z)) < 1.012*u.probe.w;
+  let sea = planetOn() && length(u.eye.xyz) < 1.012;
   let ground = select(select(select(SPREAD_PLANET, SPREAD_SEA, sea), SPREAD_ICE, iceOn()), SPREAD_SAND, sandOn());
   // An eruption brings the far view here too: its sheet is finer than the gas.
   let gas = select(0.3*SPREAD_GAS, SPREAD_GAS, volumeOn());

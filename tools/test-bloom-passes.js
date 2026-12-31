@@ -74,7 +74,7 @@ function environment({maxTextureDimension2D = 8192, isFallbackAdapter = false, m
   return {globals,canvas,calls,live,pipelines,device};
 }
 function state(extra={}){
-  return {camPos:[0,0,17.5],camRot:[1,0,0,0,1,0,0,0,1],beta:[0,0,0],steps:130,diskTime:2,t:2,
+  return {eye:[0,0,0,0],camPos:[0,0,17.5],camRot:[1,0,0,0,1,0,0,0,1],beta:[0,0,0],steps:130,diskTime:2,t:2,
     focal:1,skyGain:1,bloom:.28,bloomOn:true,ana:false,sampleCount:1,historyWeight:0,expo:.0625,jx:0,jy:0,...extra};
 }
 (async()=>{
@@ -173,7 +173,7 @@ function state(extra={}){
     const sceneConstants = [];
     const write = e.device.queue.writeBuffer;
     e.device.queue.writeBuffer = (buffer, offset, data) => {
-      if(data.length === 44) sceneConstants.push(Array.from(data.slice(40)));
+      if(data.length === 48) sceneConstants.push(Array.from(data.slice(40, 44)));
       write(buffer, offset, data);
     };
     for(const [spin, useCache] of [[0, false], [.6, false], [.998, true], [0, true]]){

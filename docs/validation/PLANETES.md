@@ -812,3 +812,39 @@ paroi qui vient) ; lire moins de bruits pour la neige soufflée et le sol (aucun
 **Contrôles** : suite complète (calculs sur la carte, rendu, navigateur, éditions Rust), `npm test`,
 `npm run check` et `npm run lint` passent. Aucun seuil n'a changé, un test a été ajouté. Vu dans les
 deux pages web ; l'application native partage le rendu Rust et n'a pas été ouverte pour ce lot.
+
+## Un sol qui ne tremble plus (PL18)
+
+Caméra immobile au ras de la glace, le sol changeait d'une image à l'autre, et de plus en plus à
+mesure que la scène tournait.
+
+**La cause.** Le shader recalculait la place de la planète autour du trou, à 12 rayons de là, puis la
+retranchait de celle de la caméra. Les deux nombres sont presque égaux et arrondis chacun de leur côté :
+l'erreur valait une fraction de pixel au départ, puis grandissait avec le temps. Au bout d'une heure sur
+la glace, elle pouvait mettre la caméra sous le sol, et le paysage disparaissait.
+
+**La correction.** La place de la caméra vue de la planète est calculée en double précision hors du
+shader (`planetEye` dans `index.html`, `planet_eye` dans `camera.rs`), puis envoyée telle quelle
+(`eye` dans `struct U`), avec l'angle de la planète sur son orbite. La marche du sol, la neige et
+l'occultation du vaisseau s'en servent.
+
+Écart entre trois images de suite, caméra immobile, avant → après (sur 255 ; ce qui reste vient
+surtout de la neige, du sable soufflé et des vagues) :
+
+| Temps écoulé dans la scène | Glace | Sable | Océan |
+| --- | ---: | ---: | ---: |
+| 37 s | 4,7 → 2,0 | 1,1 → 1,0 | 0,8 → 0,8 |
+| 10 min | 13,9 → 1,7 | 1,8 → 1,2 | 1,3 → 0,6 |
+| 1 h | 29,5 → 1,7 | 2,2 → 1,0 | 1,9 → 0,6 |
+| 10 h | 33,2 → 2,0 | 39,5 → 1,0 | 63,7 → 0,7 |
+
+Le temps de calcul ne change pas (13,8 ms au ras de la glace).
+
+**Une mesure à corriger** : en tournant à 0,02 rad/s, la glace semblait scintiller six fois plus que le
+sable. Au ras du sol, une telle rotation déplace vite la caméra, et la mesure comptait surtout ce
+mouvement.
+
+**Contrôles** : `npm run test:ground` compare deux images de suite après dix heures (7,6 à 27,9 avant,
+0,1 à 1,3 après, limite 4), et un test de `gargantua-core` vérifie que la caméra garde sa place. La suite
+complète, `npm test`, `npm run check` et `npm run lint` passent. L'application native partage le rendu
+Rust et n'a pas été ouverte pour ce lot.
