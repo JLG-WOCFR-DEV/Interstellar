@@ -747,3 +747,68 @@ différences finies (le sable scintillait) ; remplissage aussi large que sur la 
 réussis, 3 ignorés (ils se lancent à la main). Suites navigateur : menu, météo des planètes,
 sons et édition Rust/WASM. Le désert a été vu dans les trois éditions : page JavaScript,
 page Rust et application native. La cadence de l'application native n'a pas été mesurée.
+
+## Tourner vite au ras de la glace (PL17)
+
+C'était la dernière vue connue au-dessus des 16,7 ms : environ 17,7 ms par image quand la caméra
+tourne vite au ras de la glace.
+
+**Où passait le temps**, lu passe par passe aux horloges de la carte : 8,3 ms pour l'image à
+demi-taille et 5,6 ms pour les pixels retracés, presque tout dans la marche des rayons. Un rayon
+faisait 30 à 60 pas pour atteindre un sol tout proche, et plus de 100 vers l'horizon.
+
+**Ce qui est fait** (`scene.wgsl`)
+
+- **Des pas à la mesure de l'angle** (`iceMarch`, `sandMarch`) : un rayon qui rase le sol peut aller
+  plus loin qu'un rayon qui plonge. Avant, tous avançaient comme s'ils plongeaient. En hauteur, là où
+  les parois sont les plus raides, un rayon rasant garde des pas courts (voir la correction plus bas).
+- **Un rayon large par carré de 8 × 8 pixels** (`fsAhead`, `worldAhead`) part devant et note jusqu'où
+  la voie est libre ; les 64 pixels partent de là. Cette passe coûte 0,1 à 0,2 ms. Un pixel qui
+  partirait de l'intérieur d'un relief recommence depuis la caméra.
+- **Sous les nuages gelés** : un rayon loin de la couche ne lit plus qu'un bruit au lieu de six, et
+  celui qui la longe avance à plus grands pas (`iceSkim`).
+- **Un trait clair courait sur l'horizon** : des rayons à bout de pas comptaient pour des nuages. Il
+  a disparu.
+
+Temps de la carte par image (GTX 1070, 1280 × 720, somme des passes), en tournant à 0,6 rad/s :
+
+| Pose sur la glace | Avant | Après |
+| --- | ---: | ---: |
+| Ras du sol (1,66 ; 0,10 ; 1,005) | 15,9 | **14,0** |
+| Au plus bas (1,60 ; -0,2 ; 1,007) | 12,6 | **11,2** |
+| Sous les plaques, sans cockpit (1,46 ; 0,05 ; 1,012) | 17,9 | 17,6 |
+| Au-dessus des plaques (1,75 ; 0,30 ; 1,035) | **13,5** | 14,2 |
+| Plaine vue de haut (0,9 ; 0,6 ; 1,012) | **10,8** | 13,5 |
+
+Les deux dernières prennent 0,7 et 2,7 ms de plus, en restant sous les 16,7 ms. Sur la plaine,
+l'ancienne marche s'arrêtait à bout de pas et peignait un faux sol lisse : c'est maintenant le vrai
+relief. Sous les plaques, le gain est presque nul et l'image dépasse encore de 0,9 ms les 16,7 ms. Le
+désert gagne 0,4 à 0,7 ms près du sol. Ces chiffres laissent de côté l'attente entre deux images : au
+chronomètre, sur une carte libre, le ras du sol est passé de 17,3 à 15,7 ms.
+
+**Correction du 31 décembre 2026** : la première version de ce lot, déjà en ligne, supposait qu'aucune
+paroi ne monte à plus de 45°. Certains pics sont plus raides : leur sommet disparaissait, et des
+morceaux flottaient au-dessus de la crête. Aucun test ne l'avait vu, et les écarts moyens sur toute
+l'image le cachaient. Les pas tiennent maintenant compte des parois raides, pour le rayon large comme
+pour les pixels, sur la glace et sur le sable ; il en coûte 0,7 ms au ras du sol. Un nouveau test,
+`npm run test:ground`, compare les pires carrés de 16 pixels à une marche à très petits pas : 24,0 avec
+le défaut, 15,7 après, pour une limite de 20.
+
+**Fidélité**
+
+- Pires carrés de 16 pixels face à une marche de référence (pas bien plus fins), sur 39 vues près du
+  sol : 46 carrés s'en écartaient nettement avant ce lot, 19 après.
+- Écart moyen à cette référence, sur 255 : 1,52 avant et 1,39 après sous les plaques, 1,25 et 1,01 sur
+  la plaine, 1,97 et 1,98 au ras du sol.
+- Les écarts entre l'ancienne et la nouvelle image ne se groupent pas au bord des carrés.
+- Scintillement en tournant : inchangé, sur la glace comme sur le sable.
+- À froid, cache du pilote vide : 17 à 22 s avant comme après dans l'outil de test.
+
+**Essayé et écarté** : un rayon large qui s'arrête au ras des nuages (des carrés plats sur les
+parois) ; abaisser le plafond du relief (des crêtes le dépassent) ; une pente de 0,7 ou de 1 pour toutes
+les parois (elles coupent les pics) ; une pente lue sous le rayon (sur un plateau, elle ne voit pas la
+paroi qui vient) ; lire moins de bruits pour la neige soufflée et le sol (aucun gain mesurable).
+
+**Contrôles** : suite complète (calculs sur la carte, rendu, navigateur, éditions Rust), `npm test`,
+`npm run check` et `npm run lint` passent. Aucun seuil n'a changé, un test a été ajouté. Vu dans les
+deux pages web ; l'application native partage le rendu Rust et n'a pas été ouverte pour ce lot.

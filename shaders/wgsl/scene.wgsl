@@ -60,6 +60,10 @@ struct Held {
 @group(1) @binding(12) var freshSky: texture_2d<u32>;
 // The same hole at the whole size, in the last picture.
 @group(1) @binding(13) var heldWhole: texture_2d<f32>;
+// How far the rays of each square of AHEAD_BLOCK pixels meet nothing (fsAhead).
+@group(1) @binding(14) var heldAhead: texture_2d<f32>;
+const AHEAD_BLOCK = 8;
+var<private> aheadClear: f32 = 0.0; // the same for this pixel, in planet radii from the camera
 override rcTraversals: i32 = 3;
 override kerrCinemaSingle: bool = false;
 override schwarzschildOnly: bool = false;
@@ -1689,11 +1693,21 @@ fn iceLand(q: vec3f, octaves: f32) -> vec4f {
 // Frozen clouds at p: about the distance to their surface, positive inside.
 // detail: 0 the plates alone, as the camera knows them, up to 4 with all that
 // the cold carved.
+var<private> iceClear: bool = false; // over or under all of them
+// How far a ray goes before it could reach their layer, when it is clear of it: it
+// skims it more often than not. near: how fast it comes closer.
+fn iceSkim(flat: f32, near: f32) -> f32 { return clamp((-flat - 0.0026)/(max(near, 0.0) + 0.06), -0.70*flat, 0.05); }
 fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let r = length(p);
   let q = p/r;
   // Drawn out along the parallels, bent by the winds that froze with them.
   let wind = noiseF(q*4.0 + vec3f(8.4, 2.1, 1.9));
+  let mid = 1.0 + ICE_DECK + 0.0014*wind.y;
+  let high = r - mid;
+  let flat = ICE_PLATE - abs(high);
+  // Too far over or under them for the rest to matter.
+  iceClear = flat < -0.0030;
+  if (iceClear) { return flat; }
   let c = q*vec3f(7.0, 15.0, 7.0) + (wind.x - 0.5)*vec3f(1.8, 2.6, -1.5);
   // The finer two are turned: along the parallels they would line up in rows.
   let k0 = PLANET_OCTAVE*c;
@@ -1705,9 +1719,6 @@ fn iceCloud(p: vec3f, detail: f32) -> f32 {
   let split = noiseF(c*1.6 + vec3f(9.0, 3.0, 5.0));
   let rift = abs(split.x - 0.5 + 0.024*chip + 0.055*chip2);
   let side = min((deck - 0.465)*0.100, (rift - 0.045)*0.080);
-  let mid = 1.0 + ICE_DECK + 0.0014*wind.y;
-  let high = r - mid;
-  let flat = ICE_PLATE - abs(high);
   // Sheer walls, a round shoulder.
   let k = 0.0022;
   let b = clamp(0.5 + 0.5*(side - flat)/k, 0.0, 1.0);
@@ -1757,13 +1768,15 @@ fn iceShade(p: vec3f, near: f32) -> f32 {
 // Where the line o + t*d meets the land or the clouds, between t0 and t1.
 // share: how much of the pixel it fills.
 struct IceMet { t: f32, cloud: bool, hit: bool, share: f32 }
-fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceMet {
+// A step goes as far as the gap allows if the land rose towards the ray at the
+// slope of its walls: a ray that skims it goes farther than one that dives.
+fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool, clear: f32) -> IceMet {
   var out = IceMet(t1, false, false, 1.0);
   var graze = vec3f(1.0, t1, 0.0); // the nearest miss: gap in pixels, place, cloud
-  var t = t0;
-  var last = t0;
+  var t = max(t0, clear);
+  var last = t;
   let ang = readAng();
-  for (var i = 0; i < 140; i++) {
+  for (var i = 0; i < 200; i++) {
     if (t >= t1) { break; }
     let p = o + t*d;
     let r = length(p);
@@ -1772,25 +1785,40 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> IceM
     var step = 1.0;
     if (high < ICE_HIGH*1.05) {
       let land = high - iceLand(p/r, clamp(log2(0.5/(23.0*max(pix, 1e-5))), 1.0, 5.0)).x;
-      if (land < 0.3*pix) { out.hit = true; break; }
-      step = land*0.55;
+      if (land < 0.3*pix) {
+        if (i == 0 && t > t0) { t = t0; continue; }
+        out.hit = true; break;
+      }
+      // The highest walls are the steepest: seen along the ground, too long a step
+      // jumps over their tops.
+      let steep = high > 0.0035 && dot(p, d) > -0.08*r;
+      step = land/max(select(1.0, 2.4, steep) - dot(p, d)/r, 0.5);
       if (land < graze.x*pix) { graze = vec3f(land/pix, t, 0.0); }
     } else {
       step = max((high - ICE_HIGH)*0.9, 0.0006);
     }
     if (high > ICE_DECK - 0.0095) {
       let body = iceCloud(p, clamp(log2(0.0018/max(pix, 1e-5)), 0.0, 4.0));
-      if (body > -0.3*pix) { out.hit = true; out.cloud = true; break; }
-      step = min(step, -0.70*body);
+      if (body > -0.3*pix) {
+        if (i == 0 && t > t0) { t = t0; continue; }
+        out.hit = true; out.cloud = true; break;
+      }
+      let near = dot(p, d)/r*select(-1.0, 1.0, high < ICE_DECK);
+      step = min(step, select(-0.70*body, iceSkim(body, near), iceClear));
       if (-body < graze.x*pix) { graze = vec3f(-body/pix, t, 1.0); }
     } else if (dot(p, d) > 0.0) {
-      step = min(step, max(ICE_DECK - 0.0090 - high, 0.0004));
+      step = min(step, max((ICE_DECK - 0.0090 - high)/max(dot(p, d)/r, 0.15), 0.0004));
     }
     last = t;
     t += max(step, max(0.7*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00003));
   }
-  // Out of steps, the ray grazes the ground: it ends there.
-  if (!out.hit && t < t1) { out.hit = true; last = t; out.cloud = length(o + t*d) > 1.0 + ICE_DECK - 0.0095; }
+  // Out of steps, the ray grazes the ground or the clouds: it ends there. In clear
+  // air it goes on, or it would draw a line over the horizon.
+  if (!out.hit && t < t1) {
+    let p = o + t*d;
+    out.cloud = length(p) > 1.0 + ICE_DECK - 0.0095;
+    if (out.cloud && iceCloud(p, 0.0) < -0.0008) { t = t1; } else { out.hit = true; last = t; }
+  }
   out.t = min(t, t1);
   if (out.hit && t > t0) {
     var lo = last;
@@ -1873,7 +1901,7 @@ fn iceLook(ray: PlanetRay, time: f32) -> PlanetLook {
     let from0 = max(-B - root, ray.start);
     let till = min(to, -B + root);
     if (from0 < till) {
-      let m = iceMarch(o, d, from0, till, ray.foot, near);
+      let m = iceMarch(o, d, from0, till, ray.foot, near, ray.start + aheadClear);
       if (m.hit && (m.share == 1.0 || !ray.hit)) { met = m; }
     }
   }
@@ -2148,11 +2176,11 @@ fn sandLand(q: vec3f, pix: f32, close: bool) -> SandAt {
   return SandAt(mix(sand, stone, b) + 0.00035*b*(1.0 - b), bare, mix(dSand, dStone, b));
 }
 struct SandMet { t: f32, hit: bool, share: f32 }
-fn sandMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> SandMet {
+fn sandMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool, clear: f32) -> SandMet {
   var out = SandMet(t1, false, 1.0);
   var graze = vec2f(1.0, t1); // the nearest miss: gap in pixels, place
-  var t = t0;
-  var last = t0;
+  var t = max(t0, clear);
+  var last = t;
   var away = 0.0; // the last gap: far from the land, its finer relief can wait
   let ang = readAng();
   for (var i = 0; i < 130; i++) {
@@ -2162,11 +2190,14 @@ fn sandMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool) -> San
     let pix = select(foot, (t - t0)*ang, near);
     let land = sandLand(p/r, max(pix, 0.16*away), false);
     let gap = r - 1.0 - land.high;
-    if (gap < 0.3*pix && away < 0.004) { out.hit = true; break; }
+    if (gap < 0.3*pix && away < 0.004) {
+      if (i == 0 && t > t0) { t = t0; continue; }
+      out.hit = true; break;
+    }
     away = max(gap, 0.0);
     if (gap < graze.x*pix) { graze = vec2f(gap/pix, t); }
     last = t;
-    t += max(gap*select(0.68, 0.92, land.bare < -0.0012), max(0.9*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00002));
+    t += max(gap/max(select(1.47, 1.09, land.bare < -0.0012) - max(dot(p, d)/r, 0.0), 0.5), max(0.9*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00002));
   }
   if (!out.hit && t < t1) { out.hit = true; last = t; }
   out.t = min(t, t1);
@@ -2230,7 +2261,7 @@ fn sandLook(ray: PlanetRay, time: f32) -> PlanetLook {
     let from0 = max(-B - root, ray.start);
     let till = min(to, -B + root);
     if (from0 < till) {
-      let m = sandMarch(o, d, from0, till, ray.foot, near);
+      let m = sandMarch(o, d, from0, till, ray.foot, near, ray.start + aheadClear);
       if (m.hit && (m.share == 1.0 || !ray.hit)) { met = m; }
     }
   }
@@ -2344,6 +2375,58 @@ fn sandLook(ray: PlanetRay, time: f32) -> PlanetLook {
   look.light = ground*look.through*met.share + air;
   look.through *= 1.0 - select(0.0, met.share, met.hit);
   return look;
+}
+// How far a ray as wide as a square of pixels goes from the camera before it could
+// touch the land or the clouds. It stops early rather than late: every pixel of the
+// square then starts from there, and finds the same thing.
+fn worldAhead(ray: PlanetRay) -> f32 {
+  let o = ray.o;
+  let d = ray.d;
+  if (ray.start < -900.0) { return 0.0; }
+  let B = dot(o, d);
+  let b2 = dot(o, o) - B*B;
+  // Half the diagonal of the square, and the jitter of a view at rest.
+  let wide = (0.7072*f32(AHEAD_BLOCK) + 1.0)*pixAng();
+  // From afar its corners come down before its middle.
+  let top = 1.0 + select(SAND_TOP, ICE_TOP, iceOn()) + wide*max(-B - ray.start, 0.0);
+  if (b2 >= top*top) { return 0.0; }
+  let root = sqrt(top*top - b2);
+  let t0 = max(-B - root, ray.start);
+  let till = select(-B + root, -B - sqrt(max(1.0 - b2, 0.0)), ray.hit);
+  let ang = readAng();
+  var t = t0;
+  for (var i = 0; i < 80; i++) {
+    if (t >= till) { break; }
+    let p = o + t*d;
+    let r = length(p);
+    let high = r - 1.0;
+    let rise = dot(p, d)/r;
+    let round = wide*(t - ray.start);
+    let pix = max((t - t0)*ang, 1e-5);
+    var step = 0.0;
+    if (iceOn()) {
+      if (high - round < ICE_HIGH*1.05) {
+        let gap = high - iceLand(p/r, clamp(log2(0.5/(23.0*pix)), 1.0, 5.0)).x - 2.0*round;
+        step = gap/(max(2.4 - rise, 0.5) + 2.4*wide);
+      } else {
+        step = max((high - round - ICE_HIGH)*0.9, 0.0006);
+      }
+      if (high + round > ICE_DECK - 0.0095) {
+        // Short of all that the cold carved on them.
+        let body = iceCloud(p, 0.0);
+        let near = rise*select(-1.0, 1.0, high < ICE_DECK);
+        step = min(step, select(0.60*(-body - 0.0030), 0.8*iceSkim(min(body + 0.0004, -0.0026), near), iceClear) - 1.5*round);
+      } else if (rise > 0.0) {
+        step = min(step, max((ICE_DECK - 0.0090 - high - round)/max(rise + wide, 0.15), 0.0004));
+      }
+    } else {
+      let land = sandLand(p/r, pix, false);
+      step = (high - land.high - 2.0*round)/(max(select(2.0, 1.3, land.bare < -0.0012) - rise, 0.5) + 2.0*wide);
+    }
+    if (step <= 0.25*round + 2e-6) { break; }
+    t += step;
+  }
+  return min(t, till) - ray.start;
 }
 // The planet of this scene.
 fn worldLook(ray: PlanetRay, time: f32) -> PlanetLook {
@@ -5719,6 +5802,18 @@ fn fillFrom(inp: FSIn, pos: vec4f) -> vec4f {
 // fs, for the pixels that fsFill leaves: it only traces the hole where those
 // rays disagree. The stars stay exact: the camera goes around with the planet,
 // so the sky behind a direction turns with it.
+@fragment fn fsAhead(@builtin(position) pos: vec4f) -> @location(0) vec4f {
+  let res = u.res_time_steps.xy;
+  let uv = (floor(pos.xy) + 0.5)*f32(AHEAD_BLOCK)/res;
+  let camRot = mat3x3f(u.rot0_sky.xyz, u.rot1_physx.xyz, u.rot2_physy.xyz);
+  let n = normalize(vec3f((2.0*uv.x - 1.0)*res.x/res.y, 1.0 - 2.0*uv.y, -u.camPos_focal.w));
+  holding = true;
+  planetAhead(u.camPos_focal.xyz, launchPhoton(n, camRot, u.camPos_focal.xyz, u.beta_pad.xyz), u.res_time_steps.z, 0.0);
+  return vec4f(select(0.0, worldAhead(planetRay), planetRay.met), 0.0, 0.0, 1.0);
+}
+fn readAhead(uv: vec2f) {
+  aheadClear = textureLoad(heldAhead, vec2i(uv*u.res_time_steps.xy)/AHEAD_BLOCK, 0).x;
+}
 struct HoldOut { @location(0) light: vec4f, @location(1) sky: vec4u, @location(2) hole: vec4f }
 // Which tile of each four goes anew in this picture.
 fn holeTurn() -> vec2i {
@@ -5862,6 +5957,7 @@ fn holeBefore(uv: vec2f) -> vec4f {
   }
   holding = true;
   holdStill = true;
+  readAhead(inp.uv);
   let light = sceneLight(inp);
   return HoldOut(vec4f(light, rayMet), packSky(), keepSeen(vec4f(light, rayMet), holeSeen));
 }
@@ -6092,6 +6188,7 @@ fn holeRecall(inp: FSIn, pos: vec4f) {
   holeRecall(inp, pos);
   holding = true;
   holeWhole = true;
+  readAhead(inp.uv);
   let col = sceneLight(inp);
   let light = vec4f(col, rayMet);
   return wholeOut(light, keepSeen(light, holeSeen));
@@ -6099,6 +6196,7 @@ fn holeRecall(inp: FSIn, pos: vec4f) {
 @fragment fn fsHold(inp: FSIn) -> WholeOut {
   holding = true;
   holeWhole = true;
+  readAhead(inp.uv);
   let light = sceneLight(inp);
   // From an eye that stays, all that the pixel shows can serve again.
   let kept = keepSeen(vec4f(light, rayMet), holeSeen);

@@ -209,6 +209,7 @@ l'orbite au sol et retour. Le constat du départ (coton, plastique,
 | PL15 | Fluidité au pilotage : planète, trou et ciel suivis pendant que la caméra tourne | M | PL14 | Élevé | Fait : 95ᵉ centile sur 30 s de rotation, 26 → 20 ms sur l'océan, 26 → 17 ms sur la glace ([mesures](../validation/PLANETES.md#la-fluidité-au-pilotage-pl15)) |
 | PL16 | Mer de Miller au ras des vagues : contours de nuages et passages doubles | S | PL15, MA25 | Moyen | Fait : 20,2 → 16,2 ms ([mesures](../validation/PLANETES.md#la-mer-de-miller-au-ras-des-vagues-pl16)) |
 | PL10 | Une troisième planète : le désert d'Edmunds, dunes, roche et poussière | L | PL1, PL8 | Moyen | Fait ([mesures](../validation/PLANETES.md#le-désert-dedmunds-pl10)) |
+| PL17 | Tourner vite au ras de la glace : pas selon l'angle, un rayon large par carré de pixels | M | PL16 | Faible | Fait : 15,9 → 14,0 ms au ras du sol ([mesures](../validation/PLANETES.md#tourner-vite-au-ras-de-la-glace-pl17)) |
 
 Critères de chaque lot : même image à l'arrêt et en mouvement, aucun grain ; **aucune
 couture en descendant de l'orbite au sol**, vérifiée lot par lot et non à la fin, y
