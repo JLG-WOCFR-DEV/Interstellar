@@ -1789,7 +1789,10 @@ fn iceMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool, clear: 
         if (i == 0 && t > t0) { t = t0; continue; }
         out.hit = true; break;
       }
-      step = land/max(1.0 - dot(p, d)/r, 0.35);
+      // The highest walls are the steepest: seen along the ground, too long a step
+      // jumps over their tops.
+      let steep = high > 0.0035 && dot(p, d) > -0.08*r;
+      step = land/max(select(1.0, 2.4, steep) - dot(p, d)/r, 0.5);
       if (land < graze.x*pix) { graze = vec3f(land/pix, t, 0.0); }
     } else {
       step = max((high - ICE_HIGH)*0.9, 0.0006);
@@ -2194,7 +2197,7 @@ fn sandMarch(o: vec3f, d: vec3f, t0: f32, t1: f32, foot: f32, near: bool, clear:
     away = max(gap, 0.0);
     if (gap < graze.x*pix) { graze = vec2f(gap/pix, t); }
     last = t;
-    t += max(gap/max(select(0.9, 0.6, land.bare < -0.0012) - dot(p, d)/r, 0.35), max(0.9*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00002));
+    t += max(gap/max(select(1.47, 1.09, land.bare < -0.0012) - max(dot(p, d)/r, 0.0), 0.5), max(0.9*pix/clamp(abs(dot(p, d)), 0.25, 1.0), 0.00002));
   }
   if (!out.hit && t < t1) { out.hit = true; last = t; }
   out.t = min(t, t1);
@@ -2404,7 +2407,7 @@ fn worldAhead(ray: PlanetRay) -> f32 {
     if (iceOn()) {
       if (high - round < ICE_HIGH*1.05) {
         let gap = high - iceLand(p/r, clamp(log2(0.5/(23.0*pix)), 1.0, 5.0)).x - 2.0*round;
-        step = gap/(max(1.0 - rise, 0.35) + 2.0*wide);
+        step = gap/(max(2.4 - rise, 0.5) + 2.4*wide);
       } else {
         step = max((high - round - ICE_HIGH)*0.9, 0.0006);
       }
@@ -2418,7 +2421,7 @@ fn worldAhead(ray: PlanetRay) -> f32 {
       }
     } else {
       let land = sandLand(p/r, pix, false);
-      step = (high - land.high - 2.0*round)/(max(select(0.9, 0.6, land.bare < -0.0012) - rise, 0.35) + 2.0*wide);
+      step = (high - land.high - 2.0*round)/(max(select(2.0, 1.3, land.bare < -0.0012) - rise, 0.5) + 2.0*wide);
     }
     if (step <= 0.25*round + 2e-6) { break; }
     t += step;
